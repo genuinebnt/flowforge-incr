@@ -103,8 +103,17 @@ impl Net {
         let p = balances.len();
         Net {
             p,
-            procs: balances.iter().map(|&b| Proc { balance: b, vc: vec![0; p], snaps: BTreeMap::new() }).collect(),
-            chans: (0..p).map(|_| (0..p).map(|_| VecDeque::new()).collect()).collect(),
+            procs: balances
+                .iter()
+                .map(|&b| Proc {
+                    balance: b,
+                    vc: vec![0; p],
+                    snaps: BTreeMap::new(),
+                })
+                .collect(),
+            chans: (0..p)
+                .map(|_| (0..p).map(|_| VecDeque::new()).collect())
+                .collect(),
             markers_sent: BTreeMap::new(),
         }
     }
@@ -130,7 +139,15 @@ impl Net {
         let p = self.p;
         let recording = (0..p).map(|j| j != i && Some(j) != closed).collect();
         let proc = &mut self.procs[i];
-        proc.snaps.insert(id, SnapState { balance: proc.balance, vc: proc.vc.clone(), recording, channel: vec![Vec::new(); p] });
+        proc.snaps.insert(
+            id,
+            SnapState {
+                balance: proc.balance,
+                vc: proc.vc.clone(),
+                recording,
+                channel: vec![Vec::new(); p],
+            },
+        );
         for j in (0..p).filter(|&j| j != i) {
             self.send(i, j, Kind::Marker(id));
             *self.markers_sent.entry(id).or_insert(0) += 1;
@@ -170,7 +187,11 @@ impl Net {
     }
 
     fn complete(&self, id: usize) -> bool {
-        self.procs.iter().all(|p| p.snaps.get(&id).is_some_and(|s| s.recording.iter().all(|r| !r)))
+        self.procs.iter().all(|p| {
+            p.snaps
+                .get(&id)
+                .is_some_and(|s| s.recording.iter().all(|r| !r))
+        })
     }
 
     fn nonempty_channels(&self) -> Vec<(usize, usize)> {
@@ -209,9 +230,17 @@ struct SnapshotResult {
 
 fn collect(net: &Net, id: usize) -> SnapshotResult {
     let balances = net.procs.iter().map(|p| p.snaps[&id].balance).sum();
-    let in_flight = net.procs.iter().map(|p| p.snaps[&id].channel.iter().flatten().sum::<u64>()).sum();
+    let in_flight = net
+        .procs
+        .iter()
+        .map(|p| p.snaps[&id].channel.iter().flatten().sum::<u64>())
+        .sum();
     let vcs: Vec<Vc> = net.procs.iter().map(|p| p.snaps[&id].vc.clone()).collect();
-    SnapshotResult { balances, in_flight, consistent: consistent_cut(&vcs) }
+    SnapshotResult {
+        balances,
+        in_flight,
+        consistent: consistent_cut(&vcs),
+    }
 }
 
 #[derive(Default)]
@@ -249,7 +278,10 @@ fn run(seed: u64, verbose: bool) -> RunStats {
     let mut naive_balance = vec![0u64; p];
     let mut naive_vc: Vec<Vc> = vec![Vec::new(); p];
 
-    let mut stats = RunStats { initiators: k as u64, ..Default::default() };
+    let mut stats = RunStats {
+        initiators: k as u64,
+        ..Default::default()
+    };
     let mut instant_taken = false;
     let mut step = 0u64;
     loop {
@@ -297,19 +329,41 @@ fn run(seed: u64, verbose: bool) -> RunStats {
     // Verify every snapshot.
     for &(_, _, id) in &starts {
         assert!(net.complete(id));
-        assert_eq!(net.markers_sent[&id], p * (p - 1), "exactly one marker per channel");
+        assert_eq!(
+            net.markers_sent[&id],
+            p * (p - 1),
+            "exactly one marker per channel"
+        );
         let r = collect(&net, id);
-        assert_eq!(r.balances + r.in_flight, total, "seed {seed}: snapshot {id} must conserve money");
-        assert!(r.consistent, "seed {seed}: snapshot {id} must be a consistent cut");
+        assert_eq!(
+            r.balances + r.in_flight,
+            total,
+            "seed {seed}: snapshot {id} must conserve money"
+        );
+        assert!(
+            r.consistent,
+            "seed {seed}: snapshot {id} must be a consistent cut"
+        );
         stats.snapshots += 1;
         stats.recorded_in_flight += r.in_flight;
         stats.snapshots_with_in_flight += (r.in_flight > 0) as u64;
         if verbose {
-            println!("  snapshot {id}: balances {:?} + in-flight {} = {}", net.procs.iter().map(|q| q.snaps[&id].balance).collect::<Vec<_>>(), r.in_flight, r.balances + r.in_flight);
+            println!(
+                "  snapshot {id}: balances {:?} + in-flight {} = {}",
+                net.procs
+                    .iter()
+                    .map(|q| q.snaps[&id].balance)
+                    .collect::<Vec<_>>(),
+                r.in_flight,
+                r.balances + r.in_flight
+            );
         }
     }
     // Real money is also conserved at the end (sanity of the simulation itself).
-    assert_eq!(net.procs.iter().map(|q| q.balance).sum::<u64>() + net.in_flight_money(), total);
+    assert_eq!(
+        net.procs.iter().map(|q| q.balance).sum::<u64>() + net.in_flight_money(),
+        total
+    );
 
     // The naive reading: valid arithmetic only if nothing moved between the reads.
     stats.naive_sum_broken = naive_balance.iter().sum::<u64>() != total;
@@ -334,17 +388,33 @@ fn main() {
         naive_cut += s.naive_cut_inconsistent as u32;
         instant += s.instant_sum_broken as u32;
     }
-    println!("\n{runs} random runs, {} snapshots (1-3 concurrent initiators per run):", agg.snapshots);
-    println!("  Chandy-Lamport: money conserved and cut consistent in {}/{} snapshots", agg.snapshots, agg.snapshots);
+    println!(
+        "\n{runs} random runs, {} snapshots (1-3 concurrent initiators per run):",
+        agg.snapshots
+    );
+    println!(
+        "  Chandy-Lamport: money conserved and cut consistent in {}/{} snapshots",
+        agg.snapshots, agg.snapshots
+    );
     println!(
         "  snapshots that captured in-flight money: {} (avg {:.1} tokens in channels per snapshot)",
         agg.snapshots_with_in_flight,
         agg.recorded_in_flight as f64 / agg.snapshots as f64
     );
-    println!("  naive staggered balance reads: sum != total in {naive_sum}/{runs} runs, inconsistent cut in {naive_cut}/{runs}");
-    println!("  same-instant balances without channel state: sum != total in {instant}/{runs} runs (money in flight)");
-    assert!(agg.snapshots_with_in_flight > 0, "the in-flight part of the state really matters");
-    assert!(naive_sum > runs as u32 / 4, "naive reads usually break the invariant");
+    println!(
+        "  naive staggered balance reads: sum != total in {naive_sum}/{runs} runs, inconsistent cut in {naive_cut}/{runs}"
+    );
+    println!(
+        "  same-instant balances without channel state: sum != total in {instant}/{runs} runs (money in flight)"
+    );
+    assert!(
+        agg.snapshots_with_in_flight > 0,
+        "the in-flight part of the state really matters"
+    );
+    assert!(
+        naive_sum > runs as u32 / 4,
+        "naive reads usually break the invariant"
+    );
     assert!(naive_cut > 0, "naive reads yield inconsistent cuts");
     assert!(instant > 0, "ignoring channel state loses money");
     println!("\nall snapshot invariants held");

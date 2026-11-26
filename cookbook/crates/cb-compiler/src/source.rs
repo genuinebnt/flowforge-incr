@@ -39,11 +39,15 @@ impl Span {
     }
     /// Smallest span covering both.
     pub fn to(self, other: Span) -> Span {
-        Span { start: self.start.min(other.start), end: self.end.max(other.end) }
+        Span {
+            start: self.start.min(other.start),
+            end: self.end.max(other.end),
+        }
     }
     /// The text of the span; empty if the span is out of range or splits a char.
     pub fn slice(self, src: &str) -> &str {
-        src.get(self.start as usize..self.end as usize).unwrap_or("")
+        src.get(self.start as usize..self.end as usize)
+            .unwrap_or("")
     }
 }
 
@@ -90,13 +94,19 @@ impl LineIndex {
     }
     /// Zero-based line containing `offset`.
     pub fn line_of(&self, offset: usize) -> usize {
-        match self.line_starts.binary_search(&(offset.min(u32::MAX as usize) as u32)) {
+        match self
+            .line_starts
+            .binary_search(&(offset.min(u32::MAX as usize) as u32))
+        {
             Ok(i) => i,
             Err(i) => i - 1,
         }
     }
     pub fn line_start(&self, line: usize) -> usize {
-        self.line_starts.get(line).copied().unwrap_or(*self.line_starts.last().unwrap_or(&0)) as usize
+        self.line_starts
+            .get(line)
+            .copied()
+            .unwrap_or(*self.line_starts.last().unwrap_or(&0)) as usize
     }
     /// Byte range of a line, excluding the trailing `\n` / `\r\n`.
     pub fn line_range(&self, text: &str, line: usize) -> (usize, usize) {
@@ -118,21 +128,30 @@ impl LineIndex {
     pub fn line_col_utf8(&self, text: &str, offset: usize) -> LineCol {
         let o = clamp(text, offset);
         let line = self.line_of(o);
-        LineCol { line, col: o - self.line_start(line) }
+        LineCol {
+            line,
+            col: o - self.line_start(line),
+        }
     }
     /// Column counted in Unicode scalar values.
     pub fn line_col_chars(&self, text: &str, offset: usize) -> LineCol {
         let o = clamp(text, offset);
         let line = self.line_of(o);
         let s = self.line_start(line);
-        LineCol { line, col: text[s..o].chars().count() }
+        LineCol {
+            line,
+            col: text[s..o].chars().count(),
+        }
     }
     /// Column counted in UTF-16 code units (what LSP calls a `character`).
     pub fn line_col_utf16(&self, text: &str, offset: usize) -> LineCol {
         let o = clamp(text, offset);
         let line = self.line_of(o);
         let s = self.line_start(line);
-        LineCol { line, col: text[s..o].chars().map(char::len_utf16).sum() }
+        LineCol {
+            line,
+            col: text[s..o].chars().map(char::len_utf16).sum(),
+        }
     }
     /// Inverse of [`line_col_utf16`](Self::line_col_utf16). Columns past the end
     /// of the line clamp to the line end; a column inside a surrogate pair
@@ -165,7 +184,11 @@ impl SourceFile {
     pub fn new(name: impl Into<String>, text: impl Into<String>) -> SourceFile {
         let text = text.into();
         let index = LineIndex::new(&text);
-        SourceFile { name: name.into(), text, index }
+        SourceFile {
+            name: name.into(),
+            text,
+            index,
+        }
     }
     pub fn slice(&self, span: Span) -> &str {
         span.slice(&self.text)

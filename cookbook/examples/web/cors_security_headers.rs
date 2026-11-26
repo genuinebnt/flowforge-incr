@@ -35,7 +35,10 @@ use axum::{
 use serde_json::json;
 use std::{
     collections::BTreeSet,
-    sync::{Arc, Mutex, atomic::{AtomicU32, AtomicU64, Ordering}},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU32, AtomicU64, Ordering},
+    },
 };
 use tower_http::{
     cors::{AllowOrigin, Any, CorsLayer},
@@ -45,8 +48,8 @@ use tower_http::{
 };
 
 // ---------------------------------------------------------------- loopback server + transcript helpers
-use bytes::Bytes;
 use axum::http::{HeaderMap, StatusCode};
+use bytes::Bytes;
 use reqwest::{Client, RequestBuilder};
 use std::{net::SocketAddr, time::Duration};
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
@@ -71,7 +74,11 @@ impl Server {
                 .await
                 .unwrap();
         });
-        Server { addr, stop: Some(tx), task }
+        Server {
+            addr,
+            stop: Some(tx),
+            task,
+        }
     }
     fn url(&self, path: &str) -> String {
         format!("http://{}{}", self.addr, path)
@@ -97,7 +104,12 @@ struct Exch {
 impl Exch {
     /// All values of a header joined with ", " ("" when absent).
     fn h(&self, name: &str) -> String {
-        self.headers.get_all(name).iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(", ")
+        self.headers
+            .get_all(name)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .collect::<Vec<_>>()
+            .join(", ")
     }
     fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
@@ -113,7 +125,13 @@ fn mask(name: &str, value: &str) -> String {
             format!("{scheme} <redacted>")
         }
         "cookie" | "set-cookie" | "x-csrf-token" => redact_tokens(value),
-        _ => value.replace(&format!("127.0.0.1:{}", PORT.load(std::sync::atomic::Ordering::Relaxed)), "127.0.0.1:PORT"),
+        _ => value.replace(
+            &format!(
+                "127.0.0.1:{}",
+                PORT.load(std::sync::atomic::Ordering::Relaxed)
+            ),
+            "127.0.0.1:PORT",
+        ),
     }
 }
 
@@ -123,7 +141,11 @@ fn redact_tokens(v: &str) -> String {
     let mut out = String::new();
     let mut run = String::new();
     let flush = |run: &mut String, out: &mut String| {
-        out.push_str(&if run.len() >= 24 { "<TOKEN>".to_string() } else { run.clone() });
+        out.push_str(&if run.len() >= 24 {
+            "<TOKEN>".to_string()
+        } else {
+            run.clone()
+        });
         run.clear();
     };
     for ch in v.chars() {
@@ -146,9 +168,21 @@ fn preview(b: &[u8]) -> String {
     match std::str::from_utf8(b) {
         Ok(s) => {
             let one = s.replace('\r', "\\r").replace('\n', "\\n");
-            if one.chars().count() > 110 { format!("{}... ({} bytes)", one.chars().take(110).collect::<String>(), b.len()) } else { one }
+            if one.chars().count() > 110 {
+                format!(
+                    "{}... ({} bytes)",
+                    one.chars().take(110).collect::<String>(),
+                    b.len()
+                )
+            } else {
+                one
+            }
         }
-        Err(_) => format!("<{} binary bytes, starts {:02x?}>", b.len(), &b[..b.len().min(4)]),
+        Err(_) => format!(
+            "<{} binary bytes, starts {:02x?}>",
+            b.len(),
+            &b[..b.len().min(4)]
+        ),
     }
 }
 
@@ -158,7 +192,10 @@ async fn try_send(c: &Client, rb: RequestBuilder) -> Result<Exch, reqwest::Error
 }
 
 async fn try_send_req(c: &Client, req: reqwest::Request) -> Result<Exch, reqwest::Error> {
-    PORT.store(req.url().port().unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+    PORT.store(
+        req.url().port().unwrap_or(0),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let pq = match req.url().query() {
         Some(q) => format!("{}?{}", req.url().path(), q),
         None => req.url().path().to_string(),
@@ -166,12 +203,23 @@ async fn try_send_req(c: &Client, req: reqwest::Request) -> Result<Exch, reqwest
     println!("> {} {} HTTP/1.1", req.method(), pq);
     println!("> host: 127.0.0.1:PORT");
     for (k, v) in req.headers() {
-        println!("> {}: {}", k, mask(k.as_str(), v.to_str().unwrap_or("<bin>")));
+        println!(
+            "> {}: {}",
+            k,
+            mask(k.as_str(), v.to_str().unwrap_or("<bin>"))
+        );
     }
     if let Some(b) = req.body().and_then(|b| b.as_bytes()) {
         println!(">");
         let p = preview(b);
-        println!("> {}", if REDACT_BODY.load(std::sync::atomic::Ordering::Relaxed) { redact_tokens(&p) } else { p });
+        println!(
+            "> {}",
+            if REDACT_BODY.load(std::sync::atomic::Ordering::Relaxed) {
+                redact_tokens(&p)
+            } else {
+                p
+            }
+        );
     }
     let resp = c.execute(req).await?;
     let status = resp.status();
@@ -180,16 +228,31 @@ async fn try_send_req(c: &Client, req: reqwest::Request) -> Result<Exch, reqwest
     let mut names: Vec<_> = headers.iter().collect();
     names.sort_by_key(|(k, _)| k.as_str().to_string());
     for (k, v) in names {
-        println!("< {}: {}", k, mask(k.as_str(), v.to_str().unwrap_or("<bin>")));
+        println!(
+            "< {}: {}",
+            k,
+            mask(k.as_str(), v.to_str().unwrap_or("<bin>"))
+        );
     }
     let body = resp.bytes().await?;
     if !body.is_empty() {
         println!("<");
         let p = preview(&body);
-        println!("< {}", if REDACT_BODY.load(std::sync::atomic::Ordering::Relaxed) { redact_tokens(&p) } else { p });
+        println!(
+            "< {}",
+            if REDACT_BODY.load(std::sync::atomic::Ordering::Relaxed) {
+                redact_tokens(&p)
+            } else {
+                p
+            }
+        );
     }
     println!();
-    Ok(Exch { status, headers, body })
+    Ok(Exch {
+        status,
+        headers,
+        body,
+    })
 }
 
 async fn send(c: &Client, rb: RequestBuilder) -> Exch {
@@ -197,14 +260,16 @@ async fn send(c: &Client, rb: RequestBuilder) -> Exch {
 }
 
 fn client() -> Client {
-    Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap()
+    Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap()
 }
 
 fn title(s: &str) {
     println!("==== {s}");
 }
-
-
 
 const APP_ORIGIN: &str = "https://app.example.com";
 const ADMIN_ORIGIN: &str = "https://admin.example.com";
@@ -221,7 +286,10 @@ struct App {
 type St = State<Arc<App>>;
 
 async fn data_get() -> impl IntoResponse {
-    ([("x-request-id", "req-1")], Json(json!({ "items": [1, 2, 3] })))
+    (
+        [("x-request-id", "req-1")],
+        Json(json!({ "items": [1, 2, 3] })),
+    )
 }
 
 async fn data_write(State(app): St, body: String) -> impl IntoResponse {
@@ -230,11 +298,17 @@ async fn data_write(State(app): St, body: String) -> impl IntoResponse {
 }
 
 fn api(app: Arc<App>) -> Router {
-    Router::new().route("/api/data", get(data_get).post(data_write).put(data_write)).with_state(app)
+    Router::new()
+        .route("/api/data", get(data_get).post(data_write).put(data_write))
+        .with_state(app)
 }
 
 fn new_app() -> Arc<App> {
-    Arc::new(App { writes: AtomicU32::new(0), now: Arc::new(AtomicU64::new(T0)), window: Mutex::new((T0, 0)) })
+    Arc::new(App {
+        writes: AtomicU32::new(0),
+        now: Arc::new(AtomicU64::new(T0)),
+        window: Mutex::new((T0, 0)),
+    })
 }
 
 // ---------------------------------------------------------------- hand-written CORS
@@ -248,7 +322,14 @@ struct CorsCfg {
 }
 
 fn cfg() -> CorsCfg {
-    CorsCfg { origins: vec![APP_ORIGIN, ADMIN_ORIGIN], methods: vec!["GET", "POST", "PUT"], headers: vec!["content-type", "x-api-key"], credentials: true, max_age: 600, expose: vec!["x-request-id"] }
+    CorsCfg {
+        origins: vec![APP_ORIGIN, ADMIN_ORIGIN],
+        methods: vec!["GET", "POST", "PUT"],
+        headers: vec!["content-type", "x-api-key"],
+        credentials: true,
+        max_age: 600,
+        expose: vec!["x-request-id"],
+    }
 }
 
 fn hv(s: &str) -> HeaderValue {
@@ -256,11 +337,22 @@ fn hv(s: &str) -> HeaderValue {
 }
 
 async fn cors_mw(State(cfg): State<Arc<CorsCfg>>, req: Request, next: Next) -> Response {
-    let origin = req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok()).map(String::from);
-    let preflight = req.method() == Method::OPTIONS && req.headers().contains_key(header::ACCESS_CONTROL_REQUEST_METHOD);
+    let origin = req
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .map(String::from);
+    let preflight = req.method() == Method::OPTIONS
+        && req
+            .headers()
+            .contains_key(header::ACCESS_CONTROL_REQUEST_METHOD);
     // Exact string match against the allow-list; "null" and look-alike origins never match.
     let allowed = origin.filter(|o| cfg.origins.contains(&o.as_str()));
-    let mut resp = if preflight { StatusCode::OK.into_response() } else { next.run(req).await };
+    let mut resp = if preflight {
+        StatusCode::OK.into_response()
+    } else {
+        next.run(req).await
+    };
     let h = resp.headers_mut();
     if let Some(o) = &allowed {
         h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, hv(o)); // echo the one origin, never `*` with credentials
@@ -270,15 +362,28 @@ async fn cors_mw(State(cfg): State<Arc<CorsCfg>>, req: Request, next: Next) -> R
         h.insert(header::ACCESS_CONTROL_ALLOW_CREDENTIALS, hv("true"));
     }
     if !preflight && !cfg.expose.is_empty() {
-        h.insert(header::ACCESS_CONTROL_EXPOSE_HEADERS, hv(&cfg.expose.join(",")));
+        h.insert(
+            header::ACCESS_CONTROL_EXPOSE_HEADERS,
+            hv(&cfg.expose.join(",")),
+        );
     }
     if preflight {
-        h.insert(header::ACCESS_CONTROL_ALLOW_METHODS, hv(&cfg.methods.join(",")));
-        h.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, hv(&cfg.headers.join(",")));
+        h.insert(
+            header::ACCESS_CONTROL_ALLOW_METHODS,
+            hv(&cfg.methods.join(",")),
+        );
+        h.insert(
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            hv(&cfg.headers.join(",")),
+        );
         h.insert(header::ACCESS_CONTROL_MAX_AGE, hv(&cfg.max_age.to_string()));
     }
     // The response depends on Origin (and, for preflights, on the requested method/headers): caches must key on them.
-    for v in ["origin", "access-control-request-method", "access-control-request-headers"] {
+    for v in [
+        "origin",
+        "access-control-request-method",
+        "access-control-request-headers",
+    ] {
         h.append(header::VARY, hv(v));
     }
     resp
@@ -288,15 +393,35 @@ fn tower_cors() -> CorsLayer {
     let c = cfg();
     CorsLayer::new()
         .allow_origin(AllowOrigin::list(c.origins.iter().map(|o| hv(o))))
-        .allow_methods(c.methods.iter().map(|m| Method::from_bytes(m.as_bytes()).unwrap()).collect::<Vec<_>>())
-        .allow_headers(c.headers.iter().map(|h| HeaderName::from_static(h)).collect::<Vec<_>>())
+        .allow_methods(
+            c.methods
+                .iter()
+                .map(|m| Method::from_bytes(m.as_bytes()).unwrap())
+                .collect::<Vec<_>>(),
+        )
+        .allow_headers(
+            c.headers
+                .iter()
+                .map(|h| HeaderName::from_static(h))
+                .collect::<Vec<_>>(),
+        )
         .allow_credentials(c.credentials)
         .max_age(Duration::from_secs(c.max_age))
-        .expose_headers(c.expose.iter().map(|h| HeaderName::from_static(h)).collect::<Vec<_>>())
+        .expose_headers(
+            c.expose
+                .iter()
+                .map(|h| HeaderName::from_static(h))
+                .collect::<Vec<_>>(),
+        )
 }
 
 // ---------------------------------------------------------------- what the browser enforces
-const SAFELISTED_HEADERS: [&str; 4] = ["accept", "accept-language", "content-language", "content-type"];
+const SAFELISTED_HEADERS: [&str; 4] = [
+    "accept",
+    "accept-language",
+    "content-language",
+    "content-type",
+];
 
 /// Does `fetch()` need a preflight? (simplified from the Fetch standard)
 fn needs_preflight(method: &str, headers: &[(&str, &str)]) -> bool {
@@ -304,12 +429,23 @@ fn needs_preflight(method: &str, headers: &[(&str, &str)]) -> bool {
         || headers.iter().any(|(k, v)| {
             let k = k.to_ascii_lowercase();
             !SAFELISTED_HEADERS.contains(&k.as_str())
-                || (k == "content-type" && !["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"].contains(&v.split(';').next().unwrap().trim()))
+                || (k == "content-type"
+                    && ![
+                        "application/x-www-form-urlencoded",
+                        "multipart/form-data",
+                        "text/plain",
+                    ]
+                    .contains(&v.split(';').next().unwrap().trim()))
         })
 }
 
 /// The check applied to a (final or preflight) response before script may see it.
-fn browser_response_check(origin: &str, with_credentials: bool, acao: &str, acac: &str) -> Result<(), String> {
+fn browser_response_check(
+    origin: &str,
+    with_credentials: bool,
+    acao: &str,
+    acac: &str,
+) -> Result<(), String> {
     if acao.is_empty() {
         return Err("no Access-Control-Allow-Origin header".into());
     }
@@ -317,27 +453,56 @@ fn browser_response_check(origin: &str, with_credentials: bool, acao: &str, acac
         return Err("wildcard origin is not allowed when credentials are included".into());
     }
     if acao != "*" && acao != origin {
-        return Err(format!("Access-Control-Allow-Origin {acao:?} does not match {origin:?}"));
+        return Err(format!(
+            "Access-Control-Allow-Origin {acao:?} does not match {origin:?}"
+        ));
     }
     if with_credentials && acac != "true" {
-        return Err("credentials included but Access-Control-Allow-Credentials is not 'true'".into());
+        return Err(
+            "credentials included but Access-Control-Allow-Credentials is not 'true'".into(),
+        );
     }
     Ok(())
 }
 
-fn browser_preflight_check(origin: &str, method: &str, req_headers: &[&str], creds: bool, r: &Exch) -> Result<(), String> {
+fn browser_preflight_check(
+    origin: &str,
+    method: &str,
+    req_headers: &[&str],
+    creds: bool,
+    r: &Exch,
+) -> Result<(), String> {
     if !r.status.is_success() {
         return Err(format!("preflight status {}", r.status.as_u16()));
     }
-    browser_response_check(origin, creds, &r.h("access-control-allow-origin"), &r.h("access-control-allow-credentials"))?;
-    let split = |h: String| h.split(',').map(|s| s.trim().to_string()).collect::<Vec<_>>();
-    let (methods, headers) = (split(r.h("access-control-allow-methods")), split(r.h("access-control-allow-headers")));
+    browser_response_check(
+        origin,
+        creds,
+        &r.h("access-control-allow-origin"),
+        &r.h("access-control-allow-credentials"),
+    )?;
+    let split = |h: String| {
+        h.split(',')
+            .map(|s| s.trim().to_string())
+            .collect::<Vec<_>>()
+    };
+    let (methods, headers) = (
+        split(r.h("access-control-allow-methods")),
+        split(r.h("access-control-allow-headers")),
+    );
     if !["GET", "HEAD", "POST"].contains(&method) && !methods.iter().any(|m| m == method) {
-        return Err(format!("method {method} not in Access-Control-Allow-Methods"));
+        return Err(format!(
+            "method {method} not in Access-Control-Allow-Methods"
+        ));
     }
-    for h in req_headers.iter().filter(|h| !SAFELISTED_HEADERS.contains(h)) {
+    for h in req_headers
+        .iter()
+        .filter(|h| !SAFELISTED_HEADERS.contains(h))
+    {
         if !headers.iter().any(|a| a.eq_ignore_ascii_case(h)) {
-            return Err(format!("request header {h} not in Access-Control-Allow-Headers"));
+            return Err(format!(
+                "request header {h} not in Access-Control-Allow-Headers"
+            ));
         }
     }
     Ok(())
@@ -347,9 +512,19 @@ fn browser_preflight_check(origin: &str, method: &str, req_headers: &[&str], cre
 /// The CORS-relevant projection of a response: status + normalised (name -> sorted token set).
 fn projection(e: &Exch) -> (u16, Vec<(String, BTreeSet<String>)>) {
     let mut out = vec![];
-    for name in e.headers.keys().map(|k| k.as_str().to_string()).collect::<BTreeSet<_>>() {
+    for name in e
+        .headers
+        .keys()
+        .map(|k| k.as_str().to_string())
+        .collect::<BTreeSet<_>>()
+    {
         if name.starts_with("access-control-") || name == "vary" {
-            let toks = e.h(&name).split(',').map(|t| t.trim().to_ascii_lowercase()).filter(|t| !t.is_empty()).collect();
+            let toks = e
+                .h(&name)
+                .split(',')
+                .map(|t| t.trim().to_ascii_lowercase())
+                .filter(|t| !t.is_empty())
+                .collect();
             out.push((name, toks));
         }
     }
@@ -388,7 +563,12 @@ async fn limited(State(app): St) -> Response {
     w.1 += 1;
     if w.1 > 3 {
         let wait = 10 - (now - w.0);
-        return (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, wait.to_string())], "rate limit exceeded").into_response();
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(header::RETRY_AFTER, wait.to_string())],
+            "rate limit exceeded",
+        )
+            .into_response();
     }
     "ok".into_response()
 }
@@ -396,24 +576,52 @@ async fn limited(State(app): St) -> Response {
 /// Maintenance window: 503 with an absolute HTTP-date.
 async fn maintenance(State(app): St) -> Response {
     let back = app.now.load(Ordering::SeqCst) + 120;
-    (StatusCode::SERVICE_UNAVAILABLE, [(header::RETRY_AFTER, fmt_http_date(back as i64))], "down for maintenance").into_response()
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [(header::RETRY_AFTER, fmt_http_date(back as i64))],
+        "down for maintenance",
+    )
+        .into_response()
 }
 
 fn hardened(app: Arc<App>) -> Router {
-    let set = |name: &'static str, value: &'static str| SetResponseHeaderLayer::overriding(HeaderName::from_static(name), HeaderValue::from_static(value));
+    let set = |name: &'static str, value: &'static str| {
+        SetResponseHeaderLayer::overriding(
+            HeaderName::from_static(name),
+            HeaderValue::from_static(value),
+        )
+    };
     Router::new()
         .route("/ok", get(ok))
         .route("/echo", post(echo))
         .route("/limited", get(limited))
         .route("/maintenance", get(maintenance))
-        .route("/slow-408", get(slow).layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_millis(100))))
-        .route("/slow-504", get(slow).layer(TimeoutLayer::with_status_code(StatusCode::GATEWAY_TIMEOUT, Duration::from_millis(100))))
+        .route(
+            "/slow-408",
+            get(slow).layer(TimeoutLayer::with_status_code(
+                StatusCode::REQUEST_TIMEOUT,
+                Duration::from_millis(100),
+            )),
+        )
+        .route(
+            "/slow-504",
+            get(slow).layer(TimeoutLayer::with_status_code(
+                StatusCode::GATEWAY_TIMEOUT,
+                Duration::from_millis(100),
+            )),
+        )
         .with_state(app)
         .layer(RequestBodyLimitLayer::new(1024))
         // outermost: applied to every response, including 404/413/408 produced by inner layers
-        .layer(set("strict-transport-security", "max-age=63072000; includeSubDomains"))
+        .layer(set(
+            "strict-transport-security",
+            "max-age=63072000; includeSubDomains",
+        ))
         .layer(set("x-content-type-options", "nosniff"))
-        .layer(set("content-security-policy", "default-src 'self'; frame-ancestors 'none'"))
+        .layer(set(
+            "content-security-policy",
+            "default-src 'self'; frame-ancestors 'none'",
+        ))
         .layer(set("referrer-policy", "strict-origin-when-cross-origin"))
         .layer(set("x-frame-options", "DENY"))
 }
@@ -442,109 +650,297 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + (m <= 2) as i64, m, doy - (153 * mp + 2) / 5 + 1)
+    (
+        yoe + era * 400 + (m <= 2) as i64,
+        m,
+        doy - (153 * mp + 2) / 5 + 1,
+    )
 }
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 fn fmt_http_date(t: i64) -> String {
     let (days, secs) = (t.div_euclid(86400), t.rem_euclid(86400));
     let (y, m, d) = civil_from_days(days);
     let wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][(days + 4).rem_euclid(7) as usize];
-    format!("{wd}, {d:02} {} {y} {:02}:{:02}:{:02} GMT", MONTHS[m as usize - 1], secs / 3600, secs % 3600 / 60, secs % 60)
+    format!(
+        "{wd}, {d:02} {} {y} {:02}:{:02}:{:02} GMT",
+        MONTHS[m as usize - 1],
+        secs / 3600,
+        secs % 3600 / 60,
+        secs % 60
+    )
 }
 
 fn parse_http_date(s: &str) -> Option<i64> {
     let p: Vec<&str> = s.split_whitespace().collect();
     let mon = MONTHS.iter().position(|m| p.get(2) == Some(m))? as i64 + 1;
-    let hms: Vec<i64> = p.get(4)?.split(':').filter_map(|x| x.parse().ok()).collect();
-    Some(days_from_civil(p.get(3)?.parse().ok()?, mon, p.get(1)?.parse().ok()?) * 86400 + hms[0] * 3600 + hms[1] * 60 + hms[2])
+    let hms: Vec<i64> = p
+        .get(4)?
+        .split(':')
+        .filter_map(|x| x.parse().ok())
+        .collect();
+    Some(
+        days_from_civil(p.get(3)?.parse().ok()?, mon, p.get(1)?.parse().ok()?) * 86400
+            + hms[0] * 3600
+            + hms[1] * 60
+            + hms[2],
+    )
 }
 
 // ---------------------------------------------------------------- main
 #[tokio::main]
 async fn main() {
     let (hand_app, tower_app) = (new_app(), new_app());
-    let hand = Server::start(api(hand_app.clone()).layer(middleware::from_fn_with_state(Arc::new(cfg()), cors_mw))).await;
+    let hand = Server::start(
+        api(hand_app.clone()).layer(middleware::from_fn_with_state(Arc::new(cfg()), cors_mw)),
+    )
+    .await;
     let tower = Server::start(api(tower_app.clone()).layer(tower_cors())).await;
     let c = client();
 
     title("simple request vs preflight (transcripts from the hand-written layer)");
-    println!("needs preflight? GET plain: {} | POST text/plain: {} | POST json: {} | GET+Authorization: {} | PUT: {}\n",
-        needs_preflight("GET", &[]), needs_preflight("POST", &[("content-type", "text/plain")]),
-        needs_preflight("POST", &[("content-type", "application/json")]), needs_preflight("GET", &[("authorization", "x")]), needs_preflight("PUT", &[]));
-    assert!(!needs_preflight("GET", &[]) && !needs_preflight("POST", &[("content-type", "text/plain; charset=utf-8")]));
-    assert!(needs_preflight("POST", &[("content-type", "application/json")]) && needs_preflight("GET", &[("x-api-key", "k")]) && needs_preflight("PUT", &[]) && needs_preflight("DELETE", &[]));
-    let pf = send(&c, c.request(Method::OPTIONS, hand.url("/api/data")).header("origin", APP_ORIGIN).header("access-control-request-method", "POST").header("access-control-request-headers", "content-type")).await;
+    println!(
+        "needs preflight? GET plain: {} | POST text/plain: {} | POST json: {} | GET+Authorization: {} | PUT: {}\n",
+        needs_preflight("GET", &[]),
+        needs_preflight("POST", &[("content-type", "text/plain")]),
+        needs_preflight("POST", &[("content-type", "application/json")]),
+        needs_preflight("GET", &[("authorization", "x")]),
+        needs_preflight("PUT", &[])
+    );
+    assert!(
+        !needs_preflight("GET", &[])
+            && !needs_preflight("POST", &[("content-type", "text/plain; charset=utf-8")])
+    );
+    assert!(
+        needs_preflight("POST", &[("content-type", "application/json")])
+            && needs_preflight("GET", &[("x-api-key", "k")])
+            && needs_preflight("PUT", &[])
+            && needs_preflight("DELETE", &[])
+    );
+    let pf = send(
+        &c,
+        c.request(Method::OPTIONS, hand.url("/api/data"))
+            .header("origin", APP_ORIGIN)
+            .header("access-control-request-method", "POST")
+            .header("access-control-request-headers", "content-type"),
+    )
+    .await;
     assert_eq!(pf.status.as_u16(), 200);
     assert_eq!(pf.h("access-control-allow-origin"), APP_ORIGIN);
     assert_eq!(pf.h("access-control-max-age"), "600");
-    browser_preflight_check(APP_ORIGIN, "POST", &["content-type"], true, &pf).expect("preflight accepted by the browser model");
-    let sim = send(&c, c.get(hand.url("/api/data")).header("origin", APP_ORIGIN)).await;
+    browser_preflight_check(APP_ORIGIN, "POST", &["content-type"], true, &pf)
+        .expect("preflight accepted by the browser model");
+    let sim = send(
+        &c,
+        c.get(hand.url("/api/data")).header("origin", APP_ORIGIN),
+    )
+    .await;
     assert_eq!(sim.h("access-control-allow-origin"), APP_ORIGIN);
     assert_eq!(sim.h("access-control-allow-credentials"), "true");
     assert_eq!(sim.h("access-control-expose-headers"), "x-request-id");
-    assert!(sim.h("vary").to_ascii_lowercase().contains("origin"), "Vary: Origin");
-    assert_ne!(sim.h("access-control-allow-origin"), "*", "credentials => exact origin");
+    assert!(
+        sim.h("vary").to_ascii_lowercase().contains("origin"),
+        "Vary: Origin"
+    );
+    assert_ne!(
+        sim.h("access-control-allow-origin"),
+        "*",
+        "credentials => exact origin"
+    );
 
     title("hand-written CORS vs tower-http CorsLayer: header-by-header on 10 scenarios");
     let post_json = [("origin", APP_ORIGIN), ("content-type", "application/json")];
     let scenarios: Vec<(&str, Req)> = vec![
-        ("1  simple GET, allowed origin", ("GET", "/api/data", &[("origin", APP_ORIGIN)])),
-        ("2  simple GET, second allowed origin", ("GET", "/api/data", &[("origin", ADMIN_ORIGIN)])),
-        ("3  simple GET, foreign origin", ("GET", "/api/data", &[("origin", EVIL)])),
+        (
+            "1  simple GET, allowed origin",
+            ("GET", "/api/data", &[("origin", APP_ORIGIN)]),
+        ),
+        (
+            "2  simple GET, second allowed origin",
+            ("GET", "/api/data", &[("origin", ADMIN_ORIGIN)]),
+        ),
+        (
+            "3  simple GET, foreign origin",
+            ("GET", "/api/data", &[("origin", EVIL)]),
+        ),
         ("4  GET without Origin (curl)", ("GET", "/api/data", &[])),
-        ("5  preflight POST + content-type", ("OPTIONS", "/api/data", &[("origin", APP_ORIGIN), ("access-control-request-method", "POST"), ("access-control-request-headers", "content-type")])),
-        ("6  preflight DELETE (not allowed)", ("OPTIONS", "/api/data", &[("origin", APP_ORIGIN), ("access-control-request-method", "DELETE")])),
-        ("7  preflight with unlisted header", ("OPTIONS", "/api/data", &[("origin", APP_ORIGIN), ("access-control-request-method", "GET"), ("access-control-request-headers", "x-evil")])),
-        ("8  preflight, foreign origin", ("OPTIONS", "/api/data", &[("origin", EVIL), ("access-control-request-method", "POST")])),
-        ("9  actual POST after preflight", ("POST", "/api/data", &post_json)),
-        ("10 origin 'null' / scheme mismatch", ("GET", "/api/data", &[("origin", "null")])),
+        (
+            "5  preflight POST + content-type",
+            (
+                "OPTIONS",
+                "/api/data",
+                &[
+                    ("origin", APP_ORIGIN),
+                    ("access-control-request-method", "POST"),
+                    ("access-control-request-headers", "content-type"),
+                ],
+            ),
+        ),
+        (
+            "6  preflight DELETE (not allowed)",
+            (
+                "OPTIONS",
+                "/api/data",
+                &[
+                    ("origin", APP_ORIGIN),
+                    ("access-control-request-method", "DELETE"),
+                ],
+            ),
+        ),
+        (
+            "7  preflight with unlisted header",
+            (
+                "OPTIONS",
+                "/api/data",
+                &[
+                    ("origin", APP_ORIGIN),
+                    ("access-control-request-method", "GET"),
+                    ("access-control-request-headers", "x-evil"),
+                ],
+            ),
+        ),
+        (
+            "8  preflight, foreign origin",
+            (
+                "OPTIONS",
+                "/api/data",
+                &[("origin", EVIL), ("access-control-request-method", "POST")],
+            ),
+        ),
+        (
+            "9  actual POST after preflight",
+            ("POST", "/api/data", &post_json),
+        ),
+        (
+            "10 origin 'null' / scheme mismatch",
+            ("GET", "/api/data", &[("origin", "null")]),
+        ),
     ];
-    println!("{:<40}{:<28}{:<6}{}", "scenario", "Access-Control-Allow-Origin", "creds", "identical?");
+    println!(
+        "{:<40}{:<28}{:<6}{}",
+        "scenario", "Access-Control-Allow-Origin", "creds", "identical?"
+    );
     for (name, req) in &scenarios {
-        let (a, b) = (try_quiet(&c, build(&c, &hand, *req)).await, try_quiet(&c, build(&c, &tower, *req)).await);
+        let (a, b) = (
+            try_quiet(&c, build(&c, &hand, *req)).await,
+            try_quiet(&c, build(&c, &tower, *req)).await,
+        );
         let (pa, pb) = (projection(&a), projection(&b));
-        println!("{name:<40}{:<28}{:<6}{}", a.h("access-control-allow-origin"), a.h("access-control-allow-credentials"), if pa == pb { "yes" } else { "NO" });
+        println!(
+            "{name:<40}{:<28}{:<6}{}",
+            a.h("access-control-allow-origin"),
+            a.h("access-control-allow-credentials"),
+            if pa == pb { "yes" } else { "NO" }
+        );
         assert_eq!(pa, pb, "scenario {name}:\n hand  = {pa:?}\n tower = {pb:?}");
     }
-    let http_origin = send(&c, c.get(tower.url("/api/data")).header("origin", "http://app.example.com")).await;
-    assert!(http_origin.h("access-control-allow-origin").is_empty(), "scheme is part of the origin");
+    let http_origin = send(
+        &c,
+        c.get(tower.url("/api/data"))
+            .header("origin", "http://app.example.com"),
+    )
+    .await;
+    assert!(
+        http_origin.h("access-control-allow-origin").is_empty(),
+        "scheme is part of the origin"
+    );
     println!();
-    let t = send(&c, c.request(Method::OPTIONS, tower.url("/api/data")).header("origin", APP_ORIGIN).header("access-control-request-method", "PUT")).await;
+    let t = send(
+        &c,
+        c.request(Method::OPTIONS, tower.url("/api/data"))
+            .header("origin", APP_ORIGIN)
+            .header("access-control-request-method", "PUT"),
+    )
+    .await;
     println!("(above: the tower-http preflight transcript)\n");
     assert_eq!(t.h("access-control-allow-methods"), "GET,POST,PUT");
 
     title("browser vs server: who enforces what");
-    let verdict = |r: Result<(), String>| r.map(|_| "ALLOWED".to_string()).unwrap_or_else(|e| format!("BLOCKED ({e})"));
-    let ok_resp = send(&c, c.get(tower.url("/api/data")).header("origin", APP_ORIGIN)).await;
-    println!("GET from {APP_ORIGIN:<26} -> browser: {}", verdict(browser_response_check(APP_ORIGIN, true, &ok_resp.h("access-control-allow-origin"), &ok_resp.h("access-control-allow-credentials"))));
+    let verdict = |r: Result<(), String>| {
+        r.map(|_| "ALLOWED".to_string())
+            .unwrap_or_else(|e| format!("BLOCKED ({e})"))
+    };
+    let ok_resp = send(
+        &c,
+        c.get(tower.url("/api/data")).header("origin", APP_ORIGIN),
+    )
+    .await;
+    println!(
+        "GET from {APP_ORIGIN:<26} -> browser: {}",
+        verdict(browser_response_check(
+            APP_ORIGIN,
+            true,
+            &ok_resp.h("access-control-allow-origin"),
+            &ok_resp.h("access-control-allow-credentials")
+        ))
+    );
     let evil_resp = send(&c, c.get(tower.url("/api/data")).header("origin", EVIL)).await;
     let v = browser_response_check(EVIL, false, &evil_resp.h("access-control-allow-origin"), "");
-    println!("GET from {EVIL:<26} -> browser: {}   (server still answered {} with a body)", verdict(v.clone()), evil_resp.status);
-    assert!(v.is_err() && evil_resp.status == 200 && !evil_resp.body.is_empty(), "server answered; the browser withholds it from script");
-    let del = send(&c, c.request(Method::OPTIONS, tower.url("/api/data")).header("origin", APP_ORIGIN).header("access-control-request-method", "DELETE")).await;
+    println!(
+        "GET from {EVIL:<26} -> browser: {}   (server still answered {} with a body)",
+        verdict(v.clone()),
+        evil_resp.status
+    );
+    assert!(
+        v.is_err() && evil_resp.status == 200 && !evil_resp.body.is_empty(),
+        "server answered; the browser withholds it from script"
+    );
+    let del = send(
+        &c,
+        c.request(Method::OPTIONS, tower.url("/api/data"))
+            .header("origin", APP_ORIGIN)
+            .header("access-control-request-method", "DELETE"),
+    )
+    .await;
     let v = browser_preflight_check(APP_ORIGIN, "DELETE", &[], true, &del);
     println!("DELETE preflight -> browser: {}", verdict(v.clone()));
     assert!(v.is_err(), "the actual DELETE would never be sent");
-    assert!(browser_response_check(APP_ORIGIN, true, "*", "true").is_err(), "wildcard + credentials is rejected by browsers");
-    assert!(browser_response_check(APP_ORIGIN, false, "*", "").is_ok(), "wildcard is fine for public, credential-less APIs");
+    assert!(
+        browser_response_check(APP_ORIGIN, true, "*", "true").is_err(),
+        "wildcard + credentials is rejected by browsers"
+    );
+    assert!(
+        browser_response_check(APP_ORIGIN, false, "*", "").is_ok(),
+        "wildcard is fine for public, credential-less APIs"
+    );
     // The key insight: a "simple" cross-origin POST is EXECUTED even though the origin is not allowed.
     let before = tower_app.writes.load(Ordering::SeqCst);
-    let r = send(&c, c.post(tower.url("/api/data")).header("origin", EVIL).header("content-type", "text/plain").body("transfer=100")).await;
+    let r = send(
+        &c,
+        c.post(tower.url("/api/data"))
+            .header("origin", EVIL)
+            .header("content-type", "text/plain")
+            .body("transfer=100"),
+    )
+    .await;
     assert_eq!(r.status.as_u16(), 201);
-    assert_eq!(tower_app.writes.load(Ordering::SeqCst), before + 1, "side effect happened: CORS is not CSRF protection");
-    println!("simple cross-origin POST from {EVIL}: server executed it (writes {before} -> {}); only reading the reply is blocked. Use CSRF tokens / SameSite.", before + 1);
+    assert_eq!(
+        tower_app.writes.load(Ordering::SeqCst),
+        before + 1,
+        "side effect happened: CORS is not CSRF protection"
+    );
+    println!(
+        "simple cross-origin POST from {EVIL}: server executed it (writes {before} -> {}); only reading the reply is blocked. Use CSRF tokens / SameSite.",
+        before + 1
+    );
     println!("curl/reqwest ignore CORS entirely: they got the body above.\n");
 
     title("tower-http refuses credentials + wildcard origin");
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
     let bad = std::panic::catch_unwind(|| {
-        let _ = Router::<()>::new().route("/", get(ok)).layer(CorsLayer::new().allow_origin(Any).allow_credentials(true));
+        let _ = Router::<()>::new()
+            .route("/", get(ok))
+            .layer(CorsLayer::new().allow_origin(Any).allow_credentials(true));
     });
     std::panic::set_hook(prev);
-    println!("CorsLayer::new().allow_origin(Any).allow_credentials(true) panicked: {}\n", bad.is_err());
+    println!(
+        "CorsLayer::new().allow_origin(Any).allow_credentials(true) panicked: {}\n",
+        bad.is_err()
+    );
     assert!(bad.is_err());
 
     let app = new_app();
@@ -552,9 +948,15 @@ async fn main() {
 
     title("security headers on every response (200, 404, 413)");
     let want = [
-        ("strict-transport-security", "max-age=63072000; includeSubDomains"),
+        (
+            "strict-transport-security",
+            "max-age=63072000; includeSubDomains",
+        ),
         ("x-content-type-options", "nosniff"),
-        ("content-security-policy", "default-src 'self'; frame-ancestors 'none'"),
+        (
+            "content-security-policy",
+            "default-src 'self'; frame-ancestors 'none'",
+        ),
         ("referrer-policy", "strict-origin-when-cross-origin"),
         ("x-frame-options", "DENY"),
     ];
@@ -566,18 +968,46 @@ async fn main() {
         }
     }
     assert_eq!(nf.status.as_u16(), 404);
-    println!("(HSTS is only honoured by browsers over HTTPS; CSP frame-ancestors supersedes X-Frame-Options in modern browsers)\n");
+    println!(
+        "(HSTS is only honoured by browsers over HTTPS; CSP frame-ancestors supersedes X-Frame-Options in modern browsers)\n"
+    );
 
     title("request body limit (1024 bytes): 413 Payload Too Large");
     let r = send(&c, c.post(hard.url("/echo")).body("x".repeat(512))).await;
-    assert_eq!((r.status.as_u16(), r.text()), (200, "got 512 bytes".to_string()));
+    assert_eq!(
+        (r.status.as_u16(), r.text()),
+        (200, "got 512 bytes".to_string())
+    );
     let r = send(&c, c.post(hard.url("/echo")).body("x".repeat(4096))).await;
-    assert_eq!(r.status.as_u16(), 413, "declared Content-Length over the limit: rejected before reading");
-    assert_eq!(r.h("x-frame-options"), "DENY", "security headers also decorate the 413");
-    let chunks: Vec<Result<Vec<u8>, std::io::Error>> = (0..6).map(|_| Ok(vec![b'y'; 512])).collect();
-    let r = c.post(hard.url("/echo")).body(reqwest::Body::wrap_stream(futures_util::stream::iter(chunks))).send().await.unwrap();
-    println!("streamed 3072-byte chunked upload (no Content-Length) -> {}\n", r.status());
-    assert_eq!(r.status().as_u16(), 413, "no Content-Length: the limit is enforced while reading");
+    assert_eq!(
+        r.status.as_u16(),
+        413,
+        "declared Content-Length over the limit: rejected before reading"
+    );
+    assert_eq!(
+        r.h("x-frame-options"),
+        "DENY",
+        "security headers also decorate the 413"
+    );
+    let chunks: Vec<Result<Vec<u8>, std::io::Error>> =
+        (0..6).map(|_| Ok(vec![b'y'; 512])).collect();
+    let r = c
+        .post(hard.url("/echo"))
+        .body(reqwest::Body::wrap_stream(futures_util::stream::iter(
+            chunks,
+        )))
+        .send()
+        .await
+        .unwrap();
+    println!(
+        "streamed 3072-byte chunked upload (no Content-Length) -> {}\n",
+        r.status()
+    );
+    assert_eq!(
+        r.status().as_u16(),
+        413,
+        "no Content-Length: the limit is enforced while reading"
+    );
 
     title("request timeouts: 408 Request Timeout vs 504 Gateway Timeout");
     let started = std::time::Instant::now();
@@ -585,12 +1015,21 @@ async fn main() {
     assert_eq!(r.status.as_u16(), 408);
     let r = send(&c, c.get(hard.url("/slow-504"))).await;
     assert_eq!(r.status.as_u16(), 504);
-    assert!(started.elapsed() < Duration::from_millis(600), "handler was cut off at 100ms, not 800ms");
-    println!("408 = the server gave up waiting; 504 = a gateway/upstream gave up. Pick the one that tells the client who is at fault.\n");
+    assert!(
+        started.elapsed() < Duration::from_millis(600),
+        "handler was cut off at 100ms, not 800ms"
+    );
+    println!(
+        "408 = the server gave up waiting; 504 = a gateway/upstream gave up. Pick the one that tells the client who is at fault.\n"
+    );
 
     title("Retry-After on 429 and 503");
     for i in 1..=3 {
-        assert_eq!(c.get(hard.url("/limited")).send().await.unwrap().status(), 200, "request {i}");
+        assert_eq!(
+            c.get(hard.url("/limited")).send().await.unwrap().status(),
+            200,
+            "request {i}"
+        );
     }
     app.now.fetch_add(4, Ordering::SeqCst);
     let r = send(&c, c.get(hard.url("/limited"))).await;
@@ -598,12 +1037,20 @@ async fn main() {
     assert_eq!(r.h("retry-after"), "6", "10s window, 4s elapsed");
     let wait = parse_retry_after(&r.h("retry-after"), T0 + 4).unwrap();
     app.now.fetch_add(wait, Ordering::SeqCst); // a polite client sleeps `wait` seconds (virtual clock here)
-    assert_eq!(c.get(hard.url("/limited")).send().await.unwrap().status(), 200, "after honouring Retry-After the window reset");
+    assert_eq!(
+        c.get(hard.url("/limited")).send().await.unwrap().status(),
+        200,
+        "after honouring Retry-After the window reset"
+    );
     let m = send(&c, c.get(hard.url("/maintenance"))).await;
     assert_eq!(m.status.as_u16(), 503);
     let date = m.h("retry-after");
     assert!(date.ends_with("GMT"), "HTTP-date form: {date}");
-    assert_eq!(parse_retry_after(&date, T0 + 10), Some(120), "HTTP-date (now+120s) converted to a delay of 120s");
+    assert_eq!(
+        parse_retry_after(&date, T0 + 10),
+        Some(120),
+        "HTTP-date (now+120s) converted to a delay of 120s"
+    );
     assert_eq!(parse_retry_after("120", T0), Some(120));
     assert_eq!(fmt_http_date(784111777), "Sun, 06 Nov 1994 08:49:37 GMT");
 
@@ -618,5 +1065,9 @@ async fn main() {
 async fn try_quiet(_c: &Client, rb: RequestBuilder) -> Exch {
     let r = rb.send().await.unwrap();
     let (status, headers) = (r.status(), r.headers().clone());
-    Exch { status, headers, body: r.bytes().await.unwrap() }
+    Exch {
+        status,
+        headers,
+        body: r.bytes().await.unwrap(),
+    }
 }

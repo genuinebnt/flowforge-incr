@@ -26,7 +26,11 @@ fn main() {
     w.rotate_left(1);
     w.truncate(4);
     w.extend_from_slice(&[7, 7]);
-    println!("{w:?} {:?} {}", w.iter().rev().take(2).collect::<Vec<_>>(), vec![0u8; 3].len());
+    println!(
+        "{w:?} {:?} {}",
+        w.iter().rev().take(2).collect::<Vec<_>>(),
+        vec![0u8; 3].len()
+    );
     println!("{:?}", [1, 2, 3, 4, 5].chunks(2).collect::<Vec<_>>());
     let mut people = vec![("bo", 30), ("al", 30), ("cy", 25)];
     people.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0))); // multi-key sort
@@ -62,7 +66,11 @@ fn main() {
     diff.sort();
     println!("{inter:?} {diff:?} subset={}", a.is_subset(&b));
     let mut seen = HashSet::new();
-    println!("insert returns true when new: {} then {}", seen.insert("x"), seen.insert("x")); // free "seen before?"
+    println!(
+        "insert returns true when new: {} then {}",
+        seen.insert("x"),
+        seen.insert("x")
+    ); // free "seen before?"
 
     // ---- BTreeMap: sorted, range queries ----
     let mut events: BTreeMap<u64, &str> = BTreeMap::new();
@@ -70,7 +78,11 @@ fn main() {
         events.insert(t, e);
     }
     println!("{:?}", events.range(15..=35).collect::<Vec<_>>());
-    println!("{:?} {:?}", events.first_key_value(), events.last_key_value());
+    println!(
+        "{:?} {:?}",
+        events.first_key_value(),
+        events.last_key_value()
+    );
     println!("{:?}", events.range(..25).next_back()); // greatest key < 25
     let s: BTreeSet<_> = ["pear", "apple", "fig"].into_iter().collect();
     println!("{s:?}");
@@ -85,4 +97,3 @@ fn main() {
     let front = q.pop_front();
     println!("popped {front:?}, back is {:?}, now {q:?}", q.back());
 }
-

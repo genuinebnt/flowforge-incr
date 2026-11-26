@@ -40,7 +40,11 @@ fn current_thread_rt() -> Runtime {
     Builder::new_current_thread().enable_time().build().unwrap()
 }
 fn multi_thread_rt() -> Runtime {
-    Builder::new_multi_thread().worker_threads(2).enable_time().build().unwrap()
+    Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_time()
+        .build()
+        .unwrap()
 }
 fn quiet<R>(f: impl FnOnce() -> R) -> R {
     let old = std::panic::take_hook();
@@ -111,12 +115,18 @@ fn q1_async_fn_is_lazy() {
     log.borrow_mut().push("before call");
     let fut = traced(log.clone());
     log.borrow_mut().push("after call (nothing ran yet)");
-    assert_eq!(*log.borrow(), ["before call", "after call (nothing ran yet)"]);
+    assert_eq!(
+        *log.borrow(),
+        ["before call", "after call (nothing ran yet)"]
+    );
     let out = block_on(fut); // first poll runs the body
     assert_eq!(out, 7);
     assert_eq!(log.borrow()[2..], ["body started", "body finished"]);
     // The future is a value with a size:
-    assert!(size_of_val(&big_state()) >= 1024, "the array lives inside the future");
+    assert!(
+        size_of_val(&big_state()) >= 1024,
+        "the array lives inside the future"
+    );
     assert!(size_of_val(&small_state()) <= 8);
     // `let _ = traced(..)` or dropping it never runs the body:
     let log2 = Rc::new(RefCell::new(Vec::new()));
@@ -155,10 +165,21 @@ impl Future for Countdown {
     }
 }
 fn q2_poll_and_waker() {
-    assert_eq!(block_on(Countdown { remaining: 3, polls: 0 }), 4, "3 Pending polls + 1 Ready poll");
+    assert_eq!(
+        block_on(Countdown {
+            remaining: 3,
+            polls: 0
+        }),
+        4,
+        "3 Pending polls + 1 Ready poll"
+    );
     // async/await is sugar over this:
     let v = block_on(async {
-        let polls = Countdown { remaining: 2, polls: 0 }.await;
+        let polls = Countdown {
+            remaining: 2,
+            polls: 0,
+        }
+        .await;
         polls * 10
     });
     assert_eq!(v, 30);
@@ -172,11 +193,18 @@ fn q2_poll_and_waker() {
     let counter = Arc::new(Counter(Default::default()));
     let waker = Waker::from(counter.clone());
     let mut cx = Context::from_waker(&waker);
-    let mut fut = pin!(Countdown { remaining: 2, polls: 0 });
+    let mut fut = pin!(Countdown {
+        remaining: 2,
+        polls: 0
+    });
     assert!(fut.as_mut().poll(&mut cx).is_pending());
     assert!(fut.as_mut().poll(&mut cx).is_pending());
     assert_eq!(fut.as_mut().poll(&mut cx), Poll::Ready(3));
-    assert_eq!(counter.0.load(std::sync::atomic::Ordering::SeqCst), 2, "one wake per Pending");
+    assert_eq!(
+        counter.0.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "one wake per Pending"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -210,7 +238,10 @@ fn q3_pinning() {
     // 2. pin! on the stack; poll manually.
     let mut f = pin!(borrows_own_local());
     let mut cx = Context::from_waker(Waker::noop());
-    assert!(f.as_mut().poll(&mut cx).is_pending(), "suspended at the sleep");
+    assert!(
+        f.as_mut().poll(&mut cx).is_pending(),
+        "suspended at the sleep"
+    );
     // 3. Unpin vs !Unpin: Pin::new only for Unpin targets.
     let mut ready = std::future::ready(5); // Unpin
     assert_eq!(Pin::new(&mut ready).poll(&mut cx), Poll::Ready(5));
@@ -218,7 +249,10 @@ fn q3_pinning() {
     // let p = Pin::new(&mut fut);   // error[E0277]: `{async fn body}` cannot be unpinned
     //                               // note: consider using the `pin!` macro / `Box::pin`
     fn needs_unpin<T: Unpin>(_: &T) {}
-    needs_unpin(&Countdown { remaining: 0, polls: 0 }); // hand-written struct: auto Unpin
+    needs_unpin(&Countdown {
+        remaining: 0,
+        polls: 0,
+    }); // hand-written struct: auto Unpin
     // needs_unpin(&borrows_own_local());   // error[E0277]: async fn futures are !Unpin
 }
 
@@ -260,7 +294,10 @@ fn q4_spawn_join_select() {
             }
         );
         assert_eq!((a, b), ("a", "b"));
-        assert!(t.elapsed() < Duration::from_millis(190), "concurrent, not sequential (2 x 100ms)");
+        assert!(
+            t.elapsed() < Duration::from_millis(190),
+            "concurrent, not sequential (2 x 100ms)"
+        );
 
         // select!: first to finish wins; the loser is dropped.
         let winner = tokio::select! {
@@ -285,34 +322,37 @@ fn q4_spawn_join_select() {
 /// FOLLOW-UP: how do you return errors from tasks? Return `Result` from the task and `??` after `await`.
 fn q5_joinhandle_panics() {
     let rt = multi_thread_rt();
-    quiet(|| rt.block_on(async {
-        let h = tokio::spawn(async { panic!("task blew up") });
-        let err: tokio::task::JoinError = h.await.unwrap_err();
-        assert!(err.is_panic());
-        let payload = err.into_panic();
-        assert_eq!(payload.downcast_ref::<&str>(), Some(&"task blew up"));
+    quiet(|| {
+        rt.block_on(async {
+            let h = tokio::spawn(async { panic!("task blew up") });
+            let err: tokio::task::JoinError = h.await.unwrap_err();
+            assert!(err.is_panic());
+            let payload = err.into_panic();
+            assert_eq!(payload.downcast_ref::<&str>(), Some(&"task blew up"));
 
-        // Other tasks are unaffected.
-        assert_eq!(tokio::spawn(async { 1 }).await.unwrap(), 1);
+            // Other tasks are unaffected.
+            assert_eq!(tokio::spawn(async { 1 }).await.unwrap(), 1);
 
-        // abort -> cancelled
-        let h = tokio::spawn(async {
-            sleep(Duration::from_secs(60)).await;
-        });
-        h.abort();
-        assert!(h.await.unwrap_err().is_cancelled());
+            // abort -> cancelled
+            let h = tokio::spawn(async {
+                sleep(Duration::from_secs(60)).await;
+            });
+            h.abort();
+            assert!(h.await.unwrap_err().is_cancelled());
 
-        // Dropping the handle detaches: the task still completes.
-        let (tx, rx) = oneshot::channel();
-        drop(tokio::spawn(async move {
-            tx.send("still ran").unwrap();
-        }));
-        assert_eq!(rx.await.unwrap(), "still ran");
+            // Dropping the handle detaches: the task still completes.
+            let (tx, rx) = oneshot::channel();
+            drop(tokio::spawn(async move {
+                tx.send("still ran").unwrap();
+            }));
+            assert_eq!(rx.await.unwrap(), "still ran");
 
-        // Result from a task: `?` twice (JoinError, then the task's own error).
-        let r: Result<Result<u8, String>, _> = tokio::spawn(async { Err::<u8, String>("bad".into()) }).await;
-        assert_eq!(r.unwrap(), Err("bad".to_string()));
-    }));
+            // Result from a task: `?` twice (JoinError, then the task's own error).
+            let r: Result<Result<u8, String>, _> =
+                tokio::spawn(async { Err::<u8, String>("bad".into()) }).await;
+            assert_eq!(r.unwrap(), Err("bad".to_string()));
+        })
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -407,7 +447,9 @@ fn order_with(kind: &'static str) -> Vec<&'static str> {
             "blocking" => std::thread::sleep(Duration::from_millis(30)), // never yields
             "async_sleep" => sleep(Duration::from_millis(30)).await,     // yields
             "spawn_blocking" => {
-                tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(30))).await.unwrap()
+                tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(30)))
+                    .await
+                    .unwrap()
             }
             _ => unreachable!(),
         }
@@ -417,7 +459,11 @@ fn order_with(kind: &'static str) -> Vec<&'static str> {
     })
 }
 fn q7_blocking_the_runtime() {
-    assert_eq!(order_with("blocking"), ["A done waiting", "B ran"], "B was starved until A finished");
+    assert_eq!(
+        order_with("blocking"),
+        ["A done waiting", "B ran"],
+        "B was starved until A finished"
+    );
     assert_eq!(order_with("async_sleep"), ["B ran", "A done waiting"]);
     assert_eq!(order_with("spawn_blocking"), ["B ran", "A done waiting"]);
 }
@@ -455,7 +501,11 @@ fn q8_mutex_choice() {
         }
         let v = m.lock().await.clone();
         for pair in v.chunks(2) {
-            assert_eq!(pair[1], pair[0] + 100, "each task's two writes were adjacent (no interleaving)");
+            assert_eq!(
+                pair[1],
+                pair[0] + 100,
+                "each task's two writes were adjacent (no interleaving)"
+            );
         }
         // std mutex for a short synchronous section:
         let c = Arc::new(StdMutex::new(0u32));
@@ -561,7 +611,11 @@ fn q10_select_cancel_safety() {
                 tx.send(2).await.unwrap(); // after the first loop turn a new item arrives
             }
         }
-        assert_eq!(got, [1, 2, 0], "no message lost although recv was cancelled in the last iteration");
+        assert_eq!(
+            got,
+            [1, 2, 0],
+            "no message lost although recv was cancelled in the last iteration"
+        );
 
         // UNSAFE: read_pair dropped after reading `a`, so `a` is gone.
         let (tx, mut rx) = mpsc::channel::<u32>(8);
@@ -668,7 +722,11 @@ async fn next_of<S: MiniStream + Unpin>(s: &mut S) -> Option<S::Item> {
 }
 fn q12_streams() {
     let items = block_on(async {
-        let mut t = Ticks { n: 0, max: 3, pending_toggle: false };
+        let mut t = Ticks {
+            n: 0,
+            max: 3,
+            pending_toggle: false,
+        };
         let mut v = Vec::new();
         while let Some(x) = next_of(&mut t).await {
             v.push(x);
@@ -818,7 +876,9 @@ fn q15_when_not_async() {
     assert_eq!(done, 49_995_000);
     let elapsed = t.elapsed();
     assert!(elapsed < Duration::from_secs(10));
-    println!("  [info] 10_000 concurrent sleeping tasks finished in {elapsed:?} on 2 worker threads (10_000 OS threads would cost GBs of stack)");
+    println!(
+        "  [info] 10_000 concurrent sleeping tasks finished in {elapsed:?} on 2 worker threads (10_000 OS threads would cost GBs of stack)"
+    );
     // A task's state machine is tiny compared with a thread stack (default 2 MiB reserved for spawned std threads):
     let fut = async {
         sleep(Duration::from_millis(1)).await;
@@ -826,7 +886,9 @@ fn q15_when_not_async() {
     };
     assert!(size_of_val(&fut) < 256);
     // Where threads are just as good: a few blocking workers.
-    let handles: Vec<_> = (0..4).map(|i| std::thread::spawn(move || heavy(1000 + i))).collect();
+    let handles: Vec<_> = (0..4)
+        .map(|i| std::thread::spawn(move || heavy(1000 + i)))
+        .collect();
     assert_eq!(handles.into_iter().map(|h| h.join().unwrap()).count(), 4);
 }
 

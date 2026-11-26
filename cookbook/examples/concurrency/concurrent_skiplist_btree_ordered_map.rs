@@ -85,7 +85,11 @@ impl SkipMap {
         nodes[TAIL].key.store(POS, Relaxed);
         nodes[TAIL].top.store(MAXH - 1, Relaxed);
         nodes[TAIL].fully_linked.store(true, Relaxed);
-        SkipMap { nodes, used: AtomicUsize::new(2), seed: AtomicU64::new(0x1234_5678_9abc_def1) }
+        SkipMap {
+            nodes,
+            used: AtomicUsize::new(2),
+            seed: AtomicU64::new(0x1234_5678_9abc_def1),
+        }
     }
     fn key(&self, i: usize) -> u64 {
         self.nodes[i].key.load(Acquire)
@@ -103,7 +107,12 @@ impl SkipMap {
     }
 
     /// Lock-free search. Fills preds/succs for every level; returns the highest level at which `key` was found.
-    fn find(&self, key: u64, preds: &mut [usize; MAXH], succs: &mut [usize; MAXH]) -> Option<usize> {
+    fn find(
+        &self,
+        key: u64,
+        preds: &mut [usize; MAXH],
+        succs: &mut [usize; MAXH],
+    ) -> Option<usize> {
         let mut found = None;
         let mut pred = HEAD;
         for l in (0..MAXH).rev() {
@@ -157,13 +166,18 @@ impl SkipMap {
             let _guards = self.lock_preds(&preds, top);
             let valid = (0..=top).all(|l| {
                 let (p, s) = (&self.nodes[preds[l]], &self.nodes[succs[l]]);
-                !p.marked.load(Acquire) && !s.marked.load(Acquire) && p.next[l].load(Acquire) == succs[l]
+                !p.marked.load(Acquire)
+                    && !s.marked.load(Acquire)
+                    && p.next[l].load(Acquire) == succs[l]
             });
             if !valid {
                 continue; // guards drop here; retry
             }
             let idx = self.used.fetch_add(1, Relaxed);
-            assert!(idx < self.nodes.len(), "arena exhausted: this demo never recycles nodes");
+            assert!(
+                idx < self.nodes.len(),
+                "arena exhausted: this demo never recycles nodes"
+            );
             let n = &self.nodes[idx];
             n.key.store(key, Relaxed);
             n.val.store(v, Relaxed);
@@ -189,7 +203,9 @@ impl SkipMap {
                 let lf = lf?;
                 let idx = succs[lf];
                 let n = &self.nodes[idx];
-                let ok = n.fully_linked.load(Acquire) && n.top.load(Acquire) == lf && !n.marked.load(Acquire);
+                let ok = n.fully_linked.load(Acquire)
+                    && n.top.load(Acquire) == lf
+                    && !n.marked.load(Acquire);
                 if !ok {
                     return None; // not fully linked, or already being removed by someone else
                 }
@@ -202,7 +218,10 @@ impl SkipMap {
             }
             let (idx, top, _vg) = victim.as_ref().map(|(i, t, g)| (*i, *t, g)).unwrap();
             let _guards = self.lock_preds(&preds, top);
-            let valid = (0..=top).all(|l| !self.nodes[preds[l]].marked.load(Acquire) && self.nodes[preds[l]].next[l].load(Acquire) == idx);
+            let valid = (0..=top).all(|l| {
+                !self.nodes[preds[l]].marked.load(Acquire)
+                    && self.nodes[preds[l]].next[l].load(Acquire) == idx
+            });
             if !valid {
                 continue; // keep the victim locked, search again
             }
@@ -243,11 +262,17 @@ impl SkipMap {
         let mut bottom = Vec::new();
         let mut cur = self.next(HEAD, 0);
         while cur != TAIL {
-            assert!(!self.nodes[cur].marked.load(Acquire), "marked node still linked at the bottom");
+            assert!(
+                !self.nodes[cur].marked.load(Acquire),
+                "marked node still linked at the bottom"
+            );
             bottom.push(self.key(cur));
             cur = self.next(cur, 0);
         }
-        assert!(bottom.windows(2).all(|w| w[0] < w[1]), "bottom level not strictly sorted");
+        assert!(
+            bottom.windows(2).all(|w| w[0] < w[1]),
+            "bottom level not strictly sorted"
+        );
         let set: HashSet<u64> = bottom.iter().copied().collect();
         for l in 1..MAXH {
             let mut last = 0;
@@ -255,7 +280,10 @@ impl SkipMap {
             while cur != TAIL {
                 let k = self.key(cur);
                 assert!(k > last, "level {l} not sorted");
-                assert!(set.contains(&k), "level {l} holds a key missing from the bottom level");
+                assert!(
+                    set.contains(&k),
+                    "level {l} holds a key missing from the bottom level"
+                );
                 last = k;
                 cur = self.next(cur, l);
             }
@@ -306,7 +334,10 @@ fn disjoint_workload() {
     });
     let merged: BTreeMap<u64, u64> = models.into_iter().flatten().collect();
     let full = m.range(0, u64::MAX - 2);
-    assert_eq!(full, merged.iter().map(|(a, b)| (*a, *b)).collect::<Vec<_>>());
+    assert_eq!(
+        full,
+        merged.iter().map(|(a, b)| (*a, *b)).collect::<Vec<_>>()
+    );
     for (lo, hi) in [(0, 100), (500, 5000), (11_000, 12_000), (3, 4)] {
         let want: Vec<_> = merged.range(lo..hi).map(|(a, b)| (*a, *b)).collect();
         assert_eq!(m.range(lo, hi), want, "range [{lo},{hi})");
@@ -348,9 +379,15 @@ fn scans_during_churn() {
             s.spawn(|| {
                 while !stop.load(Relaxed) {
                     let out = m.range(0, 50_000);
-                    assert!(out.windows(2).all(|w| w[0].0 < w[1].0), "scan not strictly sorted");
+                    assert!(
+                        out.windows(2).all(|w| w[0].0 < w[1].0),
+                        "scan not strictly sorted"
+                    );
                     for &k in &stable {
-                        assert!(out.iter().any(|e| e.0 == k), "stable key {k} missing from a scan");
+                        assert!(
+                            out.iter().any(|e| e.0 == k),
+                            "stable key {k} missing from a scan"
+                        );
                     }
                     scans.fetch_add(1, Relaxed);
                     if scans.load(Relaxed) > 200 {
@@ -363,7 +400,10 @@ fn scans_during_churn() {
     });
     stop.store(true, Relaxed);
     m.check_structure();
-    println!("  churn: {} concurrent scans saw every stable key, in order", scans.load(Relaxed));
+    println!(
+        "  churn: {} concurrent scans saw every stable key, in order",
+        scans.load(Relaxed)
+    );
 }
 
 // (2) linearizability of overlapping keys
@@ -396,7 +436,12 @@ fn spec(mut s: [Option<u64>; 2], op: Op) -> ([Option<u64>; 2], Option<u64>) {
     }
 }
 fn linearizable(h: &[Ev]) -> bool {
-    fn go(h: &[Ev], done: u32, st: [Option<u64>; 2], seen: &mut HashSet<(u32, [Option<u64>; 2])>) -> bool {
+    fn go(
+        h: &[Ev],
+        done: u32,
+        st: [Option<u64>; 2],
+        seen: &mut HashSet<(u32, [Option<u64>; 2])>,
+    ) -> bool {
         if done == (1u32 << h.len()) - 1 {
             return true;
         }
@@ -404,7 +449,9 @@ fn linearizable(h: &[Ev]) -> bool {
             return false;
         }
         (0..h.len()).any(|i| {
-            if done >> i & 1 == 1 || !(0..h.len()).all(|j| j == i || done >> j & 1 == 1 || h[j].ret > h[i].inv) {
+            if done >> i & 1 == 1
+                || !(0..h.len()).all(|j| j == i || done >> j & 1 == 1 || h[j].ret > h[i].inv)
+            {
                 return false;
             }
             let (ns, r) = spec(st, h[i].op);
@@ -439,7 +486,12 @@ fn histories() {
                                     Op::Get(k) => m.get(k),
                                     Op::Remove(k) => m.remove(k),
                                 };
-                                Ev { inv, ret: clock.fetch_add(1, SeqCst), op, res }
+                                Ev {
+                                    inv,
+                                    ret: clock.fetch_add(1, SeqCst),
+                                    op,
+                                    res,
+                                }
                             })
                             .collect::<Vec<_>>()
                     })
@@ -452,7 +504,9 @@ fn histories() {
         assert!(linearizable(&all), "non-linearizable history: {all:#?}");
         worst = worst.max(all.len());
     }
-    println!("  linearizability: 300 random 3-thread histories ({worst} ops each) all linearizable");
+    println!(
+        "  linearizability: 300 random 3-thread histories ({worst} ops each) all linearizable"
+    );
 }
 
 fn throughput() {
@@ -501,7 +555,9 @@ fn throughput() {
         }
     });
     let bm = 800_000.0 / t0.elapsed().as_secs_f64() / 1e6;
-    println!("  throughput (8 threads, 80% get): lazy skip list {sk:.1} Mops/s vs Mutex<BTreeMap> {bm:.1} Mops/s (printed only)");
+    println!(
+        "  throughput (8 threads, 80% get): lazy skip list {sk:.1} Mops/s vs Mutex<BTreeMap> {bm:.1} Mops/s (printed only)"
+    );
 }
 
 fn main() {

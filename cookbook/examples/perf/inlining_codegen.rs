@@ -65,17 +65,31 @@ fn time(label: &str, f: impl Fn() -> u64) -> u64 {
 fn main() {
     let data: Vec<u32> = (0..1 << 20).collect();
     let data = black_box(data);
-    let a = time("generic closure, inlined (SIMD)", || sum_generic(&data, |x| step_always(x)));
-    let b = time("generic, callee #[inline(never)]", || sum_generic(&data, |x| step_never(x)));
+    let a = time("generic closure, inlined (SIMD)", || {
+        sum_generic(&data, |x| step_always(x))
+    });
+    let b = time("generic, callee #[inline(never)]", || {
+        sum_generic(&data, |x| step_never(x))
+    });
     // black_box hides the concrete closure so the compiler cannot DEVIRTUALISE the call. Without it, LLVM often sees that
     // `&|x| step_always(x)` is the only possible callee, inlines it, and `dyn` becomes free (try removing black_box to see 14ms).
-    let c = time("&dyn Fn, opaque vtable (call per element)", || sum_dyn(&data, black_box(&|x| step_always(x))));
-    let d = time("fn pointer (indirect call per element)", || sum_fn_ptr(&data, step_never));
+    let c = time("&dyn Fn, opaque vtable (call per element)", || {
+        sum_dyn(&data, black_box(&|x| step_always(x)))
+    });
+    let d = time("fn pointer (indirect call per element)", || {
+        sum_fn_ptr(&data, step_never)
+    });
     assert!(a == b && b == c && c == d);
-    println!("(identical results: {a}). Same arithmetic; the difference is purely whether the compiler could see through the call.");
+    println!(
+        "(identical results: {a}). Same arithmetic; the difference is purely whether the compiler could see through the call."
+    );
     println!("{}", checked_double(21));
 
     println!("\nrecommended release profile for production binaries (Cargo.toml):");
-    println!("  [profile.release]\n  lto = \"fat\"          # optimise across crates (slower build, faster/smaller code)\n  codegen-units = 1    # fewer units = more inlining/optimisation, slower build\n  panic = \"abort\"      # smaller code, no unwinding (only if you do not rely on catch_unwind/JoinError panics)\n  # debug = 1          # keep symbols for flamegraphs, as ripgrep does");
-    println!("and optionally `RUSTFLAGS=\"-C target-cpu=native\"` for your own machine (not for distributed binaries), or PGO: https://github.com/Kobzol/cargo-pgo");
+    println!(
+        "  [profile.release]\n  lto = \"fat\"          # optimise across crates (slower build, faster/smaller code)\n  codegen-units = 1    # fewer units = more inlining/optimisation, slower build\n  panic = \"abort\"      # smaller code, no unwinding (only if you do not rely on catch_unwind/JoinError panics)\n  # debug = 1          # keep symbols for flamegraphs, as ripgrep does"
+    );
+    println!(
+        "and optionally `RUSTFLAGS=\"-C target-cpu=native\"` for your own machine (not for distributed binaries), or PGO: https://github.com/Kobzol/cargo-pgo"
+    );
 }

@@ -55,7 +55,18 @@ enum Course {
 
 fn main() {
     let cases: [&[&str]; 6] = [
-        &["recipebook", "add", "soup.md", "--minutes", "45", "--tag", "quick", "--tag", "veg", "-v"],
+        &[
+            "recipebook",
+            "add",
+            "soup.md",
+            "--minutes",
+            "45",
+            "--tag",
+            "quick",
+            "--tag",
+            "veg",
+            "-v",
+        ],
         &["recipebook", "list", "--json", "-n", "5"],
         &["recipebook", "add", "x.md", "--course", "dessert"],
         &["recipebook", "add", "x.md", "--minutes", "0"], // out of range

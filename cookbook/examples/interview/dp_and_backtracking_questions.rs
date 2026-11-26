@@ -99,7 +99,11 @@ const CASES: usize = 2000;
 /// for n ~ 100k: prefer tabulation then. The answer grows like Fibonacci: `u64` overflows past n = 92.
 /// INTERVIEWER IS TESTING: do you spot overlapping subproblems and move recursion -> memo -> table -> O(1) space.
 fn stairs_brute(n: usize) -> u64 {
-    if n <= 1 { 1 } else { stairs_brute(n - 1) + stairs_brute(n - 2) }
+    if n <= 1 {
+        1
+    } else {
+        stairs_brute(n - 1) + stairs_brute(n - 2)
+    }
 }
 fn stairs_tab(n: usize) -> u64 {
     let mut dp = vec![1u64; n + 2];
@@ -145,7 +149,11 @@ fn min_cost_climbing(cost: &[u64]) -> u64 {
     b
 }
 fn min_cost_brute(cost: &[u64], pos: usize) -> u64 {
-    if pos >= cost.len() { 0 } else { cost[pos] + min_cost_brute(cost, pos + 1).min(min_cost_brute(cost, pos + 2)) }
+    if pos >= cost.len() {
+        0
+    } else {
+        cost[pos] + min_cost_brute(cost, pos + 1).min(min_cost_brute(cost, pos + 2))
+    }
 }
 fn q1() {
     for n in 0..=20 {
@@ -160,7 +168,11 @@ fn q1() {
     for _ in 0..CASES {
         let n = 2 + rng.below(12);
         let cost: Vec<u64> = (0..n).map(|_| rng.below(20) as u64).collect();
-        assert_eq!(min_cost_climbing(&cost), min_cost_brute(&cost, 0).min(min_cost_brute(&cost, 1)), "{cost:?}");
+        assert_eq!(
+            min_cost_climbing(&cost),
+            min_cost_brute(&cost, 0).min(min_cost_brute(&cost, 1)),
+            "{cost:?}"
+        );
     }
     assert_eq!(min_cost_climbing(&[10, 15, 20]), 15);
     assert_eq!(min_cost_climbing(&[1, 100, 1, 1, 1, 100, 1, 1, 100, 1]), 6);
@@ -321,7 +333,12 @@ fn coin_ways_brute(coins: &[usize], i: usize, rem: usize) -> u64 {
     if i == coins.len() {
         return 0;
     }
-    coin_ways_brute(coins, i + 1, rem) + if coins[i] <= rem { coin_ways_brute(coins, i, rem - coins[i]) } else { 0 }
+    coin_ways_brute(coins, i + 1, rem)
+        + if coins[i] <= rem {
+            coin_ways_brute(coins, i, rem - coins[i])
+        } else {
+            0
+        }
 }
 fn q3() {
     let mut rng = Rng::new(3);
@@ -336,7 +353,11 @@ fn q3() {
         let v = coin_min_memo_vec(&coins, amount, &mut vec![None; amount + 1]);
         assert_eq!((h != INF).then_some(h), want);
         assert_eq!(h, v);
-        assert_eq!(coin_ways(&coins, amount), coin_ways_brute(&coins, 0, amount), "{coins:?} {amount}");
+        assert_eq!(
+            coin_ways(&coins, amount),
+            coin_ways_brute(&coins, 0, amount),
+            "{coins:?} {amount}"
+        );
     }
     assert_eq!(coin_min_tab(&[1, 2, 5], 11), Some(3));
     assert_eq!(coin_min_tab(&[2], 3), None);
@@ -371,7 +392,11 @@ fn lis_nlogn(nums: &[i64]) -> usize {
     let mut tails: Vec<i64> = Vec::new();
     for &x in nums {
         let k = tails.partition_point(|&t| t < x);
-        if k == tails.len() { tails.push(x) } else { tails[k] = x }
+        if k == tails.len() {
+            tails.push(x)
+        } else {
+            tails[k] = x
+        }
     }
     tails.len()
 }
@@ -382,7 +407,10 @@ fn q4() {
         let v = rng.vec(n, 0, 9);
         let mut want = 0;
         for mask in 0u32..1 << n {
-            let sub: Vec<i64> = (0..n).filter(|&i| mask >> i & 1 == 1).map(|i| v[i]).collect();
+            let sub: Vec<i64> = (0..n)
+                .filter(|&i| mask >> i & 1 == 1)
+                .map(|i| v[i])
+                .collect();
             if sub.windows(2).all(|w| w[0] < w[1]) {
                 want = want.max(sub.len());
             }
@@ -409,7 +437,11 @@ fn lcs_tab(a: &[u8], b: &[u8]) -> Vec<Vec<usize>> {
     let mut dp = vec![vec![0; b.len() + 1]; a.len() + 1];
     for i in 1..=a.len() {
         for j in 1..=b.len() {
-            dp[i][j] = if a[i - 1] == b[j - 1] { dp[i - 1][j - 1] + 1 } else { dp[i - 1][j].max(dp[i][j - 1]) };
+            dp[i][j] = if a[i - 1] == b[j - 1] {
+                dp[i - 1][j - 1] + 1
+            } else {
+                dp[i - 1][j].max(dp[i][j - 1])
+            };
         }
     }
     dp
@@ -419,13 +451,23 @@ fn lcs_rolling(a: &[u8], b: &[u8]) -> usize {
     for i in 1..=a.len() {
         let mut cur = vec![0usize; b.len() + 1];
         for j in 1..=b.len() {
-            cur[j] = if a[i - 1] == b[j - 1] { prev[j - 1] + 1 } else { prev[j].max(cur[j - 1]) };
+            cur[j] = if a[i - 1] == b[j - 1] {
+                prev[j - 1] + 1
+            } else {
+                prev[j].max(cur[j - 1])
+            };
         }
         prev = cur;
     }
     prev[b.len()]
 }
-fn lcs_memo_vec(a: &[u8], b: &[u8], i: usize, j: usize, memo: &mut Vec<Vec<Option<usize>>>) -> usize {
+fn lcs_memo_vec(
+    a: &[u8],
+    b: &[u8],
+    i: usize,
+    j: usize,
+    memo: &mut Vec<Vec<Option<usize>>>,
+) -> usize {
     if i == 0 || j == 0 {
         return 0;
     }
@@ -440,7 +482,13 @@ fn lcs_memo_vec(a: &[u8], b: &[u8], i: usize, j: usize, memo: &mut Vec<Vec<Optio
     memo[i][j] = Some(v);
     v
 }
-fn lcs_memo_hash(a: &[u8], b: &[u8], i: usize, j: usize, memo: &mut HashMap<(usize, usize), usize>) -> usize {
+fn lcs_memo_hash(
+    a: &[u8],
+    b: &[u8],
+    i: usize,
+    j: usize,
+    memo: &mut HashMap<(usize, usize), usize>,
+) -> usize {
     if i == 0 || j == 0 {
         return 0;
     }
@@ -483,7 +531,10 @@ fn q5() {
         let (a, b) = (a.as_bytes(), b.as_bytes());
         let mut want = 0;
         for mask in 0u32..1 << a.len() {
-            let sub: Vec<u8> = (0..a.len()).filter(|&i| mask >> i & 1 == 1).map(|i| a[i]).collect();
+            let sub: Vec<u8> = (0..a.len())
+                .filter(|&i| mask >> i & 1 == 1)
+                .map(|i| a[i])
+                .collect();
             if sub.len() > want && is_subsequence(&sub, b) {
                 want = sub.len();
             }
@@ -491,8 +542,20 @@ fn q5() {
         let table = lcs_tab(a, b);
         assert_eq!(table[a.len()][b.len()], want);
         assert_eq!(lcs_rolling(a, b), want);
-        assert_eq!(lcs_memo_vec(a, b, a.len(), b.len(), &mut vec![vec![None; b.len() + 1]; a.len() + 1]), want);
-        assert_eq!(lcs_memo_hash(a, b, a.len(), b.len(), &mut HashMap::new()), want);
+        assert_eq!(
+            lcs_memo_vec(
+                a,
+                b,
+                a.len(),
+                b.len(),
+                &mut vec![vec![None; b.len() + 1]; a.len() + 1]
+            ),
+            want
+        );
+        assert_eq!(
+            lcs_memo_hash(a, b, a.len(), b.len(), &mut HashMap::new()),
+            want
+        );
         let s = lcs_string(a, b);
         assert!(s.len() == want && is_subsequence(&s, a) && is_subsequence(&s, b));
     }
@@ -521,7 +584,11 @@ fn edit_tab(a: &[char], b: &[char]) -> usize {
     }
     for i in 1..=a.len() {
         for j in 1..=b.len() {
-            dp[i][j] = if a[i - 1] == b[j - 1] { dp[i - 1][j - 1] } else { 1 + dp[i - 1][j].min(dp[i][j - 1]).min(dp[i - 1][j - 1]) };
+            dp[i][j] = if a[i - 1] == b[j - 1] {
+                dp[i - 1][j - 1]
+            } else {
+                1 + dp[i - 1][j].min(dp[i][j - 1]).min(dp[i - 1][j - 1])
+            };
         }
     }
     dp[a.len()][b.len()]
@@ -533,13 +600,23 @@ fn edit_rolling(a: &[char], b: &[char]) -> usize {
         row[0] = i;
         for j in 1..=b.len() {
             let up = row[j]; // dp[i-1][j]
-            row[j] = if a[i - 1] == b[j - 1] { diag } else { 1 + up.min(row[j - 1]).min(diag) };
+            row[j] = if a[i - 1] == b[j - 1] {
+                diag
+            } else {
+                1 + up.min(row[j - 1]).min(diag)
+            };
             diag = up;
         }
     }
     row[b.len()]
 }
-fn edit_memo(a: &[char], b: &[char], i: usize, j: usize, memo: &mut HashMap<(usize, usize), usize>) -> usize {
+fn edit_memo(
+    a: &[char],
+    b: &[char],
+    i: usize,
+    j: usize,
+    memo: &mut HashMap<(usize, usize), usize>,
+) -> usize {
     if i == 0 {
         return j;
     }
@@ -552,7 +629,9 @@ fn edit_memo(a: &[char], b: &[char], i: usize, j: usize, memo: &mut HashMap<(usi
     let v = if a[i - 1] == b[j - 1] {
         edit_memo(a, b, i - 1, j - 1, memo)
     } else {
-        1 + edit_memo(a, b, i - 1, j, memo).min(edit_memo(a, b, i, j - 1, memo)).min(edit_memo(a, b, i - 1, j - 1, memo))
+        1 + edit_memo(a, b, i - 1, j, memo)
+            .min(edit_memo(a, b, i, j - 1, memo))
+            .min(edit_memo(a, b, i - 1, j - 1, memo))
     };
     memo.insert((i, j), v);
     v
@@ -564,7 +643,9 @@ fn edit_brute(a: &[char], b: &[char]) -> usize {
     if a[0] == b[0] {
         return edit_brute(&a[1..], &b[1..]);
     }
-    1 + edit_brute(&a[1..], b).min(edit_brute(a, &b[1..])).min(edit_brute(&a[1..], &b[1..]))
+    1 + edit_brute(&a[1..], b)
+        .min(edit_brute(a, &b[1..]))
+        .min(edit_brute(&a[1..], &b[1..]))
 }
 fn chars(s: &str) -> Vec<char> {
     s.chars().collect()
@@ -576,7 +657,10 @@ fn q6() {
         let want = edit_brute(&a, &b);
         assert_eq!(edit_tab(&a, &b), want, "{a:?} {b:?}");
         assert_eq!(edit_rolling(&a, &b), want);
-        assert_eq!(edit_memo(&a, &b, a.len(), b.len(), &mut HashMap::new()), want);
+        assert_eq!(
+            edit_memo(&a, &b, a.len(), b.len(), &mut HashMap::new()),
+            want
+        );
     }
     assert_eq!(edit_tab(&chars("horse"), &chars("ros")), 3);
     assert_eq!(edit_rolling(&chars("intention"), &chars("execution")), 5);
@@ -610,18 +694,31 @@ fn word_break(s: &str, dict: &[&str]) -> bool {
     dp[s.len()]
 }
 fn word_break_brute(s: &str, dict: &[&str]) -> bool {
-    s.is_empty() || dict.iter().any(|w| s.starts_with(w) && !w.is_empty() && word_break_brute(&s[w.len()..], dict))
+    s.is_empty()
+        || dict
+            .iter()
+            .any(|w| s.starts_with(w) && !w.is_empty() && word_break_brute(&s[w.len()..], dict))
 }
 fn q7() {
     let mut rng = Rng::new(7);
     for _ in 0..CASES {
         let s = rng.string("ab", 10);
-        let words: Vec<String> = (0..1 + rng.below(3)).map(|_| rng.string("ab", 3)).filter(|w| !w.is_empty()).collect();
+        let words: Vec<String> = (0..1 + rng.below(3))
+            .map(|_| rng.string("ab", 3))
+            .filter(|w| !w.is_empty())
+            .collect();
         let dict: Vec<&str> = words.iter().map(String::as_str).collect();
-        assert_eq!(word_break(&s, &dict), word_break_brute(&s, &dict), "{s:?} {dict:?}");
+        assert_eq!(
+            word_break(&s, &dict),
+            word_break_brute(&s, &dict),
+            "{s:?} {dict:?}"
+        );
     }
     assert!(word_break("leetcode", &["leet", "code"]));
-    assert!(!word_break("catsandog", &["cats", "dog", "sand", "and", "cat"]));
+    assert!(!word_break(
+        "catsandog",
+        &["cats", "dog", "sand", "and", "cat"]
+    ));
     assert!(word_break("applepenapple", &["apple", "pen"]));
 }
 
@@ -670,10 +767,22 @@ fn q8() {
     let mut rng = Rng::new(8);
     for _ in 0..CASES {
         let s = rng.string("0123456789", 10);
-        let want = if s.is_empty() { 0 } else { decode_brute(s.as_bytes()) };
+        let want = if s.is_empty() {
+            0
+        } else {
+            decode_brute(s.as_bytes())
+        };
         assert_eq!(decode_ways(&s), want, "{s:?}");
     }
-    for (s, want) in [("12", 2), ("226", 3), ("06", 0), ("10", 1), ("100", 0), ("27", 1), ("2101", 1)] {
+    for (s, want) in [
+        ("12", 2),
+        ("226", 3),
+        ("06", 0),
+        ("10", 1),
+        ("100", 0),
+        ("27", 1),
+        ("2101", 1),
+    ] {
         assert_eq!(decode_ways(s), want, "{s}");
     }
 }
@@ -742,8 +851,16 @@ fn paths_brute(g: &[Vec<u8>], r: usize, c: usize) -> u64 {
     if r == g.len() - 1 && c == g[0].len() - 1 {
         return 1;
     }
-    let down = if r + 1 < g.len() { paths_brute(g, r + 1, c) } else { 0 };
-    let right = if c + 1 < g[0].len() { paths_brute(g, r, c + 1) } else { 0 };
+    let down = if r + 1 < g.len() {
+        paths_brute(g, r + 1, c)
+    } else {
+        0
+    };
+    let right = if c + 1 < g[0].len() {
+        paths_brute(g, r, c + 1)
+    } else {
+        0
+    };
     down + right
 }
 fn min_path_sum(g: &[Vec<u64>]) -> u64 {
@@ -776,20 +893,37 @@ fn q9() {
     let mut rng = Rng::new(9);
     for _ in 0..CASES {
         let (m, n) = (1 + rng.below(5), 1 + rng.below(5));
-        let grid: Vec<Vec<u8>> = (0..m).map(|_| (0..n).map(|_| u8::from(rng.below(4) == 0)).collect()).collect();
-        assert_eq!(unique_paths_obstacles(&grid), paths_brute(&grid, 0, 0), "{grid:?}");
+        let grid: Vec<Vec<u8>> = (0..m)
+            .map(|_| (0..n).map(|_| u8::from(rng.below(4) == 0)).collect())
+            .collect();
+        assert_eq!(
+            unique_paths_obstacles(&grid),
+            paths_brute(&grid, 0, 0),
+            "{grid:?}"
+        );
         let free = vec![vec![0u8; n]; m];
         let want = paths_brute(&free, 0, 0);
         assert_eq!(unique_paths(m, n), want);
-        assert_eq!(unique_paths_memo(m - 1, n - 1, &mut vec![vec![None; n]; m]), want);
+        assert_eq!(
+            unique_paths_memo(m - 1, n - 1, &mut vec![vec![None; n]; m]),
+            want
+        );
         assert_eq!(unique_paths_hash(m - 1, n - 1, &mut HashMap::new()), want);
-        let cost: Vec<Vec<u64>> = (0..m).map(|_| (0..n).map(|_| rng.below(9) as u64).collect()).collect();
+        let cost: Vec<Vec<u64>> = (0..m)
+            .map(|_| (0..n).map(|_| rng.below(9) as u64).collect())
+            .collect();
         assert_eq!(min_path_sum(&cost), min_path_brute(&cost, 0, 0), "{cost:?}");
     }
     assert_eq!(unique_paths(3, 7), 28);
-    assert_eq!(unique_paths_obstacles(&[vec![0, 0, 0], vec![0, 1, 0], vec![0, 0, 0]]), 2);
+    assert_eq!(
+        unique_paths_obstacles(&[vec![0, 0, 0], vec![0, 1, 0], vec![0, 0, 0]]),
+        2
+    );
     assert_eq!(unique_paths_obstacles(&[vec![1]]), 0);
-    assert_eq!(min_path_sum(&[vec![1, 3, 1], vec![1, 5, 1], vec![4, 2, 1]]), 7);
+    assert_eq!(
+        min_path_sum(&[vec![1, 3, 1], vec![1, 5, 1], vec![4, 2, 1]]),
+        7
+    );
 }
 
 // ================================================================================================
@@ -811,7 +945,11 @@ fn maximal_square(g: &[Vec<u8>]) -> usize {
         let mut prev_diag = 0;
         for c in 0..n {
             let up = dp[c + 1];
-            dp[c + 1] = if row[c] == 1 { 1 + up.min(dp[c]).min(prev_diag) } else { 0 };
+            dp[c + 1] = if row[c] == 1 {
+                1 + up.min(dp[c]).min(prev_diag)
+            } else {
+                0
+            };
             best = best.max(dp[c + 1]);
             prev_diag = up;
         }
@@ -822,7 +960,9 @@ fn q10() {
     let mut rng = Rng::new(10);
     for _ in 0..CASES {
         let (m, n) = (1 + rng.below(6), 1 + rng.below(6));
-        let g: Vec<Vec<u8>> = (0..m).map(|_| (0..n).map(|_| u8::from(rng.below(4) != 0)).collect()).collect();
+        let g: Vec<Vec<u8>> = (0..m)
+            .map(|_| (0..n).map(|_| u8::from(rng.below(4) != 0)).collect())
+            .collect();
         let mut want = 0;
         for r in 0..m {
             for c in 0..n {
@@ -835,7 +975,12 @@ fn q10() {
         }
         assert_eq!(maximal_square(&g), want, "{g:?}");
     }
-    let g = vec![vec![1, 0, 1, 0, 0], vec![1, 0, 1, 1, 1], vec![1, 1, 1, 1, 1], vec![1, 0, 0, 1, 0]];
+    let g = vec![
+        vec![1, 0, 1, 0, 0],
+        vec![1, 0, 1, 1, 1],
+        vec![1, 1, 1, 1, 1],
+        vec![1, 0, 0, 1, 0],
+    ];
     assert_eq!(maximal_square(&g), 4);
     assert_eq!(maximal_square(&[vec![0]]), 0);
 }
@@ -876,7 +1021,13 @@ fn knap_2d(wt: &[usize], val: &[u64], cap: usize) -> u64 {
     }
     dp[wt.len()][cap]
 }
-fn knap_memo_vec(i: usize, cap: usize, wt: &[usize], val: &[u64], memo: &mut Vec<Vec<Option<u64>>>) -> u64 {
+fn knap_memo_vec(
+    i: usize,
+    cap: usize,
+    wt: &[usize],
+    val: &[u64],
+    memo: &mut Vec<Vec<Option<u64>>>,
+) -> u64 {
     if i == wt.len() {
         return 0;
     }
@@ -890,7 +1041,13 @@ fn knap_memo_vec(i: usize, cap: usize, wt: &[usize], val: &[u64], memo: &mut Vec
     memo[i][cap] = Some(best);
     best
 }
-fn knap_memo_hash(i: usize, cap: usize, wt: &[usize], val: &[u64], memo: &mut HashMap<(usize, usize), u64>) -> u64 {
+fn knap_memo_hash(
+    i: usize,
+    cap: usize,
+    wt: &[usize],
+    val: &[u64],
+    memo: &mut HashMap<(usize, usize), u64>,
+) -> u64 {
     if i == wt.len() {
         return 0;
     }
@@ -945,20 +1102,45 @@ fn q11() {
         for mask in 0u32..1 << n {
             let w: usize = (0..n).filter(|&i| mask >> i & 1 == 1).map(|i| wt[i]).sum();
             if w <= cap {
-                want = want.max((0..n).filter(|&i| mask >> i & 1 == 1).map(|i| val[i]).sum::<u64>());
+                want = want.max(
+                    (0..n)
+                        .filter(|&i| mask >> i & 1 == 1)
+                        .map(|i| val[i])
+                        .sum::<u64>(),
+                );
             }
         }
         assert_eq!(knap_1d(&wt, &val, cap), want, "{wt:?} {val:?} {cap}");
         assert_eq!(knap_2d(&wt, &val, cap), want);
-        assert_eq!(knap_memo_vec(0, cap, &wt, &val, &mut vec![vec![None; cap + 1]; n]), want);
+        assert_eq!(
+            knap_memo_vec(0, cap, &wt, &val, &mut vec![vec![None; cap + 1]; n]),
+            want
+        );
         assert_eq!(knap_memo_hash(0, cap, &wt, &val, &mut HashMap::new()), want);
         let nums: Vec<usize> = (0..n).map(|_| rng.below(8)).collect();
         let total: usize = nums.iter().sum();
-        let can = (0u32..1 << n).any(|m| 2 * (0..n).filter(|&i| m >> i & 1 == 1).map(|i| nums[i]).sum::<usize>() == total);
+        let can = (0u32..1 << n).any(|m| {
+            2 * (0..n)
+                .filter(|&i| m >> i & 1 == 1)
+                .map(|i| nums[i])
+                .sum::<usize>()
+                == total
+        });
         assert_eq!(can_partition(&nums), can, "{nums:?}");
         let t = rng.int(-12, 12);
         let ways = (0u32..1 << n)
-            .filter(|&m| (0..n).map(|i| if m >> i & 1 == 1 { nums[i] as i64 } else { -(nums[i] as i64) }).sum::<i64>() == t)
+            .filter(|&m| {
+                (0..n)
+                    .map(|i| {
+                        if m >> i & 1 == 1 {
+                            nums[i] as i64
+                        } else {
+                            -(nums[i] as i64)
+                        }
+                    })
+                    .sum::<i64>()
+                    == t
+            })
             .count() as u64;
         assert_eq!(target_sum(&nums, t), ways, "{nums:?} {t}");
     }
@@ -985,7 +1167,11 @@ fn lps(s: &[u8]) -> usize {
     for i in (0..n).rev() {
         dp[i][i] = 1;
         for j in i + 1..n {
-            dp[i][j] = if s[i] == s[j] { dp[i + 1][j - 1] + 2 } else { dp[i + 1][j].max(dp[i][j - 1]) };
+            dp[i][j] = if s[i] == s[j] {
+                dp[i + 1][j - 1] + 2
+            } else {
+                dp[i + 1][j].max(dp[i][j - 1])
+            };
         }
     }
     if n == 0 { 0 } else { dp[0][n - 1] }
@@ -997,7 +1183,10 @@ fn q12() {
         let b = s.as_bytes();
         let mut want = 0;
         for mask in 0u32..1 << b.len() {
-            let sub: Vec<u8> = (0..b.len()).filter(|&i| mask >> i & 1 == 1).map(|i| b[i]).collect();
+            let sub: Vec<u8> = (0..b.len())
+                .filter(|&i| mask >> i & 1 == 1)
+                .map(|i| b[i])
+                .collect();
             if sub.iter().eq(sub.iter().rev()) {
                 want = want.max(sub.len());
             }
@@ -1033,14 +1222,22 @@ fn stock_cooldown_brute(p: &[i64], i: usize, holding: bool) -> i64 {
         return 0;
     }
     let skip = stock_cooldown_brute(p, i + 1, holding);
-    if holding { skip.max(p[i] + stock_cooldown_brute(p, i + 2, false)) } else { skip.max(-p[i] + stock_cooldown_brute(p, i + 1, true)) }
+    if holding {
+        skip.max(p[i] + stock_cooldown_brute(p, i + 2, false))
+    } else {
+        skip.max(-p[i] + stock_cooldown_brute(p, i + 1, true))
+    }
 }
 fn q13() {
     let mut rng = Rng::new(13);
     for _ in 0..CASES {
         let n = rng.below(11);
         let p = rng.vec(n, 0, 9);
-        assert_eq!(stock_cooldown(&p), stock_cooldown_brute(&p, 0, false), "{p:?}");
+        assert_eq!(
+            stock_cooldown(&p),
+            stock_cooldown_brute(&p, 0, false),
+            "{p:?}"
+        );
     }
     assert_eq!(stock_cooldown(&[1, 2, 3, 0, 2]), 3);
     assert_eq!(stock_cooldown(&[1]), 0);
@@ -1177,7 +1374,9 @@ fn regex_match(s: &[u8], p: &[u8]) -> bool {
     for i in 1..=n {
         for j in 1..=m {
             dp[i][j] = if p[j - 1] == b'*' {
-                j >= 2 && (dp[i][j - 2] || ((p[j - 2] == b'.' || p[j - 2] == s[i - 1]) && dp[i - 1][j]))
+                j >= 2
+                    && (dp[i][j - 2]
+                        || ((p[j - 2] == b'.' || p[j - 2] == s[i - 1]) && dp[i - 1][j]))
             } else {
                 (p[j - 1] == b'.' || p[j - 1] == s[i - 1]) && dp[i - 1][j - 1]
             };
@@ -1190,7 +1389,11 @@ fn regex_rec(s: &[u8], p: &[u8]) -> bool {
         return s.is_empty();
     }
     let first = !s.is_empty() && (p[0] == s[0] || p[0] == b'.');
-    if p.len() >= 2 && p[1] == b'*' { regex_rec(s, &p[2..]) || (first && regex_rec(&s[1..], p)) } else { first && regex_rec(&s[1..], &p[1..]) }
+    if p.len() >= 2 && p[1] == b'*' {
+        regex_rec(s, &p[2..]) || (first && regex_rec(&s[1..], p))
+    } else {
+        first && regex_rec(&s[1..], &p[1..])
+    }
 }
 fn wildcard_dp(s: &[u8], p: &[u8]) -> bool {
     let (n, m) = (s.len(), p.len());
@@ -1201,7 +1404,11 @@ fn wildcard_dp(s: &[u8], p: &[u8]) -> bool {
     }
     for i in 1..=n {
         for j in 1..=m {
-            dp[i][j] = if p[j - 1] == b'*' { dp[i][j - 1] || dp[i - 1][j] } else { (p[j - 1] == b'?' || p[j - 1] == s[i - 1]) && dp[i - 1][j - 1] };
+            dp[i][j] = if p[j - 1] == b'*' {
+                dp[i][j - 1] || dp[i - 1][j]
+            } else {
+                (p[j - 1] == b'?' || p[j - 1] == s[i - 1]) && dp[i - 1][j - 1]
+            };
         }
     }
     dp[n][m]
@@ -1243,11 +1450,19 @@ fn q16() {
                 re.push('*');
             }
         }
-        assert_eq!(regex_match(s.as_bytes(), re.as_bytes()), regex_rec(s.as_bytes(), re.as_bytes()), "{s:?} {re:?}");
+        assert_eq!(
+            regex_match(s.as_bytes(), re.as_bytes()),
+            regex_rec(s.as_bytes(), re.as_bytes()),
+            "{s:?} {re:?}"
+        );
         let w = rng.string("ab?*", 6);
         let want = wildcard_rec(s.as_bytes(), w.as_bytes());
         assert_eq!(wildcard_dp(s.as_bytes(), w.as_bytes()), want, "{s:?} {w:?}");
-        assert_eq!(wildcard_greedy(s.as_bytes(), w.as_bytes()), want, "{s:?} {w:?}");
+        assert_eq!(
+            wildcard_greedy(s.as_bytes(), w.as_bytes()),
+            want,
+            "{s:?} {w:?}"
+        );
     }
     assert!(regex_match(b"aa", b"a*"));
     assert!(regex_match(b"ab", b".*"));
@@ -1279,7 +1494,8 @@ fn is_interleave(a: &[u8], b: &[u8], c: &[u8]) -> bool {
             dp[j] = if i == 0 && j == 0 {
                 true
             } else {
-                (i > 0 && dp[j] && a[i - 1] == c[i + j - 1]) || (j > 0 && dp[j - 1] && b[j - 1] == c[i + j - 1])
+                (i > 0 && dp[j] && a[i - 1] == c[i + j - 1])
+                    || (j > 0 && dp[j - 1] && b[j - 1] == c[i + j - 1])
             };
         }
     }
@@ -1288,7 +1504,10 @@ fn is_interleave(a: &[u8], b: &[u8], c: &[u8]) -> bool {
 fn interleave_rec(a: &[u8], b: &[u8], c: &[u8]) -> bool {
     match c.first() {
         None => a.is_empty() && b.is_empty(),
-        Some(&x) => (a.first() == Some(&x) && interleave_rec(&a[1..], b, &c[1..])) || (b.first() == Some(&x) && interleave_rec(a, &b[1..], &c[1..])),
+        Some(&x) => {
+            (a.first() == Some(&x) && interleave_rec(&a[1..], b, &c[1..]))
+                || (b.first() == Some(&x) && interleave_rec(a, &b[1..], &c[1..]))
+        }
     }
 }
 fn num_distinct(s: &[u8], t: &[u8]) -> u64 {
@@ -1310,7 +1529,12 @@ fn distinct_rec(s: &[u8], t: &[u8]) -> u64 {
     if s.len() < t.len() {
         return 0;
     }
-    distinct_rec(&s[1..], t) + if s[0] == t[0] { distinct_rec(&s[1..], &t[1..]) } else { 0 }
+    distinct_rec(&s[1..], t)
+        + if s[0] == t[0] {
+            distinct_rec(&s[1..], &t[1..])
+        } else {
+            0
+        }
 }
 fn q17() {
     let mut rng = Rng::new(17);
@@ -1320,9 +1544,17 @@ fn q17() {
         if rng.below(2) == 0 {
             rng.shuffle(&mut c); // sometimes a true interleaving by luck, mostly not
         }
-        assert_eq!(is_interleave(a.as_bytes(), b.as_bytes(), &c), interleave_rec(a.as_bytes(), b.as_bytes(), &c), "{a:?} {b:?} {c:?}");
+        assert_eq!(
+            is_interleave(a.as_bytes(), b.as_bytes(), &c),
+            interleave_rec(a.as_bytes(), b.as_bytes(), &c),
+            "{a:?} {b:?} {c:?}"
+        );
         let (s, t) = (rng.string("ab", 10), rng.string("ab", 4));
-        assert_eq!(num_distinct(s.as_bytes(), t.as_bytes()), distinct_rec(s.as_bytes(), t.as_bytes()), "{s:?} {t:?}");
+        assert_eq!(
+            num_distinct(s.as_bytes(), t.as_bytes()),
+            distinct_rec(s.as_bytes(), t.as_bytes()),
+            "{s:?} {t:?}"
+        );
     }
     assert!(is_interleave(b"aabcc", b"dbbca", b"aadbbcbcac"));
     assert!(!is_interleave(b"aabcc", b"dbbca", b"aadbbbaccc"));
@@ -1414,7 +1646,10 @@ fn egg_table(k: usize, n: usize) -> usize {
     }
     for e in 2..=k {
         for f in 1..=n {
-            dp[e][f] = (1..=f).map(|x| 1 + dp[e - 1][x - 1].max(dp[e][f - x])).min().unwrap();
+            dp[e][f] = (1..=f)
+                .map(|x| 1 + dp[e - 1][x - 1].max(dp[e][f - x]))
+                .min()
+                .unwrap();
         }
     }
     dp[k][n]
@@ -1426,7 +1661,10 @@ fn egg_rec(k: usize, n: usize) -> usize {
     if k == 1 {
         return n;
     }
-    (1..=n).map(|x| 1 + egg_rec(k - 1, x - 1).max(egg_rec(k, n - x))).min().unwrap()
+    (1..=n)
+        .map(|x| 1 + egg_rec(k - 1, x - 1).max(egg_rec(k, n - x)))
+        .min()
+        .unwrap()
 }
 fn q19() {
     for k in 1..=3 {
@@ -1466,7 +1704,11 @@ fn triangle_min(tri: &[Vec<i64>]) -> i64 {
     dp[0]
 }
 fn triangle_brute(tri: &[Vec<i64>], r: usize, i: usize) -> i64 {
-    if r == tri.len() - 1 { tri[r][i] } else { tri[r][i] + triangle_brute(tri, r + 1, i).min(triangle_brute(tri, r + 1, i + 1)) }
+    if r == tri.len() - 1 {
+        tri[r][i]
+    } else {
+        tri[r][i] + triangle_brute(tri, r + 1, i).min(triangle_brute(tri, r + 1, i + 1))
+    }
 }
 fn num_squares(n: usize) -> usize {
     let mut dp = vec![usize::MAX; n + 1];
@@ -1504,7 +1746,10 @@ fn q20() {
         let want = (1..=4).find(|&k| squares_can(n, k)).unwrap();
         assert_eq!(num_squares(n), want, "n={n}");
     }
-    assert_eq!(triangle_min(&[vec![2], vec![3, 4], vec![6, 5, 7], vec![4, 1, 8, 3]]), 11);
+    assert_eq!(
+        triangle_min(&[vec![2], vec![3, 4], vec![6, 5, 7], vec![4, 1, 8, 3]]),
+        11
+    );
     assert_eq!((num_squares(12), num_squares(13)), (3, 2));
 }
 
@@ -1567,14 +1812,28 @@ fn q21() {
             .collect();
         let got = subsets_with_dup(&v);
         let got_set: BTreeSet<Vec<i64>> = got.iter().cloned().collect();
-        assert_eq!(got.len(), got_set.len(), "duplicate subset emitted for {v:?}");
+        assert_eq!(
+            got.len(),
+            got_set.len(),
+            "duplicate subset emitted for {v:?}"
+        );
         assert_eq!(got_set, masks, "{v:?}");
         let mut distinct = v.clone();
         distinct.sort_unstable();
         distinct.dedup();
         assert_eq!(subsets(&distinct).len(), 1 << distinct.len());
     }
-    assert_eq!(subsets_with_dup(&[2, 1, 2]), vec![vec![], vec![1], vec![1, 2], vec![1, 2, 2], vec![2], vec![2, 2]]);
+    assert_eq!(
+        subsets_with_dup(&[2, 1, 2]),
+        vec![
+            vec![],
+            vec![1],
+            vec![1, 2],
+            vec![1, 2, 2],
+            vec![2],
+            vec![2, 2]
+        ]
+    );
 }
 
 // ================================================================================================
@@ -1638,13 +1897,19 @@ fn q22() {
         let mut counts: HashMap<i64, usize> = HashMap::new();
         v.iter().for_each(|&x| *counts.entry(x).or_insert(0) += 1);
         let fact = |k: usize| (1..=k).product::<usize>();
-        assert_eq!(got.len(), fact(n) / counts.values().map(|&c| fact(c)).product::<usize>());
+        assert_eq!(
+            got.len(),
+            fact(n) / counts.values().map(|&c| fact(c)).product::<usize>()
+        );
         let mut distinct = v.clone();
         distinct.sort_unstable();
         distinct.dedup();
         assert_eq!(permutations(&distinct).len(), fact(distinct.len()));
     }
-    assert_eq!(permutations_unique(&[1, 1, 2]), vec![vec![1, 1, 2], vec![1, 2, 1], vec![2, 1, 1]]);
+    assert_eq!(
+        permutations_unique(&[1, 1, 2]),
+        vec![vec![1, 1, 2], vec![1, 2, 1], vec![2, 1, 1]]
+    );
 }
 
 // ================================================================================================
@@ -1659,7 +1924,13 @@ fn q22() {
 /// RUST. Take `remain: i64` (or check `c <= remain` before subtracting) so the unsigned remainder never underflows.
 /// INTERVIEWER IS TESTING: pruning with sort+break, and the difference between reuse (same index) and no reuse (`i + 1`).
 fn combination_sum(cands: &[usize], target: usize) -> Vec<Vec<usize>> {
-    fn go(start: usize, remain: usize, c: &[usize], cur: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+    fn go(
+        start: usize,
+        remain: usize,
+        c: &[usize],
+        cur: &mut Vec<usize>,
+        out: &mut Vec<Vec<usize>>,
+    ) {
         if remain == 0 {
             out.push(cur.clone());
             return;
@@ -1680,7 +1951,13 @@ fn combination_sum(cands: &[usize], target: usize) -> Vec<Vec<usize>> {
     out
 }
 fn combination_sum2(cands: &[usize], target: usize) -> Vec<Vec<usize>> {
-    fn go(start: usize, remain: usize, c: &[usize], cur: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+    fn go(
+        start: usize,
+        remain: usize,
+        c: &[usize],
+        cur: &mut Vec<usize>,
+        out: &mut Vec<Vec<usize>>,
+    ) {
         if remain == 0 {
             out.push(cur.clone());
             return;
@@ -1727,8 +2004,14 @@ fn q23() {
         assert_eq!(got2.len(), want.len(), "duplicates for {d:?} {target}");
         assert_eq!(got2.into_iter().collect::<BTreeSet<_>>(), want);
     }
-    assert_eq!(combination_sum(&[2, 3, 6, 7], 7), vec![vec![2, 2, 3], vec![7]]);
-    assert_eq!(combination_sum2(&[10, 1, 2, 7, 6, 1, 5], 8), vec![vec![1, 1, 6], vec![1, 2, 5], vec![1, 7], vec![2, 6]]);
+    assert_eq!(
+        combination_sum(&[2, 3, 6, 7], 7),
+        vec![vec![2, 2, 3], vec![7]]
+    );
+    assert_eq!(
+        combination_sum2(&[10, 1, 2, 7, 6, 1, 5], 8),
+        vec![vec![1, 1, 6], vec![1, 2, 5], vec![1, 7], vec![2, 6]]
+    );
 }
 
 // ================================================================================================
@@ -1787,7 +2070,12 @@ fn q24() {
     for n in 0..=6 {
         let want: Vec<String> = (0u32..1 << (2 * n))
             .rev()
-            .map(|m| (0..2 * n).rev().map(|i| if m >> i & 1 == 1 { '(' } else { ')' }).collect::<String>())
+            .map(|m| {
+                (0..2 * n)
+                    .rev()
+                    .map(|i| if m >> i & 1 == 1 { '(' } else { ')' })
+                    .collect::<String>()
+            })
             .filter(|s| {
                 let mut bal = 0i32;
                 s.chars().all(|c| {
@@ -1817,7 +2105,10 @@ fn q24() {
             assert_eq!(*s, want.into_iter().collect::<String>());
         }
     }
-    assert_eq!(generate_parentheses(3), vec!["((()))", "(()())", "(())()", "()(())", "()()()"]);
+    assert_eq!(
+        generate_parentheses(3),
+        vec!["((()))", "(()())", "(())()", "()(())", "()()()"]
+    );
     assert_eq!(letter_combinations("23").len(), 9);
 }
 
@@ -1834,7 +2125,13 @@ fn q24() {
 /// parse alone because "01" parses as 1.
 /// INTERVIEWER IS TESTING: leading zeros, the precomputed palindrome table, pruning by remaining length.
 fn palindrome_partitions(s: &str) -> Vec<Vec<String>> {
-    fn go(start: usize, s: &[u8], pal: &[Vec<bool>], cur: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
+    fn go(
+        start: usize,
+        s: &[u8],
+        pal: &[Vec<bool>],
+        cur: &mut Vec<String>,
+        out: &mut Vec<Vec<String>>,
+    ) {
         if start == s.len() {
             out.push(cur.clone());
             return;
@@ -1860,7 +2157,10 @@ fn palindrome_partitions(s: &str) -> Vec<Vec<String>> {
     out
 }
 fn valid_octet(seg: &str) -> bool {
-    !seg.is_empty() && seg.len() <= 3 && (seg == "0" || !seg.starts_with('0')) && seg.parse::<u16>().is_ok_and(|v| v <= 255)
+    !seg.is_empty()
+        && seg.len() <= 3
+        && (seg == "0" || !seg.starts_with('0'))
+        && seg.parse::<u16>().is_ok_and(|v| v <= 255)
 }
 fn restore_ip(s: &str) -> Vec<String> {
     fn go(start: usize, parts: &mut Vec<String>, s: &str, out: &mut Vec<String>) {
@@ -1932,13 +2232,27 @@ fn q25() {
                 }
             }
         }
-        assert_eq!(restore_ip(&digits).into_iter().collect::<BTreeSet<_>>(), ips, "{digits:?}");
+        assert_eq!(
+            restore_ip(&digits).into_iter().collect::<BTreeSet<_>>(),
+            ips,
+            "{digits:?}"
+        );
     }
-    assert_eq!(palindrome_partitions("aab"), vec![vec!["a", "a", "b"], vec!["aa", "b"]]);
-    assert_eq!(restore_ip("25525511135"), vec!["255.255.11.135", "255.255.111.35"]);
+    assert_eq!(
+        palindrome_partitions("aab"),
+        vec![vec!["a", "a", "b"], vec!["aa", "b"]]
+    );
+    assert_eq!(
+        restore_ip("25525511135"),
+        vec!["255.255.11.135", "255.255.111.35"]
+    );
     assert_eq!(restore_ip("0000"), vec!["0.0.0.0"]);
     assert_eq!(restore_ip("101023").len(), 5);
-    assert!(restore_ip("010010").iter().all(|ip| !ip.split('.').any(|p| p.len() > 1 && p.starts_with('0'))));
+    assert!(
+        restore_ip("010010")
+            .iter()
+            .all(|ip| !ip.split('.').any(|p| p.len() > 1 && p.starts_with('0')))
+    );
 }
 
 // ================================================================================================
@@ -1970,9 +2284,19 @@ fn count_queens(n: usize) -> u64 {
     go((1u32 << n) - 1, 0, 0, 0)
 }
 fn solve_queens(n: usize) -> Vec<Vec<String>> {
-    fn go(row: usize, n: usize, cols: &mut Vec<usize>, used: &mut [Vec<bool>; 3], out: &mut Vec<Vec<String>>) {
+    fn go(
+        row: usize,
+        n: usize,
+        cols: &mut Vec<usize>,
+        used: &mut [Vec<bool>; 3],
+        out: &mut Vec<Vec<String>>,
+    ) {
         if row == n {
-            out.push(cols.iter().map(|&c| (0..n).map(|j| if j == c { 'Q' } else { '.' }).collect()).collect());
+            out.push(
+                cols.iter()
+                    .map(|&c| (0..n).map(|j| if j == c { 'Q' } else { '.' }).collect())
+                    .collect(),
+            );
             return;
         }
         for c in 0..n {
@@ -1992,7 +2316,13 @@ fn solve_queens(n: usize) -> Vec<Vec<String>> {
         }
     }
     let mut out = vec![];
-    go(0, n, &mut vec![], &mut [vec![false; n], vec![false; 2 * n], vec![false; 2 * n]], &mut out);
+    go(
+        0,
+        n,
+        &mut vec![],
+        &mut [vec![false; n], vec![false; 2 * n], vec![false; 2 * n]],
+        &mut out,
+    );
     out
 }
 fn queens_perm_oracle(n: usize) -> u64 {
@@ -2023,9 +2353,18 @@ fn q26() {
         assert_eq!(solve_queens(n).len() as u64, count_queens(n));
     }
     for board in solve_queens(6) {
-        assert_eq!(board.iter().map(|r| r.matches('Q').count()).sum::<usize>(), 6);
+        assert_eq!(
+            board.iter().map(|r| r.matches('Q').count()).sum::<usize>(),
+            6
+        );
     }
-    assert_eq!(solve_queens(4), vec![vec![".Q..", "...Q", "Q...", "..Q."], vec!["..Q.", "Q...", "...Q", ".Q.."]]);
+    assert_eq!(
+        solve_queens(4),
+        vec![
+            vec![".Q..", "...Q", "Q...", "..Q."],
+            vec!["..Q.", "Q...", "...Q", ".Q.."]
+        ]
+    );
 }
 
 // ================================================================================================
@@ -2069,7 +2408,14 @@ fn word_exists(board: &mut Vec<Vec<u8>>, word: &[u8]) -> bool {
     (0..board.len()).any(|r| (0..board[0].len()).any(|c| dfs(board, r, c, word, 0)))
 }
 fn all_path_strings(g: &[Vec<u8>]) -> HashSet<Vec<u8>> {
-    fn go(g: &[Vec<u8>], r: usize, c: usize, seen: &mut Vec<Vec<bool>>, cur: &mut Vec<u8>, out: &mut HashSet<Vec<u8>>) {
+    fn go(
+        g: &[Vec<u8>],
+        r: usize,
+        c: usize,
+        seen: &mut Vec<Vec<bool>>,
+        cur: &mut Vec<u8>,
+        out: &mut HashSet<Vec<u8>>,
+    ) {
         seen[r][c] = true;
         cur.push(g[r][c]);
         out.insert(cur.clone());
@@ -2086,7 +2432,14 @@ fn all_path_strings(g: &[Vec<u8>]) -> HashSet<Vec<u8>> {
     let mut out = HashSet::new();
     for r in 0..g.len() {
         for c in 0..g[0].len() {
-            go(g, r, c, &mut vec![vec![false; g[0].len()]; g.len()], &mut vec![], &mut out);
+            go(
+                g,
+                r,
+                c,
+                &mut vec![vec![false; g[0].len()]; g.len()],
+                &mut vec![],
+                &mut out,
+            );
         }
     }
     out
@@ -2095,7 +2448,9 @@ fn q27() {
     let mut rng = Rng::new(27);
     for _ in 0..CASES {
         let (m, n) = (1 + rng.below(3), 1 + rng.below(3));
-        let grid: Vec<Vec<u8>> = (0..m).map(|_| (0..n).map(|_| b"ab"[rng.below(2)]).collect()).collect();
+        let grid: Vec<Vec<u8>> = (0..m)
+            .map(|_| (0..n).map(|_| b"ab"[rng.below(2)]).collect())
+            .collect();
         let paths = all_path_strings(&grid);
         let word = rng.string("ab", 6).into_bytes();
         let mut g2 = grid.clone();
@@ -2103,7 +2458,10 @@ fn q27() {
         assert_eq!(word_exists(&mut g2, &word), want, "{grid:?} {word:?}");
         assert_eq!(g2, grid, "board must be restored after the search");
     }
-    let mut board: Vec<Vec<u8>> = ["ABCE", "SFCS", "ADEE"].iter().map(|r| r.bytes().collect()).collect();
+    let mut board: Vec<Vec<u8>> = ["ABCE", "SFCS", "ADEE"]
+        .iter()
+        .map(|r| r.bytes().collect())
+        .collect();
     assert!(word_exists(&mut board, b"ABCCED"));
     assert!(word_exists(&mut board, b"SEE"));
     assert!(!word_exists(&mut board, b"ABCB"));
@@ -2132,10 +2490,19 @@ impl Sudoku {
         if s.len() != 81 {
             return None;
         }
-        let mut sd = Sudoku { b: [[0; 9]; 9], rows: [0; 9], cols: [0; 9], boxes: [0; 9] };
+        let mut sd = Sudoku {
+            b: [[0; 9]; 9],
+            rows: [0; 9],
+            cols: [0; 9],
+            boxes: [0; 9],
+        };
         for (i, ch) in s.bytes().enumerate() {
             let (r, c) = (i / 9, i % 9);
-            let d = if ch == b'.' { 0 } else { ch.checked_sub(b'0').filter(|d| (1..=9).contains(d))? };
+            let d = if ch == b'.' {
+                0
+            } else {
+                ch.checked_sub(b'0').filter(|d| (1..=9).contains(d))?
+            };
             if d != 0 {
                 if sd.used(r, c) >> d & 1 == 1 {
                     return None; // given digits already conflict
@@ -2210,17 +2577,25 @@ fn q28() {
     for _ in 0..300 {
         let mut perm: Vec<u8> = (1..=9).collect();
         rng.shuffle(&mut perm);
-        let mut cells: Vec<u8> = (0..81).map(|i| perm[((i / 9) * 3 + (i / 9) / 3 + i % 9) % 9]).collect();
+        let mut cells: Vec<u8> = (0..81)
+            .map(|i| perm[((i / 9) * 3 + (i / 9) / 3 + i % 9) % 9])
+            .collect();
         let solved = cells.clone();
         for _ in 0..45 {
             let i = rng.below(81);
             cells[i] = 0;
         }
-        let text: String = cells.iter().map(|&d| if d == 0 { '.' } else { (b'0' + d) as char }).collect();
+        let text: String = cells
+            .iter()
+            .map(|&d| if d == 0 { '.' } else { (b'0' + d) as char })
+            .collect();
         let mut sd = Sudoku::parse(&text).unwrap();
         assert!(sd.solve() && sd.is_solved(), "{text}");
         for (i, &d) in cells.iter().enumerate() {
-            assert!(d == 0 || sd.b[i / 9][i % 9] == d, "givens must be preserved");
+            assert!(
+                d == 0 || sd.b[i / 9][i % 9] == d,
+                "givens must be preserved"
+            );
         }
         assert!(solved.len() == 81);
     }
@@ -2293,7 +2668,11 @@ fn q29() {
         let n = 1 + rng.below(10);
         let v: Vec<usize> = (0..n).map(|_| 1 + rng.below(6)).collect();
         let k = 1 + rng.below(4);
-        assert_eq!(can_partition_k(&v, k), can_partition_k_mask(&v, k), "{v:?} k={k}");
+        assert_eq!(
+            can_partition_k(&v, k),
+            can_partition_k_mask(&v, k),
+            "{v:?} k={k}"
+        );
     }
     assert!(can_partition_k(&[4, 3, 2, 3, 5, 2, 1], 4));
     assert!(!can_partition_k(&[1, 2, 3, 4], 3));
@@ -2303,10 +2682,35 @@ fn q29() {
 
 fn main() {
     let qs: [(&str, fn()); 29] = [
-        ("Q1", q1), ("Q2", q2), ("Q3", q3), ("Q4", q4), ("Q5", q5), ("Q6", q6), ("Q7", q7), ("Q8", q8), ("Q9", q9),
-        ("Q10", q10), ("Q11", q11), ("Q12", q12), ("Q13", q13), ("Q14", q14), ("Q15", q15), ("Q16", q16), ("Q17", q17),
-        ("Q18", q18), ("Q19", q19), ("Q20", q20), ("Q21", q21), ("Q22", q22), ("Q23", q23), ("Q24", q24), ("Q25", q25),
-        ("Q26", q26), ("Q27", q27), ("Q28", q28), ("Q29", q29),
+        ("Q1", q1),
+        ("Q2", q2),
+        ("Q3", q3),
+        ("Q4", q4),
+        ("Q5", q5),
+        ("Q6", q6),
+        ("Q7", q7),
+        ("Q8", q8),
+        ("Q9", q9),
+        ("Q10", q10),
+        ("Q11", q11),
+        ("Q12", q12),
+        ("Q13", q13),
+        ("Q14", q14),
+        ("Q15", q15),
+        ("Q16", q16),
+        ("Q17", q17),
+        ("Q18", q18),
+        ("Q19", q19),
+        ("Q20", q20),
+        ("Q21", q21),
+        ("Q22", q22),
+        ("Q23", q23),
+        ("Q24", q24),
+        ("Q25", q25),
+        ("Q26", q26),
+        ("Q27", q27),
+        ("Q28", q28),
+        ("Q29", q29),
     ];
     for (name, q) in qs {
         q();

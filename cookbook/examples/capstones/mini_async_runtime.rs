@@ -50,7 +50,9 @@ use std::net::{Shutdown, SocketAddr};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::{Pin, pin};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, AtomicU64, AtomicUsize, Ordering::*, fence};
+use std::sync::atomic::{
+    AtomicBool, AtomicIsize, AtomicU8, AtomicU64, AtomicUsize, Ordering::*, fence,
+};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -67,7 +69,9 @@ static LIVE_THREADS: AtomicIsize = AtomicIsize::new(0);
 fn spawn_thread(name: String, f: impl FnOnce() + Send + 'static) -> thread::JoinHandle<()> {
     struct Guard;
     impl Drop for Guard {
-        fn drop(&mut self) { LIVE_THREADS.fetch_sub(1, SeqCst); }
+        fn drop(&mut self) {
+            LIVE_THREADS.fetch_sub(1, SeqCst);
+        }
     }
     LIVE_THREADS.fetch_add(1, SeqCst);
     thread::Builder::new()
@@ -103,7 +107,9 @@ struct Task {
 }
 
 impl Drop for Task {
-    fn drop(&mut self) { LIVE_TASKS.fetch_sub(1, SeqCst); }
+    fn drop(&mut self) {
+        LIVE_TASKS.fetch_sub(1, SeqCst);
+    }
 }
 
 impl Task {
@@ -171,7 +177,11 @@ impl Task {
             }
             Poll::Pending => {
                 drop(slot);
-                if self.state.compare_exchange(RUNNING, IDLE, AcqRel, Acquire).is_err() {
+                if self
+                    .state
+                    .compare_exchange(RUNNING, IDLE, AcqRel, Acquire)
+                    .is_err()
+                {
                     // a wake arrived during the poll (state == NOTIFIED): poll again, exactly once
                     self.state.store(SCHEDULED, Release);
                     self.sched.schedule(self.clone());
@@ -182,8 +192,12 @@ impl Task {
 }
 
 impl Wake for Task {
-    fn wake(self: Arc<Self>) { self.notify(); }
-    fn wake_by_ref(self: &Arc<Self>) { self.notify(); }
+    fn wake(self: Arc<Self>) {
+        self.notify();
+    }
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.notify();
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -264,7 +278,9 @@ impl<T> JoinHandle<T> {
         self.task.aborted.store(true, Release);
         self.task.notify();
     }
-    fn is_finished(&self) -> bool { self.inner.slot.lock().finished }
+    fn is_finished(&self) -> bool {
+        self.inner.slot.lock().finished
+    }
 }
 impl<T> Future for JoinHandle<T> {
     type Output = Result<T, JoinError>;
@@ -283,8 +299,17 @@ where
     F: Future + Send + 'static,
     F::Output: Send + 'static,
 {
-    let inner = Arc::new(JoinInner { slot: Mutex::new(Slot { result: None, finished: false, waker: None }) });
-    let h = Harness { fut: Box::pin(fut), join: inner.clone() };
+    let inner = Arc::new(JoinInner {
+        slot: Mutex::new(Slot {
+            result: None,
+            finished: false,
+            waker: None,
+        }),
+    });
+    let h = Harness {
+        fut: Box::pin(fut),
+        join: inner.clone(),
+    };
     let task = Task::new(Box::pin(h), sched.clone());
     sched.schedule(task.clone());
     JoinHandle { inner, task }
@@ -314,8 +339,14 @@ impl Drop for EnterGuard {
         CURRENT.with(|c| *c.borrow_mut() = prev);
     }
 }
-fn enter(h: &Handle) -> EnterGuard { EnterGuard(CURRENT.with(|c| c.borrow_mut().replace(h.clone()))) }
-fn current() -> Handle { CURRENT.with(|c| c.borrow().clone()).expect("called outside of a runtime") }
+fn enter(h: &Handle) -> EnterGuard {
+    EnterGuard(CURRENT.with(|c| c.borrow_mut().replace(h.clone())))
+}
+fn current() -> Handle {
+    CURRENT
+        .with(|c| c.borrow().clone())
+        .expect("called outside of a runtime")
+}
 fn spawn<F>(f: F) -> JoinHandle<F::Output>
 where
     F: Future + Send + 'static,
@@ -329,7 +360,9 @@ struct ParkWake {
     flag: AtomicBool,
 }
 impl Wake for ParkWake {
-    fn wake(self: Arc<Self>) { self.wake_by_ref(); }
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
     fn wake_by_ref(self: &Arc<Self>) {
         self.flag.store(true, Release);
         self.thread.unpark();
@@ -338,7 +371,10 @@ impl Wake for ParkWake {
 /// block_on for a thread that is not a worker: park until the root future's waker fires.
 fn park_block_on<F: Future>(handle: &Handle, fut: F) -> F::Output {
     let _g = enter(handle);
-    let pw = Arc::new(ParkWake { thread: thread::current(), flag: AtomicBool::new(false) });
+    let pw = Arc::new(ParkWake {
+        thread: thread::current(),
+        flag: AtomicBool::new(false),
+    });
     let waker = Waker::from(pw.clone());
     let mut cx = Context::from_waker(&waker);
     let mut fut = pin!(fut);
@@ -368,7 +404,9 @@ impl Scheduler for LocalQueue {
 }
 struct LocalRootWake(Arc<LocalQueue>);
 impl Wake for LocalRootWake {
-    fn wake(self: Arc<Self>) { self.wake_by_ref(); }
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
     fn wake_by_ref(self: &Arc<Self>) {
         self.0.root.store(true, SeqCst);
         let _g = self.0.q.lock(); // take the lock so the waiter cannot miss the notify between check and wait
@@ -383,10 +421,22 @@ struct LocalRuntime {
 }
 impl LocalRuntime {
     fn new(clock: Clock) -> Self {
-        let queue = Arc::new(LocalQueue { q: Mutex::new(VecDeque::new()), cv: Condvar::new(), root: AtomicBool::new(false) });
+        let queue = Arc::new(LocalQueue {
+            q: Mutex::new(VecDeque::new()),
+            cv: Condvar::new(),
+            root: AtomicBool::new(false),
+        });
         let timer = Timer::new(clock);
-        let handle = Handle { sched: queue.clone(), timer: timer.clone(), reactor: None };
-        LocalRuntime { handle, queue, timer }
+        let handle = Handle {
+            sched: queue.clone(),
+            timer: timer.clone(),
+            reactor: None,
+        };
+        LocalRuntime {
+            handle,
+            queue,
+            timer,
+        }
     }
     fn spawn<F>(&self, f: F) -> JoinHandle<F::Output>
     where
@@ -395,7 +445,9 @@ impl LocalRuntime {
     {
         self.handle.spawn(f)
     }
-    fn advance(&self, d: Duration) { self.timer.clock.advance(d); }
+    fn advance(&self, d: Duration) {
+        self.timer.clock.advance(d);
+    }
     /// Runs every ready task and every due timer until nothing more can make progress without time passing.
     fn run_until_stalled(&self) -> usize {
         let _g = enter(&self.handle);
@@ -452,7 +504,9 @@ impl LocalRuntime {
                     Some(d) => {
                         let now = self.timer.now();
                         if d > now {
-                            self.queue.cv.wait_for(&mut g, Duration::from_nanos(d - now));
+                            self.queue
+                                .cv
+                                .wait_for(&mut g, Duration::from_nanos(d - now));
                         }
                     }
                     None => self.queue.cv.wait(&mut g),
@@ -483,7 +537,9 @@ struct WorkerCtx {
 thread_local! { static WORKER: RefCell<Option<WorkerCtx>> = const { RefCell::new(None) }; }
 
 impl MtShared {
-    fn id(&self) -> usize { self as *const MtShared as usize }
+    fn id(&self) -> usize {
+        self as *const MtShared as usize
+    }
     fn wake_one(&self) {
         fence(SeqCst);
         if self.sleepers.load(SeqCst) > 0 {
@@ -491,7 +547,9 @@ impl MtShared {
             self.cv.notify_one();
         }
     }
-    fn has_work(&self) -> bool { !self.injector.is_empty() || self.stealers.iter().any(|s| !s.is_empty()) }
+    fn has_work(&self) -> bool {
+        !self.injector.is_empty() || self.stealers.iter().any(|s| !s.is_empty())
+    }
     fn find_task(&self, idx: usize, tick: u64) -> Option<Arc<Task>> {
         WORKER.with(|w| {
             let w = w.borrow();
@@ -552,7 +610,13 @@ impl Scheduler for MtShared {
 
 fn worker_main(shared: Arc<MtShared>, idx: usize, local: Worker<Arc<Task>>, handle: Handle) {
     let _enter = enter(&handle);
-    WORKER.with(|w| *w.borrow_mut() = Some(WorkerCtx { shared_id: shared.id(), idx, local }));
+    WORKER.with(|w| {
+        *w.borrow_mut() = Some(WorkerCtx {
+            shared_id: shared.id(),
+            idx,
+            local,
+        })
+    });
     let mut tick = 0u64;
     loop {
         tick += 1;
@@ -587,7 +651,9 @@ struct Runtime {
     threads: Vec<thread::JoinHandle<()>>,
 }
 impl Runtime {
-    fn new(workers: usize) -> Runtime { Self::with_clock(workers, Clock::Real(Instant::now())) }
+    fn new(workers: usize) -> Runtime {
+        Self::with_clock(workers, Clock::Real(Instant::now()))
+    }
     fn with_clock(n: usize, clock: Clock) -> Runtime {
         let ws: Vec<Worker<Arc<Task>>> = (0..n).map(|_| Worker::new_fifo()).collect(); // FIFO: yield_now goes to the back
         let shared = Arc::new(MtShared {
@@ -602,22 +668,37 @@ impl Runtime {
         });
         let timer = Timer::new(clock);
         let (reactor, poll) = Reactor::new().expect("reactor");
-        let handle = Handle { sched: shared.clone(), timer: timer.clone(), reactor: Some(reactor.clone()) };
+        let handle = Handle {
+            sched: shared.clone(),
+            timer: timer.clone(),
+            reactor: Some(reactor.clone()),
+        };
         let mut threads = Vec::new();
         for (i, w) in ws.into_iter().enumerate() {
             let (s, h) = (shared.clone(), handle.clone());
-            threads.push(spawn_thread(format!("mini-worker-{i}"), move || worker_main(s, i, w, h)));
+            threads.push(spawn_thread(format!("mini-worker-{i}"), move || {
+                worker_main(s, i, w, h)
+            }));
         }
         let timer_stop = Arc::new(AtomicBool::new(false));
         {
             let (t, stop) = (timer.clone(), timer_stop.clone());
-            threads.push(spawn_thread("mini-timer".into(), move || t.run_driver(&stop)));
+            threads.push(spawn_thread("mini-timer".into(), move || {
+                t.run_driver(&stop)
+            }));
         }
         {
             let r = reactor.clone();
             threads.push(spawn_thread("mini-reactor".into(), move || r.run(poll)));
         }
-        Runtime { handle, shared, timer, reactor, timer_stop, threads }
+        Runtime {
+            handle,
+            shared,
+            timer,
+            reactor,
+            timer_stop,
+            threads,
+        }
     }
     fn spawn<F>(&self, f: F) -> JoinHandle<F::Output>
     where
@@ -626,9 +707,19 @@ impl Runtime {
     {
         self.handle.spawn(f)
     }
-    fn block_on<F: Future>(&self, f: F) -> F::Output { park_block_on(&self.handle, f) }
-    fn executed(&self) -> Vec<u64> { self.shared.executed.iter().map(|c| c.load(Relaxed)).collect() }
-    fn stolen(&self) -> u64 { self.shared.stolen.iter().map(|c| c.load(Relaxed)).sum() }
+    fn block_on<F: Future>(&self, f: F) -> F::Output {
+        park_block_on(&self.handle, f)
+    }
+    fn executed(&self) -> Vec<u64> {
+        self.shared
+            .executed
+            .iter()
+            .map(|c| c.load(Relaxed))
+            .collect()
+    }
+    fn stolen(&self) -> u64 {
+        self.shared.stolen.iter().map(|c| c.load(Relaxed)).sum()
+    }
 }
 impl Drop for Runtime {
     fn drop(&mut self) {
@@ -662,7 +753,9 @@ enum Clock {
     Manual(AtomicU64),
 }
 impl Clock {
-    fn manual() -> Clock { Clock::Manual(AtomicU64::new(0)) }
+    fn manual() -> Clock {
+        Clock::Manual(AtomicU64::new(0))
+    }
     fn now(&self) -> u64 {
         match self {
             Clock::Real(t0) => t0.elapsed().as_nanos() as u64,
@@ -690,11 +783,15 @@ struct Entry {
     st: Arc<TimerState>,
 }
 impl PartialEq for Entry {
-    fn eq(&self, o: &Self) -> bool { (self.deadline, self.seq) == (o.deadline, o.seq) }
+    fn eq(&self, o: &Self) -> bool {
+        (self.deadline, self.seq) == (o.deadline, o.seq)
+    }
 }
 impl Eq for Entry {}
 impl PartialOrd for Entry {
-    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) }
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
 }
 impl Ord for Entry {
     fn cmp(&self, o: &Self) -> std::cmp::Ordering {
@@ -713,9 +810,18 @@ struct Timer {
 }
 impl Timer {
     fn new(clock: Clock) -> Arc<Timer> {
-        Arc::new(Timer { clock, inner: Mutex::new(TimerInner { heap: BinaryHeap::new(), seq: 0 }), cv: Condvar::new() })
+        Arc::new(Timer {
+            clock,
+            inner: Mutex::new(TimerInner {
+                heap: BinaryHeap::new(),
+                seq: 0,
+            }),
+            cv: Condvar::new(),
+        })
     }
-    fn now(&self) -> u64 { self.clock.now() }
+    fn now(&self) -> u64 {
+        self.clock.now()
+    }
     fn insert(&self, deadline: u64, st: Arc<TimerState>) {
         let mut g = self.inner.lock();
         g.seq += 1;
@@ -746,7 +852,9 @@ impl Timer {
         }
         n
     }
-    fn next_deadline(&self) -> Option<u64> { self.inner.lock().heap.peek().map(|e| e.deadline) }
+    fn next_deadline(&self) -> Option<u64> {
+        self.inner.lock().heap.peek().map(|e| e.deadline)
+    }
     fn run_driver(&self, stop: &AtomicBool) {
         let mut g = self.inner.lock();
         while !stop.load(SeqCst) {
@@ -762,7 +870,9 @@ impl Timer {
             }
             match g.heap.peek().map(|e| e.deadline) {
                 Some(d) => {
-                    let _ = self.cv.wait_for(&mut g, Duration::from_nanos(d.saturating_sub(now).max(1)));
+                    let _ = self
+                        .cv
+                        .wait_for(&mut g, Duration::from_nanos(d.saturating_sub(now).max(1)));
                 }
                 None => self.cv.wait(&mut g),
             }
@@ -778,9 +888,17 @@ struct Sleep {
 }
 impl Sleep {
     fn new(timer: Arc<Timer>, deadline: u64) -> Sleep {
-        let st =
-            Arc::new(TimerState { fired: AtomicBool::new(false), cancelled: AtomicBool::new(false), waker: Mutex::new(None) });
-        Sleep { timer, deadline, st, registered: false }
+        let st = Arc::new(TimerState {
+            fired: AtomicBool::new(false),
+            cancelled: AtomicBool::new(false),
+            waker: Mutex::new(None),
+        });
+        Sleep {
+            timer,
+            deadline,
+            st,
+            registered: false,
+        }
     }
 }
 impl Future for Sleep {
@@ -801,7 +919,11 @@ impl Future for Sleep {
             let (d, st) = (self.deadline, self.st.clone());
             self.timer.insert(d, st);
         }
-        if self.st.fired.load(SeqCst) { Poll::Ready(()) } else { Poll::Pending }
+        if self.st.fired.load(SeqCst) {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
     }
 }
 impl Drop for Sleep {
@@ -809,8 +931,12 @@ impl Drop for Sleep {
         self.st.cancelled.store(true, Release); // lazy deletion: the heap entry is skipped when popped
     }
 }
-fn now_ns() -> u64 { current().timer.now() }
-fn sleep_until(deadline_ns: u64) -> Sleep { Sleep::new(current().timer, deadline_ns) }
+fn now_ns() -> u64 {
+    current().timer.now()
+}
+fn sleep_until(deadline_ns: u64) -> Sleep {
+    Sleep::new(current().timer, deadline_ns)
+}
 fn sleep(d: Duration) -> Sleep {
     let t = current().timer;
     let deadline = t.now() + d.as_nanos() as u64;
@@ -825,7 +951,12 @@ struct Timeout<F: Future> {
     fut: Option<Pin<Box<F>>>,
     sleep: Sleep,
 }
-fn timeout<F: Future>(d: Duration, f: F) -> Timeout<F> { Timeout { fut: Some(Box::pin(f)), sleep: sleep(d) } }
+fn timeout<F: Future>(d: Duration, f: F) -> Timeout<F> {
+    Timeout {
+        fut: Some(Box::pin(f)),
+        sleep: sleep(d),
+    }
+}
 impl<F: Future> Future for Timeout<F> {
     type Output = Result<F::Output, Elapsed>;
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
@@ -852,7 +983,11 @@ struct Interval {
 fn interval(period: Duration) -> Interval {
     let timer = current().timer;
     let next = timer.now();
-    Interval { timer, period: period.as_nanos() as u64, next }
+    Interval {
+        timer,
+        period: period.as_nanos() as u64,
+        next,
+    }
 }
 impl Interval {
     /// First tick is immediate; missed ticks are delivered back-to-back (a "burst" policy, like tokio's default).
@@ -868,7 +1003,9 @@ impl Interval {
 // 4. SYNC: yield_now, oneshot, bounded mpsc, Notify, Semaphore; join2/join_all/select2
 // =====================================================================================================================
 struct YieldNow(bool);
-fn yield_now() -> YieldNow { YieldNow(false) }
+fn yield_now() -> YieldNow {
+    YieldNow(false)
+}
 impl Future for YieldNow {
     type Output = ();
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
@@ -893,7 +1030,12 @@ struct OsReceiver<T>(Arc<Mutex<OsInner<T>>>);
 #[derive(Debug, PartialEq)]
 struct RecvError;
 fn oneshot<T>() -> (OsSender<T>, OsReceiver<T>) {
-    let i = Arc::new(Mutex::new(OsInner { value: None, rx_waker: None, tx_gone: false, rx_gone: false }));
+    let i = Arc::new(Mutex::new(OsInner {
+        value: None,
+        rx_waker: None,
+        tx_gone: false,
+        rx_gone: false,
+    }));
     (OsSender(i.clone()), OsReceiver(i))
 }
 impl<T> OsSender<T> {
@@ -919,7 +1061,9 @@ impl<T> Drop for OsSender<T> {
     }
 }
 impl<T> Drop for OsReceiver<T> {
-    fn drop(&mut self) { self.0.lock().rx_gone = true; }
+    fn drop(&mut self) {
+        self.0.lock().rx_gone = true;
+    }
 }
 impl<T> Future for OsReceiver<T> {
     type Output = Result<T, RecvError>;
@@ -977,7 +1121,11 @@ impl<T> Drop for MpscSender<T> {
         let w = {
             let mut g = self.0.st.lock();
             g.senders -= 1;
-            if g.senders == 0 { g.rx_waker.take() } else { None }
+            if g.senders == 0 {
+                g.rx_waker.take()
+            } else {
+                None
+            }
         };
         if let Some(w) = w {
             w.wake();
@@ -1022,7 +1170,9 @@ impl<T> MpscSender<T> {
     }
 }
 impl<T> MpscReceiver<T> {
-    fn max_observed_len(&self) -> usize { self.0.st.lock().max_len }
+    fn max_observed_len(&self) -> usize {
+        self.0.st.lock().max_len
+    }
     /// Cancel safe: an item is only removed from the queue in the same poll that returns it.
     async fn recv(&mut self) -> Option<T> {
         poll_fn(|cx| {
@@ -1050,7 +1200,11 @@ struct Semaphore {
 }
 struct Permit(Arc<Semaphore>);
 impl Semaphore {
-    fn new(n: usize) -> Arc<Semaphore> { Arc::new(Semaphore { st: Mutex::new((n, Vec::new())) }) }
+    fn new(n: usize) -> Arc<Semaphore> {
+        Arc::new(Semaphore {
+            st: Mutex::new((n, Vec::new())),
+        })
+    }
     async fn acquire(self: &Arc<Self>) -> Permit {
         poll_fn(|cx| {
             let mut g = self.st.lock();
@@ -1081,7 +1235,11 @@ struct Notify {
     st: Mutex<(bool, Vec<Waker>)>,
 }
 impl Notify {
-    fn new() -> Notify { Notify { st: Mutex::new((false, Vec::new())) } }
+    fn new() -> Notify {
+        Notify {
+            st: Mutex::new((false, Vec::new())),
+        }
+    }
     fn notify_one(&self) {
         let ws = {
             let mut g = self.st.lock();
@@ -1112,7 +1270,9 @@ enum MaybeDone<F: Future> {
     Done(Option<F::Output>),
 }
 impl<F: Future> MaybeDone<F> {
-    fn new(f: F) -> Self { MaybeDone::Pending(Box::pin(f)) }
+    fn new(f: F) -> Self {
+        MaybeDone::Pending(Box::pin(f))
+    }
     fn poll_done(&mut self, cx: &mut Context<'_>) -> bool {
         if let MaybeDone::Pending(f) = self {
             match f.as_mut().poll(cx) {
@@ -1135,18 +1295,29 @@ struct Join2<A: Future, B: Future> {
     b: MaybeDone<B>,
 }
 impl<A: Future, B: Future> Unpin for Join2<A, B> {} // all fields are boxed/owned; nothing is pinned in place
-fn join2<A: Future, B: Future>(a: A, b: B) -> Join2<A, B> { Join2 { a: MaybeDone::new(a), b: MaybeDone::new(b) } }
+fn join2<A: Future, B: Future>(a: A, b: B) -> Join2<A, B> {
+    Join2 {
+        a: MaybeDone::new(a),
+        b: MaybeDone::new(b),
+    }
+}
 impl<A: Future, B: Future> Future for Join2<A, B> {
     type Output = (A::Output, B::Output);
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let t = self.get_mut();
         let (da, db) = (t.a.poll_done(cx), t.b.poll_done(cx)); // poll both even if the first is done: no short circuit
-        if da && db { Poll::Ready((t.a.take(), t.b.take())) } else { Poll::Pending }
+        if da && db {
+            Poll::Ready((t.a.take(), t.b.take()))
+        } else {
+            Poll::Pending
+        }
     }
 }
 struct JoinAll<F: Future>(Vec<MaybeDone<F>>);
 impl<F: Future> Unpin for JoinAll<F> {}
-fn join_all<F: Future>(fs: impl IntoIterator<Item = F>) -> JoinAll<F> { JoinAll(fs.into_iter().map(MaybeDone::new).collect()) }
+fn join_all<F: Future>(fs: impl IntoIterator<Item = F>) -> JoinAll<F> {
+    JoinAll(fs.into_iter().map(MaybeDone::new).collect())
+}
 impl<F: Future> Future for JoinAll<F> {
     type Output = Vec<F::Output>;
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
@@ -1155,7 +1326,11 @@ impl<F: Future> Future for JoinAll<F> {
         for m in t.0.iter_mut() {
             all &= m.poll_done(cx);
         }
-        if all { Poll::Ready(t.0.iter_mut().map(MaybeDone::take).collect()) } else { Poll::Pending }
+        if all {
+            Poll::Ready(t.0.iter_mut().map(MaybeDone::take).collect())
+        } else {
+            Poll::Pending
+        }
     }
 }
 #[derive(Debug, PartialEq)]
@@ -1168,7 +1343,12 @@ struct Select2<A: Future, B: Future> {
     a: Option<Pin<Box<A>>>,
     b: Option<Pin<Box<B>>>,
 }
-fn select2<A: Future, B: Future>(a: A, b: B) -> Select2<A, B> { Select2 { a: Some(Box::pin(a)), b: Some(Box::pin(b)) } }
+fn select2<A: Future, B: Future>(a: A, b: B) -> Select2<A, B> {
+    Select2 {
+        a: Some(Box::pin(a)),
+        b: Some(Box::pin(b)),
+    }
+}
 impl<A: Future, B: Future> Future for Select2<A, B> {
     type Output = Either<A::Output, B::Output>;
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
@@ -1229,8 +1409,16 @@ impl Reactor {
             w_waker: Mutex::new(None),
         });
         self.sources.lock().insert(token, st.clone());
-        self.registry.register(&mut src, Token(token), Interest::READABLE | Interest::WRITABLE)?;
-        Ok(Io { src, st, reactor: self.clone() })
+        self.registry.register(
+            &mut src,
+            Token(token),
+            Interest::READABLE | Interest::WRITABLE,
+        )?;
+        Ok(Io {
+            src,
+            st,
+            reactor: self.clone(),
+        })
     }
     fn run(&self, mut poll: mio::Poll) {
         let mut events = Events::with_capacity(256);
@@ -1284,7 +1472,12 @@ enum Dir {
 }
 /// The edge-triggered recipe: (1) remember the epoch, (2) TRY the operation, (3) on WouldBlock publish the waker, (4) if the
 /// epoch moved in the meantime an edge was delivered after our syscall: retry instead of sleeping on a missed event.
-fn poll_io<R>(st: &IoState, dir: Dir, cx: &mut Context<'_>, mut f: impl FnMut() -> io::Result<R>) -> Poll<io::Result<R>> {
+fn poll_io<R>(
+    st: &IoState,
+    dir: Dir,
+    cx: &mut Context<'_>,
+    mut f: impl FnMut() -> io::Result<R>,
+) -> Poll<io::Result<R>> {
     let (epoch, waker) = match dir {
         Dir::Read => (&st.r_epoch, &st.r_waker),
         Dir::Write => (&st.w_epoch, &st.w_waker),
@@ -1312,16 +1505,28 @@ struct TcpListener {
 struct TcpStream {
     io: Arc<Io<mio::net::TcpStream>>,
 }
-fn reactor() -> Arc<Reactor> { current().reactor.expect("runtime has no reactor") }
+fn reactor() -> Arc<Reactor> {
+    current().reactor.expect("runtime has no reactor")
+}
 impl TcpListener {
     fn bind(addr: SocketAddr) -> io::Result<TcpListener> {
         let l = mio::net::TcpListener::bind(addr)?;
-        Ok(TcpListener { io: reactor().register(l)? })
+        Ok(TcpListener {
+            io: reactor().register(l)?,
+        })
     }
-    fn local_addr(&self) -> io::Result<SocketAddr> { self.io.src.local_addr() }
+    fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.io.src.local_addr()
+    }
     async fn accept(&self) -> io::Result<(TcpStream, SocketAddr)> {
-        let (s, a) = poll_fn(|cx| poll_io(&self.io.st, Dir::Read, cx, || self.io.src.accept())).await?;
-        Ok((TcpStream { io: Arc::new(reactor().register(s)?) }, a))
+        let (s, a) =
+            poll_fn(|cx| poll_io(&self.io.st, Dir::Read, cx, || self.io.src.accept())).await?;
+        Ok((
+            TcpStream {
+                io: Arc::new(reactor().register(s)?),
+            },
+            a,
+        ))
     }
 }
 impl TcpStream {
@@ -1335,7 +1540,9 @@ impl TcpStream {
                 }
                 match io.src.peer_addr() {
                     Ok(_) => Ok(()),
-                    Err(e) if e.kind() == io::ErrorKind::NotConnected => Err(io::ErrorKind::WouldBlock.into()),
+                    Err(e) if e.kind() == io::ErrorKind::NotConnected => {
+                        Err(io::ErrorKind::WouldBlock.into())
+                    }
                     Err(e) => Err(e),
                 }
             })
@@ -1360,11 +1567,18 @@ impl TcpStream {
         let mut off = 0;
         while off < buf.len() {
             // NOT cancel safe: dropping mid-way leaves a prefix written
-            off += poll_fn(|cx| poll_io(&self.io.st, Dir::Write, cx, || (&self.io.src).write(&buf[off..]))).await?;
+            off += poll_fn(|cx| {
+                poll_io(&self.io.st, Dir::Write, cx, || {
+                    (&self.io.src).write(&buf[off..])
+                })
+            })
+            .await?;
         }
         Ok(())
     }
-    fn shutdown_write(&self) -> io::Result<()> { self.io.src.shutdown(Shutdown::Write) }
+    fn shutdown_write(&self) -> io::Result<()> {
+        self.io.src.shutdown(Shutdown::Write)
+    }
 }
 
 // =====================================================================================================================
@@ -1372,11 +1586,15 @@ impl TcpStream {
 // =====================================================================================================================
 struct Report(Vec<(&'static str, String)>);
 impl Report {
-    fn add(&mut self, name: &'static str, detail: String) { self.0.push((name, detail)); }
+    fn add(&mut self, name: &'static str, detail: String) {
+        self.0.push((name, detail));
+    }
 }
 struct DropGuard(Arc<AtomicUsize>);
 impl Drop for DropGuard {
-    fn drop(&mut self) { self.0.fetch_add(1, SeqCst); }
+    fn drop(&mut self) {
+        self.0.fetch_add(1, SeqCst);
+    }
 }
 fn spin_for(d: Duration) {
     let t = Instant::now();
@@ -1408,11 +1626,21 @@ fn t_100k_tasks(rep: &mut Report) {
     });
     let dt = t0.elapsed();
     assert_eq!(sum, N * (N - 1) / 2);
-    assert!(hits.iter().all(|h| h.load(SeqCst) == 1), "every task must run exactly once");
+    assert!(
+        hits.iter().all(|h| h.load(SeqCst) == 1),
+        "every task must run exactly once"
+    );
     let ex = rt.executed();
     assert_eq!(ex.iter().sum::<u64>(), N as u64, "one poll per tiny task");
     println!("  100k tasks: {:?}  per-worker polls {:?}", dt, ex);
-    rep.add("100k tiny tasks", format!("each ran exactly once, {:.1} ms, workers {:?}", dt.as_secs_f64() * 1e3, ex));
+    rep.add(
+        "100k tiny tasks",
+        format!(
+            "each ran exactly once, {:.1} ms, workers {:?}",
+            dt.as_secs_f64() * 1e3,
+            ex
+        ),
+    );
 }
 
 fn t_work_stealing(rep: &mut Report) {
@@ -1436,12 +1664,31 @@ fn t_work_stealing(rep: &mut Report) {
     let distinct: std::collections::HashSet<_> = ids.iter().collect();
     let ex = rt.executed();
     let busy = ex.iter().filter(|&&c| c > 0).count();
-    println!("  work stealing: per-worker polls {:?}, steals {}, distinct threads {}", ex, rt.stolen(), distinct.len());
+    println!(
+        "  work stealing: per-worker polls {:?}, steals {}, distinct threads {}",
+        ex,
+        rt.stolen(),
+        distinct.len()
+    );
     if thread::available_parallelism().map_or(1, |n| n.get()) > 1 {
-        assert!(busy > 1 && distinct.len() > 1, "work must be spread over several workers");
-        assert!(rt.stolen() > 0, "children sit in one local deque, so others must have stolen");
+        assert!(
+            busy > 1 && distinct.len() > 1,
+            "work must be spread over several workers"
+        );
+        assert!(
+            rt.stolen() > 0,
+            "children sit in one local deque, so others must have stolen"
+        );
     }
-    rep.add("work stealing", format!("polls/worker {:?}, steals {}, {} threads ran tasks", ex, rt.stolen(), distinct.len()));
+    rep.add(
+        "work stealing",
+        format!(
+            "polls/worker {:?}, steals {}, {} threads ran tasks",
+            ex,
+            rt.stolen(),
+            distinct.len()
+        ),
+    );
 }
 
 struct Gate {
@@ -1456,7 +1703,11 @@ impl Future for WaitFor {
             return Poll::Ready(());
         }
         *self.0.waker.lock() = Some(cx.waker().clone());
-        if self.0.count.load(SeqCst) >= self.1 { Poll::Ready(()) } else { Poll::Pending } // register, THEN recheck
+        if self.0.count.load(SeqCst) >= self.1 {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        } // register, THEN recheck
     }
 }
 fn t_wake_hazards(rep: &mut Report) {
@@ -1467,7 +1718,10 @@ fn t_wake_hazards(rep: &mut Report) {
         let wakes = Arc::new(AtomicUsize::new(0));
         let mut hs = Vec::new();
         for _ in 0..rounds {
-            let gate = Arc::new(Gate { count: AtomicUsize::new(0), waker: Mutex::new(None) });
+            let gate = Arc::new(Gate {
+                count: AtomicUsize::new(0),
+                waker: Mutex::new(None),
+            });
             let n = 300;
             for _ in 0..3 {
                 let (g, w) = (gate.clone(), wakes.clone());
@@ -1487,12 +1741,24 @@ fn t_wake_hazards(rep: &mut Report) {
         }
         // a lost wakeup would hang forever; the timeout (our own!) turns that into a test failure
         let r = timeout(Duration::from_secs(20), join_all(hs)).await;
-        (wakes.load(Relaxed), r.map(|v| v.into_iter().all(|x| x.is_ok())))
+        (
+            wakes.load(Relaxed),
+            r.map(|v| v.into_iter().all(|x| x.is_ok())),
+        )
     });
     assert_eq!(ok, Ok(true), "lost wakeup: a task never completed");
     let polls = TOTAL_POLLS.load(Relaxed) - before;
-    assert_eq!(POLL_VIOLATIONS.load(SeqCst), 0, "a task was polled by two threads at once");
-    rep.add("wake hazards", format!("{rounds} hammered tasks done, {total_wakes} wakes -> {polls} polls, 0 concurrent polls"));
+    assert_eq!(
+        POLL_VIOLATIONS.load(SeqCst),
+        0,
+        "a task was polled by two threads at once"
+    );
+    rep.add(
+        "wake hazards",
+        format!(
+            "{rounds} hammered tasks done, {total_wakes} wakes -> {polls} polls, 0 concurrent polls"
+        ),
+    );
 }
 
 fn t_yield_order(rep: &mut Report) {
@@ -1515,7 +1781,11 @@ fn t_yield_order(rep: &mut Report) {
         }
     });
     let got = log.lock().clone();
-    assert_eq!(got, vec![0, 1, 2, 0, 1, 2, 0, 1, 2], "yield_now must round-robin");
+    assert_eq!(
+        got,
+        vec![0, 1, 2, 0, 1, 2, 0, 1, 2],
+        "yield_now must round-robin"
+    );
     rep.add("yield_now fairness", format!("round-robin order {:?}", got));
 }
 
@@ -1531,17 +1801,28 @@ fn t_timers_manual(rep: &mut Report) {
         });
     }
     rt.run_until_stalled();
-    assert!(order.lock().is_empty(), "nothing may fire before the clock moves");
+    assert!(
+        order.lock().is_empty(),
+        "nothing may fire before the clock moves"
+    );
     rt.advance(Duration::from_millis(499));
     rt.run_until_stalled();
     assert_eq!(order.lock().len(), 499);
     rt.advance(Duration::from_millis(1));
     rt.run_until_stalled();
-    assert_eq!(order.lock().len(), 500, "exactly the timers with deadline <= now fire");
+    assert_eq!(
+        order.lock().len(),
+        500,
+        "exactly the timers with deadline <= now fire"
+    );
     rt.advance(Duration::from_millis(500));
     rt.run_until_stalled();
     let o = order.lock().clone();
-    assert_eq!(o, (1..=1000).collect::<Vec<_>>(), "timers fire in deadline order");
+    assert_eq!(
+        o,
+        (1..=1000).collect::<Vec<_>>(),
+        "timers fire in deadline order"
+    );
     // timeout on the manual clock: 50 ms deadline, checked at 49 and 50
     let flag = Arc::new(AtomicU8::new(0));
     let f2 = flag.clone();
@@ -1575,7 +1856,10 @@ fn t_timers_manual(rep: &mut Report) {
     rt.run_until_stalled();
     assert!(h.is_finished());
     assert_eq!(rt.timer.fire_due(), 0);
-    rep.add("timers (manual clock)", "1000 fire in deadline order, none early; timeout/interval exact".into());
+    rep.add(
+        "timers (manual clock)",
+        "1000 fire in deadline order, none early; timeout/interval exact".into(),
+    );
 }
 
 fn t_timers_real(rep: &mut Report) {
@@ -1609,7 +1893,10 @@ fn t_timers_real(rep: &mut Report) {
     });
     rep.add(
         "timers (real clock)",
-        format!("1000 sleeps 1-61 ms, none early, done in {:.0} ms", t0.elapsed().as_secs_f64() * 1e3),
+        format!(
+            "1000 sleeps 1-61 ms, none early, done in {:.0} ms",
+            t0.elapsed().as_secs_f64() * 1e3
+        ),
     );
 }
 
@@ -1626,7 +1913,11 @@ fn t_timeout_cancel(rep: &mut Report) {
         .await
     });
     assert_eq!(r, Err(Elapsed));
-    assert_eq!(drops.load(SeqCst), 1, "dropping the timed-out future must run its destructors");
+    assert_eq!(
+        drops.load(SeqCst),
+        1,
+        "dropping the timed-out future must run its destructors"
+    );
     let ok = rt.block_on(async { timeout(Duration::from_secs(5), async { 7 }).await });
     assert_eq!(ok, Ok(7));
     // select2: loser dropped immediately
@@ -1645,13 +1936,18 @@ fn t_timeout_cancel(rep: &mut Report) {
     ));
     assert_eq!(r, Either::Left("fast"));
     assert_eq!(d2.load(SeqCst), 1);
-    rep.add("timeout/select cancel", "slow future dropped, guard destructors ran exactly once each".into());
+    rep.add(
+        "timeout/select cancel",
+        "slow future dropped, guard destructors ran exactly once each".into(),
+    );
 }
 
 fn t_panic_abort(rep: &mut Report) {
     let rt = Runtime::new(4);
     let before = rt.executed().iter().sum::<u64>();
-    let bad: Vec<_> = (0..8).map(|i| rt.spawn(async move { if i >= 0 { panic!("boom {i}") } else { i } })).collect();
+    let bad: Vec<_> = (0..8)
+        .map(|i| rt.spawn(async move { if i >= 0 { panic!("boom {i}") } else { i } }))
+        .collect();
     let res = rt.block_on(async move {
         let mut r = Vec::new();
         for h in bad {
@@ -1695,7 +1991,10 @@ fn t_panic_abort(rep: &mut Report) {
         assert_eq!(h.await, Err(JoinError::Cancelled));
     });
     assert_eq!(drops.load(SeqCst), 1);
-    assert!(tx.send(()).is_err(), "receiver dropped with the aborted task");
+    assert!(
+        tx.send(()).is_err(),
+        "receiver dropped with the aborted task"
+    );
     // aborting a finished task is a no-op; dropping a JoinHandle detaches (task keeps running)
     let done = Arc::new(AtomicBool::new(false));
     let d2 = done.clone();
@@ -1705,7 +2004,10 @@ fn t_panic_abort(rep: &mut Report) {
     }));
     rt.block_on(async { sleep(Duration::from_millis(60)).await });
     assert!(done.load(SeqCst), "detached task still ran");
-    rep.add("panic + abort", "8 panics -> Err(Panic), workers alive; abort -> Cancelled + Drop ran; detach works".into());
+    rep.add(
+        "panic + abort",
+        "8 panics -> Err(Panic), workers alive; abort -> Cancelled + Drop ran; detach works".into(),
+    );
 }
 
 fn t_sync(rep: &mut Report) {
@@ -1815,7 +2117,10 @@ fn t_sync(rep: &mut Report) {
     assert_eq!(v, (0..10).map(|i| i * 2).collect::<Vec<_>>());
     rep.add(
         "sync primitives",
-        format!("mpsc cap 4 -> max queue {maxlen}, 1000 msgs in order; sem max concurrency {}", max.load(SeqCst)),
+        format!(
+            "mpsc cap 4 -> max queue {maxlen}, 1000 msgs in order; sem max concurrency {}",
+            max.load(SeqCst)
+        ),
     );
 }
 
@@ -1833,7 +2138,9 @@ async fn echo_conn(s: TcpStream) -> io::Result<u64> {
     s.shutdown_write()?;
     Ok(total)
 }
-fn payload(id: usize, n: usize) -> Vec<u8> { (0..n).map(|j| ((j * 7 + id) % 251) as u8).collect() }
+fn payload(id: usize, n: usize) -> Vec<u8> {
+    (0..n).map(|j| ((j * 7 + id) % 251) as u8).collect()
+}
 async fn echo_client(addr: SocketAddr, id: usize, n: usize) -> io::Result<u64> {
     let s = TcpStream::connect(addr).await?;
     let (w, r) = (s.clone(), s);
@@ -1871,7 +2178,9 @@ fn t_echo(rep: &mut Report) {
             }
             t
         });
-        let clients: Vec<_> = (0..20).map(|i| spawn(echo_client(addr, i, 100_000 + i * 1000))).collect();
+        let clients: Vec<_> = (0..20)
+            .map(|i| spawn(echo_client(addr, i, 100_000 + i * 1000)))
+            .collect();
         let mut c = 0;
         for h in clients {
             c += h.await.unwrap().unwrap();
@@ -1970,8 +2279,15 @@ async fn tokio_pipeline() -> (u64, u64) {
 fn mine_time(rt: &Runtime) -> (Option<i32>, bool, &'static str) {
     rt.block_on(async {
         let a = timeout(Duration::from_secs(5), async { 7 }).await.ok();
-        let b = timeout(Duration::from_millis(5), sleep(Duration::from_secs(30))).await.is_err();
-        let c = match select2(sleep(Duration::from_millis(2)), sleep(Duration::from_secs(30))).await {
+        let b = timeout(Duration::from_millis(5), sleep(Duration::from_secs(30)))
+            .await
+            .is_err();
+        let c = match select2(
+            sleep(Duration::from_millis(2)),
+            sleep(Duration::from_secs(30)),
+        )
+        .await
+        {
             Either::Left(()) => "fast",
             Either::Right(()) => "slow",
         };
@@ -1981,7 +2297,9 @@ fn mine_time(rt: &Runtime) -> (Option<i32>, bool, &'static str) {
 async fn tokio_time() -> (Option<i32>, bool, &'static str) {
     use tokio::time::{sleep, timeout};
     let a = timeout(Duration::from_secs(5), async { 7 }).await.ok();
-    let b = timeout(Duration::from_millis(5), sleep(Duration::from_secs(30))).await.is_err();
+    let b = timeout(Duration::from_millis(5), sleep(Duration::from_secs(30)))
+        .await
+        .is_err();
     let c = tokio::select! { _ = sleep(Duration::from_millis(2)) => "fast", _ = sleep(Duration::from_secs(30)) => "slow" };
     (a, b, c)
 }
@@ -2007,7 +2325,10 @@ async fn tokio_panic() -> (bool, String) {
     })
     .await
     {
-        Err(e) if e.is_panic() => (true, e.into_panic().downcast_ref::<&str>().unwrap().to_string()),
+        Err(e) if e.is_panic() => (
+            true,
+            e.into_panic().downcast_ref::<&str>().unwrap().to_string(),
+        ),
         _ => (false, String::new()),
     }
 }
@@ -2026,7 +2347,9 @@ fn mine_echo(rt: &Runtime) -> (u64, u64) {
             }
             t
         });
-        let cs: Vec<_> = (0..4).map(|i| spawn(echo_client(addr, i, 50_000))).collect();
+        let cs: Vec<_> = (0..4)
+            .map(|i| spawn(echo_client(addr, i, 50_000)))
+            .collect();
         let mut c = 0;
         for h in cs {
             c += h.await.unwrap().unwrap();
@@ -2088,7 +2411,11 @@ async fn tokio_echo() -> (u64, u64) {
 }
 fn t_differential(rep: &mut Report) {
     let rt = Runtime::new(4);
-    let trt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
+    let trt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
+        .enable_all()
+        .build()
+        .unwrap();
     let (m, t) = (mine_fanout(&rt), trt.block_on(tokio_fanout()));
     assert_eq!(m, t);
     let (m2, t2) = (mine_pipeline(&rt), trt.block_on(tokio_pipeline()));
@@ -2102,7 +2429,9 @@ fn t_differential(rep: &mut Report) {
     drop(trt);
     rep.add(
         "differential vs tokio",
-        format!("5 programs identical: fanout={m} pipeline={m2:?} time={m3:?} panic={m4:?} echo={m5:?}"),
+        format!(
+            "5 programs identical: fanout={m} pipeline={m2:?} time={m3:?} panic={m4:?} echo={m5:?}"
+        ),
     );
 }
 
@@ -2111,7 +2440,11 @@ fn t_shutdown(rep: &mut Report) {
     let before = LIVE_THREADS.load(SeqCst);
     {
         let rt = Runtime::new(4);
-        assert_eq!(LIVE_THREADS.load(SeqCst), before + 4 + 2, "4 workers + timer + reactor");
+        assert_eq!(
+            LIVE_THREADS.load(SeqCst),
+            before + 4 + 2,
+            "4 workers + timer + reactor"
+        );
         let counter = Arc::new(AtomicUsize::new(0));
         for _ in 0..1000 {
             let c = counter.clone();
@@ -2125,7 +2458,10 @@ fn t_shutdown(rep: &mut Report) {
         assert!(counter.load(SeqCst) <= 1000);
     }
     assert_eq!(LIVE_THREADS.load(SeqCst), before, "leaked runtime threads");
-    rep.add("clean shutdown", "all worker/timer/reactor threads joined after drop".into());
+    rep.add(
+        "clean shutdown",
+        "all worker/timer/reactor threads joined after drop".into(),
+    );
 }
 
 fn main() {
@@ -2157,7 +2493,11 @@ fn main() {
     t_shutdown(&mut rep);
     let _ = std::panic::take_hook();
 
-    assert_eq!(POLL_VIOLATIONS.load(SeqCst), 0, "a task was polled concurrently");
+    assert_eq!(
+        POLL_VIOLATIONS.load(SeqCst),
+        0,
+        "a task was polled concurrently"
+    );
     assert_eq!(LIVE_TASKS.load(SeqCst), 0, "leaked tasks");
     assert_eq!(LIVE_THREADS.load(SeqCst), 0, "leaked threads");
     println!("\n{:<24} | result", "check");

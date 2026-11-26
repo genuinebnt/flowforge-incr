@@ -9,7 +9,9 @@
 //! needs in a register are loaded into scratch slots above the allocated ones.
 
 use super::*;
-use crate::mir::{self, AggKind, Callee, Const, Func, LocalId, MirProgram, Operand, Rvalue, StmtKind, Terminator};
+use crate::mir::{
+    self, AggKind, Callee, Const, Func, LocalId, MirProgram, Operand, Rvalue, StmtKind, Terminator,
+};
 use crate::opt::live::{self, liveness};
 use crate::sema::{Builtin, Ty};
 use crate::source::Span;
@@ -19,7 +21,11 @@ use std::collections::HashMap;
 pub fn generate(p: &MirProgram) -> Chunk {
     let mut consts = Pool::default();
     let funcs = p.funcs.iter().map(|f| gen_func(f, &mut consts)).collect();
-    Chunk { funcs, consts: consts.items, main: p.main }
+    Chunk {
+        funcs,
+        consts: consts.items,
+        main: p.main,
+    }
 }
 
 #[derive(Default)]
@@ -132,7 +138,17 @@ fn gen_func(f: &Func, pool: &mut Pool) -> BcFunc {
     let order = f.rpo();
     let lv = liveness(f);
     let (slot, nalloc) = allocate(f, &order, &lv);
-    let mut g = Gen { f, pool, slot, base: nalloc, scratch: 0, max_scratch: 0, out: BcFunc::empty(&f.name), cur_scope: 0, cur_span: Span::default() };
+    let mut g = Gen {
+        f,
+        pool,
+        slot,
+        base: nalloc,
+        scratch: 0,
+        max_scratch: 0,
+        out: BcFunc::empty(&f.name),
+        cur_scope: 0,
+        cur_span: Span::default(),
+    };
     g.out.scopes = f.scopes.clone();
     g.out.nparams = f.params as u16;
     g.out.is_const = f.is_const;
@@ -186,7 +202,10 @@ fn swap_cmp(op: BinOp) -> BinOp {
 
 fn set_target(i: &mut Instr, pc: u32) {
     match i {
-        Instr::Jmp { t } | Instr::JmpIf { t, .. } | Instr::JmpIfNot { t, .. } | Instr::JmpLt { t, .. }
+        Instr::Jmp { t }
+        | Instr::JmpIf { t, .. }
+        | Instr::JmpIfNot { t, .. }
+        | Instr::JmpLt { t, .. }
         | Instr::JmpGe { t, .. }
         | Instr::JmpLtI { t, .. }
         | Instr::JmpGeI { t, .. }
@@ -225,11 +244,17 @@ impl Gen<'_> {
         let i = match c {
             Const::Int(v) => match i32::try_from(*v) {
                 Ok(v) => Instr::LoadI { d, v: Imm(v) },
-                Err(_) => Instr::LoadK { d, k: Kst(self.pool.int(*v)) },
+                Err(_) => Instr::LoadK {
+                    d,
+                    k: Kst(self.pool.int(*v)),
+                },
             },
             Const::Bool(b) => Instr::LoadB { d, v: Flag(*b) },
             Const::Unit => Instr::LoadUnit { d },
-            Const::Str(s) => Instr::LoadK { d, k: Kst(self.pool.str(s)) },
+            Const::Str(s) => Instr::LoadK {
+                d,
+                k: Kst(self.pool.str(s)),
+            },
             Const::Fn(f) => Instr::LoadFn { d, f: Fid(*f) },
         };
         self.push(i);
@@ -249,12 +274,32 @@ impl Gen<'_> {
         }
     }
 
-    fn block(&mut self, b: mir::BlockId, next: Option<mir::BlockId>, lv: &live::Liveness, fix: &mut Vec<(usize, mir::BlockId)>, sfix: &mut Vec<(usize, Vec<mir::BlockId>)>) {
+    fn block(
+        &mut self,
+        b: mir::BlockId,
+        next: Option<mir::BlockId>,
+        lv: &live::Liveness,
+        fix: &mut Vec<(usize, mir::BlockId)>,
+        sfix: &mut Vec<(usize, Vec<mir::BlockId>)>,
+    ) {
         let blk = &self.f.blocks[b as usize];
         // Fuse `t = a < b; branch t` into one compare-and-branch when `t` has no other use.
         let mut stmts = &blk.stmts[..];
         let mut fused: Option<(BinOp, Operand, Operand)> = None;
-        if let (Terminator::Branch { cond: Operand::Local(t), .. }, Some(mir::Stmt { kind: StmtKind::Assign(d, Rvalue::Binary(op @ (BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge), x, y)), .. })) = (&blk.term, stmts.last())
+        if let (
+            Terminator::Branch {
+                cond: Operand::Local(t),
+                ..
+            },
+            Some(mir::Stmt {
+                kind:
+                    StmtKind::Assign(
+                        d,
+                        Rvalue::Binary(op @ (BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge), x, y),
+                    ),
+                ..
+            }),
+        ) = (&blk.term, stmts.last())
             && d == t
             && !lv.live_out[b as usize].contains(*t)
             && self.ty(x) == Ty::Int
@@ -280,27 +325,52 @@ impl Gen<'_> {
                     self.push(Instr::Jmp { t: Tgt(0) });
                 }
             }
-            Terminator::Branch { cond, then_bb, else_bb } => {
+            Terminator::Branch {
+                cond,
+                then_bb,
+                else_bb,
+            } => {
                 self.cur_scope = term_scope;
                 self.branch(cond, *then_bb, *else_bb, next, fused, fix);
             }
-            Terminator::Switch { value, cases, default } => {
+            Terminator::Switch {
+                value,
+                cases,
+                default,
+            } => {
                 self.cur_scope = term_scope;
                 let r = self.reg(value);
-                self.out.switches.push(SwitchTable { cases: cases.iter().map(|c| (c.0, 0)).collect(), default: 0 });
+                self.out.switches.push(SwitchTable {
+                    cases: cases.iter().map(|c| (c.0, 0)).collect(),
+                    default: 0,
+                });
                 let si = self.out.switches.len() - 1;
                 let mut targets: Vec<mir::BlockId> = cases.iter().map(|c| c.1).collect();
                 targets.push(*default);
                 sfix.push((si, targets));
-                self.push(Instr::Switch { r, s: Swt(si as u32) });
+                self.push(Instr::Switch {
+                    r,
+                    s: Swt(si as u32),
+                });
             }
-            Terminator::Call { callee, args, dest, target, scope, span } => {
+            Terminator::Call {
+                callee,
+                args,
+                dest,
+                target,
+                scope,
+                span,
+            } => {
                 self.cur_scope = *scope;
                 self.cur_span = *span;
                 let list = self.list(args);
                 let d = self.local(*dest);
                 match callee {
-                    Callee::Direct(f) => self.push(Instr::Call { d, f: Fid(*f), args: list }),
+                    Callee::Direct(f) => self.push(Instr::Call {
+                        d,
+                        f: Fid(*f),
+                        args: list,
+                    }),
                     Callee::Indirect(o) => {
                         let fr = self.reg(o);
                         self.push(Instr::CallInd { d, fr, args: list })
@@ -323,7 +393,15 @@ impl Gen<'_> {
         }
     }
 
-    fn branch(&mut self, cond: &Operand, t: mir::BlockId, e: mir::BlockId, next: Option<mir::BlockId>, fused: Option<(BinOp, Operand, Operand)>, fix: &mut Vec<(usize, mir::BlockId)>) {
+    fn branch(
+        &mut self,
+        cond: &Operand,
+        t: mir::BlockId,
+        e: mir::BlockId,
+        next: Option<mir::BlockId>,
+        fused: Option<(BinOp, Operand, Operand)>,
+        fix: &mut Vec<(usize, mir::BlockId)>,
+    ) {
         if let Some((op, x, y)) = fused {
             self.fused_branch(op, x, y, t, e, next, fix);
             return;
@@ -346,16 +424,33 @@ impl Gen<'_> {
     /// Compare-and-branch. Falls through to `next` when possible, so at most
     /// one jump is emitted for the common loop shapes.
     #[allow(clippy::too_many_arguments)]
-    fn fused_branch(&mut self, op: BinOp, x: Operand, y: Operand, t: mir::BlockId, e: mir::BlockId, next: Option<mir::BlockId>, fix: &mut Vec<(usize, mir::BlockId)>) {
+    fn fused_branch(
+        &mut self,
+        op: BinOp,
+        x: Operand,
+        y: Operand,
+        t: mir::BlockId,
+        e: mir::BlockId,
+        next: Option<mir::BlockId>,
+        fix: &mut Vec<(usize, mir::BlockId)>,
+    ) {
         let is_const = |o: &Operand| matches!(o, Operand::Const(_));
         // Put a constant on the right so it can become an immediate.
-        let (op, x, y) = if is_const(&x) && !is_const(&y) { (swap_cmp(op), y, x) } else { (op, x, y) };
+        let (op, x, y) = if is_const(&x) && !is_const(&y) {
+            (swap_cmp(op), y, x)
+        } else {
+            (op, x, y)
+        };
         let imm = match &y {
             Operand::Const(Const::Int(v)) => i32::try_from(*v).ok(),
             _ => None,
         };
         let jump_on_true = Some(t) != next;
-        let (op, target) = if jump_on_true { (op, t) } else { (negate_cmp(op), e) };
+        let (op, target) = if jump_on_true {
+            (op, t)
+        } else {
+            (negate_cmp(op), e)
+        };
         let a = self.reg(&x);
         let ins = match imm {
             Some(v) => {
@@ -372,8 +467,16 @@ impl Gen<'_> {
                 match op {
                     BinOp::Lt => Instr::JmpLt { a, b, t: Tgt(0) },
                     BinOp::Ge => Instr::JmpGe { a, b, t: Tgt(0) },
-                    BinOp::Gt => Instr::JmpLt { a: b, b: a, t: Tgt(0) },
-                    _ => Instr::JmpGe { a: b, b: a, t: Tgt(0) },
+                    BinOp::Gt => Instr::JmpLt {
+                        a: b,
+                        b: a,
+                        t: Tgt(0),
+                    },
+                    _ => Instr::JmpGe {
+                        a: b,
+                        b: a,
+                        t: Tgt(0),
+                    },
                 }
             }
         };
@@ -394,11 +497,19 @@ impl Gen<'_> {
             StmtKind::SetField(d, i, v) => {
                 let v = self.reg(v);
                 let r = self.local(*d);
-                self.push(Instr::SetField { r, i: Idx(*i as u16), v });
+                self.push(Instr::SetField {
+                    r,
+                    i: Idx(*i as u16),
+                    v,
+                });
             }
             StmtKind::SetIndex(a, i, v, checked) => {
                 let (a, i, v) = (self.reg(a), self.reg(i), self.reg(v));
-                self.push(if *checked { Instr::SetIndex { a, i, v } } else { Instr::SetIndexU { a, i, v } });
+                self.push(if *checked {
+                    Instr::SetIndex { a, i, v }
+                } else {
+                    Instr::SetIndexU { a, i, v }
+                });
             }
         }
     }
@@ -425,17 +536,33 @@ impl Gen<'_> {
                 let list = self.list(ops);
                 self.push(match kind {
                     AggKind::Array => Instr::MkArray { d, list },
-                    AggKind::Variant(_, v) => Instr::MkAgg { d, tag: Idx(*v as u16), list },
-                    AggKind::Tuple | AggKind::Struct(_) => Instr::MkAgg { d, tag: Idx(0), list },
+                    AggKind::Variant(_, v) => Instr::MkAgg {
+                        d,
+                        tag: Idx(*v as u16),
+                        list,
+                    },
+                    AggKind::Tuple | AggKind::Struct(_) => Instr::MkAgg {
+                        d,
+                        tag: Idx(0),
+                        list,
+                    },
                 });
             }
             Rvalue::Field(a, i) => {
                 let a = self.reg(a);
-                self.push(Instr::GetField { d, a, i: Idx(*i as u16) })
+                self.push(Instr::GetField {
+                    d,
+                    a,
+                    i: Idx(*i as u16),
+                })
             }
             Rvalue::Index(a, i, checked) => {
                 let (a, i) = (self.reg(a), self.reg(i));
-                self.push(if *checked { Instr::Index { d, a, i } } else { Instr::IndexU { d, a, i } })
+                self.push(if *checked {
+                    Instr::Index { d, a, i }
+                } else {
+                    Instr::IndexU { d, a, i }
+                })
             }
             Rvalue::Len(a) => {
                 let a = self.reg(a);
@@ -456,7 +583,11 @@ impl Gen<'_> {
                 if a != d {
                     self.push(Instr::Move { d, s: a });
                 }
-                self.push(Instr::SetField { r: d, i: Idx(*i as u16), v });
+                self.push(Instr::SetField {
+                    r: d,
+                    i: Idx(*i as u16),
+                    v,
+                });
             }
         }
     }

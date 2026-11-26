@@ -3,6 +3,8 @@
 //! Use in: protocol parsers, file formats, tests of I/O code without files.   Run: cargo run --release --example std_io_read_write_seek_traits
 //! COMMON USES: generic `fn f<R: Read, W: Write>` functions tested on `Cursor`/`Vec<u8>`; length-limited reads on untrusted input; tee/counting adapters (metrics, checksums); retry on `Interrupted`.
 //! METHODS: Read::read, Read::read_exact, Read::read_to_end, Read::read_to_string, Write::write_all, Write::flush, BufRead::read_line, BufRead::lines, Read::take, Write::write, Write::write_fmt, BufRead::read_until, BufRead::split, BufRead::fill_buf, BufRead::consume, BufRead::skip_until, Read::bytes, Read::chain, Read::by_ref, Write::by_ref, Write::write_vectored, std::io::IoSlice, Seek::seek, Seek::stream_position, Seek::rewind, Seek::seek_relative, std::io::SeekFrom, std::io::Cursor, Cursor::new, Cursor::position, Cursor::set_position, Cursor::get_ref, Cursor::into_inner, std::io::copy, std::io::sink, std::io::empty, std::io::repeat, std::io::read_to_string, std::io::Take::limit, std::io::Take::set_limit, std::io::Error::kind, std::io::Error::from_raw_os_error, std::io::Error::raw_os_error, std::io::Error::other, std::io::Error::new, std::io::Error::get_ref, std::io::Error::into_inner, std::error::Error::source, std::io::ErrorKind
+//! DEFINED IN: std for use. In the 1.98.1 source the traits `Read`, `Write`, `Seek`, `BufRead` and `SeekFrom` are in `std::io`;
+//!   `Error`, `ErrorKind`, `Cursor`, `Take`, `Chain`, `Empty`, `Sink`, `Repeat`, `IoSlice` have their source in `core::io`, which is still unstable (`core_io`), so import from `std::io`.
 //! DOCS: https://doc.rust-lang.org/std/io/index.html
 //! NOT COVERED (and why): Read::read_buf / read_buf_exact / Seek::stream_len / BufRead::has_data_left / Write::write_all_vectored (nightly); Read::read_vectored (same shape as write_vectored); Read::read_to_end on huge files (see buffered_io_internals).
 //! Course: none. Pairs with `io_files_paths` (basic Read/Write) and `buffered_io_internals`; this file goes beyond them into every provided method.
@@ -44,11 +46,46 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 const COVERED: &[&str] = &[
-    "read", "read_exact", "read_to_end", "read_to_string", "write_all", "flush", "read_line", "lines", "take",
-    "write", "write_fmt", "read_until", "split", "fill_buf", "consume", "skip_until", "bytes", "chain", "by_ref",
-    "write_vectored", "seek", "stream_position", "rewind", "seek_relative", "Cursor", "copy", "sink", "empty",
-    "repeat", "read_to_string_fn", "limit", "set_limit", "kind", "from_raw_os_error", "raw_os_error", "other",
-    "new", "get_ref", "into_inner", "source",
+    "read",
+    "read_exact",
+    "read_to_end",
+    "read_to_string",
+    "write_all",
+    "flush",
+    "read_line",
+    "lines",
+    "take",
+    "write",
+    "write_fmt",
+    "read_until",
+    "split",
+    "fill_buf",
+    "consume",
+    "skip_until",
+    "bytes",
+    "chain",
+    "by_ref",
+    "write_vectored",
+    "seek",
+    "stream_position",
+    "rewind",
+    "seek_relative",
+    "Cursor",
+    "copy",
+    "sink",
+    "empty",
+    "repeat",
+    "read_to_string_fn",
+    "limit",
+    "set_limit",
+    "kind",
+    "from_raw_os_error",
+    "raw_os_error",
+    "other",
+    "new",
+    "get_ref",
+    "into_inner",
+    "source",
 ];
 
 // ---------------------------------------------------------------- helpers
@@ -58,18 +95,29 @@ struct TempDir(PathBuf);
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 impl TempDir {
     fn new(tag: &str) -> Self {
-        let p = std::env::temp_dir().join(format!("cb1060_{tag}_{}_{}", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst)));
+        let p = std::env::temp_dir().join(format!(
+            "cb1060_{tag}_{}_{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::SeqCst)
+        ));
         fs::create_dir_all(&p).unwrap();
         TempDir(p)
     }
-    fn path(&self, n: &str) -> PathBuf { self.0.join(n) }
+    fn path(&self, n: &str) -> PathBuf {
+        self.0.join(n)
+    }
 }
 impl Drop for TempDir {
-    fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
 }
 
 /// Reader that hands out at most `max` bytes per `read` call: simulates a TCP stream.
-struct Trickle<R> { inner: R, max: usize }
+struct Trickle<R> {
+    inner: R,
+    max: usize,
+}
 impl<R: Read> Read for Trickle<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = buf.len().min(self.max);
@@ -78,7 +126,11 @@ impl<R: Read> Read for Trickle<R> {
 }
 
 /// Writer that accepts at most `max` bytes per `write`: why `write_all` exists.
-struct Short { data: Vec<u8>, max: usize, calls: usize }
+struct Short {
+    data: Vec<u8>,
+    max: usize,
+    calls: usize,
+}
 impl Write for Short {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.calls += 1;
@@ -86,12 +138,26 @@ impl Write for Short {
         self.data.extend_from_slice(&buf[..n]);
         Ok(n)
     }
-    fn flush(&mut self) -> io::Result<()> { Ok(()) }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Counts bytes passing through, for metrics.
-struct Counting<T> { inner: T, bytes: u64, calls: u64 }
-impl<T> Counting<T> { fn new(inner: T) -> Self { Counting { inner, bytes: 0, calls: 0 } } }
+struct Counting<T> {
+    inner: T,
+    bytes: u64,
+    calls: u64,
+}
+impl<T> Counting<T> {
+    fn new(inner: T) -> Self {
+        Counting {
+            inner,
+            bytes: 0,
+            calls: 0,
+        }
+    }
+}
 impl<R: Read> Read for Counting<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.inner.read(buf)?;
@@ -107,36 +173,54 @@ impl<W: Write> Write for Counting<W> {
         self.calls += 1;
         Ok(n)
     }
-    fn flush(&mut self) -> io::Result<()> { self.inner.flush() }
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
 }
 
 /// Duplicates all output into two writers (like `tee`).
-struct Tee<A, B> { a: A, b: B }
+struct Tee<A, B> {
+    a: A,
+    b: B,
+}
 impl<A: Write, B: Write> Write for Tee<A, B> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let n = self.a.write(buf)?;
         self.b.write_all(&buf[..n])?; // b must take exactly what a took
         Ok(n)
     }
-    fn flush(&mut self) -> io::Result<()> { self.a.flush()?; self.b.flush() }
+    fn flush(&mut self) -> io::Result<()> {
+        self.a.flush()?;
+        self.b.flush()
+    }
 }
 
 /// Flaky reader: every other call fails with `Interrupted` (like a signal hitting a blocking read).
-struct Flaky<R> { inner: R, n: u32 }
+struct Flaky<R> {
+    inner: R,
+    n: u32,
+}
 impl<R: Read> Read for Flaky<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         self.n += 1;
-        if self.n % 2 == 1 { return Err(io::Error::from(ErrorKind::Interrupted)); }
+        if self.n % 2 == 1 {
+            return Err(io::Error::from(ErrorKind::Interrupted));
+        }
         self.inner.read(buf)
     }
 }
 
-fn section(n: u32, title: &str) { println!("\n== {n}. {title}"); }
+fn section(n: u32, title: &str) {
+    println!("\n== {n}. {title}");
+}
 
 // ---------------------------------------------------------------- 1 Everyday core
 
 fn everyday_core() {
-    section(1, "Everyday core: read / read_exact / read_to_end / read_to_string / write_all / flush");
+    section(
+        1,
+        "Everyday core: read / read_exact / read_to_end / read_to_string / write_all / flush",
+    );
     // `&[u8]` implements Read and advances itself: the simplest test input.
     let mut src: &[u8] = b"HDR1payload-bytes";
     let mut hdr = [0u8; 4];
@@ -145,11 +229,20 @@ fn everyday_core() {
     assert_eq!(src, b"payload-bytes"); // the slice itself moved forward
 
     // PITFALL: a single `read` may return fewer bytes than the buffer: never assume it filled.
-    let mut t = Trickle { inner: &b"abcdefgh"[..], max: 3 };
+    let mut t = Trickle {
+        inner: &b"abcdefgh"[..],
+        max: 3,
+    };
     let mut buf = [0u8; 8];
     let n = t.read(&mut buf).unwrap();
-    assert_eq!(n, 3, "read returned a short count; read_exact loops for you");
-    let mut t = Trickle { inner: &b"abcdefgh"[..], max: 3 };
+    assert_eq!(
+        n, 3,
+        "read returned a short count; read_exact loops for you"
+    );
+    let mut t = Trickle {
+        inner: &b"abcdefgh"[..],
+        max: 3,
+    };
     t.read_exact(&mut buf).unwrap();
     assert_eq!(&buf, b"abcdefgh");
 
@@ -179,10 +272,18 @@ fn everyday_core() {
     assert_eq!(out, b"id=007;ok\n");
 
     // WHY write_all: `write` may take only a prefix. Ignoring the count silently drops data.
-    let mut s = Short { data: vec![], max: 3, calls: 0 };
+    let mut s = Short {
+        data: vec![],
+        max: 3,
+        calls: 0,
+    };
     let n = s.write(b"0123456789").unwrap();
     assert_eq!(n, 3);
-    let mut s = Short { data: vec![], max: 3, calls: 0 };
+    let mut s = Short {
+        data: vec![],
+        max: 3,
+        calls: 0,
+    };
     s.write_all(b"0123456789").unwrap();
     assert_eq!(s.data, b"0123456789");
     assert_eq!(s.calls, 4); // 3+3+3+1
@@ -201,22 +302,41 @@ fn parse_kv<R: BufRead>(mut r: R) -> io::Result<Vec<(String, String)>> {
     let mut line = String::new();
     loop {
         line.clear(); // read_line APPENDS, forgetting clear() is the classic bug
-        if r.read_line(&mut line)? == 0 { break; } // 0 => EOF
+        if r.read_line(&mut line)? == 0 {
+            break;
+        } // 0 => EOF
         let l = line.trim_end_matches(['\r', '\n']);
-        if l.is_empty() || l.starts_with('#') { continue; }
-        if let Some((k, v)) = l.split_once('=') { out.push((k.trim().into(), v.trim().into())); }
+        if l.is_empty() || l.starts_with('#') {
+            continue;
+        }
+        if let Some((k, v)) = l.split_once('=') {
+            out.push((k.trim().into(), v.trim().into()));
+        }
     }
     Ok(out)
 }
 
 fn bufread_section() {
-    section(2, "BufRead: read_line, lines, read_until, split, skip_until, fill_buf/consume");
+    section(
+        2,
+        "BufRead: read_line, lines, read_until, split, skip_until, fill_buf/consume",
+    );
     let cfg = "# comment\nname = demo\r\nport=80\n\nlast=nonl";
     let kv = parse_kv(Cursor::new(cfg)).unwrap();
-    assert_eq!(kv, vec![("name".into(), "demo".into()), ("port".into(), "80".into()), ("last".into(), "nonl".into())]);
+    assert_eq!(
+        kv,
+        vec![
+            ("name".into(), "demo".into()),
+            ("port".into(), "80".into()),
+            ("last".into(), "nonl".into())
+        ]
+    );
 
     // lines() strips \n and \r\n but allocates a String per line; read_line + reuse does not.
-    let lines: Vec<String> = Cursor::new("a\r\nb\n\nc").lines().map(Result::unwrap).collect();
+    let lines: Vec<String> = Cursor::new("a\r\nb\n\nc")
+        .lines()
+        .map(Result::unwrap)
+        .collect();
     assert_eq!(lines, ["a", "b", "", "c"]);
 
     // read_until keeps the delimiter; split drops it.
@@ -268,7 +388,10 @@ fn adapters_section() {
     // by_ref() is the method form of `&mut r`.
     let mut r = Cursor::new(b"AAAABBBBCCCC".to_vec());
     let mut first = vec![];
-    Read::by_ref(&mut r).take(4).read_to_end(&mut first).unwrap(); // Cursor<Vec> is Read AND Write: both have by_ref
+    Read::by_ref(&mut r)
+        .take(4)
+        .read_to_end(&mut first)
+        .unwrap(); // Cursor<Vec> is Read AND Write: both have by_ref
     assert_eq!(first, b"AAAA");
     assert_eq!(r.position(), 4);
 
@@ -290,7 +413,10 @@ fn adapters_section() {
     assert_eq!(b, b"45");
 
     // bytes(): one Result<u8> per byte. Convenient, slow on unbuffered files.
-    let sum: u32 = (&b"\x01\x02\x03"[..]).bytes().map(|b| b.unwrap() as u32).sum();
+    let sum: u32 = (&b"\x01\x02\x03"[..])
+        .bytes()
+        .map(|b| b.unwrap() as u32)
+        .sum();
     assert_eq!(sum, 6);
     println!("adapters ok");
 }
@@ -298,7 +424,10 @@ fn adapters_section() {
 // ---------------------------------------------------------------- 4 Seek + Cursor
 
 fn seek_cursor_section() {
-    section(4, "Seek and Cursor over Vec<u8>, &[u8], &mut [u8]; real File seek");
+    section(
+        4,
+        "Seek and Cursor over Vec<u8>, &[u8], &mut [u8]; real File seek",
+    );
     let mut c = Cursor::new(Vec::new());
     c.write_all(b"hello world").unwrap();
     assert_eq!(c.position(), 11);
@@ -367,7 +496,9 @@ fn utilities_section() {
     let hdr = b"LEN:5\n";
     let body = b"hello";
     let mut out: Vec<u8> = vec![];
-    let n = out.write_vectored(&[IoSlice::new(hdr), IoSlice::new(body)]).unwrap();
+    let n = out
+        .write_vectored(&[IoSlice::new(hdr), IoSlice::new(body)])
+        .unwrap();
     assert_eq!(n, 11); // Vec accepts everything; other writers may take less: check n
     assert_eq!(out, b"LEN:5\nhello");
     println!("utilities ok");
@@ -378,7 +509,9 @@ fn utilities_section() {
 #[derive(Debug)]
 struct QuotaExceeded(u32);
 impl fmt::Display for QuotaExceeded {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "quota {} exceeded", self.0) }
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "quota {} exceeded", self.0)
+    }
 }
 impl StdError for QuotaExceeded {}
 
@@ -393,7 +526,10 @@ fn retry_interrupted<T>(mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
 }
 
 fn error_section() {
-    section(6, "io::Error: kind, raw_os_error, other/new, get_ref downcast, Interrupted");
+    section(
+        6,
+        "io::Error: kind, raw_os_error, other/new, get_ref downcast, Interrupted",
+    );
     let e = io::Error::from_raw_os_error(2); // ENOENT on unix, ERROR_FILE_NOT_FOUND on Windows
     assert_eq!(e.kind(), ErrorKind::NotFound);
     assert_eq!(e.raw_os_error(), Some(2));
@@ -404,7 +540,10 @@ fn error_section() {
     // Wrap domain errors, recover them later.
     let e = io::Error::other(QuotaExceeded(10)); // since 1.74
     assert_eq!(e.kind(), ErrorKind::Other);
-    let inner = e.get_ref().and_then(|i| i.downcast_ref::<QuotaExceeded>()).unwrap();
+    let inner = e
+        .get_ref()
+        .and_then(|i| i.downcast_ref::<QuotaExceeded>())
+        .unwrap();
     assert_eq!(inner.0, 10);
     let e = io::Error::new(ErrorKind::InvalidData, "bad magic");
     let boxed = e.into_inner().unwrap();
@@ -421,13 +560,25 @@ fn error_section() {
     assert_eq!(msg, "missing");
 
     // Interrupted: read_to_end/read_exact/write_all retry for you; a bare read does not.
-    let mut f = Flaky { inner: &b"data"[..], n: 0 };
-    assert_eq!(f.read(&mut [0u8; 4]).unwrap_err().kind(), ErrorKind::Interrupted);
-    let mut f = Flaky { inner: &b"data"[..], n: 0 };
+    let mut f = Flaky {
+        inner: &b"data"[..],
+        n: 0,
+    };
+    assert_eq!(
+        f.read(&mut [0u8; 4]).unwrap_err().kind(),
+        ErrorKind::Interrupted
+    );
+    let mut f = Flaky {
+        inner: &b"data"[..],
+        n: 0,
+    };
     let mut v = vec![];
     f.read_to_end(&mut v).unwrap();
     assert_eq!(v, b"data");
-    let mut f = Flaky { inner: &b"data"[..], n: 0 };
+    let mut f = Flaky {
+        inner: &b"data"[..],
+        n: 0,
+    };
     let mut b = [0u8; 4];
     let n = retry_interrupted(|| f.read(&mut b)).unwrap();
     assert_eq!(n, 4);
@@ -438,14 +589,20 @@ fn error_section() {
 
 /// Line protocol parser that is fed arbitrary chunks: it must not assume line == read.
 #[derive(Default)]
-struct LineSplitter { buf: Vec<u8> }
+struct LineSplitter {
+    buf: Vec<u8>,
+}
 impl LineSplitter {
     fn feed(&mut self, chunk: &[u8]) -> Vec<String> {
         self.buf.extend_from_slice(chunk);
         let mut out = vec![];
         while let Some(i) = self.buf.iter().position(|&b| b == b'\n') {
             let line: Vec<u8> = self.buf.drain(..=i).collect();
-            out.push(String::from_utf8_lossy(&line[..line.len() - 1]).trim_end_matches('\r').to_string());
+            out.push(
+                String::from_utf8_lossy(&line[..line.len() - 1])
+                    .trim_end_matches('\r')
+                    .to_string(),
+            );
         }
         out
     }
@@ -481,10 +638,17 @@ fn read_tlv<R: Read>(r: &mut R, max_len: u16) -> io::Result<Option<(u8, Vec<u8>)
     let mut l = [0u8; 2];
     r.read_exact(&mut l)?;
     let len = u16::from_be_bytes(l);
-    if len > max_len { return Err(io::Error::new(ErrorKind::InvalidData, format!("tlv too long: {len}"))); }
+    if len > max_len {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            format!("tlv too long: {len}"),
+        ));
+    }
     let mut v = Vec::new(); // NOT with_capacity(len): the length came from the peer
     r.by_ref().take(len as u64).read_to_end(&mut v)?;
-    if v.len() != len as usize { return Err(ErrorKind::UnexpectedEof.into()); }
+    if v.len() != len as usize {
+        return Err(ErrorKind::UnexpectedEof.into());
+    }
     Ok(Some((t[0], v)))
 }
 
@@ -498,7 +662,9 @@ fn put_tlv(out: &mut impl Write, t: u8, v: &[u8]) -> io::Result<()> {
 fn read_line_limited<R: BufRead>(r: &mut R, max: u64) -> io::Result<Option<Vec<u8>>> {
     let mut buf = vec![];
     let n = r.by_ref().take(max + 1).read_until(b'\n', &mut buf)?;
-    if n == 0 { return Ok(None); }
+    if n == 0 {
+        return Ok(None);
+    }
     if buf.last() != Some(&b'\n') && n as u64 > max {
         return Err(io::Error::new(ErrorKind::InvalidData, "line too long"));
     }
@@ -506,16 +672,32 @@ fn read_line_limited<R: BufRead>(r: &mut R, max: u64) -> io::Result<Option<Vec<u
 }
 
 fn scenarios_section() {
-    section(7, "Scenarios: chunked line protocol, TLV, tee, counting, DoS limit");
+    section(
+        7,
+        "Scenarios: chunked line protocol, TLV, tee, counting, DoS limit",
+    );
     let payload = b"HELLO\r\nPING 1\nPING 2\r\n\nBYE";
     let whole = parse_stream(&payload[..]).unwrap();
     for max in [1usize, 2, 3, 5, 7, 16] {
-        let chunked = parse_stream(Trickle { inner: &payload[..], max }).unwrap();
-        assert_eq!(chunked, whole, "chunk size {max} must not change the result");
+        let chunked = parse_stream(Trickle {
+            inner: &payload[..],
+            max,
+        })
+        .unwrap();
+        assert_eq!(
+            chunked, whole,
+            "chunk size {max} must not change the result"
+        );
     }
     assert_eq!(whole, ["HELLO", "PING 1", "PING 2", ""]); // "BYE" has no newline: stays buffered
     // Same input through BufReader::lines over 1-byte reads:
-    let l: Vec<_> = BufReader::new(Trickle { inner: &payload[..], max: 1 }).lines().map(Result::unwrap).collect();
+    let l: Vec<_> = BufReader::new(Trickle {
+        inner: &payload[..],
+        max: 1,
+    })
+    .lines()
+    .map(Result::unwrap)
+    .collect();
     assert_eq!(l, ["HELLO", "PING 1", "PING 2", "", "BYE"]);
 
     // TLV round trip through a 1-byte trickle.
@@ -523,9 +705,14 @@ fn scenarios_section() {
     put_tlv(&mut wire, 1, b"abc").unwrap();
     put_tlv(&mut wire, 2, b"").unwrap();
     put_tlv(&mut wire, 3, &[9; 300]).unwrap();
-    let mut r = Trickle { inner: Cursor::new(wire.clone()), max: 1 };
+    let mut r = Trickle {
+        inner: Cursor::new(wire.clone()),
+        max: 1,
+    };
     let mut got = vec![];
-    while let Some(rec) = read_tlv(&mut r, 1000).unwrap() { got.push(rec); }
+    while let Some(rec) = read_tlv(&mut r, 1000).unwrap() {
+        got.push(rec);
+    }
     assert_eq!(got.len(), 3);
     assert_eq!(got[2].1.len(), 300);
     // truncated record => UnexpectedEof; oversize => InvalidData; neither allocates the claimed size
@@ -533,25 +720,44 @@ fn scenarios_section() {
     let mut c = Cursor::new(cut);
     read_tlv(&mut c, 1000).unwrap();
     read_tlv(&mut c, 1000).unwrap();
-    assert_eq!(read_tlv(&mut c, 1000).unwrap_err().kind(), ErrorKind::UnexpectedEof);
+    assert_eq!(
+        read_tlv(&mut c, 1000).unwrap_err().kind(),
+        ErrorKind::UnexpectedEof
+    );
     let evil = [1u8, 0xff, 0xff, 1, 2];
-    assert_eq!(read_tlv(&mut &evil[..], 1000).unwrap_err().kind(), ErrorKind::InvalidData);
+    assert_eq!(
+        read_tlv(&mut &evil[..], 1000).unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
     let evil_max = read_tlv(&mut &evil[..], u16::MAX).unwrap_err(); // claims 65535 but has 2 bytes
     assert_eq!(evil_max.kind(), ErrorKind::UnexpectedEof);
 
     // Tee + Counting: write a report to a buffer and a checksum-ish counter at once.
-    let mut tee = Tee { a: Vec::new(), b: Counting::new(Vec::new()) };
+    let mut tee = Tee {
+        a: Vec::new(),
+        b: Counting::new(Vec::new()),
+    };
     writeln!(tee, "row {}", 1).unwrap();
     writeln!(tee, "row {}", 2).unwrap();
     assert_eq!(tee.a, tee.b.inner);
     assert_eq!(tee.b.bytes, 12);
     // Tee over a short writer still mirrors exactly what was accepted.
-    let mut tee = Tee { a: Short { data: vec![], max: 2, calls: 0 }, b: Vec::new() };
+    let mut tee = Tee {
+        a: Short {
+            data: vec![],
+            max: 2,
+            calls: 0,
+        },
+        b: Vec::new(),
+    };
     tee.write_all(b"abcdefg").unwrap();
     assert_eq!(tee.a.data, tee.b);
 
     // Counting reader: bytes in vs. read-call count (short reads mean many calls).
-    let mut cr = Counting::new(Trickle { inner: &[1u8; 100][..], max: 10 });
+    let mut cr = Counting::new(Trickle {
+        inner: &[1u8; 100][..],
+        max: 10,
+    });
     let mut sink = vec![];
     cr.read_to_end(&mut sink).unwrap();
     assert_eq!(cr.bytes, 100);
@@ -591,12 +797,16 @@ fn generic_testing_section() {
     struct FailAfter(usize);
     impl Write for FailAfter {
         fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-            if self.0 == 0 { return Err(io::Error::other("disk full")); }
+            if self.0 == 0 {
+                return Err(io::Error::other("disk full"));
+            }
             let n = b.len().min(self.0);
             self.0 -= n;
             Ok(n)
         }
-        fn flush(&mut self) -> io::Result<()> { Ok(()) }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
     }
     let e = word_count(Cursor::new("one two\nthree\n"), FailAfter(5)).unwrap_err();
     assert_eq!(e.to_string(), "disk full");
@@ -609,20 +819,34 @@ fn production_tips() {
     section(9, "Production tips and tricks");
     // 1. Never trust a length from the wire for with_capacity (clippy has no lint; code review item).
     let mut v = Vec::new();
-    (&[1u8, 2][..]).take(u32::MAX as u64).read_to_end(&mut v).unwrap(); // reads 2, allocates 2
+    (&[1u8, 2][..])
+        .take(u32::MAX as u64)
+        .read_to_end(&mut v)
+        .unwrap(); // reads 2, allocates 2
     assert_eq!(v.len(), 2);
     // 2. Prefer `write_all` over `write` (clippy::unused_io_amount flags ignored counts).
-    let mut s = Short { data: vec![], max: 1, calls: 0 };
+    let mut s = Short {
+        data: vec![],
+        max: 1,
+        calls: 0,
+    };
     s.write_all(b"ab").unwrap();
     assert_eq!(s.data, b"ab");
     // 3. Same for reads: use read_exact (clippy::unused_io_amount again) when you need N bytes.
     let mut b = [0u8; 3];
-    Trickle { inner: &b"xyz"[..], max: 1 }.read_exact(&mut b).unwrap();
+    Trickle {
+        inner: &b"xyz"[..],
+        max: 1,
+    }
+    .read_exact(&mut b)
+    .unwrap();
     assert_eq!(&b, b"xyz");
     // 4. Take `impl Read` / `impl Write` in APIs, not File: callers and tests get Cursor/Vec for free.
     fn sum_bytes(mut r: impl Read) -> io::Result<u64> {
         let mut t = 0u64;
-        for b in r.by_ref().bytes() { t += b? as u64; }
+        for b in r.by_ref().bytes() {
+            t += b? as u64;
+        }
         Ok(t)
     }
     assert_eq!(sum_bytes(&[1u8, 2, 3][..]).unwrap(), 6);
@@ -631,7 +855,10 @@ fn production_tips() {
     let mut r = Cursor::new(data);
     let mut line = String::new();
     let mut n = 0;
-    while r.read_line(&mut line).unwrap() > 0 { n += 1; line.clear(); }
+    while r.read_line(&mut line).unwrap() > 0 {
+        n += 1;
+        line.clear();
+    }
     assert_eq!(n, 1000);
     // 6. `&mut R` implements Read/Write: pass `&mut r` to helpers so you keep the reader.
     let mut r = &b"abcdef"[..];
@@ -642,10 +869,16 @@ fn production_tips() {
     assert!(read_tlv(&mut &b""[..], 10).unwrap().is_none());
     assert!(read_tlv(&mut &[1u8, 0][..], 10).is_err());
     // 8. Match `ErrorKind`, never strings; map WouldBlock/TimedOut/Interrupted separately.
-    let retryable = |k: ErrorKind| matches!(k, ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut);
+    let retryable = |k: ErrorKind| {
+        matches!(
+            k,
+            ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut
+        )
+    };
     assert!(retryable(ErrorKind::TimedOut) && !retryable(ErrorKind::NotFound));
     // 9. Return `io::Result` from helpers and add context at the boundary (e.g. map_err with the path).
-    let r = File::open("/no/such/file").map_err(|e| io::Error::new(e.kind(), format!("open config: {e}")));
+    let r = File::open("/no/such/file")
+        .map_err(|e| io::Error::new(e.kind(), format!("open config: {e}")));
     assert!(r.unwrap_err().to_string().starts_with("open config:"));
     // 10. Use `io::copy` instead of a manual read/write loop: it uses specialisations (copy_file_range/sendfile on Linux).
     let mut dst = Vec::new();
@@ -668,7 +901,10 @@ fn production_tips() {
 
 fn main() {
     let mut seen = std::collections::HashSet::new();
-    assert!(COVERED.iter().all(|c| seen.insert(*c)), "COVERED has duplicates");
+    assert!(
+        COVERED.iter().all(|c| seen.insert(*c)),
+        "COVERED has duplicates"
+    );
     everyday_core();
     bufread_section();
     adapters_section();

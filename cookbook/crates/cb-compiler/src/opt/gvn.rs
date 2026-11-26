@@ -63,7 +63,8 @@ fn key_of(f: &Func, rv: &Rvalue, epoch: u32) -> Option<Key> {
     Some(match rv {
         Rvalue::Binary(op, a, b) => {
             let (mut x, mut y) = (o2(a), o2(b));
-            let commutes = matches!(op, BinOp::Eq | BinOp::Ne) || (matches!(op, BinOp::Add | BinOp::Mul) && !f.operand_is_str(a));
+            let commutes = matches!(op, BinOp::Eq | BinOp::Ne)
+                || (matches!(op, BinOp::Add | BinOp::Mul) && !f.operand_is_str(a));
             if commutes && format!("{:?}", hash_ord(&x)) > format!("{:?}", hash_ord(&y)) {
                 std::mem::swap(&mut x, &mut y);
             }
@@ -134,7 +135,9 @@ pub fn gvn(f: &mut Func) -> bool {
         let mut inserted: Vec<Key> = Vec::new();
         // Memory epoch at block entry.
         let mut epoch = match dt.idom[b as usize] {
-            Some(p) if dt.preds[b as usize].len() == 1 && dt.preds[b as usize][0] == p => end_epoch[p as usize],
+            Some(p) if dt.preds[b as usize].len() == 1 && dt.preds[b as usize][0] == p => {
+                end_epoch[p as usize]
+            }
             _ => {
                 next_epoch += 1;
                 next_epoch
@@ -144,7 +147,11 @@ pub fn gvn(f: &mut Func) -> bool {
         // Phis.
         for k in 0..f.blocks[b as usize].phis.len() {
             let ph = &f.blocks[b as usize].phis[k];
-            let args: Vec<(BlockId, Operand)> = ph.args.iter().map(|(p, o)| (*p, resolve(&canon, o))).collect();
+            let args: Vec<(BlockId, Operand)> = ph
+                .args
+                .iter()
+                .map(|(p, o)| (*p, resolve(&canon, o)))
+                .collect();
             let mut vals: Vec<&Operand> = Vec::new();
             for (_, o) in &args {
                 if *o != Operand::Local(ph.dest) && !vals.contains(&o) {
@@ -156,7 +163,8 @@ pub fn gvn(f: &mut Func) -> bool {
                 removed_phis.push((b, k));
                 continue;
             }
-            let mut sorted: Vec<(BlockId, Operand2)> = args.iter().map(|(p, o)| (*p, o2(o))).collect();
+            let mut sorted: Vec<(BlockId, Operand2)> =
+                args.iter().map(|(p, o)| (*p, o2(o))).collect();
             sorted.sort_by_key(|(p, _)| *p);
             let key = Key::Phi(b, sorted);
             match table.get(&key) {

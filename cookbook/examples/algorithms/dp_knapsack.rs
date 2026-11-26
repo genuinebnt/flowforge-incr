@@ -43,10 +43,26 @@ fn knapsack(items: &[Item], cap: usize) -> (u32, Vec<&'static str>) {
 
 fn main() {
     let items = [
-        Item { name: "transcode", weight: 5, value: 10 },
-        Item { name: "thumbnail", weight: 4, value: 40 },
-        Item { name: "subtitles", weight: 6, value: 30 },
-        Item { name: "metadata", weight: 3, value: 50 },
+        Item {
+            name: "transcode",
+            weight: 5,
+            value: 10,
+        },
+        Item {
+            name: "thumbnail",
+            weight: 4,
+            value: 40,
+        },
+        Item {
+            name: "subtitles",
+            weight: 6,
+            value: 30,
+        },
+        Item {
+            name: "metadata",
+            weight: 3,
+            value: 50,
+        },
     ];
     let (value, taken) = knapsack(&items, 10);
     println!("capacity 10 -> value {value}, take {taken:?}");
@@ -55,10 +71,26 @@ fn main() {
     // Greedy by value/weight ratio can be wrong. Ratios: a=15, b=10, c=10, d=9. Greedy takes a (w1), then b (w5): 65,
     // and nothing else fits in 9. The DP finds b+c (w9) = 90.
     let tricky = [
-        Item { name: "a", weight: 1, value: 15 },
-        Item { name: "b", weight: 5, value: 50 },
-        Item { name: "c", weight: 4, value: 40 },
-        Item { name: "d", weight: 5, value: 45 },
+        Item {
+            name: "a",
+            weight: 1,
+            value: 15,
+        },
+        Item {
+            name: "b",
+            weight: 5,
+            value: 50,
+        },
+        Item {
+            name: "c",
+            weight: 4,
+            value: 40,
+        },
+        Item {
+            name: "d",
+            weight: 5,
+            value: 45,
+        },
     ];
     let (v, t) = knapsack(&tricky, 9);
     println!("capacity 9 -> value {v}, take {t:?}");

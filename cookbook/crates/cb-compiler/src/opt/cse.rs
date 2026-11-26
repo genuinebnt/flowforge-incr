@@ -118,12 +118,18 @@ fn operand_mentions(rv: &Rvalue, d: LocalId) -> bool {
     m
 }
 
-fn make_key(f: &Func, rv: &Rvalue, vn: &Vec<u32>, vop: &dyn Fn(&Operand, &Vec<u32>) -> VOp) -> Option<Key> {
+fn make_key(
+    f: &Func,
+    rv: &Rvalue,
+    vn: &Vec<u32>,
+    vop: &dyn Fn(&Operand, &Vec<u32>) -> VOp,
+) -> Option<Key> {
     let v = |o: &Operand| vop(o, vn);
     Some(match rv {
         Rvalue::Binary(op, a, b) => {
             let (mut x, mut y) = (v(a), v(b));
-            let commutes = matches!(op, BinOp::Eq | BinOp::Ne) || (matches!(op, BinOp::Add | BinOp::Mul) && !f.operand_is_str(a));
+            let commutes = matches!(op, BinOp::Eq | BinOp::Ne)
+                || (matches!(op, BinOp::Add | BinOp::Mul) && !f.operand_is_str(a));
             if commutes && hash_of(&x) > hash_of(&y) {
                 std::mem::swap(&mut x, &mut y);
             }

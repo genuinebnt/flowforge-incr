@@ -75,7 +75,11 @@ impl Interner {
         v
     }
     fn show(&self, v: i64) -> String {
-        if v >= SYM { self.names[(v - SYM) as usize].clone() } else { v.to_string() }
+        if v >= SYM {
+            self.names[(v - SYM) as usize].clone()
+        } else {
+            v.to_string()
+        }
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -150,7 +154,9 @@ fn lex(src: &str) -> Result<Vec<Tok>, String> {
             '?' if cs.get(i + 1) == Some(&'-') => (out.push(Tok::Query), i += 2).1,
             '!' if cs.get(i + 1) == Some(&'=') => (out.push(Tok::Neq), i += 2).1,
             '!' => (out.push(Tok::Bang), i += 1).1,
-            _ if c.is_ascii_digit() || (c == '-' && cs.get(i + 1).is_some_and(|d| d.is_ascii_digit())) => {
+            _ if c.is_ascii_digit()
+                || (c == '-' && cs.get(i + 1).is_some_and(|d| d.is_ascii_digit())) =>
+            {
                 let st = i;
                 i += 1;
                 while i < cs.len() && cs[i].is_ascii_digit() {
@@ -205,7 +211,9 @@ impl Parser<'_> {
         }
     }
     fn atom(&mut self) -> Result<Atom, String> {
-        let Some(Tok::Id(pred)) = self.toks.get(self.i).cloned() else { return Err(format!("expected predicate, found {:?}", self.peek(0))) };
+        let Some(Tok::Id(pred)) = self.toks.get(self.i).cloned() else {
+            return Err(format!("expected predicate, found {:?}", self.peek(0)));
+        };
         self.i += 1;
         self.eat(Tok::LP)?;
         let mut args = vec![];
@@ -224,7 +232,9 @@ impl Parser<'_> {
     }
     /// Head atom, allowing one aggregate argument like `count(Y)`.
     fn head(&mut self) -> Result<(Atom, Option<(usize, AggKind)>), String> {
-        let Some(Tok::Id(pred)) = self.toks.get(self.i).cloned() else { return Err("expected head predicate".into()) };
+        let Some(Tok::Id(pred)) = self.toks.get(self.i).cloned() else {
+            return Err("expected head predicate".into());
+        };
         self.i += 1;
         self.eat(Tok::LP)?;
         let (mut args, mut agg) = (vec![], None);
@@ -269,7 +279,10 @@ impl Parser<'_> {
             self.i += 1;
             return Ok(Lit::Neg(self.atom()?));
         }
-        if matches!((self.peek(0), self.peek(1)), (Some(Tok::Id(_)), Some(Tok::LP))) {
+        if matches!(
+            (self.peek(0), self.peek(1)),
+            (Some(Tok::Id(_)), Some(Tok::LP))
+        ) {
             return Ok(Lit::Pos(self.atom()?));
         }
         let a = self.term()?;
@@ -280,12 +293,21 @@ impl Parser<'_> {
 fn parse(src: &str) -> Result<Program, String> {
     let toks = lex(src)?;
     let mut names = Interner::default();
-    let mut p = Parser { toks, i: 0, vars: HashMap::new(), names: &mut names };
+    let mut p = Parser {
+        toks,
+        i: 0,
+        vars: HashMap::new(),
+        names: &mut names,
+    };
     let (mut rules, mut facts, mut query) = (vec![], vec![], None);
     let mut arities: HashMap<String, usize> = HashMap::new();
     let note = |a: &Atom, ar: &mut HashMap<String, usize>| -> Result<(), String> {
         match ar.insert(a.pred.clone(), a.args.len()) {
-            Some(old) if old != a.args.len() => Err(format!("predicate `{}` used with arities {old} and {}", a.pred, a.args.len())),
+            Some(old) if old != a.args.len() => Err(format!(
+                "predicate `{}` used with arities {old} and {}",
+                a.pred,
+                a.args.len()
+            )),
             _ => Ok(()),
         }
     };
@@ -328,18 +350,39 @@ fn parse(src: &str) -> Result<Program, String> {
             }
         }
         p.eat(Tok::Dot)?;
-        let rule = Rule { head, agg, body, nvars: p.vars.len() };
+        let rule = Rule {
+            head,
+            agg,
+            body,
+            nvars: p.vars.len(),
+        };
         check_safe(&rule)?;
         rules.push(rule);
     }
-    Ok(Program { rules, facts, query, names })
+    Ok(Program {
+        rules,
+        facts,
+        query,
+        names,
+    })
 }
 fn vars_of(ts: &[Term]) -> impl Iterator<Item = usize> + '_ {
-    ts.iter().filter_map(|t| if let Term::Var(v) = t { Some(*v) } else { None })
+    ts.iter()
+        .filter_map(|t| if let Term::Var(v) = t { Some(*v) } else { None })
 }
 fn check_safe(r: &Rule) -> Result<(), String> {
-    let pos: HashSet<usize> = r.body.iter().filter_map(|l| if let Lit::Pos(a) = l { Some(a) } else { None }).flat_map(|a| vars_of(&a.args)).collect();
-    let bad = |what: &str, v: usize| Err(format!("unsafe rule for `{}`: variable #{v} in {what} is not bound by a positive body atom", r.head.pred));
+    let pos: HashSet<usize> = r
+        .body
+        .iter()
+        .filter_map(|l| if let Lit::Pos(a) = l { Some(a) } else { None })
+        .flat_map(|a| vars_of(&a.args))
+        .collect();
+    let bad = |what: &str, v: usize| {
+        Err(format!(
+            "unsafe rule for `{}`: variable #{v} in {what} is not bound by a positive body atom",
+            r.head.pred
+        ))
+    };
     for v in vars_of(&r.head.args) {
         if !pos.contains(&v) {
             return bad("the head", v);
@@ -450,7 +493,9 @@ impl Rel {
         }
         let pos = self.tuples.len() as u32;
         for (cols, m) in self.idx.iter_mut() {
-            m.entry(cols.iter().map(|&c| t[c]).collect()).or_default().push(pos);
+            m.entry(cols.iter().map(|&c| t[c]).collect())
+                .or_default()
+                .push(pos);
         }
         self.tuples.push(t);
         true
@@ -461,7 +506,9 @@ impl Rel {
         }
         let mut m: HashMap<Vec<i64>, Vec<u32>> = HashMap::new();
         for (p, t) in self.tuples.iter().enumerate() {
-            m.entry(cols.iter().map(|&c| t[c]).collect()).or_default().push(p as u32);
+            m.entry(cols.iter().map(|&c| t[c]).collect())
+                .or_default()
+                .push(p as u32);
         }
         self.idx.insert(cols.to_vec(), m);
     }
@@ -473,10 +520,15 @@ impl Rel {
         if cols.is_empty() {
             return self.tuples[lo..hi].iter().collect();
         }
-        let Some(pos) = self.idx[cols].get(key) else { return vec![] };
+        let Some(pos) = self.idx[cols].get(key) else {
+            return vec![];
+        };
         let a = pos.partition_point(|&p| (p as usize) < lo);
         let b = pos.partition_point(|&p| (p as usize) < hi);
-        pos[a..b].iter().map(|&p| &self.tuples[p as usize]).collect()
+        pos[a..b]
+            .iter()
+            .map(|&p| &self.tuples[p as usize])
+            .collect()
     }
 }
 
@@ -517,28 +569,60 @@ fn make_plan(rule: &Rule, delta_lit: Option<usize>) -> Vec<Step> {
     loop {
         // filters first: negation and != fire as soon as all their variables are bound
         for j in 0..rule.body.len() {
-            if !done[j] && !matches!(rule.body[j], Lit::Pos(_)) && lit_vars(&rule.body[j]).iter().all(|v| bound.contains(v)) {
+            if !done[j]
+                && !matches!(rule.body[j], Lit::Pos(_))
+                && lit_vars(&rule.body[j]).iter().all(|v| bound.contains(v))
+            {
                 done[j] = true;
-                steps.push(Step { lit: j, kind: if matches!(rule.body[j], Lit::Neg(_)) { StepKind::Neg } else { StepKind::Neq } });
+                steps.push(Step {
+                    lit: j,
+                    kind: if matches!(rule.body[j], Lit::Neg(_)) {
+                        StepKind::Neg
+                    } else {
+                        StepKind::Neq
+                    },
+                });
             }
         }
         let score = |j: usize| -> usize {
             let Lit::Pos(a) = &rule.body[j] else { return 0 };
-            a.args.iter().filter(|t| matches!(t, Term::Const(_)) || matches!(t, Term::Var(v) if bound.contains(v))).count()
+            a.args
+                .iter()
+                .filter(|t| {
+                    matches!(t, Term::Const(_)) || matches!(t, Term::Var(v) if bound.contains(v))
+                })
+                .count()
         };
         let next = match delta_lit {
             Some(d) if !done[d] => Some(d),
-            _ => (0..rule.body.len()).filter(|&j| !done[j] && matches!(rule.body[j], Lit::Pos(_))).max_by_key(|&j| (score(j), usize::MAX - j)),
+            _ => (0..rule.body.len())
+                .filter(|&j| !done[j] && matches!(rule.body[j], Lit::Pos(_)))
+                .max_by_key(|&j| (score(j), usize::MAX - j)),
         };
         let Some(j) = next else { break };
-        let Lit::Pos(a) = &rule.body[j] else { unreachable!() };
-        let cols: Vec<usize> =
-            a.args.iter().enumerate().filter(|(_, t)| matches!(t, Term::Const(_)) || matches!(t, Term::Var(v) if bound.contains(v))).map(|(c, _)| c).collect();
+        let Lit::Pos(a) = &rule.body[j] else {
+            unreachable!()
+        };
+        let cols: Vec<usize> = a
+            .args
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| {
+                matches!(t, Term::Const(_)) || matches!(t, Term::Var(v) if bound.contains(v))
+            })
+            .map(|(c, _)| c)
+            .collect();
         bound.extend(vars_of(&a.args));
         done[j] = true;
-        steps.push(Step { lit: j, kind: StepKind::Pos(src_of(j), cols) });
+        steps.push(Step {
+            lit: j,
+            kind: StepKind::Pos(src_of(j), cols),
+        });
     }
-    assert!(done.iter().all(|&d| d), "unsafe rule slipped through: a filter never became ground");
+    assert!(
+        done.iter().all(|&d| d),
+        "unsafe rule slipped through: a filter never became ground"
+    );
     steps
 }
 
@@ -579,7 +663,15 @@ impl Db {
             Term::Var(v) => bind[*v].expect("plan must bind variables before use"),
         }
     }
-    fn run(&self, rule: &Rule, plan: &[Step], si: usize, bind: &mut Vec<Option<i64>>, out: &mut Vec<Vec<i64>>, work: &mut u64) {
+    fn run(
+        &self,
+        rule: &Rule,
+        plan: &[Step],
+        si: usize,
+        bind: &mut Vec<Option<i64>>,
+        out: &mut Vec<Vec<i64>>,
+        work: &mut u64,
+    ) {
         if si == plan.len() {
             out.push(rule.head.args.iter().map(|t| Self::val(t, bind)).collect());
             return;
@@ -654,7 +746,10 @@ fn aggregate(rule: &Rule, rows: Vec<Vec<i64>>) -> Vec<Vec<i64>> {
         .collect()
 }
 fn evaluate(prog: &Program, strata: &HashMap<String, usize>, mode: Mode) -> Out {
-    let mut db = Db { rels: HashMap::new(), delta: HashMap::new() };
+    let mut db = Db {
+        rels: HashMap::new(),
+        delta: HashMap::new(),
+    };
     let note = |p: &str, db: &mut Db| {
         db.rels.entry(p.to_string()).or_default();
     };
@@ -695,10 +790,20 @@ fn evaluate(prog: &Program, strata: &HashMap<String, usize>, mode: Mode) -> Out 
         }
     }
     let mut stats = Stats::default();
-    let max_s = prog.rules.iter().map(|r| st(&r.head.pred)).max().unwrap_or(0);
+    let max_s = prog
+        .rules
+        .iter()
+        .map(|r| st(&r.head.pred))
+        .max()
+        .unwrap_or(0);
     for s in 0..=max_s {
-        let rules: Vec<usize> = (0..prog.rules.len()).filter(|&i| st(&prog.rules[i].head.pred) == s).collect();
-        let stratum_preds: HashSet<String> = rules.iter().map(|&i| prog.rules[i].head.pred.clone()).collect();
+        let rules: Vec<usize> = (0..prog.rules.len())
+            .filter(|&i| st(&prog.rules[i].head.pred) == s)
+            .collect();
+        let stratum_preds: HashSet<String> = rules
+            .iter()
+            .map(|&i| prog.rules[i].head.pred.clone())
+            .collect();
         let mut round = 0;
         loop {
             round += 1;
@@ -706,23 +811,45 @@ fn evaluate(prog: &Program, strata: &HashMap<String, usize>, mode: Mode) -> Out 
             let mut buf: Vec<(String, Vec<i64>)> = vec![];
             for &ri in &rules {
                 let r = &prog.rules[ri];
-                let variants: Vec<Option<usize>> = if round == 1 || mode == Mode::Naive || r.agg.is_some() {
-                    if round > 1 && mode == Mode::SemiNaive {
-                        continue; // aggregates never re-fire: their inputs are in lower strata
-                    }
-                    vec![None]
-                } else {
-                    r.body.iter().enumerate().filter(|(_, l)| matches!(l, Lit::Pos(a) if stratum_preds.contains(&a.pred))).map(|(j, _)| Some(j)).collect()
-                };
+                let variants: Vec<Option<usize>> =
+                    if round == 1 || mode == Mode::Naive || r.agg.is_some() {
+                        if round > 1 && mode == Mode::SemiNaive {
+                            continue; // aggregates never re-fire: their inputs are in lower strata
+                        }
+                        vec![None]
+                    } else {
+                        r.body
+                        .iter()
+                        .enumerate()
+                        .filter(
+                            |(_, l)| matches!(l, Lit::Pos(a) if stratum_preds.contains(&a.pred)),
+                        )
+                        .map(|(j, _)| Some(j))
+                        .collect()
+                    };
                 for v in variants {
                     let mut rows = vec![];
                     let mut bind = vec![None; r.nvars];
-                    db.run(r, &plans[&(ri, v)], 0, &mut bind, &mut rows, &mut stats.work);
-                    let rows = if r.agg.is_some() { aggregate(r, rows) } else { rows };
+                    db.run(
+                        r,
+                        &plans[&(ri, v)],
+                        0,
+                        &mut bind,
+                        &mut rows,
+                        &mut stats.work,
+                    );
+                    let rows = if r.agg.is_some() {
+                        aggregate(r, rows)
+                    } else {
+                        rows
+                    };
                     buf.extend(rows.into_iter().map(|t| (r.head.pred.clone(), t)));
                 }
             }
-            let before: HashMap<String, usize> = stratum_preds.iter().map(|p| (p.clone(), db.rels[p].tuples.len())).collect();
+            let before: HashMap<String, usize> = stratum_preds
+                .iter()
+                .map(|p| (p.clone(), db.rels[p].tuples.len()))
+                .collect();
             let mut new = 0;
             for (p, t) in buf {
                 if db.rels.get_mut(&p).unwrap().insert(t) {
@@ -731,7 +858,8 @@ fn evaluate(prog: &Program, strata: &HashMap<String, usize>, mode: Mode) -> Out 
             }
             stats.derived += new;
             for p in &stratum_preds {
-                db.delta.insert(p.clone(), (before[p], db.rels[p].tuples.len()));
+                db.delta
+                    .insert(p.clone(), (before[p], db.rels[p].tuples.len()));
             }
             if new == 0 {
                 break;
@@ -742,7 +870,11 @@ fn evaluate(prog: &Program, strata: &HashMap<String, usize>, mode: Mode) -> Out 
         }
     }
     Out {
-        rels: db.rels.iter().map(|(k, v)| (k.clone(), v.tuples.iter().cloned().collect())).collect(),
+        rels: db
+            .rels
+            .iter()
+            .map(|(k, v)| (k.clone(), v.tuples.iter().cloned().collect()))
+            .collect(),
         stats,
         indexes: indexes.into_iter().collect(),
     }
@@ -756,10 +888,22 @@ fn run_program(src: &str, mode: Mode) -> Result<(Program, Out), String> {
 
 // ---------------- magic sets (lite) ----------------
 fn adornment(args: &[Term], bound: &HashSet<usize>) -> String {
-    args.iter().map(|t| if matches!(t, Term::Const(_)) || matches!(t, Term::Var(v) if bound.contains(v)) { 'b' } else { 'f' }).collect()
+    args.iter()
+        .map(|t| {
+            if matches!(t, Term::Const(_)) || matches!(t, Term::Var(v) if bound.contains(v)) {
+                'b'
+            } else {
+                'f'
+            }
+        })
+        .collect()
 }
 fn pick(args: &[Term], ad: &str) -> Vec<Term> {
-    args.iter().zip(ad.chars()).filter(|(_, c)| *c == 'b').map(|(t, _)| *t).collect()
+    args.iter()
+        .zip(ad.chars())
+        .filter(|(_, c)| *c == 'b')
+        .map(|(t, _)| *t)
+        .collect()
 }
 fn magic_rewrite(p: &Program) -> Result<(Program, String, String), String> {
     let q = p.query.clone().ok_or("no query")?;
@@ -769,12 +913,23 @@ fn magic_rewrite(p: &Program) -> Result<(Program, String, String), String> {
     }
     let mut rules_for: HashMap<String, Vec<Rule>> = HashMap::new();
     for r in &p.rules {
-        rules_for.entry(r.head.pred.clone()).or_default().push(r.clone());
+        rules_for
+            .entry(r.head.pred.clone())
+            .or_default()
+            .push(r.clone());
     }
     for (pred, t) in &p.facts {
         if idb.contains(pred) {
-            let head = Atom { pred: pred.clone(), args: t.iter().map(|&c| Term::Const(c)).collect() };
-            rules_for.get_mut(pred).unwrap().push(Rule { head, agg: None, body: vec![], nvars: 0 });
+            let head = Atom {
+                pred: pred.clone(),
+                args: t.iter().map(|&c| Term::Const(c)).collect(),
+            };
+            rules_for.get_mut(pred).unwrap().push(Rule {
+                head,
+                agg: None,
+                body: vec![],
+                nvars: 0,
+            });
         }
     }
     let q_ad = adornment(&q.args, &HashSet::new());
@@ -787,19 +942,28 @@ fn magic_rewrite(p: &Program) -> Result<(Program, String, String), String> {
                 return Err("magic sets (lite) only handles positive programs".into());
             }
             let mut bound: HashSet<usize> = vars_of(&pick(&r.head.args, &ad)).collect();
-            let magic_p = Atom { pred: format!("m_{pr}__{ad}"), args: pick(&r.head.args, &ad) };
+            let magic_p = Atom {
+                pred: format!("m_{pr}__{ad}"),
+                args: pick(&r.head.args, &ad),
+            };
             let mut body = vec![Lit::Pos(magic_p)];
             for l in &r.body {
                 match l {
                     Lit::Pos(a) if idb.contains(&a.pred) => {
                         let beta = adornment(&a.args, &bound);
                         out_rules.push(Rule {
-                            head: Atom { pred: format!("m_{}__{beta}", a.pred), args: pick(&a.args, &beta) },
+                            head: Atom {
+                                pred: format!("m_{}__{beta}", a.pred),
+                                args: pick(&a.args, &beta),
+                            },
                             agg: None,
                             body: body.clone(), // sideways information passing: everything to the left
                             nvars: r.nvars,
                         });
-                        body.push(Lit::Pos(Atom { pred: format!("{}__{beta}", a.pred), args: a.args.clone() }));
+                        body.push(Lit::Pos(Atom {
+                            pred: format!("{}__{beta}", a.pred),
+                            args: a.args.clone(),
+                        }));
                         if seen.insert((a.pred.clone(), beta.clone())) {
                             todo.push((a.pred.clone(), beta));
                         }
@@ -812,17 +976,47 @@ fn magic_rewrite(p: &Program) -> Result<(Program, String, String), String> {
                     _ => body.push(l.clone()),
                 }
             }
-            out_rules.push(Rule { head: Atom { pred: format!("{pr}__{ad}"), args: r.head.args.clone() }, agg: None, body, nvars: r.nvars });
+            out_rules.push(Rule {
+                head: Atom {
+                    pred: format!("{pr}__{ad}"),
+                    args: r.head.args.clone(),
+                },
+                agg: None,
+                body,
+                nvars: r.nvars,
+            });
         }
     }
-    let mut facts: Vec<_> = p.facts.iter().filter(|(pr, _)| !idb.contains(pr)).cloned().collect();
-    let seed: Vec<i64> = pick(&q.args, &q_ad).iter().map(|t| if let Term::Const(c) = t { *c } else { unreachable!() }).collect();
+    let mut facts: Vec<_> = p
+        .facts
+        .iter()
+        .filter(|(pr, _)| !idb.contains(pr))
+        .cloned()
+        .collect();
+    let seed: Vec<i64> = pick(&q.args, &q_ad)
+        .iter()
+        .map(|t| {
+            if let Term::Const(c) = t {
+                *c
+            } else {
+                unreachable!()
+            }
+        })
+        .collect();
     facts.push((format!("m_{}__{q_ad}", q.pred), seed));
-    let prog = Program { rules: out_rules, facts, query: None, names: p.names.clone() };
+    let prog = Program {
+        rules: out_rules,
+        facts,
+        query: None,
+        names: p.names.clone(),
+    };
     Ok((prog, format!("{}__{q_ad}", q.pred), q_ad))
 }
 fn matches_goal(t: &[i64], q: &Atom) -> bool {
-    q.args.iter().zip(t).all(|(a, v)| !matches!(a, Term::Const(c) if c != v))
+    q.args
+        .iter()
+        .zip(t)
+        .all(|(a, v)| !matches!(a, Term::Const(c) if c != v))
 }
 
 // ---------------- oracle: enumerate every assignment over the active domain ----------------
@@ -842,7 +1036,13 @@ fn oracle(prog: &Program, order: &[String]) -> BTreeMap<String, BTreeSet<Vec<i64
                 Lit::Neq(x, y) => consts.extend([*x, *y]),
             }
         }
-        domain.extend(consts.iter().filter_map(|t| if let Term::Const(c) = t { Some(*c) } else { None }));
+        domain.extend(consts.iter().filter_map(|t| {
+            if let Term::Const(c) = t {
+                Some(*c)
+            } else {
+                None
+            }
+        }));
     }
     let dom: Vec<i64> = domain.into_iter().collect();
     let ev = |t: &Term, a: &[i64]| match t {
@@ -858,8 +1058,12 @@ fn oracle(prog: &Program, order: &[String]) -> BTreeMap<String, BTreeSet<Vec<i64
                 'assign: loop {
                     let vals: Vec<i64> = a.iter().map(|&i| dom[i]).collect();
                     let ok = r.body.iter().all(|l| match l {
-                        Lit::Pos(at) => rels.get(&at.pred).is_some_and(|s| s.contains(&at.args.iter().map(|t| ev(t, &vals)).collect::<Vec<_>>())),
-                        Lit::Neg(at) => !rels.get(&at.pred).is_some_and(|s| s.contains(&at.args.iter().map(|t| ev(t, &vals)).collect::<Vec<_>>())),
+                        Lit::Pos(at) => rels.get(&at.pred).is_some_and(|s| {
+                            s.contains(&at.args.iter().map(|t| ev(t, &vals)).collect::<Vec<_>>())
+                        }),
+                        Lit::Neg(at) => !rels.get(&at.pred).is_some_and(|s| {
+                            s.contains(&at.args.iter().map(|t| ev(t, &vals)).collect::<Vec<_>>())
+                        }),
                         Lit::Neq(x, y) => ev(x, &vals) != ev(y, &vals),
                     });
                     if ok {
@@ -878,7 +1082,11 @@ fn oracle(prog: &Program, order: &[String]) -> BTreeMap<String, BTreeSet<Vec<i64
                         k += 1;
                     }
                 }
-                let rows = if r.agg.is_some() { aggregate(r, rows) } else { rows };
+                let rows = if r.agg.is_some() {
+                    aggregate(r, rows)
+                } else {
+                    rows
+                };
                 for t in rows {
                     changed |= rels.get_mut(pred).unwrap().insert(t);
                 }
@@ -920,7 +1128,11 @@ fn gen_program(r: &mut Rng) -> (String, Vec<String>) {
     let var = |r: &mut Rng| ["X", "Y", "Z"][r.below(3) as usize].to_string();
     for i in 0..nidb {
         if i == nidb - 1 && r.chance(30) {
-            let src = if i > 0 && r.chance(50) { format!("q{}", r.below(i as u64)) } else { "e0".to_string() };
+            let src = if i > 0 && r.chance(50) {
+                format!("q{}", r.below(i as u64))
+            } else {
+                "e0".to_string()
+            };
             let kind = ["count", "min", "max", "sum"][r.below(4) as usize];
             s += &format!("q{i}(X, {kind}(Y)) :- {src}(X,Y).\n");
             continue;
@@ -930,7 +1142,8 @@ fn gen_program(r: &mut Rng) -> (String, Vec<String>) {
             let mut pvars: Vec<String> = vec![];
             let mut used_self = false;
             for _ in 0..1 + r.below(3) {
-                let mut cands: Vec<(String, usize)> = vec![("e0".into(), 2), ("e1".into(), 2), ("e2".into(), 1)];
+                let mut cands: Vec<(String, usize)> =
+                    vec![("e0".into(), 2), ("e1".into(), 2), ("e2".into(), 1)];
                 cands.extend((0..i).map(|j| (format!("q{j}"), 2)));
                 if !used_self && r.chance(45) {
                     cands = vec![(format!("q{i}"), 2)];
@@ -961,11 +1174,16 @@ fn gen_program(r: &mut Rng) -> (String, Vec<String>) {
                 let mut cands: Vec<(String, usize)> = vec![("e0".into(), 2), ("e2".into(), 1)];
                 cands.extend((0..i).map(|j| (format!("q{j}"), 2)));
                 let (p, ar) = cands[r.below(cands.len() as u64) as usize].clone();
-                let args: Vec<String> = (0..ar).map(|_| pvars[r.below(pvars.len() as u64) as usize].clone()).collect();
+                let args: Vec<String> = (0..ar)
+                    .map(|_| pvars[r.below(pvars.len() as u64) as usize].clone())
+                    .collect();
                 body.push(format!("not {p}({})", args.join(",")));
             }
             if r.chance(30) {
-                let (a, b) = (pvars[r.below(pvars.len() as u64) as usize].clone(), pvars[r.below(pvars.len() as u64) as usize].clone());
+                let (a, b) = (
+                    pvars[r.below(pvars.len() as u64) as usize].clone(),
+                    pvars[r.below(pvars.len() as u64) as usize].clone(),
+                );
                 body.push(format!("{a} != {b}"));
             }
             s += &format!("q{i}({}) :- {}.\n", head.join(","), body.join(", "));
@@ -978,7 +1196,14 @@ fn gen_program(r: &mut Rng) -> (String, Vec<String>) {
 fn has(p: &Program, out: &Out, pred: &str, args: &[&str]) -> bool {
     let t: Vec<i64> = args
         .iter()
-        .map(|a| a.parse::<i64>().unwrap_or_else(|_| *p.names.ids.get(*a).unwrap_or_else(|| panic!("unknown symbol {a}"))))
+        .map(|a| {
+            a.parse::<i64>().unwrap_or_else(|_| {
+                *p.names
+                    .ids
+                    .get(*a)
+                    .unwrap_or_else(|| panic!("unknown symbol {a}"))
+            })
+        })
         .collect();
     out.rels.get(pred).is_some_and(|s| s.contains(&t))
 }
@@ -992,7 +1217,8 @@ const SG: &str = "par(bob,alice). par(carol,alice). par(dave,bob). par(erin,caro
 person(X) :- par(X,Y).  person(Y) :- par(X,Y).
 sg(X,X) :- person(X).
 sg(X,Y) :- par(X,XP), sg(XP,YP), par(Y,YP).";
-const PTS: &str = "new(a,o1). new(b,o2). new(c,o3). assign(d,a). assign(e,d). store(b,f,a). load(g,b,f).
+const PTS: &str =
+    "new(a,o1). new(b,o2). new(c,o3). assign(d,a). assign(e,d). store(b,f,a). load(g,b,f).
 pts(V,O) :- new(V,O).
 pts(V,O) :- assign(V,W), pts(W,O).
 hpts(O1,F,O2) :- store(V,F,W), pts(V,O1), pts(W,O2).
@@ -1006,7 +1232,8 @@ in_group(U,H) :- in_group(U,G), sub(G,H).
 can(U,R) :- in_group(U,G), grant(G,R).
 allowed(U,R) :- can(U,R), not deny(U,R).
 n_allowed(U, count(R)) :- allowed(U,R).";
-const PRICES: &str = "price(widget,acme,30). price(widget,bolt,25). price(gadget,acme,70). price(gadget,bolt,70).
+const PRICES: &str =
+    "price(widget,acme,30). price(widget,bolt,25). price(gadget,acme,70). price(gadget,bolt,70).
 cheapest(I, min(P)) :- price(I,S,P).
 nsup(I, count(S)) :- price(I,S,P).
 best(I,S) :- cheapest(I,P), price(I,S,P).";
@@ -1014,26 +1241,63 @@ best(I,S) :- cheapest(I,P), price(I,S,P).";
 fn check_examples() {
     let (p, o) = run_program(TC, Mode::SemiNaive).unwrap();
     assert_eq!(size(&o, "path"), 13);
-    assert!(has(&p, &o, "path", &["3", "3"]) && !has(&p, &o, "path", &["1", "1"]) && !has(&p, &o, "path", &["5", "1"]));
-    println!("transitive closure: {} path facts in {} rounds, indexes {:?}", size(&o, "path"), o.stats.iterations, o.indexes);
+    assert!(
+        has(&p, &o, "path", &["3", "3"])
+            && !has(&p, &o, "path", &["1", "1"])
+            && !has(&p, &o, "path", &["5", "1"])
+    );
+    println!(
+        "transitive closure: {} path facts in {} rounds, indexes {:?}",
+        size(&o, "path"),
+        o.stats.iterations,
+        o.indexes
+    );
 
     let (p, o) = run_program(SG, Mode::SemiNaive).unwrap();
-    assert!(has(&p, &o, "sg", &["frank", "gina"]) && has(&p, &o, "sg", &["bob", "carol"]) && !has(&p, &o, "sg", &["frank", "erin"]));
-    println!("same generation: sg has {} facts; (frank,gina) cousins: yes; (frank,erin): no", size(&o, "sg"));
+    assert!(
+        has(&p, &o, "sg", &["frank", "gina"])
+            && has(&p, &o, "sg", &["bob", "carol"])
+            && !has(&p, &o, "sg", &["frank", "erin"])
+    );
+    println!(
+        "same generation: sg has {} facts; (frank,gina) cousins: yes; (frank,erin): no",
+        size(&o, "sg")
+    );
 
     let (p, o) = run_program(PTS, Mode::SemiNaive).unwrap();
-    assert!(has(&p, &o, "pts", &["e", "o1"]) && has(&p, &o, "pts", &["g", "o1"]) && !has(&p, &o, "pts", &["g", "o2"]));
-    println!("points-to: pts(g,o1) via the heap field f; e aliases a through d: {} pts facts", size(&o, "pts"));
+    assert!(
+        has(&p, &o, "pts", &["e", "o1"])
+            && has(&p, &o, "pts", &["g", "o1"])
+            && !has(&p, &o, "pts", &["g", "o2"])
+    );
+    println!(
+        "points-to: pts(g,o1) via the heap field f; e aliases a through d: {} pts facts",
+        size(&o, "pts")
+    );
 
     let (p, o) = run_program(ACL, Mode::SemiNaive).unwrap();
-    assert!(has(&p, &o, "n_allowed", &["alice", "3"]) && has(&p, &o, "n_allowed", &["carol", "2"]) && has(&p, &o, "n_allowed", &["bob", "3"]));
-    assert!(!has(&p, &o, "allowed", &["carol", "repo_write"]) && has(&p, &o, "allowed", &["carol", "vpn"]));
-    println!("access control: carol inherits 3 permissions via groups, the deny removes one => count 2");
+    assert!(
+        has(&p, &o, "n_allowed", &["alice", "3"])
+            && has(&p, &o, "n_allowed", &["carol", "2"])
+            && has(&p, &o, "n_allowed", &["bob", "3"])
+    );
+    assert!(
+        !has(&p, &o, "allowed", &["carol", "repo_write"])
+            && has(&p, &o, "allowed", &["carol", "vpn"])
+    );
+    println!(
+        "access control: carol inherits 3 permissions via groups, the deny removes one => count 2"
+    );
 
     let (p, o) = run_program(PRICES, Mode::SemiNaive).unwrap();
     assert!(has(&p, &o, "cheapest", &["widget", "25"]) && has(&p, &o, "nsup", &["gadget", "2"]));
-    assert!(has(&p, &o, "best", &["widget", "bolt"]) && size(&o, "best") == 3, "ties keep both suppliers");
-    println!("aggregates: cheapest widget costs 25 from bolt; best/2 joins on the min (strata chain)");
+    assert!(
+        has(&p, &o, "best", &["widget", "bolt"]) && size(&o, "best") == 3,
+        "ties keep both suppliers"
+    );
+    println!(
+        "aggregates: cheapest widget costs 25 from bolt; best/2 joins on the min (strata chain)"
+    );
 }
 
 fn check_rejections() {
@@ -1049,8 +1313,13 @@ fn check_rejections() {
         ("p(X) :- q(X)", "expected"),
     ];
     for (src, why) in bad {
-        let e = run_program(src, Mode::SemiNaive).err().unwrap_or_else(|| panic!("accepted bad program {src}"));
-        assert!(e.contains(why), "`{src}` rejected for the wrong reason: {e}");
+        let e = run_program(src, Mode::SemiNaive)
+            .err()
+            .unwrap_or_else(|| panic!("accepted bad program {src}"));
+        assert!(
+            e.contains(why),
+            "`{src}` rejected for the wrong reason: {e}"
+        );
     }
     let mut r = Rng(2024);
     for _ in 0..100 {
@@ -1058,31 +1327,56 @@ fn check_rejections() {
         let neg: Vec<bool> = (0..k).map(|_| r.chance(35)).collect();
         let mut s = String::from("e2(1). e2(2).\n");
         for i in 0..k {
-            s += &format!("p{i}(X) :- e2(X), {}p{}(X).\n", if neg[i] { "not " } else { "" }, (i + 1) % k);
+            s += &format!(
+                "p{i}(X) :- e2(X), {}p{}(X).\n",
+                if neg[i] { "not " } else { "" },
+                (i + 1) % k
+            );
         }
         let res = run_program(&s, Mode::SemiNaive);
-        assert_eq!(res.is_err(), neg.iter().any(|&b| b), "ring {neg:?}: rejected iff a negative edge is on the cycle");
+        assert_eq!(
+            res.is_err(),
+            neg.iter().any(|&b| b),
+            "ring {neg:?}: rejected iff a negative edge is on the cycle"
+        );
     }
-    println!("rejected: unstratifiable, unsafe, non-ground fact, arity clash, syntax error; 100 random rings rejected iff negative edge");
+    println!(
+        "rejected: unstratifiable, unsafe, non-ground fact, arity clash, syntax error; 100 random rings rejected iff negative edge"
+    );
 }
 
 fn check_random_programs() {
     let mut r = Rng(0xDA7A_1042);
-    let (mut naive_work, mut semi_work, mut naive_rounds, mut semi_rounds) = (0u64, 0u64, 0usize, 0usize);
-    let (mut magic_ok, mut magic_skipped, mut with_neg, mut with_agg, mut facts_out) = (0, 0, 0, 0, 0usize);
+    let (mut naive_work, mut semi_work, mut naive_rounds, mut semi_rounds) =
+        (0u64, 0u64, 0usize, 0usize);
+    let (mut magic_ok, mut magic_skipped, mut with_neg, mut with_agg, mut facts_out) =
+        (0, 0, 0, 0, 0usize);
     for case in 0..500 {
         let (src, order) = gen_program(&mut r);
-        let prog = parse(&src).unwrap_or_else(|e| panic!("generator produced a bad program ({e}):\n{src}"));
-        let strata = stratify(&prog).unwrap_or_else(|e| panic!("generated program should stratify ({e}):\n{src}"));
-        with_neg += prog.rules.iter().any(|r| r.body.iter().any(|l| matches!(l, Lit::Neg(_)))) as usize;
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("generator produced a bad program ({e}):\n{src}"));
+        let strata = stratify(&prog)
+            .unwrap_or_else(|e| panic!("generated program should stratify ({e}):\n{src}"));
+        with_neg += prog
+            .rules
+            .iter()
+            .any(|r| r.body.iter().any(|l| matches!(l, Lit::Neg(_)))) as usize;
         with_agg += prog.rules.iter().any(|r| r.agg.is_some()) as usize;
         let naive = evaluate(&prog, &strata, Mode::Naive);
         let semi = evaluate(&prog, &strata, Mode::SemiNaive);
         let want = oracle(&prog, &order);
         for p in &order {
             let w = want.get(p).cloned().unwrap_or_default();
-            assert_eq!(naive.rels.get(p).cloned().unwrap_or_default(), w, "naive != oracle on {p} (case {case})\n{src}");
-            assert_eq!(semi.rels.get(p).cloned().unwrap_or_default(), w, "semi-naive != oracle on {p} (case {case})\n{src}");
+            assert_eq!(
+                naive.rels.get(p).cloned().unwrap_or_default(),
+                w,
+                "naive != oracle on {p} (case {case})\n{src}"
+            );
+            assert_eq!(
+                semi.rels.get(p).cloned().unwrap_or_default(),
+                w,
+                "semi-naive != oracle on {p} (case {case})\n{src}"
+            );
             facts_out += w.len();
         }
         naive_work += naive.stats.work;
@@ -1091,22 +1385,51 @@ fn check_random_programs() {
         semi_rounds += semi.stats.iterations;
         // magic sets: goal on the last IDB predicate with a random binding pattern
         let last = order.last().unwrap().clone();
-        if prog.rules.iter().any(|r| r.head.pred == last && r.agg.is_some()) {
+        if prog
+            .rules
+            .iter()
+            .any(|r| r.head.pred == last && r.agg.is_some())
+        {
             magic_skipped += 1;
             continue;
         }
-        let args: Vec<Term> = (0..2).map(|i| if r.chance(50) { Term::Const(r.below(DOM) as i64) } else { Term::Var(i) }).collect();
+        let args: Vec<Term> = (0..2)
+            .map(|i| {
+                if r.chance(50) {
+                    Term::Const(r.below(DOM) as i64)
+                } else {
+                    Term::Var(i)
+                }
+            })
+            .collect();
         let mut goal_prog = prog.clone();
-        goal_prog.query = Some(Atom { pred: last.clone(), args });
+        goal_prog.query = Some(Atom {
+            pred: last.clone(),
+            args,
+        });
         match magic_rewrite(&goal_prog) {
             Err(_) => magic_skipped += 1,
             Ok((mp, adorned, _)) => {
                 let ms = stratify(&mp).expect("magic program must stratify");
                 let mo = evaluate(&mp, &ms, Mode::SemiNaive);
                 let q = goal_prog.query.as_ref().unwrap();
-                let got: BTreeSet<_> = mo.rels.get(&adorned).into_iter().flatten().filter(|t| matches_goal(t, q)).cloned().collect();
-                let want: BTreeSet<_> = semi.rels[&last].iter().filter(|t| matches_goal(t, q)).cloned().collect();
-                assert_eq!(got, want, "magic answers differ (case {case}), goal {q:?}\n{src}");
+                let got: BTreeSet<_> = mo
+                    .rels
+                    .get(&adorned)
+                    .into_iter()
+                    .flatten()
+                    .filter(|t| matches_goal(t, q))
+                    .cloned()
+                    .collect();
+                let want: BTreeSet<_> = semi.rels[&last]
+                    .iter()
+                    .filter(|t| matches_goal(t, q))
+                    .cloned()
+                    .collect();
+                assert_eq!(
+                    got, want,
+                    "magic answers differ (case {case}), goal {q:?}\n{src}"
+                );
                 magic_ok += 1;
             }
         }
@@ -1114,34 +1437,66 @@ fn check_random_programs() {
     println!(
         "500 random programs ({with_neg} with negation, {with_agg} with aggregates, {facts_out} oracle facts): naive == semi-naive == brute-force oracle"
     );
-    println!("  rounds naive {naive_rounds} vs semi-naive {semi_rounds}; tuples fetched naive {naive_work} vs semi-naive {semi_work}");
-    println!("  magic sets: {magic_ok} goals answered identically, {magic_skipped} not rewritable (negation/aggregate in the way)");
+    println!(
+        "  rounds naive {naive_rounds} vs semi-naive {semi_rounds}; tuples fetched naive {naive_work} vs semi-naive {semi_work}"
+    );
+    println!(
+        "  magic sets: {magic_ok} goals answered identically, {magic_skipped} not rewritable (negation/aggregate in the way)"
+    );
     assert!(magic_ok > 50, "too few goals exercised the magic rewrite");
-    assert!(semi_work <= naive_work, "semi-naive must never fetch more than naive");
+    assert!(
+        semi_work <= naive_work,
+        "semi-naive must never fetch more than naive"
+    );
 }
 
 fn chain_program(n: usize, linear: bool) -> String {
     let mut s: String = (1..n).map(|i| format!("edge({i},{}). ", i + 1)).collect();
     s += "path(X,Y) :- edge(X,Y). ";
-    s += if linear { "path(X,Z) :- path(X,Y), edge(Y,Z)." } else { "path(X,Z) :- path(X,Y), path(Y,Z)." };
+    s += if linear {
+        "path(X,Z) :- path(X,Y), edge(Y,Z)."
+    } else {
+        "path(X,Z) :- path(X,Y), path(Y,Z)."
+    };
     s
 }
 fn check_work_saved() {
     println!("\nchain of 80 nodes (3160 path facts):");
-    println!("{:>12} {:>8} {:>8} {:>12} {:>12}", "rule shape", "mode", "rounds", "tuples read", "derived");
+    println!(
+        "{:>12} {:>8} {:>8} {:>12} {:>12}",
+        "rule shape", "mode", "rounds", "tuples read", "derived"
+    );
     let mut results = HashMap::new();
     for linear in [true, false] {
         for mode in [Mode::Naive, Mode::SemiNaive] {
             let (_, o) = run_program(&chain_program(80, linear), mode).unwrap();
             assert_eq!(size(&o, "path"), 80 * 79 / 2);
-            println!("{:>12} {:>8} {:>8} {:>12} {:>12}", if linear { "linear" } else { "non-linear" }, format!("{mode:?}"), o.stats.iterations, o.stats.work, o.stats.derived);
+            println!(
+                "{:>12} {:>8} {:>8} {:>12} {:>12}",
+                if linear { "linear" } else { "non-linear" },
+                format!("{mode:?}"),
+                o.stats.iterations,
+                o.stats.work,
+                o.stats.derived
+            );
             results.insert((linear, mode), o.stats);
         }
     }
-    let (n, s) = (&results[&(true, Mode::Naive)], &results[&(true, Mode::SemiNaive)]);
-    assert!(n.work > 10 * s.work, "semi-naive should read >10x fewer tuples on a long chain ({} vs {})", n.work, s.work);
+    let (n, s) = (
+        &results[&(true, Mode::Naive)],
+        &results[&(true, Mode::SemiNaive)],
+    );
+    assert!(
+        n.work > 10 * s.work,
+        "semi-naive should read >10x fewer tuples on a long chain ({} vs {})",
+        n.work,
+        s.work
+    );
     assert_eq!(n.derived, s.derived);
-    assert!(results[&(false, Mode::SemiNaive)].iterations < s.iterations, "doubling (non-linear) needs fewer rounds: log n vs n");
+    assert!(
+        results[&(false, Mode::SemiNaive)].iterations < s.iterations,
+        "doubling (non-linear) needs fewer rounds: log n vs n"
+    );
 
     // magic sets on two disjoint components: the goal only touches one
     let mut src = chain_program(80, true);
@@ -1152,11 +1507,20 @@ fn check_work_saved() {
     let (mp, adorned, ad) = magic_rewrite(&prog).unwrap();
     let mo = evaluate(&mp, &stratify(&mp).unwrap(), Mode::SemiNaive);
     let q = prog.query.as_ref().unwrap();
-    let want: BTreeSet<_> = full.rels["path"].iter().filter(|t| matches_goal(t, q)).collect();
-    let got: BTreeSet<_> = mo.rels[&adorned].iter().filter(|t| matches_goal(t, q)).collect();
+    let want: BTreeSet<_> = full.rels["path"]
+        .iter()
+        .filter(|t| matches_goal(t, q))
+        .collect();
+    let got: BTreeSet<_> = mo.rels[&adorned]
+        .iter()
+        .filter(|t| matches_goal(t, q))
+        .collect();
     assert_eq!(want, got);
     assert_eq!(got.len(), 10);
-    assert!(mo.stats.derived * 10 < full.stats.derived, "magic must derive far fewer facts for a bound goal");
+    assert!(
+        mo.stats.derived * 10 < full.stats.derived,
+        "magic must derive far fewer facts for a bound goal"
+    );
     println!(
         "magic sets, goal ?- path(70,X) (adornment {ad}): {} answers; facts derived {} (magic) vs {} (full), tuples read {} vs {}",
         got.len(),

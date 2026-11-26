@@ -16,7 +16,10 @@ struct Index {
 }
 
 fn trigrams(s: &str) -> HashSet<[u8; 3]> {
-    s.as_bytes().windows(3).map(|w| [w[0], w[1], w[2]]).collect()
+    s.as_bytes()
+        .windows(3)
+        .map(|w| [w[0], w[1], w[2]])
+        .collect()
 }
 
 impl Index {

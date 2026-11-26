@@ -93,11 +93,19 @@ impl Diagnostic {
         Diagnostic::new(Severity::Warning, code, message)
     }
     pub fn primary(mut self, span: Span, text: impl Into<String>) -> Diagnostic {
-        self.labels.push(Label { span, text: text.into(), primary: true });
+        self.labels.push(Label {
+            span,
+            text: text.into(),
+            primary: true,
+        });
         self
     }
     pub fn secondary(mut self, span: Span, text: impl Into<String>) -> Diagnostic {
-        self.labels.push(Label { span, text: text.into(), primary: false });
+        self.labels.push(Label {
+            span,
+            text: text.into(),
+            primary: false,
+        });
         self
     }
     pub fn note(mut self, text: impl Into<String>) -> Diagnostic {
@@ -117,7 +125,10 @@ impl Diagnostic {
     ) -> Diagnostic {
         self.suggestions.push(Suggestion {
             message: message.into(),
-            edits: vec![Edit { span, replacement: replacement.into() }],
+            edits: vec![Edit {
+                span,
+                replacement: replacement.into(),
+            }],
             applicability,
         });
         self
@@ -127,7 +138,11 @@ impl Diagnostic {
     }
     /// The span the diagnostic is "about": the first primary label, else the first label.
     pub fn primary_span(&self) -> Option<Span> {
-        self.labels.iter().find(|l| l.primary).or(self.labels.first()).map(|l| l.span)
+        self.labels
+            .iter()
+            .find(|l| l.primary)
+            .or(self.labels.first())
+            .map(|l| l.span)
     }
 }
 
@@ -177,7 +192,11 @@ where
         if c == name || c.is_empty() {
             continue;
         }
-        let d = if c.eq_ignore_ascii_case(name) { 0 } else { edit_distance(name, c) };
+        let d = if c.eq_ignore_ascii_case(name) {
+            0
+        } else {
+            edit_distance(name, c)
+        };
         if d <= limit && best.is_none_or(|(bd, _)| d < bd) {
             best = Some((d, c));
         }

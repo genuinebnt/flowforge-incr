@@ -61,7 +61,13 @@ enum Proto {
     OccForward,
     WaitDie,
 }
-const PROTOS: [Proto; 5] = [Proto::Basic, Proto::Thomas, Proto::OccBackward, Proto::OccForward, Proto::WaitDie];
+const PROTOS: [Proto; 5] = [
+    Proto::Basic,
+    Proto::Thomas,
+    Proto::OccBackward,
+    Proto::OccForward,
+    Proto::WaitDie,
+];
 
 fn proto_name(p: Proto) -> &'static str {
     match p {
@@ -161,7 +167,20 @@ impl Eng {
         };
         for prog in progs {
             e.clock += 1;
-            let tx = Tx { prog, pc: 0, ts: e.clock, attempt: e.next_attempt, st: St::Run, undo: BTreeMap::new(), held: BTreeSet::new(), rs: BTreeSet::new(), ws: BTreeMap::new(), start_tn: 0, doomed: false, restarts: 0 };
+            let tx = Tx {
+                prog,
+                pc: 0,
+                ts: e.clock,
+                attempt: e.next_attempt,
+                st: St::Run,
+                undo: BTreeMap::new(),
+                held: BTreeSet::new(),
+                rs: BTreeSet::new(),
+                ws: BTreeMap::new(),
+                start_tn: 0,
+                doomed: false,
+                restarts: 0,
+            };
             e.next_attempt += 1;
             e.txs.push(tx);
         }
@@ -257,7 +276,12 @@ impl Eng {
     fn lock(&mut self, i: usize, k: usize, excl: bool) -> Res {
         let conflicting: Vec<usize> = {
             let l = &self.locks[k];
-            let mut v: Vec<usize> = l.shared.iter().copied().filter(|&h| h != i && excl).collect();
+            let mut v: Vec<usize> = l
+                .shared
+                .iter()
+                .copied()
+                .filter(|&h| h != i && excl)
+                .collect();
             v.extend(l.excl.filter(|&h| h != i));
             v
         };
@@ -273,7 +297,11 @@ impl Eng {
             return Res::Ok;
         }
         let me = self.txs[i].ts;
-        if conflicting.iter().all(|&h| self.txs[h].ts > me) { Res::Block(conflicting[0]) } else { Res::Abort }
+        if conflicting.iter().all(|&h| self.txs[h].ts > me) {
+            Res::Block(conflicting[0])
+        } else {
+            Res::Abort
+        }
     }
 
     fn commit(&mut self, i: usize) -> Res {
@@ -292,7 +320,11 @@ impl Eng {
                 // VALIDATION (backward): anyone who committed since we began and wrote something we read invalidates us.
                 if self.proto == Proto::OccBackward {
                     let (start, rs) = (self.txs[i].start_tn, &self.txs[i].rs);
-                    if self.committed_ws.iter().any(|(tn, w)| *tn > start && !w.is_disjoint(rs)) {
+                    if self
+                        .committed_ws
+                        .iter()
+                        .any(|(tn, w)| *tn > start && !w.is_disjoint(rs))
+                    {
                         return Res::Abort;
                     }
                 }
@@ -307,7 +339,10 @@ impl Eng {
                 if self.proto == Proto::OccForward {
                     // FORWARD validation: any active transaction that already read what we wrote is doomed (early abort).
                     for j in 0..self.txs.len() {
-                        if j != i && self.txs[j].st != St::Done && !keys.is_disjoint(&self.txs[j].rs) {
+                        if j != i
+                            && self.txs[j].st != St::Done
+                            && !keys.is_disjoint(&self.txs[j].rs)
+                        {
                             self.txs[j].doomed = true;
                         }
                     }
@@ -409,7 +444,11 @@ impl Eng {
     /// final store equals the last committed write per key.
     fn verify(&self) {
         let mut edges: BTreeSet<(usize, usize)> = BTreeSet::new();
-        let log: Vec<&(usize, bool, usize)> = self.log.iter().filter(|(a, _, _)| self.committed.contains(a)).collect();
+        let log: Vec<&(usize, bool, usize)> = self
+            .log
+            .iter()
+            .filter(|(a, _, _)| self.committed.contains(a))
+            .collect();
         for (x, a) in log.iter().enumerate() {
             for b in &log[x + 1..] {
                 if a.2 == b.2 && a.0 != b.0 && (a.1 || b.1) {
@@ -418,11 +457,21 @@ impl Eng {
             }
         }
         let nodes: BTreeSet<usize> = self.committed.clone();
-        assert!(acyclic(&nodes, &edges), "{:?}: committed history not conflict-serializable", self.proto);
+        assert!(
+            acyclic(&nodes, &edges),
+            "{:?}: committed history not conflict-serializable",
+            self.proto
+        );
         for &(a, b) in &edges {
             match self.proto {
-                Proto::Basic | Proto::Thomas => assert!(self.ts_of[&a] < self.ts_of[&b], "T/O edge against timestamp order"),
-                Proto::OccBackward | Proto::OccForward => assert!(self.commit_pos[&a] < self.commit_pos[&b], "OCC edge against commit order"),
+                Proto::Basic | Proto::Thomas => assert!(
+                    self.ts_of[&a] < self.ts_of[&b],
+                    "T/O edge against timestamp order"
+                ),
+                Proto::OccBackward | Proto::OccForward => assert!(
+                    self.commit_pos[&a] < self.commit_pos[&b],
+                    "OCC edge against commit order"
+                ),
                 Proto::WaitDie => {}
             }
         }
@@ -433,9 +482,18 @@ impl Eng {
             }
         }
         for k in 0..self.val.len() {
-            assert_eq!(self.val[k], last.get(&k).copied().unwrap_or(0), "{:?}: store differs from committed writes at key {k}", self.proto);
+            assert_eq!(
+                self.val[k],
+                last.get(&k).copied().unwrap_or(0),
+                "{:?}: store differs from committed writes at key {k}",
+                self.proto
+            );
         }
-        assert_eq!(self.commits as usize, self.txs.len(), "every transaction eventually commits");
+        assert_eq!(
+            self.commits as usize,
+            self.txs.len(),
+            "every transaction eventually commits"
+        );
     }
 }
 
@@ -444,7 +502,11 @@ fn acyclic(nodes: &BTreeSet<usize>, edges: &BTreeSet<(usize, usize)>) -> bool {
     for &(_, b) in edges {
         *indeg.entry(b).or_default() += 1;
     }
-    let mut ready: Vec<usize> = indeg.iter().filter(|(_, d)| **d == 0).map(|(n, _)| *n).collect();
+    let mut ready: Vec<usize> = indeg
+        .iter()
+        .filter(|(_, d)| **d == 0)
+        .map(|(n, _)| *n)
+        .collect();
     let mut seen = 0;
     while let Some(n) = ready.pop() {
         seen += 1;
@@ -468,7 +530,11 @@ fn gen_workload(rng: &mut Rng, n_tx: usize, nkeys: usize) -> Vec<Vec<Step>> {
             (0..3 + rng.below(4))
                 .map(|_| {
                     let k = rng.below(nkeys);
-                    if rng.below(10) < 4 { Step::W(k) } else { Step::R(k) }
+                    if rng.below(10) < 4 {
+                        Step::W(k)
+                    } else {
+                        Step::R(k)
+                    }
                 })
                 .collect()
         })
@@ -486,7 +552,9 @@ fn run_one(proto: Proto, nkeys: usize, seed: u64) -> Eng {
 }
 
 fn demo_scripted() {
-    println!("-- scripted: the Thomas write rule on  T1(ts1): w(x)   T2(ts2): w(x)  with T2's write arriving first");
+    println!(
+        "-- scripted: the Thomas write rule on  T1(ts1): w(x)   T2(ts2): w(x)  with T2's write arriving first"
+    );
     for proto in [Proto::Basic, Proto::Thomas] {
         let mut e = Eng::new(proto, 1, vec![vec![Step::W(0)], vec![Step::W(0)]]);
         assert!(matches!(e.write(1, 0), Res::Ok)); // T2 writes first
@@ -495,17 +563,37 @@ fn demo_scripted() {
         let r = e.write(0, 0); // T1 (older) arrives late
         match proto {
             Proto::Basic => assert!(matches!(r, Res::Abort), "late write aborts under basic T/O"),
-            _ => assert!(matches!(r, Res::Ok) && e.ignored == 1 && e.val[0] == 2, "Thomas skips it; T2's value stays"),
+            _ => assert!(
+                matches!(r, Res::Ok) && e.ignored == 1 && e.val[0] == 2,
+                "Thomas skips it; T2's value stays"
+            ),
         }
-        println!("   {:<14} late write by the older T1 -> {}", proto_name(proto), if matches!(r, Res::Abort) { "ABORT" } else { "ignored, T1 commits" });
+        println!(
+            "   {:<14} late write by the older T1 -> {}",
+            proto_name(proto),
+            if matches!(r, Res::Abort) {
+                "ABORT"
+            } else {
+                "ignored, T1 commits"
+            }
+        );
     }
     println!("-- scripted: OCC backward validation");
-    let mut e = Eng::new(Proto::OccBackward, 2, vec![vec![Step::R(0), Step::W(1)], vec![Step::W(0)]]);
+    let mut e = Eng::new(
+        Proto::OccBackward,
+        2,
+        vec![vec![Step::R(0), Step::W(1)], vec![Step::W(0)]],
+    );
     assert!(matches!(e.read(0, 0), Res::Ok)); // T1 reads x in its read phase
     assert!(matches!(e.write(1, 0), Res::Ok) && matches!(e.commit(1), Res::Ok)); // T2 writes x and commits meanwhile
     assert!(matches!(e.write(0, 1), Res::Ok));
-    assert!(matches!(e.commit(0), Res::Abort), "T1's read of x is stale: validation fails");
-    println!("   T1 read x, T2 committed a write of x during T1's read phase -> T1 fails validation, retries");
+    assert!(
+        matches!(e.commit(0), Res::Abort),
+        "T1's read of x is stale: validation fails"
+    );
+    println!(
+        "   T1 read x, T2 committed a write of x during T1's read phase -> T1 fails validation, retries"
+    );
 }
 
 /// Sketch of PARALLEL validation (Kung-Robinson section 3.3): T validates against (a) committed transactions since its start
@@ -515,19 +603,36 @@ fn demo_scripted() {
 fn parallel_validation_demo() {
     println!("-- parallel validation sketch: T validates while others are validating");
     let set = |v: &[usize]| v.iter().copied().collect::<BTreeSet<usize>>();
-    let ok = |rs: &BTreeSet<usize>, ws: &BTreeSet<usize>, finish_active: &[(BTreeSet<usize>, BTreeSet<usize>)]| {
-        finish_active.iter().all(|(_, other_ws)| other_ws.is_disjoint(rs) && other_ws.is_disjoint(ws))
+    let ok = |rs: &BTreeSet<usize>,
+              ws: &BTreeSet<usize>,
+              finish_active: &[(BTreeSet<usize>, BTreeSet<usize>)]| {
+        finish_active
+            .iter()
+            .all(|(_, other_ws)| other_ws.is_disjoint(rs) && other_ws.is_disjoint(ws))
     };
     let other = (set(&[1]), set(&[7])); // validating now: read {1}, will write {7}
-    assert!(ok(&set(&[1, 2]), &set(&[3]), &[other.clone()]), "disjoint: both may proceed in parallel");
-    assert!(!ok(&set(&[7]), &set(&[3]), &[other.clone()]), "T read what the other will write");
-    assert!(!ok(&set(&[2]), &set(&[7]), &[other]), "write-write overlap: install order unknown, so abort");
-    println!("   disjoint sets validate in parallel; read-write and write-write overlap with a validating peer abort");
+    assert!(
+        ok(&set(&[1, 2]), &set(&[3]), &[other.clone()]),
+        "disjoint: both may proceed in parallel"
+    );
+    assert!(
+        !ok(&set(&[7]), &set(&[3]), &[other.clone()]),
+        "T read what the other will write"
+    );
+    assert!(
+        !ok(&set(&[2]), &set(&[7]), &[other]),
+        "write-write overlap: install order unknown, so abort"
+    );
+    println!(
+        "   disjoint sets validate in parallel; read-write and write-write overlap with a validating peer abort"
+    );
 }
 
 /// Count how many random schedules each rule accepts WITHOUT any abort. Timestamps = order of first operation.
 fn thomas_vs_basic_acceptance() {
-    println!("-- schedule acceptance: 3000 random schedules (3-4 txns, 2-3 keys), timestamp = order of first operation");
+    println!(
+        "-- schedule acceptance: 3000 random schedules (3-4 txns, 2-3 keys), timestamp = order of first operation"
+    );
     let mut rng = Rng(0x00c0_ffee_1234_5678);
     let (mut basic_ok, mut thomas_ok, mut thomas_only_ignored) = (0, 0, 0);
     for _ in 0..3000 {
@@ -579,17 +684,24 @@ fn thomas_vs_basic_acceptance() {
             Some(ignored)
         };
         let (b, t) = (accept(false), accept(true));
-        assert!(b.is_none() || t.is_some(), "Thomas accepts everything basic T/O accepts");
+        assert!(
+            b.is_none() || t.is_some(),
+            "Thomas accepts everything basic T/O accepts"
+        );
         basic_ok += b.is_some() as i32;
         thomas_ok += t.is_some() as i32;
         thomas_only_ignored += (b.is_none() && t.is_some()) as i32;
     }
-    println!("   accepted without aborts: basic T/O {basic_ok}, Thomas {thomas_ok}  (accepted only thanks to a skipped write: {thomas_only_ignored})");
+    println!(
+        "   accepted without aborts: basic T/O {basic_ok}, Thomas {thomas_ok}  (accepted only thanks to a skipped write: {thomas_only_ignored})"
+    );
     assert!(thomas_ok > basic_ok && thomas_only_ignored == thomas_ok - basic_ok);
 }
 
 fn random_correctness() {
-    println!("-- 3000 random workloads x 5 protocols (keys: 1000 / 12 / 4 by seed): every committed history verified");
+    println!(
+        "-- 3000 random workloads x 5 protocols (keys: 1000 / 12 / 4 by seed): every committed history verified"
+    );
     let mut totals: HashMap<&str, (u64, u64, u64)> = HashMap::new();
     for seed in 1..=3000u64 {
         let nkeys = [1000, 12, 4][(seed % 3) as usize];
@@ -601,15 +713,23 @@ fn random_correctness() {
     }
     for proto in PROTOS {
         let (c, a, ig) = totals[proto_name(proto)];
-        println!("   {:<14} commits {c:>6}  aborts {a:>6}  skipped Thomas writes {ig:>4}", proto_name(proto));
+        println!(
+            "   {:<14} commits {c:>6}  aborts {a:>6}  skipped Thomas writes {ig:>4}",
+            proto_name(proto)
+        );
     }
     assert!(totals["T/O + Thomas"].2 > 0, "the rule fires");
     assert_eq!(totals["basic T/O"].2, 0);
 }
 
 fn contention_table() {
-    println!("-- contention: 400 workloads of ~12 txns each (work = executed steps, aborted attempts waste theirs)");
-    println!("   {:<14}{:>12}{:>16}{:>18}{:>14}", "protocol", "contention", "aborts/commit", "commits/1k steps", "max restarts");
+    println!(
+        "-- contention: 400 workloads of ~12 txns each (work = executed steps, aborted attempts waste theirs)"
+    );
+    println!(
+        "   {:<14}{:>12}{:>16}{:>18}{:>14}",
+        "protocol", "contention", "aborts/commit", "commits/1k steps", "max restarts"
+    );
     let mut rate: HashMap<(&str, bool), f64> = HashMap::new();
     for proto in PROTOS {
         for (label, nkeys) in [("low (1000)", 1000usize), ("high (4)", 4)] {
@@ -623,14 +743,23 @@ fn contention_table() {
             }
             let r = a as f64 / c as f64;
             rate.insert((proto_name(proto), nkeys == 4), r);
-            println!("   {:<14}{label:>12}{r:>16.3}{:>18.1}{mx:>14}", proto_name(proto), c as f64 * 1000.0 / s as f64);
+            println!(
+                "   {:<14}{label:>12}{r:>16.3}{:>18.1}{mx:>14}",
+                proto_name(proto),
+                c as f64 * 1000.0 / s as f64
+            );
         }
     }
     for proto in PROTOS {
         let n = proto_name(proto);
-        assert!(rate[&(n, true)] > rate[&(n, false)], "{n}: contention must raise the abort rate");
+        assert!(
+            rate[&(n, true)] > rate[&(n, false)],
+            "{n}: contention must raise the abort rate"
+        );
     }
-    println!("   hot keys hurt everyone: T/O and wait-die (younger dies at once, retries into the same holders) restart a lot; OCC forward dooms stale readers early and wastes least.");
+    println!(
+        "   hot keys hurt everyone: T/O and wait-die (younger dies at once, retries into the same holders) restart a lot; OCC forward dooms stale readers early and wastes least."
+    );
 }
 
 /// 8 real threads, 16 accounts. Read phase reads (balance, version) without holding any lock; validation + write phase locks
@@ -646,7 +775,8 @@ fn threaded_bank() {
         for t in 0..THREADS {
             let (accts, commits, aborts, skipped) = (&accts, &commits, &aborts, &skipped);
             s.spawn(move || {
-                let mut rng = Rng(0x1234_5678_9abc_def1 ^ (t + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+                let mut rng =
+                    Rng(0x1234_5678_9abc_def1 ^ (t + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
                 for _ in 0..PER_THREAD {
                     let a = rng.below(ACCTS);
                     let b = (a + 1 + rng.below(ACCTS - 1)) % ACCTS;
@@ -663,7 +793,11 @@ fn threaded_bank() {
                         let (lo, hi) = (a.min(b), a.max(b));
                         let mut first = accts[lo].lock().unwrap();
                         let mut second = accts[hi].lock().unwrap();
-                        let (from, to) = if a < b { (&mut *first, &mut *second) } else { (&mut *second, &mut *first) };
+                        let (from, to) = if a < b {
+                            (&mut *first, &mut *second)
+                        } else {
+                            (&mut *second, &mut *first)
+                        };
                         if from.1 == va && to.1 == vb {
                             from.0 -= amount;
                             to.0 += amount;
@@ -680,11 +814,22 @@ fn threaded_bank() {
     });
     let balances: Vec<i64> = accts.iter().map(|m| m.lock().unwrap().0).collect();
     let total: i64 = balances.iter().sum();
-    let (c, a, sk) = (commits.load(Ordering::Relaxed), aborts.load(Ordering::Relaxed), skipped.load(Ordering::Relaxed));
-    println!("-- threaded OCC bank: {THREADS} threads x {PER_THREAD} transfers over {ACCTS} accounts: commits {c}, validation aborts {a}, insufficient funds {sk}, {:?}", start.elapsed());
+    let (c, a, sk) = (
+        commits.load(Ordering::Relaxed),
+        aborts.load(Ordering::Relaxed),
+        skipped.load(Ordering::Relaxed),
+    );
+    println!(
+        "-- threaded OCC bank: {THREADS} threads x {PER_THREAD} transfers over {ACCTS} accounts: commits {c}, validation aborts {a}, insufficient funds {sk}, {:?}",
+        start.elapsed()
+    );
     assert_eq!(total, ACCTS as i64 * 1000, "money is conserved");
     assert!(balances.iter().all(|&b| b >= 0), "no overdraft");
-    assert_eq!(c + sk, THREADS * PER_THREAD as u64, "every transfer either committed or was rejected");
+    assert_eq!(
+        c + sk,
+        THREADS * PER_THREAD as u64,
+        "every transfer either committed or was rejected"
+    );
 }
 
 fn main() {

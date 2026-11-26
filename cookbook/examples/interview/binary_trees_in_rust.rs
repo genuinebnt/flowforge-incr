@@ -49,8 +49,12 @@ impl Rng {
         self.0 = x;
         x
     }
-    fn range(&mut self, n: usize) -> usize { (self.next() % n as u64) as usize }
-    fn int(&mut self, lo: i32, hi: i32) -> i32 { lo + (self.next() % (hi - lo + 1) as u64) as i32 }
+    fn range(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    fn int(&mut self, lo: i32, hi: i32) -> i32 {
+        lo + (self.next() % (hi - lo + 1) as u64) as i32
+    }
 }
 
 /// Idiomatic Rust tree: each node OWNS its children through `Option<Box<_>>`. No Rc, no RefCell, no lifetimes in the type.
@@ -74,8 +78,16 @@ impl Drop for Tree {
         }
     }
 }
-fn node(v: i32, l: T, r: T) -> T { Some(Box::new(Tree { val: v, left: l, right: r })) }
-fn leaf(v: i32) -> T { node(v, None, None) }
+fn node(v: i32, l: T, r: T) -> T {
+    Some(Box::new(Tree {
+        val: v,
+        left: l,
+        right: r,
+    }))
+}
+fn leaf(v: i32) -> T {
+    node(v, None, None)
+}
 
 /// LeetCode notation: `[1,2,3,null,null,4]` is level order with `None` for missing children (children of missing nodes are not listed).
 fn from_levels(v: &[Option<i32>]) -> T {
@@ -94,7 +106,11 @@ fn from_levels(v: &[Option<i32>]) -> T {
             if let Some(x) = v[i] {
                 ar.push((x, None, None));
                 let id = ar.len() - 1;
-                if side == 0 { ar[p].1 = Some(id) } else { ar[p].2 = Some(id) }
+                if side == 0 {
+                    ar[p].1 = Some(id)
+                } else {
+                    ar[p].2 = Some(id)
+                }
                 q.push_back(id);
             }
             i += 1;
@@ -109,9 +125,15 @@ fn from_levels(v: &[Option<i32>]) -> T {
     }
     slots[0].take()
 }
-fn lv(v: &[i32]) -> Vec<Option<i32>> { v.iter().map(|&x| if x == i32::MIN { None } else { Some(x) }).collect() }
+fn lv(v: &[i32]) -> Vec<Option<i32>> {
+    v.iter()
+        .map(|&x| if x == i32::MIN { None } else { Some(x) })
+        .collect()
+}
 const N: i32 = i32::MIN; // "null" marker for the shorthand below
-fn t(v: &[i32]) -> T { from_levels(&lv(v)) }
+fn t(v: &[i32]) -> T {
+    from_levels(&lv(v))
+}
 
 fn levels(t: &T) -> Vec<Option<i32>> {
     let mut out = Vec::new();
@@ -132,9 +154,22 @@ fn levels(t: &T) -> Vec<Option<i32>> {
     }
     out
 }
-fn clone_tree(t: &T) -> T { t.as_ref().map(|n| Box::new(Tree { val: n.val, left: clone_tree(&n.left), right: clone_tree(&n.right) })) }
-fn size(t: &T) -> usize { t.as_ref().map_or(0, |n| 1 + size(&n.left) + size(&n.right)) }
-fn height(t: &T) -> usize { t.as_ref().map_or(0, |n| 1 + height(&n.left).max(height(&n.right))) }
+fn clone_tree(t: &T) -> T {
+    t.as_ref().map(|n| {
+        Box::new(Tree {
+            val: n.val,
+            left: clone_tree(&n.left),
+            right: clone_tree(&n.right),
+        })
+    })
+}
+fn size(t: &T) -> usize {
+    t.as_ref().map_or(0, |n| 1 + size(&n.left) + size(&n.right))
+}
+fn height(t: &T) -> usize {
+    t.as_ref()
+        .map_or(0, |n| 1 + height(&n.left).max(height(&n.right)))
+}
 // plain recursive traversals: the ORACLES for everything traversal-shaped
 fn pre_rec(t: &T, o: &mut Vec<i32>) {
     if let Some(n) = t {
@@ -157,16 +192,32 @@ fn post_rec(t: &T, o: &mut Vec<i32>) {
         o.push(n.val);
     }
 }
-fn pre(t: &T) -> Vec<i32> { let mut o = vec![]; pre_rec(t, &mut o); o }
-fn ino(t: &T) -> Vec<i32> { let mut o = vec![]; in_rec(t, &mut o); o }
-fn post(t: &T) -> Vec<i32> { let mut o = vec![]; post_rec(t, &mut o); o }
+fn pre(t: &T) -> Vec<i32> {
+    let mut o = vec![];
+    pre_rec(t, &mut o);
+    o
+}
+fn ino(t: &T) -> Vec<i32> {
+    let mut o = vec![];
+    in_rec(t, &mut o);
+    o
+}
+fn post(t: &T) -> Vec<i32> {
+    let mut o = vec![];
+    post_rec(t, &mut o);
+    o
+}
 
 /// Random shape with exactly `n` nodes. `bal` biases the split towards the middle (near-balanced trees); otherwise any split (often skewed).
 fn rand_tree(r: &mut Rng, n: usize, lo: i32, hi: i32, bal: bool) -> T {
     if n == 0 {
         return None;
     }
-    let l = if bal { ((n - 1) / 2 + r.range(2)).min(n - 1) } else { r.range(n) };
+    let l = if bal {
+        ((n - 1) / 2 + r.range(2)).min(n - 1)
+    } else {
+        r.range(n)
+    };
     let val = r.int(lo, hi);
     let left = rand_tree(r, l, lo, hi, bal);
     let right = rand_tree(r, n - 1 - l, lo, hi, bal);
@@ -245,7 +296,14 @@ fn to_arena(t: &T) -> Arena {
         a.right[id] = r;
         Some(id)
     }
-    let mut a = Arena { val: vec![], left: vec![], right: vec![], parent: vec![], depth: vec![], root: None };
+    let mut a = Arena {
+        val: vec![],
+        left: vec![],
+        right: vec![],
+        parent: vec![],
+        depth: vec![],
+        root: None,
+    };
     a.root = go(t, None, 0, &mut a);
     a
 }
@@ -280,7 +338,10 @@ fn root_leaf_paths(t: &T) -> Vec<Vec<i32>> {
         if n.left.is_none() && n.right.is_none() {
             out.push(p.clone());
         }
-        for c in [n.left.as_deref(), n.right.as_deref()].into_iter().flatten() {
+        for c in [n.left.as_deref(), n.right.as_deref()]
+            .into_iter()
+            .flatten()
+        {
             let mut q = p.clone();
             q.push(c.val);
             st.push((c, q));
@@ -371,7 +432,10 @@ fn morris(a: &Arena, want_inorder: bool) -> Vec<i32> {
 }
 fn q1() {
     let x = t(&[1, N, 2, 3]);
-    assert_eq!((ino(&x), pre(&x), post(&x)), (vec![1, 3, 2], vec![1, 2, 3], vec![3, 2, 1]));
+    assert_eq!(
+        (ino(&x), pre(&x), post(&x)),
+        (vec![1, 3, 2], vec![1, 2, 3], vec![3, 2, 1])
+    );
     assert!(inorder_iter(&None).is_empty() && morris(&to_arena(&None), true).is_empty());
     let mut r = Rng(0x1001);
     for _ in 0..2000 {
@@ -419,7 +483,9 @@ fn zigzag(t: &T) -> Vec<Vec<i32>> {
     }
     l
 }
-fn right_view(t: &T) -> Vec<i32> { level_order(t).iter().map(|l| *l.last().unwrap()).collect() }
+fn right_view(t: &T) -> Vec<i32> {
+    level_order(t).iter().map(|l| *l.last().unwrap()).collect()
+}
 fn levels_dfs(t: &T, d: usize, out: &mut Vec<Vec<i32>>) {
     if let Some(n) = t {
         if out.len() == d {
@@ -448,7 +514,10 @@ fn q2() {
             z[i].reverse();
         }
         assert_eq!(zigzag(&tr), z);
-        assert_eq!(right_view(&tr), o.iter().map(|l| l[l.len() - 1]).collect::<Vec<_>>());
+        assert_eq!(
+            right_view(&tr),
+            o.iter().map(|l| l[l.len() - 1]).collect::<Vec<_>>()
+        );
     }
 }
 
@@ -459,7 +528,10 @@ fn q2() {
 // existing side. Rust wrinkle: `match (&n.left, &n.right)` on references handles the four shapes without moving anything.
 // Follow-ups: iterative max depth (level_order().len()); depth of n-ary tree; depth without recursion (Q24).
 // ---------------------------------------------------------------------------------------------------------------------
-fn max_depth(t: &T) -> usize { t.as_ref().map_or(0, |n| 1 + max_depth(&n.left).max(max_depth(&n.right))) }
+fn max_depth(t: &T) -> usize {
+    t.as_ref()
+        .map_or(0, |n| 1 + max_depth(&n.left).max(max_depth(&n.right)))
+}
 fn min_depth(t: &T) -> usize {
     match t {
         None => 0,
@@ -491,8 +563,14 @@ fn q3() {
         let n = r.range(16);
         let tr = rt(&mut r, n, -9, 9);
         let paths = root_leaf_paths(&tr);
-        assert_eq!(max_depth(&tr), paths.iter().map(|p| p.len()).max().unwrap_or(0));
-        assert_eq!(min_depth(&tr), paths.iter().map(|p| p.len()).min().unwrap_or(0));
+        assert_eq!(
+            max_depth(&tr),
+            paths.iter().map(|p| p.len()).max().unwrap_or(0)
+        );
+        assert_eq!(
+            min_depth(&tr),
+            paths.iter().map(|p| p.len()).min().unwrap_or(0)
+        );
         assert_eq!(min_depth_bfs(&tr), min_depth(&tr));
     }
 }
@@ -561,20 +639,29 @@ fn q4() {
 fn same_tree(a: &T, b: &T) -> bool {
     match (a, b) {
         (None, None) => true,
-        (Some(x), Some(y)) => x.val == y.val && same_tree(&x.left, &y.left) && same_tree(&x.right, &y.right),
+        (Some(x), Some(y)) => {
+            x.val == y.val && same_tree(&x.left, &y.left) && same_tree(&x.right, &y.right)
+        }
         _ => false,
     }
 }
 fn is_mirror(a: &T, b: &T) -> bool {
     match (a, b) {
         (None, None) => true,
-        (Some(x), Some(y)) => x.val == y.val && is_mirror(&x.left, &y.right) && is_mirror(&x.right, &y.left),
+        (Some(x), Some(y)) => {
+            x.val == y.val && is_mirror(&x.left, &y.right) && is_mirror(&x.right, &y.left)
+        }
         _ => false,
     }
 }
-fn is_symmetric(t: &T) -> bool { t.as_ref().is_none_or(|n| is_mirror(&n.left, &n.right)) }
+fn is_symmetric(t: &T) -> bool {
+    t.as_ref().is_none_or(|n| is_mirror(&n.left, &n.right))
+}
 fn is_subtree(root: &T, sub: &T) -> bool {
-    same_tree(root, sub) || root.as_ref().is_some_and(|n| is_subtree(&n.left, sub) || is_subtree(&n.right, sub))
+    same_tree(root, sub)
+        || root
+            .as_ref()
+            .is_some_and(|n| is_subtree(&n.left, sub) || is_subtree(&n.right, sub))
 }
 fn ser(t: &T) -> String {
     match t {
@@ -585,13 +672,20 @@ fn ser(t: &T) -> String {
 fn q5() {
     assert!(same_tree(&t(&[1, 2, 3]), &t(&[1, 2, 3])) && !same_tree(&t(&[1, 2]), &t(&[1, N, 2])));
     assert!(is_symmetric(&t(&[1, 2, 2, 3, 4, 4, 3])) && !is_symmetric(&t(&[1, 2, 2, N, 3, N, 3])));
-    assert!(is_subtree(&t(&[3, 4, 5, 1, 2]), &t(&[4, 1, 2])) && !is_subtree(&t(&[3, 4, 5, 1, 2, N, N, N, N, 0]), &t(&[4, 1, 2])));
+    assert!(
+        is_subtree(&t(&[3, 4, 5, 1, 2]), &t(&[4, 1, 2]))
+            && !is_subtree(&t(&[3, 4, 5, 1, 2, N, N, N, N, 0]), &t(&[4, 1, 2]))
+    );
     let mut r = Rng(0x1005);
     let (mut sym_true, mut sub_true) = (0, 0);
     for _ in 0..2000 {
         let n = r.range(8);
         let a = rt(&mut r, n, 0, 2);
-        let b = if r.range(2) == 0 { clone_tree(&a) } else { rand_tree(&mut r, n, 0, 2, true) };
+        let b = if r.range(2) == 0 {
+            clone_tree(&a)
+        } else {
+            rand_tree(&mut r, n, 0, 2, true)
+        };
         assert_eq!(same_tree(&a, &b), levels(&a) == levels(&b));
         // symmetric: half the time build one by mirroring
         let s = if r.range(2) == 0 {
@@ -608,12 +702,22 @@ fn q5() {
         sym_true += want as usize;
         assert_eq!(is_symmetric(&s), want);
         // subtree: take a random subtree of s (or a random tree) and compare with the serialisation oracle
-        let cand = if r.range(2) == 0 { b } else { { let k = r.range(4); rand_tree(&mut r, k, 0, 2, true) } };
+        let cand = if r.range(2) == 0 {
+            b
+        } else {
+            {
+                let k = r.range(4);
+                rand_tree(&mut r, k, 0, 2, true)
+            }
+        };
         let want = ser(&s).contains(&ser(&cand));
         sub_true += want as usize;
         assert_eq!(is_subtree(&s, &cand), want);
     }
-    assert!(sym_true > 100 && sub_true > 100, "both outcomes must be exercised");
+    assert!(
+        sym_true > 100 && sub_true > 100,
+        "both outcomes must be exercised"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -628,24 +732,41 @@ fn balanced_height(t: &T) -> Option<usize> {
         None => Some(0),
         Some(n) => {
             let (l, r) = (balanced_height(&n.left)?, balanced_height(&n.right)?);
-            if l.abs_diff(r) > 1 { None } else { Some(1 + l.max(r)) }
+            if l.abs_diff(r) > 1 {
+                None
+            } else {
+                Some(1 + l.max(r))
+            }
         }
     }
 }
-fn is_balanced(t: &T) -> bool { balanced_height(t).is_some() }
+fn is_balanced(t: &T) -> bool {
+    balanced_height(t).is_some()
+}
 fn is_balanced_naive(t: &T) -> bool {
     match t {
         None => true,
-        Some(n) => height(&n.left).abs_diff(height(&n.right)) <= 1 && is_balanced_naive(&n.left) && is_balanced_naive(&n.right),
+        Some(n) => {
+            height(&n.left).abs_diff(height(&n.right)) <= 1
+                && is_balanced_naive(&n.left)
+                && is_balanced_naive(&n.right)
+        }
     }
 }
 fn q6() {
-    assert!(is_balanced(&t(&[3, 9, 20, N, N, 15, 7])) && !is_balanced(&t(&[1, 2, 2, 3, 3, N, N, 4, 4])) && is_balanced(&None));
+    assert!(
+        is_balanced(&t(&[3, 9, 20, N, N, 15, 7]))
+            && !is_balanced(&t(&[1, 2, 2, 3, 3, N, N, 4, 4]))
+            && is_balanced(&None)
+    );
     let (mut yes, mut no) = (0, 0);
     let mut r = Rng(0x1006);
     for _ in 0..2000 {
         let n = r.range(20);
-        let tr = { let b = r.range(3) != 0; rand_tree(&mut r, n, 0, 9, b) };
+        let tr = {
+            let b = r.range(3) != 0;
+            rand_tree(&mut r, n, 0, 9, b)
+        };
         let b = is_balanced(&tr);
         assert_eq!(b, is_balanced_naive(&tr));
         if b { yes += 1 } else { no += 1 }
@@ -731,7 +852,11 @@ fn has_path_sum(t: &T, target: i32) -> bool {
         None => false,
         Some(n) => {
             let rem = target - n.val;
-            if n.left.is_none() && n.right.is_none() { rem == 0 } else { has_path_sum(&n.left, rem) || has_path_sum(&n.right, rem) }
+            if n.left.is_none() && n.right.is_none() {
+                rem == 0
+            } else {
+                has_path_sum(&n.left, rem) || has_path_sum(&n.right, rem)
+            }
         }
     }
 }
@@ -758,14 +883,20 @@ fn path_sum_all(t: &T, target: i32) -> Vec<Vec<i32>> {
 fn q8() {
     let x = t(&[5, 4, 8, 11, N, 13, 4, 7, 2, N, N, 5, 1]);
     assert!(has_path_sum(&x, 22));
-    assert_eq!(path_sum_all(&x, 22), vec![vec![5, 4, 11, 2], vec![5, 8, 4, 5]]);
+    assert_eq!(
+        path_sum_all(&x, 22),
+        vec![vec![5, 4, 11, 2], vec![5, 8, 4, 5]]
+    );
     assert!(!has_path_sum(&t(&[1, 2]), 1) && !has_path_sum(&None, 0));
     let mut r = Rng(0x1008);
     for _ in 0..2000 {
         let n = r.range(14);
         let tr = rt(&mut r, n, -3, 5);
         let target = r.int(-4, 12);
-        let mut o: Vec<Vec<i32>> = root_leaf_paths(&tr).into_iter().filter(|p| p.iter().sum::<i32>() == target).collect();
+        let mut o: Vec<Vec<i32>> = root_leaf_paths(&tr)
+            .into_iter()
+            .filter(|p| p.iter().sum::<i32>() == target)
+            .collect();
         let mut got = path_sum_all(&tr, target);
         o.sort();
         got.sort();
@@ -786,7 +917,10 @@ fn is_bst(t: &T) -> bool {
         match t {
             None => true,
             Some(n) => {
-                lo.is_none_or(|l| n.val > l) && hi.is_none_or(|h| n.val < h) && go(&n.left, lo, Some(n.val)) && go(&n.right, Some(n.val), hi)
+                lo.is_none_or(|l| n.val > l)
+                    && hi.is_none_or(|h| n.val < h)
+                    && go(&n.left, lo, Some(n.val))
+                    && go(&n.right, Some(n.val), hi)
             }
         }
     }
@@ -810,20 +944,34 @@ fn is_bst_inorder(t: &T) -> bool {
 }
 fn is_bst_parent_only(t: &T) -> bool {
     t.as_ref().is_none_or(|n| {
-        n.left.as_ref().is_none_or(|l| l.val < n.val) && n.right.as_ref().is_none_or(|r| r.val > n.val) && is_bst_parent_only(&n.left) && is_bst_parent_only(&n.right)
+        n.left.as_ref().is_none_or(|l| l.val < n.val)
+            && n.right.as_ref().is_none_or(|r| r.val > n.val)
+            && is_bst_parent_only(&n.left)
+            && is_bst_parent_only(&n.right)
     })
 }
 fn is_bst_oracle(t: &T) -> bool {
     match t {
         None => true,
-        Some(n) => ino(&n.left).iter().all(|&x| x < n.val) && ino(&n.right).iter().all(|&x| x > n.val) && is_bst_oracle(&n.left) && is_bst_oracle(&n.right),
+        Some(n) => {
+            ino(&n.left).iter().all(|&x| x < n.val)
+                && ino(&n.right).iter().all(|&x| x > n.val)
+                && is_bst_oracle(&n.left)
+                && is_bst_oracle(&n.right)
+        }
     }
 }
 fn q9() {
     assert!(!is_bst(&t(&[5, 1, 4, N, N, 3, 6])) && is_bst(&t(&[2, 1, 3])) && is_bst(&None));
     let tricky = t(&[5, 4, 6, N, N, 3, 7]);
-    assert!(is_bst_parent_only(&tricky) && !is_bst(&tricky), "parent-only check is wrong");
-    assert!(is_bst(&node(0, leaf(i32::MIN), leaf(i32::MAX))) && is_bst(&node(i32::MIN, None, leaf(i32::MAX))));
+    assert!(
+        is_bst_parent_only(&tricky) && !is_bst(&tricky),
+        "parent-only check is wrong"
+    );
+    assert!(
+        is_bst(&node(0, leaf(i32::MIN), leaf(i32::MAX)))
+            && is_bst(&node(i32::MIN, None, leaf(i32::MAX)))
+    );
     assert!(!is_bst(&node(5, leaf(5), None)), "duplicates are invalid");
     let (mut yes, mut no) = (0, 0);
     let mut r = Rng(0x1009);
@@ -923,7 +1071,11 @@ fn path_to(t: &T, v: i32) -> Option<Vec<i32>> {
 }
 fn lca_oracle(t: &T, p: i32, q: i32) -> Option<i32> {
     let (a, b) = (path_to(t, p)?, path_to(t, q)?);
-    a.iter().zip(&b).take_while(|(x, y)| x == y).last().map(|(x, _)| *x)
+    a.iter()
+        .zip(&b)
+        .take_while(|(x, y)| x == y)
+        .last()
+        .map(|(x, _)| *x)
 }
 fn q11() {
     let x = t(&[3, 5, 1, 6, 2, 0, 8, N, N, 7, 4]);
@@ -935,7 +1087,10 @@ fn q11() {
         let tr = unique_tree(&mut r, n);
         let vals = pre(&tr);
         let (p, q) = (vals[r.range(n)], vals[r.range(n)]);
-        assert_eq!(lca(tr.as_deref(), p, q).map(|x| x.val), lca_oracle(&tr, p, q));
+        assert_eq!(
+            lca(tr.as_deref(), p, q).map(|x| x.val),
+            lca_oracle(&tr, p, q)
+        );
         let b = bst_from(&{
             let mut v: Vec<i32> = (0..n as i32).map(|x| x * 2 - 7).collect();
             for i in (1..v.len()).rev() {
@@ -980,7 +1135,13 @@ fn bst_insert(t: &mut T, v: i32) -> bool {
 fn bst_contains(t: &T, v: i32) -> bool {
     let mut cur = t.as_deref();
     while let Some(n) = cur {
-        cur = if v < n.val { n.left.as_deref() } else if v > n.val { n.right.as_deref() } else { return true };
+        cur = if v < n.val {
+            n.left.as_deref()
+        } else if v > n.val {
+            n.right.as_deref()
+        } else {
+            return true;
+        };
     }
     false
 }
@@ -1003,9 +1164,10 @@ fn bst_delete(slot: &mut T, v: i32) -> bool {
     }
     let mut node = slot.take().unwrap(); // found: n is dead from here on
     match (node.left.take(), node.right.take()) {
-        (None, None) => {}                      // case 1: leaf
+        (None, None) => {}                                    // case 1: leaf
         (Some(c), None) | (None, Some(c)) => *slot = Some(c), // case 2: one child
-        (Some(l), Some(r)) => {                 // case 3: two children
+        (Some(l), Some(r)) => {
+            // case 3: two children
             let mut right = Some(r);
             node.val = take_min(&mut right).unwrap();
             node.left = Some(l);
@@ -1074,14 +1236,21 @@ fn deserialize(s: &str) -> T {
     go(&mut s.split(','))
 }
 fn q13() {
-    assert_eq!(serialize(&t(&[1, 2, 3, N, N, 4, 5])), "1,2,#,#,3,4,#,#,5,#,#");
+    assert_eq!(
+        serialize(&t(&[1, 2, 3, N, N, 4, 5])),
+        "1,2,#,#,3,4,#,#,5,#,#"
+    );
     assert!(deserialize("#").is_none());
     let mut r = Rng(0x100D);
     for _ in 0..2000 {
         let n = r.range(16);
         let tr = rt(&mut r, n, -50, 50);
         assert_eq!(levels(&deserialize(&serialize(&tr))), levels(&tr));
-        assert_eq!(levels(&from_levels(&levels(&tr))), levels(&tr), "level-order format round-trips too");
+        assert_eq!(
+            levels(&from_levels(&levels(&tr))),
+            levels(&tr),
+            "level-order format round-trips too"
+        );
     }
 }
 
@@ -1147,7 +1316,10 @@ fn sorted_iter_to_bst(it: &mut impl Iterator<Item = i32>, n: usize) -> T {
     node(v, left, right)
 }
 fn q15() {
-    assert_eq!(levels(&sorted_to_bst(&[-10, -3, 0, 5, 9])), lv(&[0, -3, 9, -10, N, 5]));
+    assert_eq!(
+        levels(&sorted_to_bst(&[-10, -3, 0, 5, 9])),
+        lv(&[0, -3, 9, -10, N, 5])
+    );
     assert!(sorted_to_bst(&[]).is_none());
     let mut r = Rng(0x100F);
     for _ in 0..2000 {
@@ -1155,11 +1327,18 @@ fn q15() {
         let mut v: Vec<i32> = (0..n).map(|_| r.int(-100, 100)).collect();
         v.sort();
         v.dedup();
-        for tr in [sorted_to_bst(&v), sorted_iter_to_bst(&mut v.iter().copied(), v.len())] {
+        for tr in [
+            sorted_to_bst(&v),
+            sorted_iter_to_bst(&mut v.iter().copied(), v.len()),
+        ] {
             assert_eq!(ino(&tr), v);
             assert!(is_bst(&tr) && is_balanced(&tr));
             let min_h = (usize::BITS - v.len().leading_zeros()) as usize; // ceil(log2(n+1))
-            assert_eq!(height(&tr), min_h, "a balanced BST of n nodes has the minimum possible height");
+            assert_eq!(
+                height(&tr),
+                min_h,
+                "a balanced BST of n nodes has the minimum possible height"
+            );
         }
     }
 }
@@ -1183,7 +1362,9 @@ fn flat(t: T, rest: T) -> T {
         }
     }
 }
-fn flatten_tree(t: T) -> T { flat(t, None) }
+fn flatten_tree(t: T) -> T {
+    flat(t, None)
+}
 fn q16() {
     let x = flatten_tree(t(&[1, 2, 5, 3, 4, N, 6]));
     assert_eq!(pre(&x), vec![1, 2, 3, 4, 5, 6]);
@@ -1216,7 +1397,11 @@ fn count_complete(t: &T, steps: &mut usize) -> usize {
         while let Some(n) = c {
             d += 1;
             *steps += 1;
-            c = if go_left { n.left.as_deref() } else { n.right.as_deref() };
+            c = if go_left {
+                n.left.as_deref()
+            } else {
+                n.right.as_deref()
+            };
         }
         d
     };
@@ -1236,7 +1421,10 @@ fn q17() {
         let mut steps = 0;
         assert_eq!(count_complete(&tr, &mut steps), n);
         let lg = (usize::BITS - n.leading_zeros()) as usize + 1;
-        assert!(steps <= 2 * lg * lg, "n={n} steps={steps}: must be O(log^2 n)");
+        assert!(
+            steps <= 2 * lg * lg,
+            "n={n} steps={steps}: must be O(log^2 n)"
+        );
     }
 }
 
@@ -1321,7 +1509,8 @@ fn q18() {
 // ---------------------------------------------------------------------------------------------------------------------
 fn vertical_order(t: &T) -> Vec<Vec<i32>> {
     let mut cols: BTreeMap<i32, Vec<(usize, i32)>> = BTreeMap::new();
-    let mut q: VecDeque<(&Tree, i32, usize)> = t.as_deref().map(|n| (n, 0, 0)).into_iter().collect();
+    let mut q: VecDeque<(&Tree, i32, usize)> =
+        t.as_deref().map(|n| (n, 0, 0)).into_iter().collect();
     while let Some((n, c, row)) = q.pop_front() {
         cols.entry(c).or_default().push((row, n.val));
         q.extend(n.left.as_deref().map(|l| (l, c - 1, row + 1)));
@@ -1358,7 +1547,10 @@ fn vertical_oracle(t: &T) -> Vec<Vec<i32>> {
     res
 }
 fn q19() {
-    assert_eq!(vertical_order(&t(&[3, 9, 20, N, N, 15, 7])), vec![vec![9], vec![3, 15], vec![20], vec![7]]);
+    assert_eq!(
+        vertical_order(&t(&[3, 9, 20, N, N, 15, 7])),
+        vec![vec![9], vec![3, 15], vec![20], vec![7]]
+    );
     assert!(vertical_order(&None).is_empty());
     let mut r = Rng(0x1013);
     for _ in 0..2000 {
@@ -1455,7 +1647,10 @@ fn q20() {
 // Rust wrinkle summary: you cannot hold `&mut` to a node and its child's parent at once, so algorithms are written in terms of SLOTS (the
 // Option holding a node) and `take()`, not parent pointers. `Option::map` returns new owned data (e.g. cloning a tree); `Option::take` moves out.
 // ---------------------------------------------------------------------------------------------------------------------
-fn sum_tree(t: &T) -> i64 { t.as_ref().map_or(0, |n| n.val as i64 + sum_tree(&n.left) + sum_tree(&n.right)) }
+fn sum_tree(t: &T) -> i64 {
+    t.as_ref()
+        .map_or(0, |n| n.val as i64 + sum_tree(&n.left) + sum_tree(&n.right))
+}
 fn add_all(t: &mut T, d: i32) {
     if let Some(n) = t {
         n.val += d;
@@ -1531,12 +1726,22 @@ struct RcTree {
 }
 type R = Option<Rc<RefCell<RcTree>>>;
 fn to_rc(t: &T) -> R {
-    t.as_ref().map(|n| Rc::new(RefCell::new(RcTree { val: n.val, left: to_rc(&n.left), right: to_rc(&n.right) })))
+    t.as_ref().map(|n| {
+        Rc::new(RefCell::new(RcTree {
+            val: n.val,
+            left: to_rc(&n.left),
+            right: to_rc(&n.right),
+        }))
+    })
 }
 fn from_rc(r: &R) -> T {
     r.as_ref().map(|n| {
         let b = n.borrow();
-        Box::new(Tree { val: b.val, left: from_rc(&b.left), right: from_rc(&b.right) })
+        Box::new(Tree {
+            val: b.val,
+            left: from_rc(&b.left),
+            right: from_rc(&b.right),
+        })
     })
 }
 fn max_depth_rc(r: &R) -> usize {
@@ -1574,7 +1779,10 @@ fn lca_rc(r: &R, p: i32, q: i32) -> R {
     if n.borrow().val == p || n.borrow().val == q {
         return r.clone(); // Rc::clone: a new handle to the SAME node
     }
-    let (l, rr) = (lca_rc(&n.borrow().left, p, q), lca_rc(&n.borrow().right, p, q));
+    let (l, rr) = (
+        lca_rc(&n.borrow().left, p, q),
+        lca_rc(&n.borrow().right, p, q),
+    );
     match (l, rr) {
         (Some(_), Some(_)) => r.clone(),
         (x, None) => x,
@@ -1592,7 +1800,10 @@ fn q22() {
         if n > 0 {
             let vals = pre(&tr);
             let (p, q) = (vals[r.range(n)], vals[r.range(n)]);
-            assert_eq!(lca_rc(&rc, p, q).map(|x| x.borrow().val), lca(tr.as_deref(), p, q).map(|x| x.val));
+            assert_eq!(
+                lca_rc(&rc, p, q).map(|x| x.borrow().val),
+                lca(tr.as_deref(), p, q).map(|x| x.val)
+            );
         }
         invert_rc(&rc);
         let mut b = clone_tree(&tr);
@@ -1604,16 +1815,27 @@ fn q22() {
     let shared = root.clone();
     assert_eq!(Rc::strong_count(root.as_ref().unwrap()), 2);
     shared.as_ref().unwrap().borrow_mut().val = 99;
-    assert_eq!(root.as_ref().unwrap().borrow().val, 99, "same node: change is visible through both handles");
+    assert_eq!(
+        root.as_ref().unwrap().borrow().val,
+        99,
+        "same node: change is visible through both handles"
+    );
     let deep = to_rc(&from_rc(&root));
     deep.as_ref().unwrap().borrow_mut().val = -1;
-    assert_eq!(root.as_ref().unwrap().borrow().val, 99, "deep copy is independent");
+    assert_eq!(
+        root.as_ref().unwrap().borrow().val,
+        99,
+        "deep copy is independent"
+    );
     assert_eq!(Rc::strong_count(deep.as_ref().unwrap()), 1);
     // RefCell enforces the borrow rules at RUNTIME
     let cell = Rc::new(RefCell::new(5));
     {
         let _g1 = cell.borrow_mut();
-        assert!(cell.try_borrow_mut().is_err() && cell.try_borrow().is_err(), "second borrow_mut is refused");
+        assert!(
+            cell.try_borrow_mut().is_err() && cell.try_borrow().is_err(),
+            "second borrow_mut is refused"
+        );
     }
     assert!(cell.try_borrow_mut().is_ok());
     let hook = std::panic::take_hook();
@@ -1623,7 +1845,10 @@ fn q22() {
         let _b = cell.borrow_mut(); // panics: already borrowed
     }));
     std::panic::set_hook(hook);
-    assert!(caught.is_err(), "a double borrow_mut panics instead of compiling or silently aliasing");
+    assert!(
+        caught.is_err(),
+        "a double borrow_mut panics instead of compiling or silently aliasing"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1643,7 +1868,12 @@ struct PNode {
 }
 fn to_parented(t: &T, parent: &Weak<PNode>) -> Option<Rc<PNode>> {
     t.as_ref().map(|n| {
-        let me = Rc::new(PNode { val: n.val, parent: RefCell::new(parent.clone()), left: RefCell::new(None), right: RefCell::new(None) });
+        let me = Rc::new(PNode {
+            val: n.val,
+            parent: RefCell::new(parent.clone()),
+            left: RefCell::new(None),
+            right: RefCell::new(None),
+        });
         let w = Rc::downgrade(&me);
         *me.left.borrow_mut() = to_parented(&n.left, &w);
         *me.right.borrow_mut() = to_parented(&n.right, &w);
@@ -1679,7 +1909,10 @@ fn lca_parent(a: &Rc<PNode>, b: &Rc<PNode>) -> Rc<PNode> {
         dy -= 1;
     }
     while !Rc::ptr_eq(&x, &y) {
-        let (px, py) = (x.parent.borrow().upgrade().unwrap(), y.parent.borrow().upgrade().unwrap());
+        let (px, py) = (
+            x.parent.borrow().upgrade().unwrap(),
+            y.parent.borrow().upgrade().unwrap(),
+        );
         x = px;
         y = py;
     }
@@ -1700,11 +1933,18 @@ fn q23() {
     let tr = t(&[1, 2, 3]);
     let root = to_parented(&tr, &Weak::new()).unwrap();
     let child = root.left.borrow().clone().unwrap();
-    assert_eq!(Rc::strong_count(&root), 1, "children hold only Weak references to the root");
+    assert_eq!(
+        Rc::strong_count(&root),
+        1,
+        "children hold only Weak references to the root"
+    );
     assert_eq!(Rc::weak_count(&root), 2);
     assert_eq!(child.parent.borrow().upgrade().map(|p| p.val), Some(1));
     drop(root);
-    assert!(child.parent.borrow().upgrade().is_none(), "parent is gone, Weak::upgrade returns None (no leak, no dangling pointer)");
+    assert!(
+        child.parent.borrow().upgrade().is_none(),
+        "parent is gone, Weak::upgrade returns None (no leak, no dangling pointer)"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1733,7 +1973,9 @@ fn q24() {
             (depth, first, sum, after.len())
         })
         .unwrap();
-    let (depth, first, sum, n) = h.join().expect("iterative code must survive a 100k-deep tree");
+    let (depth, first, sum, n) = h
+        .join()
+        .expect("iterative code must survive a 100k-deep tree");
     assert_eq!((depth, first, n), (100_000, 0, 100_000));
     assert_eq!(sum, (0..100_000i64).sum::<i64>());
 }

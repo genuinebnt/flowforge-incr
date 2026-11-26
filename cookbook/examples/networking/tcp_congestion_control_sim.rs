@@ -108,7 +108,7 @@ struct TxInfo {
 
 /// Simplified BBR state (see header for what is omitted).
 struct Bbr {
-    mode: u8, // 0 startup, 1 drain, 2 probe_bw
+    mode: u8,   // 0 startup, 1 drain, 2 probe_bw
     btlbw: f64, // packets per microsecond
     hist: VecDeque<(u64, f64)>,
     min_rtt: f64,
@@ -127,13 +127,34 @@ const STARTUP_GAIN: f64 = 2.885;
 
 impl Bbr {
     fn new() -> Self {
-        Bbr { mode: 0, btlbw: 100.0 / 1e6, hist: VecDeque::new(), min_rtt: f64::INFINITY, round: 0, next_round_deliv: 0, full_bw: 0.0, full_cnt: 0, cycle: 2, cycle_start: 0, pacing_gain: STARTUP_GAIN, cwnd_gain: STARTUP_GAIN }
+        Bbr {
+            mode: 0,
+            btlbw: 100.0 / 1e6,
+            hist: VecDeque::new(),
+            min_rtt: f64::INFINITY,
+            round: 0,
+            next_round_deliv: 0,
+            full_bw: 0.0,
+            full_cnt: 0,
+            cycle: 2,
+            cycle_start: 0,
+            pacing_gain: STARTUP_GAIN,
+            cwnd_gain: STARTUP_GAIN,
+        }
     }
     fn bdp(&self) -> f64 {
-        if self.min_rtt.is_finite() { self.btlbw * self.min_rtt } else { 0.0 }
+        if self.min_rtt.is_finite() {
+            self.btlbw * self.min_rtt
+        } else {
+            0.0
+        }
     }
     fn cwnd(&self) -> f64 {
-        if self.min_rtt.is_finite() { (self.cwnd_gain * self.bdp()).max(4.0) } else { 10.0 }
+        if self.min_rtt.is_finite() {
+            (self.cwnd_gain * self.bdp()).max(4.0)
+        } else {
+            10.0
+        }
     }
 }
 
@@ -189,15 +210,54 @@ struct Flow {
 impl Flow {
     fn new(algo: Algo, start: u64, rwnd: f64) -> Self {
         Flow {
-            algo, start, rwnd, una: 0, nxt: 0, high: 0, cwnd: 2.0, ssthresh: f64::INFINITY, dups: 0, in_rec: false, recover: 0,
-            srtt: 0.0, rttvar: 0.0, rto_base: 1_000_000, backoff: 0, rto_gen: 0, timer_armed: false, tx: BTreeMap::new(),
-            next_send: 0, pace_pending: false, rcv_next: 0, ooo: BTreeSet::new(), sack: algo != Algo::Reno, sacked: BTreeSet::new(), rexmit: BTreeSet::new(), w_max: 0.0, epoch: None, k: 0.0,
-            bbr: Bbr::new(), acked_total: 0, last_deliv_t: 0, mark: 0, rtt_sum: 0.0, rtt_n: 0, retx: 0, timeouts: 0,
-            drops: 0, sent: 0, loss_events: Vec::new(), trace: Vec::new(),
+            algo,
+            start,
+            rwnd,
+            una: 0,
+            nxt: 0,
+            high: 0,
+            cwnd: 2.0,
+            ssthresh: f64::INFINITY,
+            dups: 0,
+            in_rec: false,
+            recover: 0,
+            srtt: 0.0,
+            rttvar: 0.0,
+            rto_base: 1_000_000,
+            backoff: 0,
+            rto_gen: 0,
+            timer_armed: false,
+            tx: BTreeMap::new(),
+            next_send: 0,
+            pace_pending: false,
+            rcv_next: 0,
+            ooo: BTreeSet::new(),
+            sack: algo != Algo::Reno,
+            sacked: BTreeSet::new(),
+            rexmit: BTreeSet::new(),
+            w_max: 0.0,
+            epoch: None,
+            k: 0.0,
+            bbr: Bbr::new(),
+            acked_total: 0,
+            last_deliv_t: 0,
+            mark: 0,
+            rtt_sum: 0.0,
+            rtt_n: 0,
+            retx: 0,
+            timeouts: 0,
+            drops: 0,
+            sent: 0,
+            loss_events: Vec::new(),
+            trace: Vec::new(),
         }
     }
     fn cwnd_eff(&self) -> f64 {
-        if self.algo == Algo::Bbr { self.bbr.cwnd() } else { self.cwnd }
+        if self.algo == Algo::Bbr {
+            self.bbr.cwnd()
+        } else {
+            self.cwnd
+        }
     }
 }
 
@@ -227,7 +287,21 @@ const BETA_CUBIC: f64 = 0.7;
 
 impl Sim {
     fn new(cfg: NetCfg, flows: Vec<Flow>, seed: u64) -> Self {
-        Sim { now: 0, heap: BinaryHeap::new(), order: 0, rng: Rng(seed), cfg, flows, dep: VecDeque::new(), link_free: 0, q_sum: 0.0, q_n: 0, q_max: 0, arrivals: 0, drops: 0 }
+        Sim {
+            now: 0,
+            heap: BinaryHeap::new(),
+            order: 0,
+            rng: Rng(seed),
+            cfg,
+            flows,
+            dep: VecDeque::new(),
+            link_free: 0,
+            q_sum: 0.0,
+            q_n: 0,
+            q_max: 0,
+            arrivals: 0,
+            drops: 0,
+        }
     }
     fn at(&mut self, t: u64, ev: Ev) {
         self.order += 1;
@@ -327,7 +401,15 @@ impl Sim {
     fn send_packet(&mut self, f: usize, seq: u64, retx: bool) {
         let now = self.now;
         let fl = &mut self.flows[f];
-        fl.tx.insert(seq, TxInfo { t: now, retx, deliv: fl.acked_total, deliv_t: fl.last_deliv_t });
+        fl.tx.insert(
+            seq,
+            TxInfo {
+                t: now,
+                retx,
+                deliv: fl.acked_total,
+                deliv_t: fl.last_deliv_t,
+            },
+        );
         fl.sent += 1;
         if retx {
             fl.retx += 1;
@@ -360,7 +442,9 @@ impl Sim {
                 above += 1;
             } else if above >= 3 {
                 // A retransmission that has been outstanding for over 2 RTTs is presumed lost again (as RACK does).
-                let fresh = fl.tx.get(&q).map_or(false, |i| ((now - i.t) as f64) < 2.0 * fl.srtt.max(BASE_RTT));
+                let fresh = fl.tx.get(&q).map_or(false, |i| {
+                    ((now - i.t) as f64) < 2.0 * fl.srtt.max(BASE_RTT)
+                });
                 if fl.rexmit.contains(&q) && fresh {
                     pipe += 1.0;
                 } else {
@@ -542,7 +626,15 @@ impl Sim {
                     Algo::Bbr => {}
                     _ => fl.ssthresh = (flight / 2.0).max(2.0),
                 }
-                fl.loss_events.push((now, before, if fl.algo == Algo::Bbr { before } else { fl.ssthresh }));
+                fl.loss_events.push((
+                    now,
+                    before,
+                    if fl.algo == Algo::Bbr {
+                        before
+                    } else {
+                        fl.ssthresh
+                    },
+                ));
                 if fl.algo != Algo::Bbr {
                     fl.cwnd = fl.ssthresh;
                 }
@@ -562,7 +654,11 @@ impl Sim {
         match fl.algo {
             Algo::Reno | Algo::NewReno => {
                 for _ in 0..acked {
-                    fl.cwnd += if fl.cwnd < fl.ssthresh { 1.0 } else { 1.0 / fl.cwnd };
+                    fl.cwnd += if fl.cwnd < fl.ssthresh {
+                        1.0
+                    } else {
+                        1.0 / fl.cwnd
+                    };
                 }
             }
             Algo::Cubic => {
@@ -584,9 +680,14 @@ impl Sim {
                     let rtt = fl.srtt / 1e6;
                     let target = C_CUBIC * (t + rtt - fl.k).powi(3) + fl.w_max;
                     // TCP-friendly region: never grow slower than Reno would from the same loss.
-                    let w_est = fl.w_max * BETA_CUBIC + 3.0 * (1.0 - BETA_CUBIC) / (1.0 + BETA_CUBIC) * t / rtt.max(1e-3);
+                    let w_est = fl.w_max * BETA_CUBIC
+                        + 3.0 * (1.0 - BETA_CUBIC) / (1.0 + BETA_CUBIC) * t / rtt.max(1e-3);
                     let target = target.max(w_est);
-                    fl.cwnd += if target > fl.cwnd { ((target - fl.cwnd) / fl.cwnd).min(0.5) } else { 0.01 / fl.cwnd };
+                    fl.cwnd += if target > fl.cwnd {
+                        ((target - fl.cwnd) / fl.cwnd).min(0.5)
+                    } else {
+                        0.01 / fl.cwnd
+                    };
                 }
             }
             Algo::Bbr => {}
@@ -656,15 +757,32 @@ struct Report {
 fn jain(x: &[f64]) -> f64 {
     let s: f64 = x.iter().sum();
     let q: f64 = x.iter().map(|v| v * v).sum();
-    if q == 0.0 { 1.0 } else { s * s / (x.len() as f64 * q) }
+    if q == 0.0 {
+        1.0
+    } else {
+        s * s / (x.len() as f64 * q)
+    }
 }
 
-fn simulate(algos: &[(Algo, u64, f64)], buffer: usize, loss: f64, secs: u64, seed: u64) -> (Sim, Report) {
-    let flows = algos.iter().map(|&(a, start, rwnd)| Flow::new(a, start, rwnd)).collect();
+fn simulate(
+    algos: &[(Algo, u64, f64)],
+    buffer: usize,
+    loss: f64,
+    secs: u64,
+    seed: u64,
+) -> (Sim, Report) {
+    let flows = algos
+        .iter()
+        .map(|&(a, start, rwnd)| Flow::new(a, start, rwnd))
+        .collect();
     let mut sim = Sim::new(NetCfg { buffer, loss }, flows, seed);
     sim.run(secs * 1_000_000);
     let half = secs as f64 / 2.0;
-    let pps: Vec<f64> = sim.flows.iter().map(|f| (f.rcv_next - f.mark) as f64 / half).collect();
+    let pps: Vec<f64> = sim
+        .flows
+        .iter()
+        .map(|f| (f.rcv_next - f.mark) as f64 / half)
+        .collect();
     let total: u64 = sim.flows.iter().map(|f| f.rcv_next).sum();
     let rtt_n: u64 = sim.flows.iter().map(|f| f.rtt_n).sum();
     let rtt_sum: f64 = sim.flows.iter().map(|f| f.rtt_sum).sum();
@@ -678,7 +796,8 @@ fn simulate(algos: &[(Algo, u64, f64)], buffer: usize, loss: f64, secs: u64, see
         jain: jain(&pps),
         per_flow_pps: pps,
         timeouts: sim.flows.iter().map(|f| f.timeouts).sum(),
-        fast_rec: sim.flows.iter().map(|f| f.loss_events.len()).sum::<usize>() - sim.flows.iter().map(|f| f.timeouts as usize).sum::<usize>(),
+        fast_rec: sim.flows.iter().map(|f| f.loss_events.len()).sum::<usize>()
+            - sim.flows.iter().map(|f| f.timeouts as usize).sum::<usize>(),
     };
     (sim, rep)
 }
@@ -691,12 +810,30 @@ fn plot(title: &str, data: &[(u64, f64)], t_end_us: u64, width: usize, height: u
         sum[c] += v;
         cnt[c] += 1;
     }
-    let cols: Vec<Option<f64>> = (0..width).map(|c| (cnt[c] > 0).then(|| sum[c] / cnt[c] as f64)).collect();
+    let cols: Vec<Option<f64>> = (0..width)
+        .map(|c| (cnt[c] > 0).then(|| sum[c] / cnt[c] as f64))
+        .collect();
     let maxv = cols.iter().flatten().cloned().fold(1.0, f64::max) * 1.05;
-    println!("   {title}: cwnd in packets (column = mean over {:.1} s), x axis 0..{} s", t_end_us as f64 / 1e6 / width as f64, t_end_us / 1_000_000);
+    println!(
+        "   {title}: cwnd in packets (column = mean over {:.1} s), x axis 0..{} s",
+        t_end_us as f64 / 1e6 / width as f64,
+        t_end_us / 1_000_000
+    );
     for row in (0..height).rev() {
-        let (lo, hi) = (maxv * row as f64 / height as f64, maxv * (row + 1) as f64 / height as f64);
-        let line: String = cols.iter().map(|c| if c.map_or(false, |v| v > lo && v <= hi) { '*' } else { ' ' }).collect();
+        let (lo, hi) = (
+            maxv * row as f64 / height as f64,
+            maxv * (row + 1) as f64 / height as f64,
+        );
+        let line: String = cols
+            .iter()
+            .map(|c| {
+                if c.map_or(false, |v| v > lo && v <= hi) {
+                    '*'
+                } else {
+                    ' '
+                }
+            })
+            .collect();
         println!("   {:>4.0} |{}", hi, line);
     }
     println!("        +{}", "-".repeat(width));
@@ -704,16 +841,33 @@ fn plot(title: &str, data: &[(u64, f64)], t_end_us: u64, width: usize, height: u
 
 fn main() {
     let mbps = LINK_PPS * 1250.0 * 8.0 / 1e6;
-    println!("link {LINK_PPS} pkt/s ({mbps} Mbit/s at 1250 B), base RTT {:.0} ms, BDP ~ {:.0} packets", BASE_RTT / 1000.0, LINK_PPS * BASE_RTT / 1e6);
+    println!(
+        "link {LINK_PPS} pkt/s ({mbps} Mbit/s at 1250 B), base RTT {:.0} ms, BDP ~ {:.0} packets",
+        BASE_RTT / 1000.0,
+        LINK_PPS * BASE_RTT / 1e6
+    );
 
     // 1. Flow control: the receiver window caps a flow at rwnd/RTT regardless of cwnd.
     let (sim, rep) = simulate(&[(Algo::Reno, 0, 10.0)], 1000, 0.0, 20, 1);
     let want = 10.0 / (BASE_RTT / 1e6);
-    println!("-- 1. flow control: rwnd = 10 packets -> {:.0} pkt/s measured vs rwnd/RTT = {want:.0}; cwnd grew to {:.0} but is not the limit", rep.per_flow_pps[0], sim.flows[0].cwnd);
-    assert!((rep.per_flow_pps[0] / want - 1.0).abs() < 0.1, "throughput must equal rwnd/RTT");
+    println!(
+        "-- 1. flow control: rwnd = 10 packets -> {:.0} pkt/s measured vs rwnd/RTT = {want:.0}; cwnd grew to {:.0} but is not the limit",
+        rep.per_flow_pps[0], sim.flows[0].cwnd
+    );
+    assert!(
+        (rep.per_flow_pps[0] / want - 1.0).abs() < 0.1,
+        "throughput must equal rwnd/RTT"
+    );
 
     // 2. Slow start doubles cwnd every RTT (unbounded buffer, no loss, initial window 2).
-    let mut sim = Sim::new(NetCfg { buffer: 100_000, loss: 0.0 }, vec![Flow::new(Algo::Reno, 0, 1e9)], 1);
+    let mut sim = Sim::new(
+        NetCfg {
+            buffer: 100_000,
+            loss: 0.0,
+        },
+        vec![Flow::new(Algo::Reno, 0, 1e9)],
+        1,
+    );
     let mut samples = Vec::new();
     for k in 1..=5u64 {
         sim.run_until(((k as f64 + 0.9) * BASE_RTT) as u64);
@@ -722,7 +876,10 @@ fn main() {
     println!("-- 2. slow start: cwnd sampled once per RTT = {samples:?}");
     for w in samples.windows(2) {
         let r = w[1] / w[0];
-        assert!((1.7..2.3).contains(&r), "slow start must roughly double per RTT, got x{r:.2}");
+        assert!(
+            (1.7..2.3).contains(&r),
+            "slow start must roughly double per RTT, got x{r:.2}"
+        );
     }
 
     // 3. AIMD sawtooth: one Reno flow, buffer = 1 BDP.
@@ -730,42 +887,125 @@ fn main() {
     let (rsim, rrep) = simulate(&[(Algo::Reno, 0, 1e9)], 40, 0.0, secs, 2);
     let (sim, rep) = simulate(&[(Algo::NewReno, 0, 1e9)], 40, 0.0, secs, 2);
     let f = &sim.flows[0];
-    let halvings: Vec<f64> = f.loss_events.iter().skip(1).map(|&(_, before, after)| after / before).collect();
-    println!("-- 3. NewReno sawtooth (classic Reno on the same run: {} loss events, {} RTO timeouts, util {:.0}%):", rsim.flows[0].loss_events.len(), rsim.flows[0].timeouts, rrep.util * 100.0);
-    println!("   {} loss events ({} timeouts); cwnd after / before each loss: {:?}", f.loss_events.len(), f.timeouts, halvings.iter().take(6).map(|x| (x * 100.0).round() / 100.0).collect::<Vec<_>>());
+    let halvings: Vec<f64> = f
+        .loss_events
+        .iter()
+        .skip(1)
+        .map(|&(_, before, after)| after / before)
+        .collect();
+    println!(
+        "-- 3. NewReno sawtooth (classic Reno on the same run: {} loss events, {} RTO timeouts, util {:.0}%):",
+        rsim.flows[0].loss_events.len(),
+        rsim.flows[0].timeouts,
+        rrep.util * 100.0
+    );
+    println!(
+        "   {} loss events ({} timeouts); cwnd after / before each loss: {:?}",
+        f.loss_events.len(),
+        f.timeouts,
+        halvings
+            .iter()
+            .take(6)
+            .map(|x| (x * 100.0).round() / 100.0)
+            .collect::<Vec<_>>()
+    );
     assert!(f.loss_events.len() >= 5, "several sawtooth cycles expected");
     let fast: Vec<&f64> = halvings.iter().collect();
     let in_band = fast.iter().filter(|&&&r| (0.4..0.62).contains(&r)).count();
-    assert!(in_band * 10 >= fast.len() * 8, "the window must be about halved at each loss ({in_band}/{})", fast.len());
-    assert!(rep.util > 0.8, "a 1-BDP buffer keeps Reno above 80% utilisation: {:.2}", rep.util);
+    assert!(
+        in_band * 10 >= fast.len() * 8,
+        "the window must be about halved at each loss ({in_band}/{})",
+        fast.len()
+    );
+    assert!(
+        rep.util > 0.8,
+        "a 1-BDP buffer keeps Reno above 80% utilisation: {:.2}",
+        rep.util
+    );
     // sawtooth shape: trough right after a loss vs peak right before the next one
     let (t0, t1) = (f.loss_events[2].0, f.loss_events[3].0);
-    let lo = f.trace.iter().find(|&&(t, _)| t > t0 + 60_000).map(|x| x.1).unwrap();
-    let hi = f.trace.iter().filter(|&&(t, _)| t < t1).map(|x| x.1).last().unwrap();
-    println!("   one cycle: cwnd {lo:.0} -> {hi:.0} (peak/trough {:.2}) over {:.1} s: slow linear climb, sudden halving", hi / lo, (t1 - t0) as f64 / 1e6);
+    let lo = f
+        .trace
+        .iter()
+        .find(|&&(t, _)| t > t0 + 60_000)
+        .map(|x| x.1)
+        .unwrap();
+    let hi = f
+        .trace
+        .iter()
+        .filter(|&&(t, _)| t < t1)
+        .map(|x| x.1)
+        .last()
+        .unwrap();
+    println!(
+        "   one cycle: cwnd {lo:.0} -> {hi:.0} (peak/trough {:.2}) over {:.1} s: slow linear climb, sudden halving",
+        hi / lo,
+        (t1 - t0) as f64 / 1e6
+    );
     assert!(hi > lo + 3.0 && (1.4..2.7).contains(&(hi / lo)));
-    let tail: Vec<(u64, f64)> = f.trace.iter().filter(|&&(t, _)| t >= 5_000_000 && t < 30_000_000).map(|&(t, w)| (t - 5_000_000, w)).collect();
-    plot("NewReno (5 s..30 s, startup overshoot cut)", &tail, 25_000_000, 100, 10);
+    let tail: Vec<(u64, f64)> = f
+        .trace
+        .iter()
+        .filter(|&&(t, _)| t >= 5_000_000 && t < 30_000_000)
+        .map(|&(t, w)| (t - 5_000_000, w))
+        .collect();
+    plot(
+        "NewReno (5 s..30 s, startup overshoot cut)",
+        &tail,
+        25_000_000,
+        100,
+        10,
+    );
 
     // 4. All algorithms, single flow, buffer = 1 BDP, then bloated 10 BDP, then 1% random loss.
     println!("-- 4. one flow per algorithm, 60 s");
-    for (label, buffer, loss) in [("buffer 40 (1 BDP)", 40usize, 0.0), ("buffer 400 (10 BDP, bufferbloat)", 400, 0.0), ("buffer 40 + 1% random loss", 40, 0.01)] {
+    for (label, buffer, loss) in [
+        ("buffer 40 (1 BDP)", 40usize, 0.0),
+        ("buffer 400 (10 BDP, bufferbloat)", 400, 0.0),
+        ("buffer 40 + 1% random loss", 40, 0.01),
+    ] {
         println!("   [{label}]");
-        println!("   {:<8}{:>7}{:>9}{:>8}{:>10}{:>8}{:>9}{:>9}", "algo", "util", "avg q", "max q", "RTT x", "loss %", "RTOs", "fast-rec");
+        println!(
+            "   {:<8}{:>7}{:>9}{:>8}{:>10}{:>8}{:>9}{:>9}",
+            "algo", "util", "avg q", "max q", "RTT x", "loss %", "RTOs", "fast-rec"
+        );
         for a in [Algo::Reno, Algo::NewReno, Algo::Cubic, Algo::Bbr] {
             let (_, r) = simulate(&[(a, 0, 1e9)], buffer, loss, 60, 3);
-            println!("   {:<8}{:>6.0}%{:>9.1}{:>8}{:>10.2}{:>8.2}{:>9}{:>9}", a.name(), r.util * 100.0, r.avg_q, r.max_q, r.rtt_infl, r.loss * 100.0, r.timeouts, r.fast_rec);
+            println!(
+                "   {:<8}{:>6.0}%{:>9.1}{:>8}{:>10.2}{:>8.2}{:>9}{:>9}",
+                a.name(),
+                r.util * 100.0,
+                r.avg_q,
+                r.max_q,
+                r.rtt_infl,
+                r.loss * 100.0,
+                r.timeouts,
+                r.fast_rec
+            );
             if loss == 0.0 && buffer == 400 && a == Algo::Reno {
-                assert!(r.rtt_infl > 2.0, "a deep drop-tail buffer inflates Reno's RTT (bufferbloat): x{:.2}", r.rtt_infl);
+                assert!(
+                    r.rtt_infl > 2.0,
+                    "a deep drop-tail buffer inflates Reno's RTT (bufferbloat): x{:.2}",
+                    r.rtt_infl
+                );
             }
             if loss == 0.0 && buffer == 400 && a == Algo::Bbr {
-                assert!(r.rtt_infl < 2.0 && r.util > 0.8, "BBR keeps the queue short with the link busy: util {:.2}, RTT x{:.2}", r.util, r.rtt_infl);
+                assert!(
+                    r.rtt_infl < 2.0 && r.util > 0.8,
+                    "BBR keeps the queue short with the link busy: util {:.2}, RTT x{:.2}",
+                    r.util,
+                    r.rtt_infl
+                );
             }
             if loss > 0.0 && a == Algo::Bbr {
                 assert!(r.util > 0.8, "BBR ignores random loss: util {:.2}", r.util);
             }
             if loss > 0.0 && a == Algo::Reno {
-                assert!(r.util < 0.5, "loss-based Reno collapses under random loss: util {:.2}", r.util);
+                assert!(
+                    r.util < 0.5,
+                    "loss-based Reno collapses under random loss: util {:.2}",
+                    r.util
+                );
             }
         }
     }
@@ -778,17 +1018,44 @@ fn main() {
     // 5. Fairness among competing equal-RTT flows (Jain's index over the second half of the run).
     println!("-- 5. fairness, 120 s, buffer 40");
     for n in 2..=4usize {
-        let flows: Vec<(Algo, u64, f64)> = (0..n).map(|i| (Algo::NewReno, i as u64 * 300_000, 1e9)).collect();
+        let flows: Vec<(Algo, u64, f64)> = (0..n)
+            .map(|i| (Algo::NewReno, i as u64 * 300_000, 1e9))
+            .collect();
         let (_, r) = simulate(&flows, 40, 0.0, 120, 4);
-        println!("   {n} x NewReno: shares {:?} pkt/s, Jain {:.3}, utilisation {:.0}%", r.per_flow_pps.iter().map(|x| x.round()).collect::<Vec<_>>(), r.jain, r.util * 100.0);
-        assert!(r.jain > 0.9, "equal-RTT AIMD flows converge to near-equal shares: Jain {:.3}", r.jain);
+        println!(
+            "   {n} x NewReno: shares {:?} pkt/s, Jain {:.3}, utilisation {:.0}%",
+            r.per_flow_pps.iter().map(|x| x.round()).collect::<Vec<_>>(),
+            r.jain,
+            r.util * 100.0
+        );
+        assert!(
+            r.jain > 0.9,
+            "equal-RTT AIMD flows converge to near-equal shares: Jain {:.3}",
+            r.jain
+        );
         let mean = r.per_flow_pps.iter().sum::<f64>() / n as f64;
-        assert!(r.per_flow_pps.iter().all(|&x| (x / mean - 1.0).abs() < 0.4), "every share within 40% of the mean");
+        assert!(
+            r.per_flow_pps.iter().all(|&x| (x / mean - 1.0).abs() < 0.4),
+            "every share within 40% of the mean"
+        );
     }
-    for (name, mix) in [("2 x CUBIC", vec![Algo::Cubic, Algo::Cubic]), ("2 x BBR", vec![Algo::Bbr, Algo::Bbr]), ("CUBIC vs NewReno", vec![Algo::Cubic, Algo::NewReno]), ("BBR vs NewReno", vec![Algo::Bbr, Algo::NewReno])] {
-        let flows: Vec<(Algo, u64, f64)> = mix.iter().enumerate().map(|(i, &a)| (a, i as u64 * 300_000, 1e9)).collect();
+    for (name, mix) in [
+        ("2 x CUBIC", vec![Algo::Cubic, Algo::Cubic]),
+        ("2 x BBR", vec![Algo::Bbr, Algo::Bbr]),
+        ("CUBIC vs NewReno", vec![Algo::Cubic, Algo::NewReno]),
+        ("BBR vs NewReno", vec![Algo::Bbr, Algo::NewReno]),
+    ] {
+        let flows: Vec<(Algo, u64, f64)> = mix
+            .iter()
+            .enumerate()
+            .map(|(i, &a)| (a, i as u64 * 300_000, 1e9))
+            .collect();
         let (_, r) = simulate(&flows, 40, 0.0, 120, 4);
-        println!("   {name:<17} shares {:?} pkt/s, Jain {:.3}", r.per_flow_pps.iter().map(|x| x.round()).collect::<Vec<_>>(), r.jain);
+        println!(
+            "   {name:<17} shares {:?} pkt/s, Jain {:.3}",
+            r.per_flow_pps.iter().map(|x| x.round()).collect::<Vec<_>>(),
+            r.jain
+        );
     }
 
     // 6. Mathis law: throughput ~ (MSS/RTT) * sqrt(3/2) / sqrt(p) for random loss p (no queue loss: huge buffer).
@@ -798,13 +1065,20 @@ fn main() {
         let (_, r) = simulate(&[(Algo::Reno, 0, 1e9)], 100_000, p, 300, 5);
         let rate = r.per_flow_pps[0];
         let pred = 1.22 / (BASE_RTT / 1e6) / f64::sqrt(p);
-        println!("   p={p:<6} measured {rate:>6.1} pkt/s, Mathis {pred:>6.1}  (ratio {:.2})", rate / pred);
-        assert!(rate / pred > 0.5 && rate / pred < 1.5, "within a loose factor of the Mathis prediction");
+        println!(
+            "   p={p:<6} measured {rate:>6.1} pkt/s, Mathis {pred:>6.1}  (ratio {:.2})",
+            rate / pred
+        );
+        assert!(
+            rate / pred > 0.5 && rate / pred < 1.5,
+            "within a loose factor of the Mathis prediction"
+        );
         pts.push((p.ln(), rate.ln()));
     }
     let n = pts.len() as f64;
     let (sx, sy) = pts.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0, a.1 + p.1));
-    let slope = (n * pts.iter().map(|p| p.0 * p.1).sum::<f64>() - sx * sy) / (n * pts.iter().map(|p| p.0 * p.0).sum::<f64>() - sx * sx);
+    let slope = (n * pts.iter().map(|p| p.0 * p.1).sum::<f64>() - sx * sy)
+        / (n * pts.iter().map(|p| p.0 * p.0).sum::<f64>() - sx * sx);
     println!("   log-log slope of throughput vs p = {slope:.2} (Mathis predicts -0.5)");
     assert!((-0.7..-0.35).contains(&slope));
     println!("tcp_congestion_control_sim: all checks passed");

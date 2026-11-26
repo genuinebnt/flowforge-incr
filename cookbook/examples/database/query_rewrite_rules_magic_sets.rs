@@ -111,7 +111,11 @@ impl Db {
 }
 
 fn attr(rng: &mut Rng) -> i64 {
-    if rng.chance(10) { NULL } else { rng.below(6) as i64 }
+    if rng.chance(10) {
+        NULL
+    } else {
+        rng.below(6) as i64
+    }
 }
 
 /// Small value domains (0..5) make random equalities and constants actually match; duplicates and NULLs appear in attribute columns.
@@ -119,9 +123,15 @@ fn gen_db(rng: &mut Rng) -> Db {
     let nd = 1 + rng.below(6);
     let ne = rng.below(10);
     let np = if ne > 0 { rng.below(10) } else { 0 };
-    let d = (0..nd).map(|i| vec![i as i64, rng.below(6) as i64, attr(rng)]).collect();
-    let e = (0..ne).map(|i| vec![i as i64, rng.below(nd) as i64, attr(rng)]).collect();
-    let p = (0..np).map(|i| vec![i as i64, rng.below(ne) as i64, attr(rng)]).collect();
+    let d = (0..nd)
+        .map(|i| vec![i as i64, rng.below(6) as i64, attr(rng)])
+        .collect();
+    let e = (0..ne)
+        .map(|i| vec![i as i64, rng.below(nd) as i64, attr(rng)])
+        .collect();
+    let p = (0..np)
+        .map(|i| vec![i as i64, rng.below(ne) as i64, attr(rng)])
+        .collect();
     Db { d, e, p }
 }
 
@@ -215,7 +225,9 @@ impl Pred {
     /// Equality is symmetric, so `a = b` and `b = a` are the same fact.
     fn same(&self, o: &Pred) -> bool {
         match (self, o) {
-            (Pred::Cmp(Op::Eq, a, b), Pred::Cmp(Op::Eq, c, d)) => (a == c && b == d) || (a == d && b == c),
+            (Pred::Cmp(Op::Eq, a, b), Pred::Cmp(Op::Eq, c, d)) => {
+                (a == c && b == d) || (a == d && b == c)
+            }
             _ => self == o,
         }
     }
@@ -246,10 +258,20 @@ fn base(t: Table) -> QBox {
     QBox::Base(t)
 }
 fn quant(id: usize, kind: Kind, on: Vec<Pred>, input: QBox) -> Quant {
-    Quant { id, kind, on, input }
+    Quant {
+        id,
+        kind,
+        on,
+        input,
+    }
 }
 fn select(quants: Vec<Quant>, preds: Vec<Pred>, head: Vec<Expr>, distinct: bool) -> QBox {
-    QBox::Select(Select { quants, preds, head, distinct })
+    QBox::Select(Select {
+        quants,
+        preds,
+        head,
+        distinct,
+    })
 }
 
 fn fe(e: &Expr) -> String {
@@ -289,7 +311,11 @@ fn show(b: &QBox, ind: usize, out: &mut String) {
                 out.push_str(&format!("{pad}  WHERE {}\n", join_preds(&s.preds)));
             }
             for q in &s.quants {
-                let on = if q.on.is_empty() { String::new() } else { format!(" ON {}", join_preds(&q.on)) };
+                let on = if q.on.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ON {}", join_preds(&q.on))
+                };
                 out.push_str(&format!("{pad}  q{} {:?}{on}\n", q.id, q.kind));
                 show(&q.input, ind + 6, out);
             }
@@ -343,7 +369,11 @@ impl Exec<'_> {
         // Check each WHERE predicate as soon as its last quantifier is bound (stage 0 = constants only), so pushed-down predicates really save work.
         let mut stages: Vec<Vec<&Pred>> = vec![vec![]; s.quants.len() + 1];
         for p in &s.preds {
-            let last = p.quants().iter().filter_map(|id| s.quants.iter().position(|q| q.id == *id)).max();
+            let last = p
+                .quants()
+                .iter()
+                .filter_map(|id| s.quants.iter().position(|q| q.id == *id))
+                .max();
             stages[last.map_or(0, |m| m + 1)].push(p);
         }
         let mut env = Env::new();
@@ -357,7 +387,15 @@ impl Exec<'_> {
         }
         out
     }
-    fn walk(&mut self, s: &Select, inputs: &[Vec<Row>], stages: &[Vec<&Pred>], i: usize, env: &mut Env, out: &mut Vec<Row>) {
+    fn walk(
+        &mut self,
+        s: &Select,
+        inputs: &[Vec<Row>],
+        stages: &[Vec<&Pred>],
+        i: usize,
+        env: &mut Env,
+        out: &mut Vec<Row>,
+    ) {
         if i == s.quants.len() {
             out.push(s.head.iter().map(|e| eval(e, env)).collect());
             return;
@@ -429,14 +467,19 @@ fn count_mentions(ps: &[Pred], id: usize) -> usize {
 fn refs(s: &Select, id: usize) -> usize {
     count_mentions(&s.preds, id)
         + s.head.iter().filter(|e| e.mentions(id)).count()
-        + s.quants.iter().map(|q| count_mentions(&q.on, id)).sum::<usize>()
+        + s.quants
+            .iter()
+            .map(|q| count_mentions(&q.on, id))
+            .sum::<usize>()
 }
 fn has_pred(ps: &[Pred], p: &Pred) -> bool {
     ps.iter().any(|x| x.same(p))
 }
 
 fn fold(p: &Pred) -> Pred {
-    let Pred::Cmp(op, a, b) = p else { return p.clone() };
+    let Pred::Cmp(op, a, b) = p else {
+        return p.clone();
+    };
     if let (Expr::Const(x), Expr::Const(y)) = (a, b) {
         let t = match op {
             Op::Eq => x == y,
@@ -472,7 +515,9 @@ fn rule_const_fold(s: &mut Select) -> bool {
 fn col_const(p: &Pred) -> Option<(Expr, Op, i64)> {
     match p {
         Pred::Cmp(op, c @ Expr::Col(..), Expr::Const(k)) => Some((c.clone(), *op, *k)),
-        Pred::Cmp(op, Expr::Const(k), c @ Expr::Col(..)) if *op != Op::Lt => Some((c.clone(), *op, *k)),
+        Pred::Cmp(op, Expr::Const(k), c @ Expr::Col(..)) if *op != Op::Lt => {
+            Some((c.clone(), *op, *k))
+        }
         _ => None,
     }
 }
@@ -487,7 +532,9 @@ fn rule_contradiction(s: &mut Select) -> bool {
         }
     }
     let dead = s.preds.iter().any(|p| match col_const(p) {
-        Some((c, op, m)) => known.iter().any(|(kc_, k)| *kc_ == c && !holds(&Pred::Cmp(op, Expr::Const(*k), Expr::Const(m)), &Env::new())),
+        Some((c, op, m)) => known.iter().any(|(kc_, k)| {
+            *kc_ == c && !holds(&Pred::Cmp(op, Expr::Const(*k), Expr::Const(m)), &Env::new())
+        }),
         None => false,
     });
     if dead {
@@ -515,7 +562,9 @@ fn rule_view_merge(s: &mut Select) -> bool {
     let on = std::mem::take(&mut s.quants[i].on);
     s.preds.extend(on);
     let q = s.quants.remove(i);
-    let QBox::Select(v) = q.input else { unreachable!() };
+    let QBox::Select(v) = q.input else {
+        unreachable!()
+    };
     let head = v.head.clone();
     // Consumers of the view column c now read the view's defining expression instead.
     subst_select(s, &|qq, c| (qq == q.id).then(|| head[c].clone()));
@@ -535,7 +584,9 @@ fn rule_exists_to_join(s: &mut Select) -> bool {
         // Equality on the key of a base table: at most one match per outer row, so the join cannot multiply rows.
         let key_eq = |a: &Expr, b: &Expr| *a == Expr::Col(q.id, 0) && !b.mentions(q.id);
         let unique = matches!(q.input, QBox::Base(_))
-            && q.on.iter().any(|p| matches!(p, Pred::Cmp(Op::Eq, a, b) if key_eq(a, b) || key_eq(b, a)));
+            && q.on
+                .iter()
+                .any(|p| matches!(p, Pred::Cmp(Op::Eq, a, b) if key_eq(a, b) || key_eq(b, a)));
         if unique || s.distinct {
             let on = std::mem::take(&mut s.quants[i].on);
             s.quants[i].kind = Kind::ForEach;
@@ -577,7 +628,10 @@ fn rule_transitive(s: &mut Select) -> bool {
     let (mut nodes, mut parent) = (vec![], vec![]);
     for p in s.preds.clone() {
         if let Pred::Cmp(Op::Eq, a, b) = p {
-            let (ia, ib) = (node_id(&mut nodes, &mut parent, &a), node_id(&mut nodes, &mut parent, &b));
+            let (ia, ib) = (
+                node_id(&mut nodes, &mut parent, &a),
+                node_id(&mut nodes, &mut parent, &b),
+            );
             let (ra, rb) = (find(&parent, ia), find(&parent, ib));
             parent[ra] = rb;
         }
@@ -588,7 +642,10 @@ fn rule_transitive(s: &mut Select) -> bool {
     }
     let mut added = vec![];
     for members in classes.values() {
-        let cols: Vec<&Expr> = members.iter().filter(|m| matches!(m, Expr::Col(..))).collect();
+        let cols: Vec<&Expr> = members
+            .iter()
+            .filter(|m| matches!(m, Expr::Col(..)))
+            .collect();
         if let Some(k) = members.iter().find(|m| matches!(m, Expr::Const(_))) {
             // The class is pinned to a constant: every column in it equals that constant.
             added.extend(cols.iter().map(|c| eq((*c).clone(), k.clone())));
@@ -637,11 +694,17 @@ fn rule_push_down(s: &mut Select) -> bool {
         let p = s.preds[i].clone();
         let qs = p.quants();
         let target = (qs.len() == 1)
-            .then(|| s.quants.iter().position(|q| q.id == qs[0] && q.kind == Kind::ForEach && matches!(q.input, QBox::Select(_))))
+            .then(|| {
+                s.quants.iter().position(|q| {
+                    q.id == qs[0] && q.kind == Kind::ForEach && matches!(q.input, QBox::Select(_))
+                })
+            })
             .flatten();
         if let Some(t) = target {
             let qid = qs[0];
-            let QBox::Select(v) = &mut s.quants[t].input else { unreachable!() };
+            let QBox::Select(v) = &mut s.quants[t].input else {
+                unreachable!()
+            };
             let moved = fold(&p.subst(&|qq, c| (qq == qid).then(|| v.head[c].clone())));
             // A TRUE result (the view column is that very constant) is left in place: dropping it would let transitive closure re-derive it forever.
             if moved != Pred::True && !has_pred(&v.preds, &moved) {
@@ -660,12 +723,15 @@ fn rule_self_join_elim(s: &mut Select) -> bool {
     for j in 0..s.quants.len() {
         for i in 0..j {
             let (qi, qj) = (&s.quants[i], &s.quants[j]);
-            let same_base = matches!((&qi.input, &qj.input), (QBox::Base(a), QBox::Base(b)) if a == b);
+            let same_base =
+                matches!((&qi.input, &qj.input), (QBox::Base(a), QBox::Base(b)) if a == b);
             if !(same_base && qi.kind == Kind::ForEach && qj.kind == Kind::ForEach) {
                 continue;
             }
             let key_pred = eq(col(qi.id, 0), col(qj.id, 0));
-            let Some(pi) = s.preds.iter().position(|p| p.same(&key_pred)) else { continue };
+            let Some(pi) = s.preds.iter().position(|p| p.same(&key_pred)) else {
+                continue;
+            };
             // Same key on the same table is the same row: the second quantifier is a duplicate of the first.
             let (keep, drop) = (qi.id, qj.id);
             s.preds.remove(pi);
@@ -679,13 +745,26 @@ fn rule_self_join_elim(s: &mut Select) -> bool {
 
 fn rule_fk_join_elim(s: &mut Select) -> bool {
     for pi in 0..s.preds.len() {
-        let Pred::Cmp(Op::Eq, a, b) = s.preds[pi].clone() else { continue };
+        let Pred::Cmp(Op::Eq, a, b) = s.preds[pi].clone() else {
+            continue;
+        };
         for (x, y) in [(&a, &b), (&b, &a)] {
             // x = child.fk, y = parent.key
-            let (Expr::Col(ca, fc), Expr::Col(pb, 0)) = (x, y) else { continue };
-            let find_q = |id: usize| s.quants.iter().position(|q| q.id == id && q.kind == Kind::ForEach);
-            let (Some(ia), Some(ib)) = (find_q(*ca), find_q(*pb)) else { continue };
-            let (QBox::Base(ta), QBox::Base(tb)) = (&s.quants[ia].input, &s.quants[ib].input) else { continue };
+            let (Expr::Col(ca, fc), Expr::Col(pb, 0)) = (x, y) else {
+                continue;
+            };
+            let find_q = |id: usize| {
+                s.quants
+                    .iter()
+                    .position(|q| q.id == id && q.kind == Kind::ForEach)
+            };
+            let (Some(ia), Some(ib)) = (find_q(*ca), find_q(*pb)) else {
+                continue;
+            };
+            let (QBox::Base(ta), QBox::Base(tb)) = (&s.quants[ia].input, &s.quants[ib].input)
+            else {
+                continue;
+            };
             // Exactly one parent row exists for each child row (NOT NULL FK + referential integrity), and nothing else reads the parent.
             if ta.fk(*fc) == Some(*tb) && refs(s, *pb) == 1 && s.quants[ib].on.is_empty() {
                 s.preds.remove(pi);
@@ -709,9 +788,15 @@ fn rule_distinct_elim(s: &mut Select) -> bool {
     // every column is exported. If all quantifiers are identified, equal head rows imply the same row combination, so no duplicates can exist.
     let identified = |q: &Quant| match &q.input {
         QBox::Base(_) => s.head.contains(&Expr::Col(q.id, 0)) || pinned(q.id),
-        QBox::Select(v) => v.distinct && (0..q.input.arity()).all(|c| s.head.contains(&Expr::Col(q.id, c))),
+        QBox::Select(v) => {
+            v.distinct && (0..q.input.arity()).all(|c| s.head.contains(&Expr::Col(q.id, c)))
+        }
     };
-    let unique = s.quants.iter().filter(|q| matches!(q.kind, Kind::ForEach | Kind::LeftOuter)).all(identified);
+    let unique = s
+        .quants
+        .iter()
+        .filter(|q| matches!(q.kind, Kind::ForEach | Kind::LeftOuter))
+        .all(identified);
     if unique {
         s.distinct = false;
     }
@@ -737,34 +822,95 @@ struct Rule {
     f: fn(&mut Select) -> bool,
 }
 const RULES: [Rule; 12] = [
-    Rule { name: "const_fold", class: 0, f: rule_const_fold },
-    Rule { name: "contradiction", class: 0, f: rule_contradiction },
-    Rule { name: "empty_collapse", class: 0, f: rule_empty_collapse },
-    Rule { name: "view_merge", class: 1, f: rule_view_merge },
-    Rule { name: "exists_to_join", class: 1, f: rule_exists_to_join },
-    Rule { name: "oj_simplify", class: 1, f: rule_oj_simplify },
-    Rule { name: "transitive", class: 2, f: rule_transitive },
-    Rule { name: "pull_up", class: 2, f: rule_pull_up },
-    Rule { name: "push_down", class: 2, f: rule_push_down },
-    Rule { name: "self_join_elim", class: 3, f: rule_self_join_elim },
-    Rule { name: "fk_join_elim", class: 3, f: rule_fk_join_elim },
-    Rule { name: "distinct_elim", class: 3, f: rule_distinct_elim },
+    Rule {
+        name: "const_fold",
+        class: 0,
+        f: rule_const_fold,
+    },
+    Rule {
+        name: "contradiction",
+        class: 0,
+        f: rule_contradiction,
+    },
+    Rule {
+        name: "empty_collapse",
+        class: 0,
+        f: rule_empty_collapse,
+    },
+    Rule {
+        name: "view_merge",
+        class: 1,
+        f: rule_view_merge,
+    },
+    Rule {
+        name: "exists_to_join",
+        class: 1,
+        f: rule_exists_to_join,
+    },
+    Rule {
+        name: "oj_simplify",
+        class: 1,
+        f: rule_oj_simplify,
+    },
+    Rule {
+        name: "transitive",
+        class: 2,
+        f: rule_transitive,
+    },
+    Rule {
+        name: "pull_up",
+        class: 2,
+        f: rule_pull_up,
+    },
+    Rule {
+        name: "push_down",
+        class: 2,
+        f: rule_push_down,
+    },
+    Rule {
+        name: "self_join_elim",
+        class: 3,
+        f: rule_self_join_elim,
+    },
+    Rule {
+        name: "fk_join_elim",
+        class: 3,
+        f: rule_fk_join_elim,
+    },
+    Rule {
+        name: "distinct_elim",
+        class: 3,
+        f: rule_distinct_elim,
+    },
 ];
-const BAD_RULES: [Rule; 1] = [Rule { name: "bad_flip", class: 0, f: rule_bad_flip }];
+const BAD_RULES: [Rule; 1] = [Rule {
+    name: "bad_flip",
+    class: 0,
+    f: rule_bad_flip,
+}];
 
 /// Apply one rule to every box, children first (a view is simplified before its consumer looks at it). Returns how many boxes changed.
 fn apply_rule(b: &mut QBox, r: &Rule) -> usize {
     match b {
         QBox::Base(_) => 0,
         QBox::Select(s) => {
-            let below: usize = s.quants.iter_mut().map(|q| apply_rule(&mut q.input, r)).sum();
+            let below: usize = s
+                .quants
+                .iter_mut()
+                .map(|q| apply_rule(&mut q.input, r))
+                .sum();
             below + usize::from((r.f)(s))
         }
     }
 }
 
 /// Run rule classes to a fixpoint. `cap` bounds the number of productive passes so a non-terminating rule set is reported, not hung.
-fn rewrite(root: &mut QBox, rules: &[Rule], fired: &mut BTreeMap<&'static str, usize>, cap: usize) -> Result<usize, String> {
+fn rewrite(
+    root: &mut QBox,
+    rules: &[Rule],
+    fired: &mut BTreeMap<&'static str, usize>,
+    cap: usize,
+) -> Result<usize, String> {
     let classes = rules.iter().map(|r| r.class).max().unwrap_or(0);
     let mut passes = 0;
     loop {
@@ -796,7 +942,13 @@ fn rewrite(root: &mut QBox, rules: &[Rule], fired: &mut BTreeMap<&'static str, u
 // ---------------------------------------------------------------- random query graphs
 type Visible = (usize, usize, Option<Table>); // (quantifier id, arity, base table if any)
 
-fn gen_link(rng: &mut Rng, earlier: &[Visible], id: usize, arity: usize, tbl: Option<Table>) -> Pred {
+fn gen_link(
+    rng: &mut Rng,
+    earlier: &[Visible],
+    id: usize,
+    arity: usize,
+    tbl: Option<Table>,
+) -> Pred {
     let (pid, parity, ptbl) = earlier[rng.below(earlier.len())];
     if let (Some(t), Some(pt)) = (tbl, ptbl) {
         for c in 1..3 {
@@ -841,7 +993,11 @@ fn gen_select(rng: &mut Rng, ids: &mut usize, depth: u32) -> Select {
         if i > 0 {
             link.push(gen_link(rng, &visible, id, arity, tbl));
             if rng.chance(15) {
-                link.push(cmp(Op::Lt, col(id, rng.below(arity)), kc(rng.below(6) as i64)));
+                link.push(cmp(
+                    Op::Lt,
+                    col(id, rng.below(arity)),
+                    kc(rng.below(6) as i64),
+                ));
             }
         }
         let on = if kind == Kind::ForEach {
@@ -876,7 +1032,12 @@ fn gen_select(rng: &mut Rng, ids: &mut usize, depth: u32) -> Select {
             }
         })
         .collect();
-    Select { quants, preds, head, distinct: rng.chance(30) }
+    Select {
+        quants,
+        preds,
+        head,
+        distinct: rng.chance(30),
+    }
 }
 
 // ---------------------------------------------------------------- hand-written demo queries
@@ -884,77 +1045,143 @@ fn demos() -> Vec<(&'static str, QBox)> {
     use Kind::*;
     use Table::*;
     let view_merge = {
-        let v = select(vec![quant(2, ForEach, vec![], base(E))], vec![cmp(Op::Lt, col(2, 2), kc(4))], vec![col(2, 0), col(2, 1)], false);
+        let v = select(
+            vec![quant(2, ForEach, vec![], base(E))],
+            vec![cmp(Op::Lt, col(2, 2), kc(4))],
+            vec![col(2, 0), col(2, 1)],
+            false,
+        );
         select(
-            vec![quant(1, ForEach, vec![], v), quant(3, ForEach, vec![], base(D))],
-            vec![eq(col(1, 1), col(3, 0)), eq(col(3, 0), kc(2)), cmp(Op::Lt, kc(1), kc(2))],
+            vec![
+                quant(1, ForEach, vec![], v),
+                quant(3, ForEach, vec![], base(D)),
+            ],
+            vec![
+                eq(col(1, 1), col(3, 0)),
+                eq(col(3, 0), kc(2)),
+                cmp(Op::Lt, kc(1), kc(2)),
+            ],
             vec![col(1, 0)],
             false,
         )
     };
     let contradiction = select(
-        vec![quant(1, ForEach, vec![], base(E)), quant(2, ForEach, vec![], base(D))],
-        vec![eq(col(1, 1), kc(1)), eq(col(1, 1), col(2, 0)), eq(col(2, 0), kc(2))],
+        vec![
+            quant(1, ForEach, vec![], base(E)),
+            quant(2, ForEach, vec![], base(D)),
+        ],
+        vec![
+            eq(col(1, 1), kc(1)),
+            eq(col(1, 1), col(2, 0)),
+            eq(col(2, 0), kc(2)),
+        ],
         vec![col(1, 0)],
         false,
     );
     let outer = select(
-        vec![quant(1, ForEach, vec![], base(E)), quant(2, LeftOuter, vec![eq(col(1, 1), col(2, 0))], base(D))],
+        vec![
+            quant(1, ForEach, vec![], base(E)),
+            quant(2, LeftOuter, vec![eq(col(1, 1), col(2, 0))], base(D)),
+        ],
         vec![cmp(Op::Lt, col(2, 2), kc(3))],
         vec![col(1, 0), col(2, 2)],
         false,
     );
     let fk = select(
-        vec![quant(1, ForEach, vec![], base(E)), quant(2, ForEach, vec![], base(D))],
+        vec![
+            quant(1, ForEach, vec![], base(E)),
+            quant(2, ForEach, vec![], base(D)),
+        ],
         vec![eq(col(1, 1), col(2, 0))],
         vec![col(1, 0)],
         false,
     );
     let exists = select(
-        vec![quant(1, ForEach, vec![], base(E)), quant(2, Exists, vec![eq(col(2, 0), col(1, 1))], base(D))],
+        vec![
+            quant(1, ForEach, vec![], base(E)),
+            quant(2, Exists, vec![eq(col(2, 0), col(1, 1))], base(D)),
+        ],
         vec![],
         vec![col(1, 0), col(1, 2)],
         false,
     );
     let selfjoin = select(
-        vec![quant(1, ForEach, vec![], base(E)), quant(2, ForEach, vec![], base(E))],
+        vec![
+            quant(1, ForEach, vec![], base(E)),
+            quant(2, ForEach, vec![], base(E)),
+        ],
         vec![eq(col(1, 0), col(2, 0)), cmp(Op::Lt, col(1, 2), kc(3))],
         vec![col(1, 0), col(2, 2)],
         false,
     );
-    let distinct = select(vec![quant(1, ForEach, vec![], base(E))], vec![], vec![col(1, 0), col(1, 2)], true);
+    let distinct = select(
+        vec![quant(1, ForEach, vec![], base(E))],
+        vec![],
+        vec![col(1, 0), col(1, 2)],
+        true,
+    );
     let pushpull = {
-        let v = select(vec![quant(2, ForEach, vec![], base(E))], vec![eq(col(2, 1), kc(2))], vec![col(2, 1)], true);
+        let v = select(
+            vec![quant(2, ForEach, vec![], base(E))],
+            vec![eq(col(2, 1), kc(2))],
+            vec![col(2, 1)],
+            true,
+        );
         select(
-            vec![quant(1, ForEach, vec![], v), quant(3, ForEach, vec![], base(D))],
+            vec![
+                quant(1, ForEach, vec![], v),
+                quant(3, ForEach, vec![], base(D)),
+            ],
             vec![eq(col(1, 0), col(3, 0)), cmp(Op::Lt, col(1, 0), kc(4))],
             vec![col(3, 1)],
             false,
         )
     };
     let notexists = select(
-        vec![quant(1, ForEach, vec![], base(D)), quant(2, NotExists, vec![eq(col(2, 1), col(1, 0))], base(E))],
+        vec![
+            quant(1, ForEach, vec![], base(D)),
+            quant(2, NotExists, vec![eq(col(2, 1), col(1, 0))], base(E)),
+        ],
         vec![],
         vec![col(1, 0)],
         false,
     );
     vec![
-        ("view merging + constant folding + transitive closure", view_merge),
-        ("contradiction detection (e.d=1 AND e.d=d.k AND d.k=2)", contradiction),
-        ("outer-join simplification (null-rejecting WHERE on the D side)", outer),
+        (
+            "view merging + constant folding + transitive closure",
+            view_merge,
+        ),
+        (
+            "contradiction detection (e.d=1 AND e.d=d.k AND d.k=2)",
+            contradiction,
+        ),
+        (
+            "outer-join simplification (null-rejecting WHERE on the D side)",
+            outer,
+        ),
         ("foreign-key join elimination (D is never read)", fk),
         ("EXISTS -> join -> FK join elimination", exists),
         ("self-join elimination on the key", selfjoin),
         ("DISTINCT elimination (head contains the key)", distinct),
-        ("pull-up + transitive closure + pushdown through a DISTINCT view", pushpull),
-        ("NOT EXISTS stays an anti-semi-join (no unsound rewrite)", notexists),
+        (
+            "pull-up + transitive closure + pushdown through a DISTINCT view",
+            pushpull,
+        ),
+        (
+            "NOT EXISTS stays an anti-semi-join (no unsound rewrite)",
+            notexists,
+        ),
     ]
 }
 
 // ---------------------------------------------------------------- magic sets
 /// Semi-naive evaluation of `anc(X,Y) :- edge(X,Y). anc(X,Y) :- edge(X,Z), anc(Z,Y).` restricted to start nodes accepted by `allowed`.
 /// Work counts every (edge, delta fact) join probe, the usual measure of Datalog evaluation effort.
-fn ancestors(edges: &[(usize, usize)], n: usize, allowed: &dyn Fn(usize) -> bool) -> (HashSet<(usize, usize)>, u64) {
+fn ancestors(
+    edges: &[(usize, usize)],
+    n: usize,
+    allowed: &dyn Fn(usize) -> bool,
+) -> (HashSet<(usize, usize)>, u64) {
     let mut incoming: Vec<Vec<usize>> = vec![vec![]; n]; // incoming[z] = all x with edge x -> z (and x allowed)
     let mut anc: HashSet<(usize, usize)> = HashSet::new();
     let mut delta: Vec<(usize, usize)> = vec![];
@@ -982,7 +1209,11 @@ fn ancestors(edges: &[(usize, usize)], n: usize, allowed: &dyn Fn(usize) -> bool
 }
 
 /// `magic(s). magic(Z) :- magic(X), edge(X,Z).` plus the guarded ancestor rules; returns (anc_magic facts, magic set, total work).
-fn magic_ancestors(edges: &[(usize, usize)], n: usize, s: usize) -> (HashSet<(usize, usize)>, HashSet<usize>, u64) {
+fn magic_ancestors(
+    edges: &[(usize, usize)],
+    n: usize,
+    s: usize,
+) -> (HashSet<(usize, usize)>, HashSet<usize>, u64) {
     let mut out: Vec<Vec<usize>> = vec![vec![]; n];
     for &(x, z) in edges {
         out[x].push(z);
@@ -1018,9 +1249,19 @@ fn check_magic_on(edges: &[(usize, usize)], n: usize, s: usize) -> (u64, u64) {
     let (am, magic, w_magic) = magic_ancestors(edges, n, s);
     let from_full: HashSet<usize> = full.iter().filter(|f| f.0 == s).map(|f| f.1).collect();
     let from_magic: HashSet<usize> = am.iter().filter(|f| f.0 == s).map(|f| f.1).collect();
-    assert_eq!(from_full, from_magic, "magic answers differ from full evaluation");
-    assert_eq!(from_full, reach_oracle(edges, n, s), "evaluation differs from DFS oracle");
-    assert!(am.is_subset(&full), "magic must only derive facts the full program derives");
+    assert_eq!(
+        from_full, from_magic,
+        "magic answers differ from full evaluation"
+    );
+    assert_eq!(
+        from_full,
+        reach_oracle(edges, n, s),
+        "evaluation differs from DFS oracle"
+    );
+    assert!(
+        am.is_subset(&full),
+        "magic must only derive facts the full program derives"
+    );
     assert!(magic.contains(&s));
     (w_full, w_magic)
 }
@@ -1028,7 +1269,11 @@ fn check_magic_on(edges: &[(usize, usize)], n: usize, s: usize) -> (u64, u64) {
 /// Correlated/aggregate-view form: `SELECT d.k, (SELECT COUNT(*) FROM E WHERE E.d = d.k) FROM D d WHERE d.region = r`.
 /// Full: group the whole of E, then look up each selected dept (missing group -> 0, the COUNT bug). Magic: only count E rows of the selected depts (E.d is indexed).
 fn dept_counts(db: &Db, region: i64, use_magic: bool) -> (Vec<(i64, i64)>, u64) {
-    let selected: Vec<i64> = db.d.iter().filter(|r| r[1] == region).map(|r| r[0]).collect();
+    let selected: Vec<i64> =
+        db.d.iter()
+            .filter(|r| r[1] == region)
+            .map(|r| r[0])
+            .collect();
     let mut groups: HashMap<i64, i64> = HashMap::new();
     let mut work = 0u64;
     if use_magic {
@@ -1043,7 +1288,10 @@ fn dept_counts(db: &Db, region: i64, use_magic: bool) -> (Vec<(i64, i64)>, u64) 
             work += 1;
         }
     }
-    let mut out: Vec<(i64, i64)> = selected.iter().map(|k| (*k, groups.get(k).copied().unwrap_or(0))).collect();
+    let mut out: Vec<(i64, i64)> = selected
+        .iter()
+        .map(|k| (*k, groups.get(k).copied().unwrap_or(0)))
+        .collect();
     out.sort();
     (out, work)
 }
@@ -1052,7 +1300,12 @@ fn dept_counts(db: &Db, region: i64, use_magic: bool) -> (Vec<(i64, i64)>, u64) 
 fn main() {
     println!("== 1. rewrite demos (before -> after, executed on one fixed database) ==");
     let demo_db = gen_db(&mut Rng::new(7));
-    println!("fixed database: |D|={} |E|={} |P|={}", demo_db.d.len(), demo_db.e.len(), demo_db.p.len());
+    println!(
+        "fixed database: |D|={} |E|={} |P|={}",
+        demo_db.d.len(),
+        demo_db.e.len(),
+        demo_db.p.len()
+    );
     let mut fired: BTreeMap<&'static str, usize> = BTreeMap::new();
     for (name, q) in demos() {
         let mut after = q.clone();
@@ -1061,7 +1314,18 @@ fn main() {
         let (r0, w0) = run_sorted(&demo_db, &q);
         let (r1, w1) = run_sorted(&demo_db, &after);
         assert_eq!(r0, r1, "demo '{name}' changed the result");
-        println!("\n-- {name}\nBEFORE (work {w0}, {} rows)\n{}AFTER  (work {w1}, {passes} passes; fired: {})\n{}", r0.len(), render(&q), local.iter().filter(|(_, n)| **n > 0).map(|(k, n)| format!("{k} x{n}")).collect::<Vec<_>>().join(", "), render(&after));
+        println!(
+            "\n-- {name}\nBEFORE (work {w0}, {} rows)\n{}AFTER  (work {w1}, {passes} passes; fired: {})\n{}",
+            r0.len(),
+            render(&q),
+            local
+                .iter()
+                .filter(|(_, n)| **n > 0)
+                .map(|(k, n)| format!("{k} x{n}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+            render(&after)
+        );
         for (k, n) in local {
             *fired.entry(k).or_default() += n;
         }
@@ -1077,12 +1341,23 @@ fn main() {
             let q = QBox::Select(gen_select(&mut rng, &mut ids, 2));
             let mut after = q.clone();
             let mut tr = BTreeMap::new();
-            if rewrite(&mut after, &RULES, &mut tr, 200).is_err() { println!("{}\n{}\n{:?}", render(&q), render(&after), tr); panic!(); }
-            for (k, n) in tr { *fired.entry(k).or_default() += n; }
+            if rewrite(&mut after, &RULES, &mut tr, 200).is_err() {
+                println!("{}\n{}\n{:?}", render(&q), render(&after), tr);
+                panic!();
+            }
+            for (k, n) in tr {
+                *fired.entry(k).or_default() += n;
+            }
             assert_eq!(q.arity(), after.arity(), "rewrite changed the output arity");
             let (r0, w0) = run_sorted(&db, &q);
             let (r1, w1) = run_sorted(&db, &after);
-            assert_eq!(r0, r1, "seed {seed}: rewrite changed the result\nBEFORE\n{}AFTER\n{}", render(&q), render(&after));
+            assert_eq!(
+                r0,
+                r1,
+                "seed {seed}: rewrite changed the result\nBEFORE\n{}AFTER\n{}",
+                render(&q),
+                render(&after)
+            );
             total0 += w0;
             total1 += w1;
             nonempty += usize::from(!r0.is_empty());
@@ -1090,9 +1365,14 @@ fn main() {
             worse += usize::from(w1 > w0);
         }
     }
-    println!("1000 queries: {nonempty} non-empty results, {changed} rewritten, executor work {total0} -> {total1} ({worse} queries did more work)");
+    println!(
+        "1000 queries: {nonempty} non-empty results, {changed} rewritten, executor work {total0} -> {total1} ({worse} queries did more work)"
+    );
     assert!(nonempty >= 200, "generator is too often vacuous");
-    assert!(changed >= 400, "rules should fire on most generated queries");
+    assert!(
+        changed >= 400,
+        "rules should fire on most generated queries"
+    );
     assert!(total1 <= total0, "rewriting must not increase total work");
     println!("rule firing counts (demos + random):");
     for r in &RULES {
@@ -1105,7 +1385,10 @@ fn main() {
     let (name, mut q) = demos().into_iter().nth(3).unwrap();
     let verdict = rewrite(&mut q, &BAD_RULES, &mut BTreeMap::new(), 50);
     println!("bad oscillating rule on '{name}': {verdict:?}");
-    assert!(verdict.is_err(), "a rule set that never converges must trip the guard");
+    assert!(
+        verdict.is_err(),
+        "a rule set that never converges must trip the guard"
+    );
 
     println!("\n== 4. magic sets: recursive ancestor query anc(s, Y) ==");
     // Sparse demo: one long chain 0..39 (s = 30 sees only 9 descendants) plus a dense component 40..59.
@@ -1116,19 +1399,28 @@ fn main() {
     }
     let (w_full, w_magic) = check_magic_on(&edges, 60, 30);
     println!("source 30: full closure work {w_full} vs magic-set work {w_magic}");
-    assert!(w_magic * 5 < w_full, "magic sets should avoid deriving facts unrelated to the source");
+    assert!(
+        w_magic * 5 < w_full,
+        "magic sets should avoid deriving facts unrelated to the source"
+    );
     let (mut sum_full, mut sum_magic) = (0u64, 0u64);
     for seed in 0..500u64 {
         let mut rng = Rng::new(5000 + seed);
         let n = 3 + rng.below(25);
-        let edges: Vec<(usize, usize)> = (0..rng.below(2 * n + 1)).map(|_| (rng.below(n), rng.below(n))).collect();
+        let edges: Vec<(usize, usize)> = (0..rng.below(2 * n + 1))
+            .map(|_| (rng.below(n), rng.below(n)))
+            .collect();
         let (wf, wm) = check_magic_on(&edges, n, rng.below(n));
         sum_full += wf;
         sum_magic += wm;
     }
-    println!("500 random graphs (cycles, self-loops, isolated sources): answers equal full evaluation and DFS oracle; work {sum_full} -> {sum_magic}");
+    println!(
+        "500 random graphs (cycles, self-loops, isolated sources): answers equal full evaluation and DFS oracle; work {sum_full} -> {sum_magic}"
+    );
 
-    println!("\n== 5. magic set for a correlated COUNT view (COUNT bug: empty groups must be 0) ==");
+    println!(
+        "\n== 5. magic set for a correlated COUNT view (COUNT bug: empty groups must be 0) =="
+    );
     let (mut zeros, mut wf_sum, mut wm_sum) = (0, 0u64, 0u64);
     for seed in 0..500u64 {
         let mut rng = Rng::new(9000 + seed);
@@ -1141,7 +1433,9 @@ fn main() {
         wf_sum += wf;
         wm_sum += wm;
     }
-    println!("500 databases: counts equal; {zeros} departments with COUNT 0 kept; rows touched {wf_sum} -> {wm_sum}");
+    println!(
+        "500 databases: counts equal; {zeros} departments with COUNT 0 kept; rows touched {wf_sum} -> {wm_sum}"
+    );
     assert!(zeros > 0, "the COUNT-bug case never occurred");
     assert!(wm_sum <= wf_sum);
     println!("\nall checks passed");

@@ -31,7 +31,12 @@ fn parse_tree_debug() {
 #[test]
 fn error_messages() {
     // Named snapshots (first arg) let one test hold several snapshots; the `@` form below is inline.
-    for (name, src) in [("unclosed", "(1 + 2"), ("bad_char", "1 + $"), ("overflow", "99999999999999999999"), ("empty", "")] {
+    for (name, src) in [
+        ("unclosed", "(1 + 2"),
+        ("bad_char", "1 + $"),
+        ("overflow", "99999999999999999999"),
+        ("empty", ""),
+    ] {
         assert_snapshot!(name, parse_expr(src).unwrap_err().to_string());
     }
 }

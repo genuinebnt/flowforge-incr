@@ -49,7 +49,12 @@ fn sha1(data: &[u8]) -> [u8; 20] {
                 40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDC),
                 _ => (b ^ c ^ d, 0xCA62C1D6u32),
             };
-            let t = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(*wi);
+            let t = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(*wi);
             (e, d, c, b, a) = (d, c, b.rotate_left(30), a, t);
         }
         for (x, y) in h.iter_mut().zip([a, b, c, d, e]) {
@@ -68,7 +73,9 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 fn base64(data: &[u8]) -> String {
     let mut s = String::new();
     for c in data.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
         for i in 0..4 {
             if i <= c.len() {
                 s.push(B64[(n >> (18 - 6 * i) & 63) as usize] as char);
@@ -89,23 +96,34 @@ fn accept_key(client_key: &str) -> String {
 /// Minimal server-side handshake: validate the upgrade request and build the 101 response.
 fn server_handshake(req: &str) -> Result<String, WsError> {
     let mut lines = req.split("\r\n");
-    if !lines.next().is_some_and(|l| l.starts_with("GET ") && l.ends_with(" HTTP/1.1")) {
+    if !lines
+        .next()
+        .is_some_and(|l| l.starts_with("GET ") && l.ends_with(" HTTP/1.1"))
+    {
         return Err(WsError::BadHandshake);
     }
     let (mut upgrade, mut conn, mut version, mut key) = (false, false, false, None);
     for l in lines {
-        let Some((k, v)) = l.split_once(':') else { continue };
+        let Some((k, v)) = l.split_once(':') else {
+            continue;
+        };
         let (k, v) = (k.trim().to_ascii_lowercase(), v.trim());
         match k.as_str() {
             "upgrade" => upgrade = v.eq_ignore_ascii_case("websocket"),
-            "connection" => conn = v.split(',').any(|t| t.trim().eq_ignore_ascii_case("upgrade")),
+            "connection" => {
+                conn = v
+                    .split(',')
+                    .any(|t| t.trim().eq_ignore_ascii_case("upgrade"))
+            }
             "sec-websocket-version" => version = v == "13",
             "sec-websocket-key" => key = Some(v),
             _ => {}
         }
     }
     // The key is 16 random bytes in base64: exactly 24 chars ending "==".
-    let key = key.filter(|k| k.len() == 24 && k.ends_with("==") && k.bytes().all(|b| B64.contains(&b) || b == b'='));
+    let key = key.filter(|k| {
+        k.len() == 24 && k.ends_with("==") && k.bytes().all(|b| B64.contains(&b) || b == b'=')
+    });
     match (upgrade && conn && version, key) {
         (true, Some(k)) => Ok(format!(
             "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
@@ -213,7 +231,11 @@ fn encode_frame(f: &Frame, mask: Option<[u8; 4]>) -> Vec<u8> {
 }
 
 /// `need_mask` is true when we are the server (client frames must be masked) and false when we are the client.
-fn decode_frame(buf: &[u8], max_payload: usize, need_mask: bool) -> Result<Option<(Frame, usize)>, WsError> {
+fn decode_frame(
+    buf: &[u8],
+    max_payload: usize,
+    need_mask: bool,
+) -> Result<Option<(Frame, usize)>, WsError> {
     if buf.len() < 2 {
         return Ok(None);
     }
@@ -229,7 +251,9 @@ fn decode_frame(buf: &[u8], max_payload: usize, need_mask: bool) -> Result<Optio
     let mut pos = 2;
     let len: u64 = match b1 & 0x7f {
         126 => {
-            let Some(b) = buf.get(2..4) else { return Ok(None) };
+            let Some(b) = buf.get(2..4) else {
+                return Ok(None);
+            };
             pos = 4;
             let v = u16::from_be_bytes(b.try_into().unwrap());
             if v < 126 {
@@ -238,7 +262,9 @@ fn decode_frame(buf: &[u8], max_payload: usize, need_mask: bool) -> Result<Optio
             v as u64
         }
         127 => {
-            let Some(b) = buf.get(2..10) else { return Ok(None) };
+            let Some(b) = buf.get(2..10) else {
+                return Ok(None);
+            };
             pos = 10;
             let v = u64::from_be_bytes(b.try_into().unwrap());
             if v >> 63 == 1 {
@@ -258,7 +284,9 @@ fn decode_frame(buf: &[u8], max_payload: usize, need_mask: bool) -> Result<Optio
         return Err(WsError::TooBig); // before allocating or waiting for the bytes
     }
     let key = if need_mask {
-        let Some(k) = buf.get(pos..pos + 4) else { return Ok(None) };
+        let Some(k) = buf.get(pos..pos + 4) else {
+            return Ok(None);
+        };
         pos += 4;
         Some(<[u8; 4]>::try_from(k).unwrap())
     } else {
@@ -272,7 +300,14 @@ fn decode_frame(buf: &[u8], max_payload: usize, need_mask: bool) -> Result<Optio
     if let Some(k) = key {
         apply_mask(&mut payload, k);
     }
-    Ok(Some((Frame { fin, opcode, payload }, end)))
+    Ok(Some((
+        Frame {
+            fin,
+            opcode,
+            payload,
+        },
+        end,
+    )))
 }
 
 // ---------------------------------------------------------------- messages
@@ -350,7 +385,9 @@ impl Assembler {
             if checked != buf.len() {
                 return Err(WsError::BadUtf8); // message ended in the middle of a code point
             }
-            return Ok(Some(Event::Text(String::from_utf8(buf).map_err(|_| WsError::BadUtf8)?)));
+            return Ok(Some(Event::Text(
+                String::from_utf8(buf).map_err(|_| WsError::BadUtf8)?,
+            )));
         }
         Ok(Some(Event::Binary(buf)))
     }
@@ -391,7 +428,10 @@ impl Conn {
             role,
             state: State::Connecting,
             buf: Vec::new(),
-            asm: Assembler { partial: None, max_message: max_payload * 4 },
+            asm: Assembler {
+                partial: None,
+                max_message: max_payload * 4,
+            },
             max_payload,
             outbox: Vec::new(),
             error: None,
@@ -412,7 +452,11 @@ impl Conn {
     fn close_frame(code: u16, reason: &str) -> Frame {
         let mut p = code.to_be_bytes().to_vec();
         p.extend_from_slice(&reason.as_bytes()[..reason.len().min(123)]);
-        Frame { fin: true, opcode: Opcode::Close, payload: p }
+        Frame {
+            fin: true,
+            opcode: Opcode::Close,
+            payload: p,
+        }
     }
     fn send(&mut self, text: Option<&str>, bin: &[u8]) -> Result<(), WsError> {
         if self.state != State::Open {
@@ -422,7 +466,11 @@ impl Conn {
             Some(t) => (Opcode::Text, t.as_bytes().to_vec()),
             None => (Opcode::Binary, bin.to_vec()),
         };
-        self.queue(Frame { fin: true, opcode, payload });
+        self.queue(Frame {
+            fin: true,
+            opcode,
+            payload,
+        });
         Ok(())
     }
     fn send_close(&mut self, code: u16, reason: &str) -> Result<(), WsError> {
@@ -452,7 +500,11 @@ impl Conn {
                 Ok(Some((ev, n))) => {
                     self.buf.drain(..n);
                     match &ev {
-                        Some(Event::Ping(p)) => self.queue(Frame { fin: true, opcode: Opcode::Pong, payload: p.clone() }),
+                        Some(Event::Ping(p)) => self.queue(Frame {
+                            fin: true,
+                            opcode: Opcode::Pong,
+                            payload: p.clone(),
+                        }),
                         Some(Event::Close(c)) => {
                             if self.state == State::Open {
                                 let code = c.as_ref().map_or(1000, |c| c.0);
@@ -497,32 +549,71 @@ fn hex(b: &[u8]) -> String {
 }
 
 fn fr(fin: bool, opcode: Opcode, p: &[u8]) -> Frame {
-    Frame { fin, opcode, payload: p.to_vec() }
+    Frame {
+        fin,
+        opcode,
+        payload: p.to_vec(),
+    }
 }
 
 fn main() {
     // 1. SHA-1, base64 and the RFC 6455 handshake example.
-    assert_eq!(hex(&sha1(b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
-    assert_eq!(hex(&sha1(&[b'a'; 1000])), "291e9a6c66994949b57ba5e650361e98fc36b1ba");
-    assert_eq!((base64(b"M"), base64(b"Ma"), base64(b"Man")), ("TQ==".into(), "TWE=".into(), "TWFu".into()));
-    assert_eq!(accept_key("dGhlIHNhbXBsZSBub25jZQ=="), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+    assert_eq!(
+        hex(&sha1(b"abc")),
+        "a9993e364706816aba3e25717850c26c9cd0d89d"
+    );
+    assert_eq!(
+        hex(&sha1(&[b'a'; 1000])),
+        "291e9a6c66994949b57ba5e650361e98fc36b1ba"
+    );
+    assert_eq!(
+        (base64(b"M"), base64(b"Ma"), base64(b"Man")),
+        ("TQ==".into(), "TWE=".into(), "TWFu".into())
+    );
+    assert_eq!(
+        accept_key("dGhlIHNhbXBsZSBub25jZQ=="),
+        "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    );
     let req = "GET /chat HTTP/1.1\r\nHost: server.example.com\r\nUpgrade: websocket\r\nConnection: keep-alive, Upgrade\r\n\
                Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
     let resp = server_handshake(req).unwrap();
     assert!(resp.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"));
     assert!(server_handshake(&req.replace("13", "8")).is_err());
-    println!("handshake accept = {}", accept_key("dGhlIHNhbXBsZSBub25jZQ=="));
+    println!(
+        "handshake accept = {}",
+        accept_key("dGhlIHNhbXBsZSBub25jZQ==")
+    );
 
     // 2. RFC 6455 section 5.7 example frames, byte for byte.
     let hello = fr(true, Opcode::Text, b"Hello");
-    assert_eq!(encode_frame(&hello, None), [0x81, 0x05, 0x48, 0x65, 0x6c, 0x6c, 0x6f]);
+    assert_eq!(
+        encode_frame(&hello, None),
+        [0x81, 0x05, 0x48, 0x65, 0x6c, 0x6c, 0x6f]
+    );
     let key = [0x37, 0xfa, 0x21, 0x3d];
     let masked = encode_frame(&hello, Some(key));
-    assert_eq!(masked, [0x81, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58]);
-    assert_eq!(decode_frame(&masked, 1024, true).unwrap().unwrap(), (hello.clone(), masked.len()));
-    assert_eq!(encode_frame(&fr(true, Opcode::Ping, b"Hello"), None), [0x89, 0x05, 0x48, 0x65, 0x6c, 0x6c, 0x6f]);
-    assert_eq!(&encode_frame(&fr(true, Opcode::Binary, &[0; 256]), None)[..4], [0x82, 0x7e, 0x01, 0x00]);
-    assert_eq!(&encode_frame(&fr(true, Opcode::Binary, &vec![0; 65536]), None)[..10], [0x82, 0x7f, 0, 0, 0, 0, 0, 1, 0, 0]);
+    assert_eq!(
+        masked,
+        [
+            0x81, 0x85, 0x37, 0xfa, 0x21, 0x3d, 0x7f, 0x9f, 0x4d, 0x51, 0x58
+        ]
+    );
+    assert_eq!(
+        decode_frame(&masked, 1024, true).unwrap().unwrap(),
+        (hello.clone(), masked.len())
+    );
+    assert_eq!(
+        encode_frame(&fr(true, Opcode::Ping, b"Hello"), None),
+        [0x89, 0x05, 0x48, 0x65, 0x6c, 0x6c, 0x6f]
+    );
+    assert_eq!(
+        &encode_frame(&fr(true, Opcode::Binary, &[0; 256]), None)[..4],
+        [0x82, 0x7e, 0x01, 0x00]
+    );
+    assert_eq!(
+        &encode_frame(&fr(true, Opcode::Binary, &vec![0; 65536]), None)[..10],
+        [0x82, 0x7f, 0, 0, 0, 0, 0, 1, 0, 0]
+    );
     let mut d = *b"mask me";
     apply_mask(&mut d, key);
     apply_mask(&mut d, key);
@@ -533,43 +624,120 @@ fn main() {
         let f = fr(true, Opcode::Binary, &vec![0xAB; n]);
         for m in [None, Some(key)] {
             let bytes = encode_frame(&f, m);
-            assert_eq!(decode_frame(&bytes, 1 << 20, m.is_some()).unwrap().unwrap(), (f.clone(), bytes.len()));
+            assert_eq!(
+                decode_frame(&bytes, 1 << 20, m.is_some()).unwrap().unwrap(),
+                (f.clone(), bytes.len())
+            );
         }
     }
     let huge = [0x82, 0x7f, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]; // declares 2^40 bytes
-    assert_eq!(decode_frame(&huge, 1 << 20, false).unwrap_err(), WsError::TooBig);
-    assert_eq!(decode_frame(&[0x82, 0x7e, 0, 5], 1 << 20, false).unwrap_err(), WsError::NonMinimalLength);
-    assert_eq!(decode_frame(&[0xc1, 0x00], 10, false).unwrap_err(), WsError::Rsv);
-    assert_eq!(decode_frame(&[0x83, 0x00], 10, false).unwrap_err(), WsError::BadOpcode);
-    assert_eq!(decode_frame(&[0x09, 0x00], 10, false).unwrap_err(), WsError::BadControl); // fragmented ping
-    assert_eq!(decode_frame(&[0x89, 0x7e, 0, 200], 1000, false).unwrap_err(), WsError::BadControl); // big ping
-    assert_eq!(decode_frame(&[0x81, 0x00], 10, true).unwrap_err(), WsError::MaskMismatch); // unmasked client frame
+    assert_eq!(
+        decode_frame(&huge, 1 << 20, false).unwrap_err(),
+        WsError::TooBig
+    );
+    assert_eq!(
+        decode_frame(&[0x82, 0x7e, 0, 5], 1 << 20, false).unwrap_err(),
+        WsError::NonMinimalLength
+    );
+    assert_eq!(
+        decode_frame(&[0xc1, 0x00], 10, false).unwrap_err(),
+        WsError::Rsv
+    );
+    assert_eq!(
+        decode_frame(&[0x83, 0x00], 10, false).unwrap_err(),
+        WsError::BadOpcode
+    );
+    assert_eq!(
+        decode_frame(&[0x09, 0x00], 10, false).unwrap_err(),
+        WsError::BadControl
+    ); // fragmented ping
+    assert_eq!(
+        decode_frame(&[0x89, 0x7e, 0, 200], 1000, false).unwrap_err(),
+        WsError::BadControl
+    ); // big ping
+    assert_eq!(
+        decode_frame(&[0x81, 0x00], 10, true).unwrap_err(),
+        WsError::MaskMismatch
+    ); // unmasked client frame
 
     // 4. Fragmentation with an interleaved ping, UTF-8 handling, close-code validation.
-    let mut asm = Assembler { partial: None, max_message: 1 << 20 };
-    let seq = [fr(false, Opcode::Text, b"Hel"), fr(true, Opcode::Ping, b"p"), fr(false, Opcode::Continuation, b"lo "), fr(true, Opcode::Continuation, "w\u{f6}rld".as_bytes())];
-    let evs: Vec<Event> = seq.into_iter().filter_map(|f| asm.push(f).unwrap()).collect();
-    assert_eq!(evs, vec![Event::Ping(b"p".to_vec()), Event::Text("Hello w\u{f6}rld".into())]);
+    let mut asm = Assembler {
+        partial: None,
+        max_message: 1 << 20,
+    };
+    let seq = [
+        fr(false, Opcode::Text, b"Hel"),
+        fr(true, Opcode::Ping, b"p"),
+        fr(false, Opcode::Continuation, b"lo "),
+        fr(true, Opcode::Continuation, "w\u{f6}rld".as_bytes()),
+    ];
+    let evs: Vec<Event> = seq
+        .into_iter()
+        .filter_map(|f| asm.push(f).unwrap())
+        .collect();
+    assert_eq!(
+        evs,
+        vec![
+            Event::Ping(b"p".to_vec()),
+            Event::Text("Hello w\u{f6}rld".into())
+        ]
+    );
     let euro = "\u{20ac}".as_bytes(); // 3 bytes split 1+2 across fragments: legal
-    let mut asm = Assembler { partial: None, max_message: 100 };
+    let mut asm = Assembler {
+        partial: None,
+        max_message: 100,
+    };
     assert_eq!(asm.push(fr(false, Opcode::Text, &euro[..1])), Ok(None));
-    assert_eq!(asm.push(fr(true, Opcode::Continuation, &euro[1..])), Ok(Some(Event::Text("\u{20ac}".into()))));
-    let mut asm = Assembler { partial: None, max_message: 100 };
-    assert_eq!(asm.push(fr(false, Opcode::Text, &[0xff])), Err(WsError::BadUtf8)); // fail fast
-    let mut asm = Assembler { partial: None, max_message: 100 };
-    assert_eq!(asm.push(fr(true, Opcode::Text, &euro[..2])), Err(WsError::BadUtf8)); // ends mid code point
-    let mut asm = Assembler { partial: None, max_message: 100 };
-    assert_eq!(asm.push(fr(true, Opcode::Continuation, b"x")), Err(WsError::UnexpectedContinuation));
-    let mut asm = Assembler { partial: None, max_message: 100 };
+    assert_eq!(
+        asm.push(fr(true, Opcode::Continuation, &euro[1..])),
+        Ok(Some(Event::Text("\u{20ac}".into())))
+    );
+    let mut asm = Assembler {
+        partial: None,
+        max_message: 100,
+    };
+    assert_eq!(
+        asm.push(fr(false, Opcode::Text, &[0xff])),
+        Err(WsError::BadUtf8)
+    ); // fail fast
+    let mut asm = Assembler {
+        partial: None,
+        max_message: 100,
+    };
+    assert_eq!(
+        asm.push(fr(true, Opcode::Text, &euro[..2])),
+        Err(WsError::BadUtf8)
+    ); // ends mid code point
+    let mut asm = Assembler {
+        partial: None,
+        max_message: 100,
+    };
+    assert_eq!(
+        asm.push(fr(true, Opcode::Continuation, b"x")),
+        Err(WsError::UnexpectedContinuation)
+    );
+    let mut asm = Assembler {
+        partial: None,
+        max_message: 100,
+    };
     asm.push(fr(false, Opcode::Binary, b"a")).unwrap();
-    assert_eq!(asm.push(fr(true, Opcode::Text, b"b")), Err(WsError::ExpectedContinuation));
-    assert_eq!(parse_close(&[0x03, 0xe8, b'b', b'y', b'e']), Ok(Event::Close(Some((1000, "bye".into())))));
+    assert_eq!(
+        asm.push(fr(true, Opcode::Text, b"b")),
+        Err(WsError::ExpectedContinuation)
+    );
+    assert_eq!(
+        parse_close(&[0x03, 0xe8, b'b', b'y', b'e']),
+        Ok(Event::Close(Some((1000, "bye".into()))))
+    );
     assert_eq!(parse_close(&[0x03, 0xed]), Err(WsError::BadClose)); // 1005 never on the wire
     assert_eq!(parse_close(&[0x03]), Err(WsError::BadClose));
     println!("fragments, interleaved control frames, UTF-8 and close codes behave");
 
     // 5. Whole lifecycle: client <-> server in memory, delivered one byte at a time.
-    let (mut client, mut server) = (Conn::new(Role::Client, 1 << 16), Conn::new(Role::Server, 1 << 16));
+    let (mut client, mut server) = (
+        Conn::new(Role::Client, 1 << 16),
+        Conn::new(Role::Server, 1 << 16),
+    );
     client.open();
     server.open();
     client.send(Some("ping me"), &[]).unwrap();
@@ -578,36 +746,67 @@ fn main() {
     let wire = client.take_outbox();
     assert!(wire[1] & 0x80 != 0, "client frames are masked");
     let got: Vec<Event> = wire.iter().flat_map(|b| server.feed(&[*b])).collect();
-    assert_eq!(got, vec![Event::Text("ping me".into()), Event::Binary(vec![1, 2, 3]), Event::Ping(b"hb".to_vec())]);
+    assert_eq!(
+        got,
+        vec![
+            Event::Text("ping me".into()),
+            Event::Binary(vec![1, 2, 3]),
+            Event::Ping(b"hb".to_vec())
+        ]
+    );
     let back = server.take_outbox(); // the automatic pong (unmasked)
     assert_eq!(client.feed(&back), vec![Event::Pong(b"hb".to_vec())]);
     server.send(Some("reply"), &[]).unwrap();
-    assert_eq!(client.feed(&server.take_outbox()), vec![Event::Text("reply".into())]);
+    assert_eq!(
+        client.feed(&server.take_outbox()),
+        vec![Event::Text("reply".into())]
+    );
     client.send_close(1000, "done").unwrap();
     assert_eq!(client.state, State::Closing);
     assert_eq!(client.send(Some("late"), &[]), Err(WsError::InvalidState));
-    assert_eq!(server.feed(&client.take_outbox()), vec![Event::Close(Some((1000, "done".into())))]);
+    assert_eq!(
+        server.feed(&client.take_outbox()),
+        vec![Event::Close(Some((1000, "done".into())))]
+    );
     assert_eq!(server.state, State::Closed);
-    assert_eq!(client.feed(&server.take_outbox()), vec![Event::Close(Some((1000, String::new())))]);
-    assert_eq!((client.state, client.error, server.error), (State::Closed, None, None));
+    assert_eq!(
+        client.feed(&server.take_outbox()),
+        vec![Event::Close(Some((1000, String::new())))]
+    );
+    assert_eq!(
+        (client.state, client.error, server.error),
+        (State::Closed, None, None)
+    );
     println!("lifecycle: Open -> Closing -> Closed on both ends, no error");
 
     // 6. A protocol violation closes with the right code (unmasked client frame: 1002; bad UTF-8: 1007).
     let mut s = Conn::new(Role::Server, 1024);
     s.open();
     s.feed(&encode_frame(&hello, None));
-    assert_eq!((s.state, s.error), (State::Closed, Some(WsError::MaskMismatch)));
+    assert_eq!(
+        (s.state, s.error),
+        (State::Closed, Some(WsError::MaskMismatch))
+    );
     assert_eq!(s.take_outbox(), [0x88, 0x02, 0x03, 0xea]); // Close 1002
     let mut s = Conn::new(Role::Server, 1024);
     s.open();
-    s.feed(&encode_frame(&fr(true, Opcode::Text, &[0xc3, 0x28]), Some(key)));
+    s.feed(&encode_frame(
+        &fr(true, Opcode::Text, &[0xc3, 0x28]),
+        Some(key),
+    ));
     assert_eq!(s.take_outbox(), [0x88, 0x02, 0x03, 0xef]); // Close 1007
 
     // 7. Fuzz: random and mutated client streams; chunking never changes the outcome; nothing panics or loops.
     let mut rng = Rng(0xFEED_FACE_CAFE);
     let mut stream = Vec::new();
     let mk = |f: Frame, k: u8| encode_frame(&f, Some([k, k ^ 0x55, 3, 9]));
-    for f in [fr(false, Opcode::Text, b"frag"), fr(true, Opcode::Ping, b"pp"), fr(true, Opcode::Continuation, b"ment"), fr(true, Opcode::Binary, &[7; 300]), fr(true, Opcode::Close, &[3, 232])] {
+    for f in [
+        fr(false, Opcode::Text, b"frag"),
+        fr(true, Opcode::Ping, b"pp"),
+        fr(true, Opcode::Continuation, b"ment"),
+        fr(true, Opcode::Binary, &[7; 300]),
+        fr(true, Opcode::Close, &[3, 232]),
+    ] {
         stream.extend(mk(f, 0x11));
     }
     let (mut errs, mut evs_total) = (0, 0);
@@ -635,9 +834,15 @@ fn main() {
         let mut b = Conn::new(Role::Server, 512);
         b.open();
         let eb: Vec<Event> = input.iter().flat_map(|x| b.feed(&[*x])).collect();
-        assert_eq!((&ea, a.error, a.state, a.take_outbox()), (&eb, b.error, b.state, b.take_outbox()), "input {i}");
+        assert_eq!(
+            (&ea, a.error, a.state, a.take_outbox()),
+            (&eb, b.error, b.state, b.take_outbox()),
+            "input {i}"
+        );
         errs += a.error.is_some() as u32;
         evs_total += ea.len();
     }
-    println!("fuzz: 20000 inputs, {evs_total} events, {errs} protocol errors, byte-wise == all-at-once");
+    println!(
+        "fuzz: 20000 inputs, {evs_total} events, {errs} protocol errors, byte-wise == all-at-once"
+    );
 }

@@ -30,7 +30,14 @@ enum Retry {
 impl CallError {
     fn retry(&self) -> Retry {
         match self {
-            CallError::Network(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::ConnectionReset | ErrorKind::ConnectionRefused) => Retry::Yes,
+            CallError::Network(e)
+                if matches!(
+                    e.kind(),
+                    ErrorKind::TimedOut | ErrorKind::ConnectionReset | ErrorKind::ConnectionRefused
+                ) =>
+            {
+                Retry::Yes
+            }
             CallError::Rejected { status } if *status == 429 || *status >= 500 => Retry::Yes, // throttled or server-side
             _ => Retry::No, // 4xx and bad input will fail again
         }
@@ -57,13 +64,22 @@ fn print_chain(e: &dyn Error) {
 }
 
 fn run_step(cause: CallError) -> Result<(), Box<dyn Error + Send + Sync>> {
-    Err(Box::new(StepError { step: "transcode".into(), cause }))
+    Err(Box::new(StepError {
+        step: "transcode".into(),
+        cause,
+    }))
 }
 
 fn main() {
     let cases = [
-        CallError::Network(std::io::Error::new(ErrorKind::TimedOut, "deadline exceeded")),
-        CallError::Network(std::io::Error::new(ErrorKind::PermissionDenied, "no access")),
+        CallError::Network(std::io::Error::new(
+            ErrorKind::TimedOut,
+            "deadline exceeded",
+        )),
+        CallError::Network(std::io::Error::new(
+            ErrorKind::PermissionDenied,
+            "no access",
+        )),
         CallError::Rejected { status: 503 },
         CallError::Rejected { status: 404 },
         CallError::BadInput("empty id".into()),
@@ -79,6 +95,10 @@ fn main() {
     print_chain(boxed.as_ref());
     // recover the typed error from the box to make a decision
     if let Some(step) = boxed.downcast_ref::<StepError>() {
-        println!("downcast ok: step={} retry={:?}", step.step, step.cause.retry());
+        println!(
+            "downcast ok: step={} retry={:?}",
+            step.step,
+            step.cause.retry()
+        );
     }
 }

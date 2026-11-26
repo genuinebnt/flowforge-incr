@@ -143,7 +143,11 @@ pub fn print(doc: &Doc, width: usize) -> String {
                     col = i;
                 }
                 out.push_str(s);
-                col = if s.contains('\n') { width_of(s) } else { col + s.chars().count() };
+                col = if s.contains('\n') {
+                    width_of(s)
+                } else {
+                    col + s.chars().count()
+                };
             }
             Doc::Line | Doc::SoftLine | Doc::HardLine => {
                 let newline = match d {
@@ -170,7 +174,11 @@ pub fn print(doc: &Doc, width: usize) -> String {
             Doc::Nest(n, d) => stack.push((ind + n, mode, d)),
             Doc::Group(inner) => {
                 let rem = width as isize - col as isize;
-                let m = if mode == Mode::Flat || fits(rem, (ind, Mode::Flat, inner), &stack) { Mode::Flat } else { Mode::Break };
+                let m = if mode == Mode::Flat || fits(rem, (ind, Mode::Flat, inner), &stack) {
+                    Mode::Flat
+                } else {
+                    Mode::Break
+                };
                 stack.push((ind, m, inner));
             }
             Doc::IfBreak(b, f) => stack.push((ind, mode, if mode == Mode::Break { b } else { f })),
@@ -187,7 +195,13 @@ mod tests {
         let docs: Vec<Doc> = args.iter().map(|a| text(*a)).collect();
         group(concat(vec![
             text("f("),
-            nest(4, concat(vec![Doc::SoftLine, join(&concat(vec![text(","), Doc::Line]), docs)])),
+            nest(
+                4,
+                concat(vec![
+                    Doc::SoftLine,
+                    join(&concat(vec![text(","), Doc::Line]), docs),
+                ]),
+            ),
             if_break(text(","), Doc::Nil),
             Doc::SoftLine,
             text(")"),
@@ -201,12 +215,20 @@ mod tests {
 
     #[test]
     fn breaks_when_too_wide() {
-        assert_eq!(print(&call(&["aaaa", "bbbb"]), 8), "f(\n    aaaa,\n    bbbb,\n)");
+        assert_eq!(
+            print(&call(&["aaaa", "bbbb"]), 8),
+            "f(\n    aaaa,\n    bbbb,\n)"
+        );
     }
 
     #[test]
     fn hard_line_forces_break() {
-        let d = group(concat(vec![text("a"), Doc::Line, text("b"), Doc::BreakParent]));
+        let d = group(concat(vec![
+            text("a"),
+            Doc::Line,
+            text("b"),
+            Doc::BreakParent,
+        ]));
         assert_eq!(print(&d, 80), "a\nb");
     }
 }

@@ -25,7 +25,10 @@ fn main() {
             });
         }
     });
-    println!("counter = {} (always 4000)", counter.load(Ordering::Relaxed));
+    println!(
+        "counter = {} (always 4000)",
+        counter.load(Ordering::Relaxed)
+    );
     assert_eq!(counter.load(Ordering::Relaxed), 4000);
 
     thread::scope(|s| {

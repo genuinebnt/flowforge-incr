@@ -160,7 +160,11 @@ fn zero_one_check(net: &Net, n: usize) -> Option<u32> {
         }
         // sorted ascending: zeros on low wires, so w must look like 1..10..0 from the top: w = ones in top positions
         let ones = w.count_ones();
-        let want = if ones == 0 { 0 } else { ((1u32 << ones) - 1) << (n as u32 - ones) };
+        let want = if ones == 0 {
+            0
+        } else {
+            ((1u32 << ones) - 1) << (n as u32 - ones)
+        };
         if w != want {
             return Some(input);
         }
@@ -202,7 +206,11 @@ fn fj_sort(v: &[usize], cmp: &mut u64) -> Vec<usize> {
             while lo < hi {
                 let mid = (lo + hi) / 2;
                 *cmp += 1;
-                if x < chain[mid] { hi = mid } else { lo = mid + 1 }
+                if x < chain[mid] {
+                    hi = mid
+                } else {
+                    lo = mid + 1
+                }
             }
             chain.insert(lo, x);
         }
@@ -218,7 +226,9 @@ fn ceil_log2_factorial(n: usize) -> u32 {
 }
 /// Ford-Johnson worst case F(n) = sum_{k=1}^n ceil(log2(3k/4)).
 fn fj_worst_formula(n: usize) -> u32 {
-    (1..=n).map(|k| ((3 * k) as f64 / 4.0).log2().ceil() as u32).sum()
+    (1..=n)
+        .map(|k| ((3 * k) as f64 / 4.0).log2().ceil() as u32)
+        .sum()
 }
 fn permutations(n: usize, f: &mut impl FnMut(&[usize])) {
     fn go(a: &mut Vec<usize>, k: usize, f: &mut impl FnMut(&[usize])) {
@@ -280,7 +290,9 @@ struct Run {
     blocks: Vec<usize>,
 }
 fn write_run(disk: &mut Disk, data: &[u64]) -> Run {
-    Run { blocks: data.chunks(B).map(|c| disk.write(c.to_vec())).collect() }
+    Run {
+        blocks: data.chunks(B).map(|c| disk.write(c.to_vec())).collect(),
+    }
 }
 struct Reader {
     blocks: Vec<usize>,
@@ -290,7 +302,12 @@ struct Reader {
 }
 impl Reader {
     fn new(run: &Run, disk: &mut Disk) -> Self {
-        let mut r = Reader { blocks: run.blocks.clone(), next: 0, buf: vec![], pos: 0 };
+        let mut r = Reader {
+            blocks: run.blocks.clone(),
+            next: 0,
+            buf: vec![],
+            pos: 0,
+        };
         r.refill(disk);
         r
     }
@@ -340,14 +357,25 @@ fn merge_runs(disk: &mut Disk, runs: &[Run]) -> Run {
 }
 /// Returns (sorted data, passes, initial runs, reads, writes).
 fn external_sort(data: &[u64], mem_records: usize, k: usize) -> (Vec<u64>, u32, usize, u64, u64) {
-    let mut disk = Disk { blocks: vec![], reads: 0, writes: 0 };
-    let mut runs: Vec<Run> = replacement_selection(data, mem_records).iter().map(|r| write_run(&mut disk, r)).collect();
+    let mut disk = Disk {
+        blocks: vec![],
+        reads: 0,
+        writes: 0,
+    };
+    let mut runs: Vec<Run> = replacement_selection(data, mem_records)
+        .iter()
+        .map(|r| write_run(&mut disk, r))
+        .collect();
     let initial = runs.len();
     let mut passes = 0;
     while runs.len() > 1 {
         let mut next = vec![];
         for group in runs.chunks(k) {
-            next.push(if group.len() == 1 { group[0].clone() } else { merge_runs(&mut disk, group) });
+            next.push(if group.len() == 1 {
+                group[0].clone()
+            } else {
+                merge_runs(&mut disk, group)
+            });
         }
         runs = next;
         passes += 1;
@@ -373,7 +401,12 @@ fn ceil_log(runs: usize, k: usize) -> u32 {
 /// Classic cubic DP. p[0..n) are frequencies (successful searches only). cost[i][j] over keys i..j (half-open).
 fn obst_cubic(p: &[u64]) -> (u64, Vec<Vec<usize>>) {
     let n = p.len();
-    let pre: Vec<u64> = std::iter::once(0).chain(p.iter().scan(0, |s, &x| { *s += x; Some(*s) })).collect();
+    let pre: Vec<u64> = std::iter::once(0)
+        .chain(p.iter().scan(0, |s, &x| {
+            *s += x;
+            Some(*s)
+        }))
+        .collect();
     let mut cost = vec![vec![0u64; n + 1]; n + 1];
     let mut root = vec![vec![0usize; n + 1]; n + 1];
     for len in 1..=n {
@@ -396,7 +429,12 @@ fn obst_cubic(p: &[u64]) -> (u64, Vec<Vec<usize>>) {
 /// Knuth: the optimal root of (i,j) lies between the optimal roots of (i,j-1) and (i+1,j): amortised O(n^2).
 fn obst_knuth(p: &[u64]) -> (u64, Vec<Vec<usize>>) {
     let n = p.len();
-    let pre: Vec<u64> = std::iter::once(0).chain(p.iter().scan(0, |s, &x| { *s += x; Some(*s) })).collect();
+    let pre: Vec<u64> = std::iter::once(0)
+        .chain(p.iter().scan(0, |s, &x| {
+            *s += x;
+            Some(*s)
+        }))
+        .collect();
     let mut cost = vec![vec![0u64; n + 1]; n + 1];
     let mut root = vec![vec![0usize; n + 1]; n + 1];
     for i in 0..n {
@@ -462,16 +500,32 @@ fn main() {
     let mut rng = Rng::new(276);
 
     // ---- 1. networks
-    println!("== sorting networks (comparators / depth), all verified by the 0-1 principle (2^n inputs)");
+    println!(
+        "== sorting networks (comparators / depth), all verified by the 0-1 principle (2^n inputs)"
+    );
     println!("   n | bubble | odd-even transp. | bitonic | Batcher odd-even merge");
     for n in [2usize, 3, 4, 5, 6, 7, 8, 12, 16] {
-        let (b, t, m) = (bubble_net(n), odd_even_transposition(n), odd_even_merge_net(n));
-        let bit = if n.is_power_of_two() { Some(bitonic_net(n)) } else { None };
+        let (b, t, m) = (
+            bubble_net(n),
+            odd_even_transposition(n),
+            odd_even_merge_net(n),
+        );
+        let bit = if n.is_power_of_two() {
+            Some(bitonic_net(n))
+        } else {
+            None
+        };
         for net in [&b, &t, &m].into_iter().chain(bit.as_ref()) {
             assert_eq!(zero_one_check(net, n), None, "n={n}");
         }
         let cell = |net: &Net| format!("{:>3}/{:<2}", net.len(), depth(net, n));
-        println!("  {n:>2} | {} | {}        | {} | {}", cell(&b), cell(&t), bit.as_ref().map_or("   -  ".into(), |x| cell(x)), cell(&m));
+        println!(
+            "  {n:>2} | {} | {}        | {} | {}",
+            cell(&b),
+            cell(&t),
+            bit.as_ref().map_or("   -  ".into(), |x| cell(x)),
+            cell(&m)
+        );
     }
     assert_eq!(odd_even_merge_net(8).len(), 19); // matches the best known size for 8 wires
     assert_eq!(odd_even_merge_net(16).len(), 63);
@@ -490,11 +544,20 @@ fn main() {
     assert_eq!(seen, 40_320);
     // delete each comparator in turn: how many deletions break the network? (a minimal network breaks every time)
     let net = odd_even_merge_net(8);
-    let broken = (0..net.len()).filter(|&skip| {
-        let cut: Net = net.iter().enumerate().filter(|&(i, _)| i != skip).map(|(_, &c)| c).collect();
-        zero_one_check(&cut, 8).is_some()
-    }).count();
-    println!("  deleting one comparator of the 19-comparator 8-wire network: {broken}/19 deletions are caught by the 0-1 test");
+    let broken = (0..net.len())
+        .filter(|&skip| {
+            let cut: Net = net
+                .iter()
+                .enumerate()
+                .filter(|&(i, _)| i != skip)
+                .map(|(_, &c)| c)
+                .collect();
+            zero_one_check(&cut, 8).is_some()
+        })
+        .count();
+    println!(
+        "  deleting one comparator of the 19-comparator 8-wire network: {broken}/19 deletions are caught by the 0-1 test"
+    );
     assert!(broken >= 15);
     // random arrays of u32 with n = 16
     let net16 = odd_even_merge_net(16);
@@ -509,7 +572,10 @@ fn main() {
         apply_net(&net16, &mut a);
         assert_eq!(a, want);
     }
-    println!("  20000 random 16-element arrays sorted by the 63-comparator network and checked in {:?}", t.elapsed());
+    println!(
+        "  20000 random 16-element arrays sorted by the 63-comparator network and checked in {:?}",
+        t.elapsed()
+    );
 
     // ---- 2. merge insertion
     println!("== merge insertion (Ford-Johnson) comparisons: worst over inputs vs ceil(log2 n!)");
@@ -536,10 +602,16 @@ fn main() {
         println!("  {n:>2} | {lb:>11} | {f:>12} | {worst:>17} | {bin:>5}");
         assert!(worst as u32 <= f && lb <= f);
         if n <= 8 {
-            assert_eq!(worst as u32, f, "exhaustive worst case must equal the formula");
+            assert_eq!(
+                worst as u32, f,
+                "exhaustive worst case must equal the formula"
+            );
         }
         if n <= 11 {
-            assert_eq!(lb, f, "FJ meets the information-theoretic bound for n <= 11");
+            assert_eq!(
+                lb, f,
+                "FJ meets the information-theoretic bound for n <= 11"
+            );
         }
     }
     assert_eq!(fj_worst_formula(12), 30);
@@ -554,17 +626,26 @@ fn main() {
     assert_eq!(runs.iter().map(|r| r.len()).sum::<usize>(), rand_data.len());
     let body = &runs[..runs.len() - 1];
     let avg = body.iter().map(|r| r.len()).sum::<usize>() as f64 / body.len() as f64;
-    println!("  random: {} runs, average length {avg:.0} = {:.2} x M (theory: 2 M)", runs.len(), avg / m as f64);
+    println!(
+        "  random: {} runs, average length {avg:.0} = {:.2} x M (theory: 2 M)",
+        runs.len(),
+        avg / m as f64
+    );
     assert!((1.8..2.2).contains(&(avg / m as f64)));
     let sorted: Vec<u64> = (0..50_000).collect();
     assert_eq!(replacement_selection(&sorted, m).len(), 1);
     let rev: Vec<u64> = (0..50_000).rev().collect();
     let rr = replacement_selection(&rev, m);
     assert!(rr[..rr.len() - 1].iter().all(|r| r.len() == m));
-    println!("  sorted input: 1 run; reversed input: {} runs of exactly M (worst case)", rr.len());
+    println!(
+        "  sorted input: 1 run; reversed input: {} runs of exactly M (worst case)",
+        rr.len()
+    );
 
     // ---- 4. external sort
-    println!("== external k-way merge sort, N = 200000 records, block = {B} records, memory = 1000 records");
+    println!(
+        "== external k-way merge sort, N = 200000 records, block = {B} records, memory = 1000 records"
+    );
     let data: Vec<u64> = (0..200_000).map(|_| rng.below(1_000_000_000)).collect();
     let mut want = data.clone();
     want.sort();
@@ -577,7 +658,10 @@ fn main() {
         // each merge pass touches every block about once (partial blocks at run ends add a little)
         assert!(reads <= (passes as u64 + 1) * (blocks + runs0 as u64));
         assert!(reads >= passes as u64 * blocks);
-        println!("  {k:>3} | {runs0:>12} | {passes:>6} | {reads:>5} | {writes:>6} | {}", k + 1);
+        println!(
+            "  {k:>3} | {runs0:>12} | {passes:>6} | {reads:>5} | {writes:>6} | {}",
+            k + 1
+        );
     }
     let (_, p2, r0, _, _) = external_sort(&data, 1000, 2);
     assert!(r0 > 64 && p2 >= 7);
@@ -593,7 +677,9 @@ fn main() {
         assert_eq!(tree_cost(&p, &r2, 0, n, 1), c2);
         assert_eq!(tree_cost(&p, &r3, 0, n, 1), c3);
     }
-    println!("  500 random tables (n <= 40): equal optimal cost, and each tree's depth-weighted cost equals the DP value");
+    println!(
+        "  500 random tables (n <= 40): equal optimal cost, and each tree's depth-weighted cost equals the DP value"
+    );
     let n = 600;
     let p: Vec<u64> = (0..n).map(|_| 1 + rng.below(100_000)).collect();
     let (t3, t2) = (Instant::now(), ());
@@ -602,7 +688,11 @@ fn main() {
     let t = Instant::now();
     let (c2, _) = obst_knuth(&p);
     let _ = t2;
-    println!("  n = {n}: cubic {d3:?}, Knuth {:?}, same cost {}", t.elapsed(), c3 == c2);
+    println!(
+        "  n = {n}: cubic {d3:?}, Knuth {:?}, same cost {}",
+        t.elapsed(),
+        c3 == c2
+    );
     assert_eq!(c3, c2);
     // expected search cost for Zipf-like frequencies assigned to keys in random order
     let n = 255usize;
@@ -616,8 +706,13 @@ fn main() {
     let random_ins = insertion_bst_cost(&p, &order);
     let balanced = balanced_cost(&p, 0, n, 1);
     let e = |c: u64| c as f64 / total as f64;
-    println!("  expected comparisons per search, {n} keys with Zipf weights: optimal {:.2}, balanced {:.2}, random-insert {:.2}, sorted-insert {:.2}",
-        e(opt), e(balanced), e(random_ins), e(sorted_ins));
+    println!(
+        "  expected comparisons per search, {n} keys with Zipf weights: optimal {:.2}, balanced {:.2}, random-insert {:.2}, sorted-insert {:.2}",
+        e(opt),
+        e(balanced),
+        e(random_ins),
+        e(sorted_ins)
+    );
     assert!(opt <= balanced && opt <= random_ins && opt < sorted_ins);
     assert!(e(balanced) < e(sorted_ins));
     println!("OK");

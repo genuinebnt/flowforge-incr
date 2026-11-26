@@ -43,7 +43,13 @@ struct Node<K, V> {
 
 impl<K, V> Default for Node<K, V> {
     fn default() -> Self {
-        Node { leaf: true, keys: vec![], vals: vec![], kids: vec![], next: None }
+        Node {
+            leaf: true,
+            keys: vec![],
+            vals: vec![],
+            kids: vec![],
+            next: None,
+        }
     }
 }
 
@@ -68,7 +74,14 @@ struct Stats {
 impl<K: Ord + Clone, V> BPlusMap<K, V> {
     fn new(order: usize) -> Self {
         assert!(order >= 3);
-        BPlusMap { nodes: vec![Node::default()], free: vec![], root: 0, order, len: 0, height: 1 }
+        BPlusMap {
+            nodes: vec![Node::default()],
+            free: vec![],
+            root: 0,
+            order,
+            len: 0,
+            height: 1,
+        }
     }
     fn min_keys(&self) -> usize {
         self.order / 2
@@ -117,7 +130,13 @@ impl<K: Ord + Clone, V> BPlusMap<K, V> {
     fn insert(&mut self, k: K, v: V) -> Option<V> {
         let (old, split) = self.insert_rec(self.root, k, v);
         if let Some((sep, right)) = split {
-            let new_root = Node { leaf: false, keys: vec![sep], vals: vec![], kids: vec![self.root, right], next: None };
+            let new_root = Node {
+                leaf: false,
+                keys: vec![sep],
+                vals: vec![],
+                kids: vec![self.root, right],
+                next: None,
+            };
             self.root = self.alloc(new_root);
             self.height += 1; // the ONLY way a B+ tree gets taller: the root splits
         }
@@ -143,7 +162,13 @@ impl<K: Ord + Clone, V> BPlusMap<K, V> {
                 return (None, None);
             }
             let mid = (m + 1) / 2;
-            let right = Node { leaf: true, keys: n.keys.split_off(mid), vals: n.vals.split_off(mid), kids: vec![], next: n.next };
+            let right = Node {
+                leaf: true,
+                keys: n.keys.split_off(mid),
+                vals: n.vals.split_off(mid),
+                kids: vec![],
+                next: n.next,
+            };
             let sep = right.keys[0].clone(); // leaf split COPIES the key up: it stays in the leaf too
             let rid = self.alloc(right);
             self.nodes[id].next = Some(rid);
@@ -152,7 +177,9 @@ impl<K: Ord + Clone, V> BPlusMap<K, V> {
         let i = self.child_index(id, &k);
         let child = self.nodes[id].kids[i];
         let (old, split) = self.insert_rec(child, k, v);
-        let Some((sep, rid)) = split else { return (old, None) };
+        let Some((sep, rid)) = split else {
+            return (old, None);
+        };
         let n = &mut self.nodes[id];
         n.keys.insert(i, sep);
         n.kids.insert(i + 1, rid);
@@ -162,7 +189,13 @@ impl<K: Ord + Clone, V> BPlusMap<K, V> {
         let mid = (m + 1) / 2;
         let right_keys = n.keys.split_off(mid + 1);
         let up = n.keys.pop().unwrap(); // internal split MOVES the middle key up
-        let right = Node { leaf: false, keys: right_keys, vals: vec![], kids: n.kids.split_off(mid + 1), next: None };
+        let right = Node {
+            leaf: false,
+            keys: right_keys,
+            vals: vec![],
+            kids: n.kids.split_off(mid + 1),
+            next: None,
+        };
         let rid = self.alloc(right);
         (old, Some((up, rid)))
     }
@@ -222,7 +255,10 @@ impl<K: Ord + Clone, V> BPlusMap<K, V> {
             par.keys[i - 1] = c.keys[0].clone();
         } else {
             // Rotate through the parent: separator comes down, left's last key goes up.
-            c.keys.insert(0, std::mem::replace(&mut par.keys[i - 1], l.keys.pop().unwrap()));
+            c.keys.insert(
+                0,
+                std::mem::replace(&mut par.keys[i - 1], l.keys.pop().unwrap()),
+            );
             c.kids.insert(0, l.kids.pop().unwrap());
         }
         (self.nodes[p], self.nodes[lid], self.nodes[cid]) = (par, l, c);
@@ -236,7 +272,8 @@ impl<K: Ord + Clone, V> BPlusMap<K, V> {
             c.vals.push(r.vals.remove(0));
             par.keys[i] = r.keys[0].clone();
         } else {
-            c.keys.push(std::mem::replace(&mut par.keys[i], r.keys.remove(0)));
+            c.keys
+                .push(std::mem::replace(&mut par.keys[i], r.keys.remove(0)));
             c.kids.push(r.kids.remove(0));
         }
         (self.nodes[p], self.nodes[cid], self.nodes[rid]) = (par, c, r);
@@ -279,16 +316,39 @@ impl<K: Ord + Clone, V> BPlusMap<K, V> {
             Bound::Excluded(k) => Bound::Excluded(k.clone()),
             Bound::Unbounded => Bound::Unbounded,
         };
-        RangeIter { tree: self, leaf: Some(leaf), pos, end }
+        RangeIter {
+            tree: self,
+            leaf: Some(leaf),
+            pos,
+            end,
+        }
     }
 
     // --------------------------------------------------------- invariants
     fn check_invariants(&self) -> Stats {
-        let mut st = Stats { height: 0, leaves: 0, internals: 0, entries: 0, fill: 0.0 };
+        let mut st = Stats {
+            height: 0,
+            leaves: 0,
+            internals: 0,
+            entries: 0,
+            fill: 0.0,
+        };
         let mut leaves = vec![];
         let mut leaf_depth = None;
-        self.check_node(self.root, None, None, 1, &mut leaves, &mut leaf_depth, &mut st);
-        assert_eq!(leaf_depth, Some(self.height), "uniform leaf depth == tracked height");
+        self.check_node(
+            self.root,
+            None,
+            None,
+            1,
+            &mut leaves,
+            &mut leaf_depth,
+            &mut st,
+        );
+        assert_eq!(
+            leaf_depth,
+            Some(self.height),
+            "uniform leaf depth == tracked height"
+        );
         assert_eq!(st.entries, self.len);
         // Leaf chain must visit exactly the DFS-ordered leaves.
         let mut chain = vec![];
@@ -300,32 +360,67 @@ impl<K: Ord + Clone, V> BPlusMap<K, V> {
         assert_eq!(chain, leaves, "leaf chain == left-to-right leaf order");
         st.height = self.height;
         st.fill = st.entries as f64 / (st.leaves * self.order) as f64;
-        assert_eq!(st.leaves + st.internals, self.nodes.len() - self.free.len(), "no leaked nodes");
+        assert_eq!(
+            st.leaves + st.internals,
+            self.nodes.len() - self.free.len(),
+            "no leaked nodes"
+        );
         st
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn check_node(&self, id: usize, lo: Option<&K>, hi: Option<&K>, depth: usize, leaves: &mut Vec<usize>, ld: &mut Option<usize>, st: &mut Stats) {
+    fn check_node(
+        &self,
+        id: usize,
+        lo: Option<&K>,
+        hi: Option<&K>,
+        depth: usize,
+        leaves: &mut Vec<usize>,
+        ld: &mut Option<usize>,
+        st: &mut Stats,
+    ) {
         let n = &self.nodes[id];
-        assert!(n.keys.windows(2).all(|w| w[0] < w[1]), "keys strictly sorted");
+        assert!(
+            n.keys.windows(2).all(|w| w[0] < w[1]),
+            "keys strictly sorted"
+        );
         assert!(n.keys.len() <= self.order, "node overfull");
-        assert!(n.keys.iter().all(|k| lo.is_none_or(|l| l <= k) && hi.is_none_or(|h| k < h)), "keys within parent bounds");
+        assert!(
+            n.keys
+                .iter()
+                .all(|k| lo.is_none_or(|l| l <= k) && hi.is_none_or(|h| k < h)),
+            "keys within parent bounds"
+        );
         let is_root = id == self.root;
         if n.leaf {
             assert_eq!(n.keys.len(), n.vals.len());
             assert!(is_root || n.keys.len() >= self.min_keys(), "leaf underfull");
-            assert!(ld.replace(depth).is_none_or(|d| d == depth), "leaves at different depths");
+            assert!(
+                ld.replace(depth).is_none_or(|d| d == depth),
+                "leaves at different depths"
+            );
             leaves.push(id);
             st.leaves += 1;
             st.entries += n.keys.len();
             return;
         }
         assert_eq!(n.kids.len(), n.keys.len() + 1);
-        assert!(if is_root { !n.keys.is_empty() } else { n.keys.len() >= self.min_keys().max(1) }, "internal underfull");
+        assert!(
+            if is_root {
+                !n.keys.is_empty()
+            } else {
+                n.keys.len() >= self.min_keys().max(1)
+            },
+            "internal underfull"
+        );
         st.internals += 1;
         for (i, &c) in n.kids.iter().enumerate() {
             let clo = if i == 0 { lo } else { Some(&n.keys[i - 1]) };
-            let chi = if i == n.keys.len() { hi } else { Some(&n.keys[i]) };
+            let chi = if i == n.keys.len() {
+                hi
+            } else {
+                Some(&n.keys[i])
+            };
             self.check_node(c, clo, chi, depth + 1, leaves, ld, st);
         }
     }
@@ -393,13 +488,25 @@ fn differential(order: usize, seed: u64) {
         t.remove(&k);
         t.check_invariants();
     }
-    assert!(t.len == 0 && t.height == 1, "drained tree collapses to one empty leaf");
-    println!("order {order:>2}: 20000 random ops + invariants after each: OK (max height seen {max_height})");
+    assert!(
+        t.len == 0 && t.height == 1,
+        "drained tree collapses to one empty leaf"
+    );
+    println!(
+        "order {order:>2}: 20000 random ops + invariants after each: OK (max height seen {max_height})"
+    );
 }
 
 fn report(label: &str, t: &BPlusMap<u32, u32>) {
     let s = t.check_invariants();
-    println!("{label}: {} entries, height {}, {} leaves, {} internals, leaf fill {:.0}%", s.entries, s.height, s.leaves, s.internals, s.fill * 100.0);
+    println!(
+        "{label}: {} entries, height {}, {} leaves, {} internals, leaf fill {:.0}%",
+        s.entries,
+        s.height,
+        s.leaves,
+        s.internals,
+        s.fill * 100.0
+    );
 }
 
 fn main() {
@@ -417,7 +524,9 @@ fn main() {
         rnd.insert(k, k);
     }
     report("random insert    ", &rnd);
-    println!("(sequential inserts always split the rightmost leaf and leave halves ~50% full; random settles near ln 2 ~ 69%)");
+    println!(
+        "(sequential inserts always split the rightmost leaf and leave halves ~50% full; random settles near ln 2 ~ 69%)"
+    );
     let slice: Vec<u32> = seq.range(1000..1005).map(|(k, _)| *k).collect();
     println!("range(1000..1005) via leaf chain = {slice:?}");
     assert_eq!(slice, [1000, 1001, 1002, 1003, 1004]);

@@ -90,14 +90,21 @@ fn main() -> std::io::Result<()> {
     let out = Command::new("echo").arg("hello").output()?;
     assert!(out.status.success());
     assert_eq!(out.stdout, b"hello\n");
-    println!("1. output() captured {:?}", String::from_utf8_lossy(&out.stdout));
+    println!(
+        "1. output() captured {:?}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 
     // 2. exit codes and stderr
     let out = sh("echo oops >&2; exit 3").output()?;
     assert_eq!(out.status.code(), Some(3));
     assert_eq!(out.stderr, b"oops\n");
     assert!(out.stdout.is_empty());
-    println!("2. exit code {:?}, stderr {:?}", out.status.code(), String::from_utf8_lossy(&out.stderr));
+    println!(
+        "2. exit code {:?}, stderr {:?}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     // 3. killed by signal: code() is None, signal() is Some
     let st = sh("kill -TERM $$").status()?;
@@ -116,7 +123,10 @@ fn main() -> std::io::Result<()> {
     let out = sh("pwd").current_dir(&dir).output()?;
     let printed = String::from_utf8(out.stdout).unwrap();
     // macOS temp dirs are symlinks (/var -> /private/var), so compare canonical paths
-    assert_eq!(std::fs::canonicalize(printed.trim())?, std::fs::canonicalize(&dir)?);
+    assert_eq!(
+        std::fs::canonicalize(printed.trim())?,
+        std::fs::canonicalize(&dir)?
+    );
     println!("4. env + current_dir honoured ({})", printed.trim());
 
     // 5. kill a long-running child
@@ -128,7 +138,10 @@ fn main() -> std::io::Result<()> {
     println!("5. killed sleep: signal {:?}", st.signal());
 
     // 6. a pipeline wired by hand: printf | sort
-    let mut a = Command::new("printf").arg("b\\na\\nc\\n").stdout(Stdio::piped()).spawn()?;
+    let mut a = Command::new("printf")
+        .arg("b\\na\\nc\\n")
+        .stdout(Stdio::piped())
+        .spawn()?;
     let b = Command::new("sort")
         .stdin(Stdio::from(a.stdout.take().unwrap())) // a's stdout fd becomes b's stdin
         .stdout(Stdio::piped())
@@ -136,11 +149,17 @@ fn main() -> std::io::Result<()> {
     let out = b.wait_with_output()?;
     assert!(a.wait()?.success());
     assert_eq!(out.stdout, b"a\nb\nc\n");
-    println!("6. pipeline printf | sort -> {:?}", String::from_utf8_lossy(&out.stdout));
+    println!(
+        "6. pipeline printf | sort -> {:?}",
+        String::from_utf8_lossy(&out.stdout)
+    );
 
     // 7. avoid the deadlock: 4 MiB through `cat`, stdin written from a thread
     let input: Vec<u8> = (0..4 * 1024 * 1024u32).map(|i| (i % 251) as u8).collect();
-    let mut cat = Command::new("cat").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+    let mut cat = Command::new("cat")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
     let mut stdin = cat.stdin.take().unwrap();
     let mut stdout = cat.stdout.take().unwrap();
     let to_write = input.clone();
@@ -153,7 +172,10 @@ fn main() -> std::io::Result<()> {
     writer.join().unwrap();
     assert!(cat.wait()?.success());
     assert_eq!(echoed, input);
-    println!("7. {} bytes round-tripped through cat without deadlock", echoed.len());
+    println!(
+        "7. {} bytes round-tripped through cat without deadlock",
+        echoed.len()
+    );
 
     // 8. timeouts via try_wait polling
     let t = Instant::now();
@@ -162,7 +184,10 @@ fn main() -> std::io::Result<()> {
     assert!(t.elapsed() < Duration::from_secs(5));
     let r = run_with_timeout(&mut sh("exit 7"), Duration::from_secs(10))?;
     assert_eq!(r.and_then(|s| s.code()), Some(7));
-    println!("8. slow child killed after {:?}; fast child finished", t.elapsed());
+    println!(
+        "8. slow child killed after {:?}; fast child finished",
+        t.elapsed()
+    );
 
     // 9. signals: SIGINT then SIGTERM delivered to ourselves; handler only sets atomics
     install_handler(libc::SIGINT);

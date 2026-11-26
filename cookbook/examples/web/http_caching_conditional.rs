@@ -33,13 +33,16 @@ use axum::{
 use futures_util::stream;
 use std::{
     collections::{BTreeMap, HashMap},
-    sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 use tower_http::compression::CompressionLayer;
 
 // ---------------------------------------------------------------- loopback server + transcript helpers
-use bytes::Bytes;
 use axum::http::{HeaderMap, StatusCode};
+use bytes::Bytes;
 use reqwest::{Client, RequestBuilder};
 use std::{net::SocketAddr, time::Duration};
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
@@ -64,7 +67,11 @@ impl Server {
                 .await
                 .unwrap();
         });
-        Server { addr, stop: Some(tx), task }
+        Server {
+            addr,
+            stop: Some(tx),
+            task,
+        }
     }
     fn url(&self, path: &str) -> String {
         format!("http://{}{}", self.addr, path)
@@ -90,7 +97,12 @@ struct Exch {
 impl Exch {
     /// All values of a header joined with ", " ("" when absent).
     fn h(&self, name: &str) -> String {
-        self.headers.get_all(name).iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(", ")
+        self.headers
+            .get_all(name)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .collect::<Vec<_>>()
+            .join(", ")
     }
     fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
@@ -106,7 +118,13 @@ fn mask(name: &str, value: &str) -> String {
             format!("{scheme} <redacted>")
         }
         "cookie" | "set-cookie" | "x-csrf-token" => redact_tokens(value),
-        _ => value.replace(&format!("127.0.0.1:{}", PORT.load(std::sync::atomic::Ordering::Relaxed)), "127.0.0.1:PORT"),
+        _ => value.replace(
+            &format!(
+                "127.0.0.1:{}",
+                PORT.load(std::sync::atomic::Ordering::Relaxed)
+            ),
+            "127.0.0.1:PORT",
+        ),
     }
 }
 
@@ -116,7 +134,11 @@ fn redact_tokens(v: &str) -> String {
     let mut out = String::new();
     let mut run = String::new();
     let flush = |run: &mut String, out: &mut String| {
-        out.push_str(&if run.len() >= 24 { "<TOKEN>".to_string() } else { run.clone() });
+        out.push_str(&if run.len() >= 24 {
+            "<TOKEN>".to_string()
+        } else {
+            run.clone()
+        });
         run.clear();
     };
     for ch in v.chars() {
@@ -139,9 +161,21 @@ fn preview(b: &[u8]) -> String {
     match std::str::from_utf8(b) {
         Ok(s) => {
             let one = s.replace('\r', "\\r").replace('\n', "\\n");
-            if one.chars().count() > 110 { format!("{}... ({} bytes)", one.chars().take(110).collect::<String>(), b.len()) } else { one }
+            if one.chars().count() > 110 {
+                format!(
+                    "{}... ({} bytes)",
+                    one.chars().take(110).collect::<String>(),
+                    b.len()
+                )
+            } else {
+                one
+            }
         }
-        Err(_) => format!("<{} binary bytes, starts {:02x?}>", b.len(), &b[..b.len().min(4)]),
+        Err(_) => format!(
+            "<{} binary bytes, starts {:02x?}>",
+            b.len(),
+            &b[..b.len().min(4)]
+        ),
     }
 }
 
@@ -151,7 +185,10 @@ async fn try_send(c: &Client, rb: RequestBuilder) -> Result<Exch, reqwest::Error
 }
 
 async fn try_send_req(c: &Client, req: reqwest::Request) -> Result<Exch, reqwest::Error> {
-    PORT.store(req.url().port().unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+    PORT.store(
+        req.url().port().unwrap_or(0),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let pq = match req.url().query() {
         Some(q) => format!("{}?{}", req.url().path(), q),
         None => req.url().path().to_string(),
@@ -159,12 +196,23 @@ async fn try_send_req(c: &Client, req: reqwest::Request) -> Result<Exch, reqwest
     println!("> {} {} HTTP/1.1", req.method(), pq);
     println!("> host: 127.0.0.1:PORT");
     for (k, v) in req.headers() {
-        println!("> {}: {}", k, mask(k.as_str(), v.to_str().unwrap_or("<bin>")));
+        println!(
+            "> {}: {}",
+            k,
+            mask(k.as_str(), v.to_str().unwrap_or("<bin>"))
+        );
     }
     if let Some(b) = req.body().and_then(|b| b.as_bytes()) {
         println!(">");
         let p = preview(b);
-        println!("> {}", if REDACT_BODY.load(std::sync::atomic::Ordering::Relaxed) { redact_tokens(&p) } else { p });
+        println!(
+            "> {}",
+            if REDACT_BODY.load(std::sync::atomic::Ordering::Relaxed) {
+                redact_tokens(&p)
+            } else {
+                p
+            }
+        );
     }
     let resp = c.execute(req).await?;
     let status = resp.status();
@@ -173,16 +221,31 @@ async fn try_send_req(c: &Client, req: reqwest::Request) -> Result<Exch, reqwest
     let mut names: Vec<_> = headers.iter().collect();
     names.sort_by_key(|(k, _)| k.as_str().to_string());
     for (k, v) in names {
-        println!("< {}: {}", k, mask(k.as_str(), v.to_str().unwrap_or("<bin>")));
+        println!(
+            "< {}: {}",
+            k,
+            mask(k.as_str(), v.to_str().unwrap_or("<bin>"))
+        );
     }
     let body = resp.bytes().await?;
     if !body.is_empty() {
         println!("<");
         let p = preview(&body);
-        println!("< {}", if REDACT_BODY.load(std::sync::atomic::Ordering::Relaxed) { redact_tokens(&p) } else { p });
+        println!(
+            "< {}",
+            if REDACT_BODY.load(std::sync::atomic::Ordering::Relaxed) {
+                redact_tokens(&p)
+            } else {
+                p
+            }
+        );
     }
     println!();
-    Ok(Exch { status, headers, body })
+    Ok(Exch {
+        status,
+        headers,
+        body,
+    })
 }
 
 async fn send(c: &Client, rb: RequestBuilder) -> Exch {
@@ -190,7 +253,11 @@ async fn send(c: &Client, rb: RequestBuilder) -> Exch {
 }
 
 fn client() -> Client {
-    Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap()
+    Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap()
 }
 
 fn title(s: &str) {
@@ -210,7 +277,10 @@ const K: [u32; 64] = [
 ];
 
 fn sha256(data: &[u8]) -> [u8; 32] {
-    let mut st: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    let mut st: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
     let mut msg = data.to_vec();
     msg.push(0x80);
     while msg.len() % 64 != 56 {
@@ -225,7 +295,10 @@ fn sha256(data: &[u8]) -> [u8; 32] {
             } else {
                 let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
                 let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-                w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1)
+                w[i - 16]
+                    .wrapping_add(s0)
+                    .wrapping_add(w[i - 7])
+                    .wrapping_add(s1)
             };
         }
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = st;
@@ -235,7 +308,8 @@ fn sha256(data: &[u8]) -> [u8; 32] {
                 .wrapping_add((e & f) ^ (!e & g))
                 .wrapping_add(K[i])
                 .wrapping_add(w[i]);
-            let t2 = (a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22)).wrapping_add((a & b) ^ (a & c) ^ (b & c));
+            let t2 = (a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22))
+                .wrapping_add((a & b) ^ (a & c) ^ (b & c));
             (h, g, f, e, d, c, b, a) = (g, f, e, d.wrapping_add(t1), c, b, a, t1.wrapping_add(t2));
         }
         for (s, v) in st.iter_mut().zip([a, b, c, d, e, f, g, h]) {
@@ -276,8 +350,6 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-
-
 // ---------------------------------------------------------------- validators
 /// Strong ETag: quoted, hex of the first 8 bytes of SHA-256(body). Same bytes => same tag.
 fn etag_of(body: &[u8]) -> String {
@@ -299,22 +371,38 @@ fn parse_http_date(s: &str) -> Option<i64> {
     if p.len() != 6 || p[5] != "GMT" {
         return None;
     }
-    let mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].iter().position(|m| *m == p[2])? as i64 + 1;
+    let mon = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ]
+    .iter()
+    .position(|m| *m == p[2])? as i64
+        + 1;
     let hms: Vec<i64> = p[4].split(':').filter_map(|x| x.parse().ok()).collect();
     if hms.len() != 3 {
         return None;
     }
-    Some(days_from_civil(p[3].parse().ok()?, mon, p[1].parse().ok()?) * 86400 + hms[0] * 3600 + hms[1] * 60 + hms[2])
+    Some(
+        days_from_civil(p[3].parse().ok()?, mon, p[1].parse().ok()?) * 86400
+            + hms[0] * 3600
+            + hms[1] * 60
+            + hms[2],
+    )
 }
 
 /// Weak comparison (RFC 9110 8.8.3.2) for If-None-Match: ignore the `W/` prefix; `*` matches anything.
 fn inm_matches(header_value: &str, etag: &str) -> bool {
-    header_value.split(',').map(str::trim).any(|t| t == "*" || t.trim_start_matches("W/") == etag)
+    header_value
+        .split(',')
+        .map(str::trim)
+        .any(|t| t == "*" || t.trim_start_matches("W/") == etag)
 }
 
 /// Strong comparison for If-Match: weak tags never match.
 fn im_matches(header_value: &str, etag: &str) -> bool {
-    header_value.split(',').map(str::trim).any(|t| t == "*" || (t == etag && !t.starts_with("W/")))
+    header_value
+        .split(',')
+        .map(str::trim)
+        .any(|t| t == "*" || (t == etag && !t.starts_with("W/")))
 }
 
 /// Should we answer 304? If-None-Match wins over If-Modified-Since when both are present.
@@ -322,8 +410,14 @@ fn not_modified(h: &HeaderMap, etag: &str, last_modified: Option<&str>) -> bool 
     if let Some(v) = h.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) {
         return inm_matches(v, etag);
     }
-    match (h.get(header::IF_MODIFIED_SINCE).and_then(|v| v.to_str().ok()), last_modified) {
-        (Some(ims), Some(lm)) => matches!((parse_http_date(ims), parse_http_date(lm)), (Some(a), Some(b)) if a >= b),
+    match (
+        h.get(header::IF_MODIFIED_SINCE)
+            .and_then(|v| v.to_str().ok()),
+        last_modified,
+    ) {
+        (Some(ims), Some(lm)) => {
+            matches!((parse_http_date(ims), parse_http_date(lm)), (Some(a), Some(b)) if a >= b)
+        }
         _ => false,
     }
 }
@@ -335,7 +429,9 @@ const BLOB_LEN: usize = 10_000;
 const FLAKY_CHUNK: usize = 3_500;
 
 fn blob() -> Vec<u8> {
-    (0..BLOB_LEN).map(|i| ((i * 7 + i / 256) % 251) as u8).collect()
+    (0..BLOB_LEN)
+        .map(|i| ((i * 7 + i / 256) % 251) as u8)
+        .collect()
 }
 
 #[derive(Default)]
@@ -358,7 +454,11 @@ type St = State<Arc<S>>;
 async fn doc(State(s): St, h: HeaderMap) -> Response {
     s.hit("doc");
     let etag = etag_of(DOC.as_bytes());
-    let common = [(header::ETAG, etag.clone()), (header::LAST_MODIFIED, LAST_MODIFIED.to_string()), (header::CACHE_CONTROL, "public, max-age=60".to_string())];
+    let common = [
+        (header::ETAG, etag.clone()),
+        (header::LAST_MODIFIED, LAST_MODIFIED.to_string()),
+        (header::CACHE_CONTROL, "public, max-age=60".to_string()),
+    ];
     if not_modified(&h, &etag, Some(LAST_MODIFIED)) {
         return (StatusCode::NOT_MODIFIED, common).into_response();
     }
@@ -379,7 +479,10 @@ async fn cc(State(s): St, Path(kind): Path<String>, h: HeaderMap) -> Response {
     };
     let body = format!("resource {kind} v1");
     let etag = etag_of(body.as_bytes());
-    let hdrs = [(header::ETAG, etag.clone()), (header::CACHE_CONTROL, directive.to_string())];
+    let hdrs = [
+        (header::ETAG, etag.clone()),
+        (header::CACHE_CONTROL, directive.to_string()),
+    ];
     if kind != "no-store" && not_modified(&h, &etag, None) {
         return (StatusCode::NOT_MODIFIED, hdrs).into_response();
     }
@@ -388,13 +491,26 @@ async fn cc(State(s): St, Path(kind): Path<String>, h: HeaderMap) -> Response {
 
 /// Content negotiation: the representation depends on `Accept`, so the response says `Vary: Accept`.
 async fn negotiate(h: HeaderMap) -> Response {
-    let accept = h.get(header::ACCEPT).and_then(|v| v.to_str().ok()).unwrap_or("*/*");
+    let accept = h
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("*/*");
     let (ct, body) = if accept.contains("application/json") {
-        ("application/json", format!("{{\"items\":[{}]}}", vec!["\"negotiation-is-fun\""; 80].join(",")))
+        (
+            "application/json",
+            format!(
+                "{{\"items\":[{}]}}",
+                vec!["\"negotiation-is-fun\""; 80].join(",")
+            ),
+        )
     } else if accept.contains("text/plain") || accept.contains("*/*") {
         ("text/plain", "negotiation is fun\n".repeat(120))
     } else {
-        return (StatusCode::NOT_ACCEPTABLE, "supported: application/json, text/plain").into_response();
+        return (
+            StatusCode::NOT_ACCEPTABLE,
+            "supported: application/json, text/plain",
+        )
+            .into_response();
     };
     ([(header::CONTENT_TYPE, ct), (header::VARY, "Accept")], body).into_response()
 }
@@ -407,17 +523,27 @@ enum Rng {
 
 /// Parse a single `bytes=` range. Multi-range or malformed => ignore the header (legal: answer 200).
 fn parse_range(v: &str, total: usize) -> Rng {
-    let Some(spec) = v.trim().strip_prefix("bytes=") else { return Rng::Full };
+    let Some(spec) = v.trim().strip_prefix("bytes=") else {
+        return Rng::Full;
+    };
     if spec.contains(',') {
         return Rng::Full; // multi-range: we choose not to build multipart/byteranges
     }
-    let Some((a, b)) = spec.split_once('-') else { return Rng::Full };
+    let Some((a, b)) = spec.split_once('-') else {
+        return Rng::Full;
+    };
     match (a.trim().parse::<usize>(), b.trim().parse::<usize>()) {
         (Ok(a), Ok(b)) if b < a => Rng::Full,
         (Ok(a), _) if a >= total => Rng::Unsatisfiable,
         (Ok(a), Ok(b)) => Rng::Part(a, b.min(total - 1)),
         (Ok(a), Err(_)) if b.is_empty() => Rng::Part(a, total - 1),
-        (Err(_), Ok(n)) if a.is_empty() => if n == 0 { Rng::Unsatisfiable } else { Rng::Part(total.saturating_sub(n), total - 1) },
+        (Err(_), Ok(n)) if a.is_empty() => {
+            if n == 0 {
+                Rng::Unsatisfiable
+            } else {
+                Rng::Part(total.saturating_sub(n), total - 1)
+            }
+        }
         _ => Rng::Full,
     }
 }
@@ -426,21 +552,41 @@ fn serve_blob(h: &HeaderMap, flaky: bool) -> Response {
     let data = blob();
     let etag = etag_of(&data);
     // If-Range: only honour Range when the validator still matches, else send the whole new thing.
-    let range_ok = h.get(header::IF_RANGE).and_then(|v| v.to_str().ok()).is_none_or(|v| v == etag);
+    let range_ok = h
+        .get(header::IF_RANGE)
+        .and_then(|v| v.to_str().ok())
+        .is_none_or(|v| v == etag);
     let rng = match h.get(header::RANGE).and_then(|v| v.to_str().ok()) {
         Some(r) if range_ok => parse_range(r, data.len()),
         _ => Rng::Full,
     };
-    let base = [(header::ACCEPT_RANGES, "bytes".to_string()), (header::ETAG, etag), (header::HeaderName::from_static("x-sha256"), hex(&sha256(&data)))];
+    let base = [
+        (header::ACCEPT_RANGES, "bytes".to_string()),
+        (header::ETAG, etag),
+        (
+            header::HeaderName::from_static("x-sha256"),
+            hex(&sha256(&data)),
+        ),
+    ];
     let (status, start, end) = match rng {
         Rng::Unsatisfiable => {
-            return (StatusCode::RANGE_NOT_SATISFIABLE, base, [(header::CONTENT_RANGE, format!("bytes */{}", data.len()))]).into_response();
+            return (
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                base,
+                [(header::CONTENT_RANGE, format!("bytes */{}", data.len()))],
+            )
+                .into_response();
         }
         Rng::Part(a, b) => (StatusCode::PARTIAL_CONTENT, a, b),
         Rng::Full => (StatusCode::OK, 0, data.len() - 1),
     };
     let slice = data[start..=end].to_vec();
-    let cr = (status == StatusCode::PARTIAL_CONTENT).then(|| (header::CONTENT_RANGE, format!("bytes {start}-{end}/{}", data.len())));
+    let cr = (status == StatusCode::PARTIAL_CONTENT).then(|| {
+        (
+            header::CONTENT_RANGE,
+            format!("bytes {start}-{end}/{}", data.len()),
+        )
+    });
     if flaky && slice.len() > FLAKY_CHUNK {
         // Promise the full length, deliver a prefix, then break the connection mid-body.
         let first = bytes::Bytes::copy_from_slice(&slice[..FLAKY_CHUNK]);
@@ -450,7 +596,13 @@ fn serve_blob(h: &HeaderMap, flaky: bool) -> Response {
             Err::<bytes::Bytes, _>(std::io::Error::other("connection reset"))
         };
         let s = futures_util::StreamExt::chain(stream::iter(vec![Ok(first)]), stream::once(broken));
-        let mut resp = (status, base, [(header::CONTENT_LENGTH, slice.len().to_string())], Body::from_stream(s)).into_response();
+        let mut resp = (
+            status,
+            base,
+            [(header::CONTENT_LENGTH, slice.len().to_string())],
+            Body::from_stream(s),
+        )
+            .into_response();
         if let Some((k, v)) = cr {
             resp.headers_mut().insert(k, v.parse().unwrap());
         }
@@ -479,15 +631,35 @@ async fn put_note(State(s): St, Path(name): Path<String>, h: HeaderMap, body: St
     let inm = h.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok());
     let created = current.is_none();
     match (im, inm, &current) {
-        (_, Some("*"), Some(_)) => return (StatusCode::PRECONDITION_FAILED, "already exists").into_response(),
-        (Some(v), _, Some(cur)) if !im_matches(v, cur) => return (StatusCode::PRECONDITION_FAILED, "resource changed since you read it").into_response(),
-        (Some(_), _, None) => return (StatusCode::PRECONDITION_FAILED, "no such resource").into_response(),
-        (None, None, Some(_)) => return (StatusCode::PRECONDITION_REQUIRED, "send If-Match").into_response(),
+        (_, Some("*"), Some(_)) => {
+            return (StatusCode::PRECONDITION_FAILED, "already exists").into_response();
+        }
+        (Some(v), _, Some(cur)) if !im_matches(v, cur) => {
+            return (
+                StatusCode::PRECONDITION_FAILED,
+                "resource changed since you read it",
+            )
+                .into_response();
+        }
+        (Some(_), _, None) => {
+            return (StatusCode::PRECONDITION_FAILED, "no such resource").into_response();
+        }
+        (None, None, Some(_)) => {
+            return (StatusCode::PRECONDITION_REQUIRED, "send If-Match").into_response();
+        }
         _ => {}
     }
     let etag = etag_of(body.as_bytes());
     notes.insert(name, body);
-    (if created { StatusCode::CREATED } else { StatusCode::OK }, [(header::ETAG, etag)]).into_response()
+    (
+        if created {
+            StatusCode::CREATED
+        } else {
+            StatusCode::OK
+        },
+        [(header::ETAG, etag)],
+    )
+        .into_response()
 }
 
 async fn get_note(State(s): St, Path(name): Path<String>) -> Response {
@@ -506,7 +678,9 @@ fn app(s: Arc<S>) -> Router {
         .route("/notes/{name}", put(put_note).get(get_note))
         .with_state(s);
     // Only this route is compressed, so Range/ETag behaviour of the others stays byte-exact.
-    let negotiated = Router::new().route("/negotiate", get(negotiate)).layer(CompressionLayer::new());
+    let negotiated = Router::new()
+        .route("/negotiate", get(negotiate))
+        .layer(CompressionLayer::new());
     plain.merge(negotiated)
 }
 
@@ -574,8 +748,17 @@ impl HttpCache {
             rb = rb.header("if-none-match", t);
         }
         let resp = rb.send().await.unwrap();
-        let cc = parse_cc(resp.headers().get("cache-control").and_then(|v| v.to_str().ok()).unwrap_or(""));
-        let etag = resp.headers().get("etag").and_then(|v| v.to_str().ok()).map(String::from);
+        let cc = parse_cc(
+            resp.headers()
+                .get("cache-control")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or(""),
+        );
+        let etag = resp
+            .headers()
+            .get("etag")
+            .and_then(|v| v.to_str().ok())
+            .map(String::from);
         if resp.status() == 304 {
             let e = self.map.get_mut(url).expect("304 without a stored entry");
             e.stored_at = now;
@@ -588,7 +771,16 @@ impl HttpCache {
             self.map.remove(url);
         } else {
             let max_age = cc.max_age.unwrap_or(0);
-            self.map.insert(url.to_string(), Entry { etag, body: body.clone(), stored_at: now, max_age, no_cache: cc.no_cache });
+            self.map.insert(
+                url.to_string(),
+                Entry {
+                    etag,
+                    body: body.clone(),
+                    stored_at: now,
+                    max_age,
+                    no_cache: cc.no_cache,
+                },
+            );
         }
         (body, Src::Network)
     }
@@ -597,7 +789,12 @@ impl HttpCache {
 // ---------------------------------------------------------------- main
 fn plain_client() -> reqwest::Client {
     // gzip(false): reqwest would otherwise send Accept-Encoding and transparently decode, hiding the wire format.
-    reqwest::Client::builder().no_proxy().gzip(false).timeout(std::time::Duration::from_secs(5)).build().unwrap()
+    reqwest::Client::builder()
+        .no_proxy()
+        .gzip(false)
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .unwrap()
 }
 
 #[tokio::main]
@@ -609,22 +806,61 @@ async fn main() {
     title("1. strong ETag, If-None-Match -> 304 (no body), Last-Modified / If-Modified-Since");
     let etag = etag_of(DOC.as_bytes());
     assert_eq!(etag, etag_of(DOC.as_bytes()), "deterministic");
-    assert_ne!(etag, etag_of(b"another body"), "content change => tag change");
+    assert_ne!(
+        etag,
+        etag_of(b"another body"),
+        "content change => tag change"
+    );
     let r = send(&c, c.get(srv.url("/doc"))).await;
     assert_eq!((r.status.as_u16(), r.h("etag")), (200, etag.clone()));
     let r = send(&c, c.get(srv.url("/doc")).header("if-none-match", &etag)).await;
     assert_eq!(r.status.as_u16(), 304);
     assert!(r.body.is_empty(), "304 has no body");
     assert_eq!(r.h("etag"), etag, "304 repeats the validators");
-    let r = send(&c, c.get(srv.url("/doc")).header("if-none-match", "\"nope\"")).await;
+    let r = send(
+        &c,
+        c.get(srv.url("/doc")).header("if-none-match", "\"nope\""),
+    )
+    .await;
     assert_eq!(r.status.as_u16(), 200);
-    let r = send(&c, c.get(srv.url("/doc")).header("if-modified-since", "Mon, 07 Nov 1994 00:00:00 GMT")).await;
-    assert_eq!(r.status.as_u16(), 304, "resource not modified since a later date");
-    let r = send(&c, c.get(srv.url("/doc")).header("if-modified-since", "Sat, 05 Nov 1994 00:00:00 GMT")).await;
-    assert_eq!(r.status.as_u16(), 200, "resource modified after the given date");
-    let r = send(&c, c.get(srv.url("/doc")).header("if-none-match", "\"nope\"").header("if-modified-since", "Mon, 07 Nov 1994 00:00:00 GMT")).await;
-    assert_eq!(r.status.as_u16(), 200, "If-None-Match takes precedence over If-Modified-Since");
-    assert_eq!(parse_http_date("Sun, 06 Nov 1994 08:49:37 GMT"), Some(784111777));
+    let r = send(
+        &c,
+        c.get(srv.url("/doc"))
+            .header("if-modified-since", "Mon, 07 Nov 1994 00:00:00 GMT"),
+    )
+    .await;
+    assert_eq!(
+        r.status.as_u16(),
+        304,
+        "resource not modified since a later date"
+    );
+    let r = send(
+        &c,
+        c.get(srv.url("/doc"))
+            .header("if-modified-since", "Sat, 05 Nov 1994 00:00:00 GMT"),
+    )
+    .await;
+    assert_eq!(
+        r.status.as_u16(),
+        200,
+        "resource modified after the given date"
+    );
+    let r = send(
+        &c,
+        c.get(srv.url("/doc"))
+            .header("if-none-match", "\"nope\"")
+            .header("if-modified-since", "Mon, 07 Nov 1994 00:00:00 GMT"),
+    )
+    .await;
+    assert_eq!(
+        r.status.as_u16(),
+        200,
+        "If-None-Match takes precedence over If-Modified-Since"
+    );
+    assert_eq!(
+        parse_http_date("Sun, 06 Nov 1994 08:49:37 GMT"),
+        Some(784111777)
+    );
 
     title("2. Cache-Control directives parsed");
     assert_eq!(parse_cc("public, max-age=3600").max_age, Some(3600));
@@ -633,11 +869,17 @@ async fn main() {
     assert!(parse_cc("public, max-age=31536000, immutable").immutable);
     assert!(parse_cc("private, max-age=60").private && !parse_cc("private, max-age=60").public);
     assert!(parse_cc("max-age=30, must-revalidate").must_revalidate);
-    println!("no-cache: store, but revalidate every time | no-store: never keep | immutable: never revalidate\n");
+    println!(
+        "no-cache: store, but revalidate every time | no-store: never keep | immutable: never revalidate\n"
+    );
 
     title("3. client-side cache: freshness + revalidation with an injectable clock");
     let now = Arc::new(AtomicU64::new(1_000));
-    let mut cache = HttpCache { c: plain_client(), now: now.clone(), map: HashMap::new() };
+    let mut cache = HttpCache {
+        c: plain_client(),
+        now: now.clone(),
+        map: HashMap::new(),
+    };
     let step = |label: &str, src: Src, expect: Src, hits: u32, actual_hits: u32| {
         println!("{label:<52} -> {src:?} (server hits so far: {actual_hits})");
         assert_eq!(src, expect, "{label}");
@@ -646,88 +888,220 @@ async fn main() {
     let u = srv.url("/cc/max-age");
     let (b, s) = cache.get(&u).await;
     assert_eq!(b, "resource max-age v1");
-    step("max-age=60 first GET (cold)", s, Src::Network, 1, state.hits("max-age"));
+    step(
+        "max-age=60 first GET (cold)",
+        s,
+        Src::Network,
+        1,
+        state.hits("max-age"),
+    );
     let (_, s) = cache.get(&u).await;
-    step("again immediately (fresh, no network)", s, Src::Fresh, 1, state.hits("max-age"));
+    step(
+        "again immediately (fresh, no network)",
+        s,
+        Src::Fresh,
+        1,
+        state.hits("max-age"),
+    );
     now.fetch_add(59, Ordering::SeqCst);
     let (_, s) = cache.get(&u).await;
     step("+59s still fresh", s, Src::Fresh, 1, state.hits("max-age"));
     now.fetch_add(2, Ordering::SeqCst);
     let (b, s) = cache.get(&u).await;
     assert_eq!(b, "resource max-age v1", "304 served the cached body");
-    step("+61s stale: conditional GET -> 304", s, Src::Revalidated, 2, state.hits("max-age"));
+    step(
+        "+61s stale: conditional GET -> 304",
+        s,
+        Src::Revalidated,
+        2,
+        state.hits("max-age"),
+    );
     let (_, s) = cache.get(&u).await;
-    step("fresh again after revalidation", s, Src::Fresh, 2, state.hits("max-age"));
+    step(
+        "fresh again after revalidation",
+        s,
+        Src::Fresh,
+        2,
+        state.hits("max-age"),
+    );
 
     let u = srv.url("/cc/no-cache");
     let (_, s1) = cache.get(&u).await;
     let (_, s2) = cache.get(&u).await;
     let (_, s3) = cache.get(&u).await;
-    assert_eq!((s1, s2, s3), (Src::Network, Src::Revalidated, Src::Revalidated));
-    step("no-cache x3: 1 full + 2 conditional", s3, Src::Revalidated, 3, state.hits("no-cache"));
+    assert_eq!(
+        (s1, s2, s3),
+        (Src::Network, Src::Revalidated, Src::Revalidated)
+    );
+    step(
+        "no-cache x3: 1 full + 2 conditional",
+        s3,
+        Src::Revalidated,
+        3,
+        state.hits("no-cache"),
+    );
 
     let u = srv.url("/cc/no-store");
     let (_, s1) = cache.get(&u).await;
     let (_, s2) = cache.get(&u).await;
     assert_eq!((s1, s2), (Src::Network, Src::Network));
-    step("no-store x2: both full downloads, nothing stored", s2, Src::Network, 2, state.hits("no-store"));
+    step(
+        "no-store x2: both full downloads, nothing stored",
+        s2,
+        Src::Network,
+        2,
+        state.hits("no-store"),
+    );
     assert!(!cache.map.contains_key(&u));
 
     let u = srv.url("/cc/immutable");
     cache.get(&u).await;
     now.fetch_add(86_400 * 30, Ordering::SeqCst);
     let (_, s) = cache.get(&u).await;
-    step("immutable, 30 days later: still fresh", s, Src::Fresh, 1, state.hits("immutable"));
+    step(
+        "immutable, 30 days later: still fresh",
+        s,
+        Src::Fresh,
+        1,
+        state.hits("immutable"),
+    );
     let _ = (state.hits("public"), state.hits("private"));
     println!();
 
     title("4. Vary + content negotiation + gzip (tower-http CompressionLayer)");
-    let j = send(&c, c.get(srv.url("/negotiate")).header("accept", "application/json")).await;
-    let t = send(&c, c.get(srv.url("/negotiate")).header("accept", "text/plain")).await;
+    let j = send(
+        &c,
+        c.get(srv.url("/negotiate"))
+            .header("accept", "application/json"),
+    )
+    .await;
+    let t = send(
+        &c,
+        c.get(srv.url("/negotiate")).header("accept", "text/plain"),
+    )
+    .await;
     assert_eq!(j.h("content-type"), "application/json");
     assert_eq!(t.h("content-type"), "text/plain");
-    assert!(j.h("vary").to_ascii_lowercase().contains("accept"), "same URL, different bodies => Vary: Accept");
-    assert_ne!(j.body, t.body, "a cache keyed by URL alone would serve the wrong variant");
-    let n = send(&c, c.get(srv.url("/negotiate")).header("accept", "image/png")).await;
+    assert!(
+        j.h("vary").to_ascii_lowercase().contains("accept"),
+        "same URL, different bodies => Vary: Accept"
+    );
+    assert_ne!(
+        j.body, t.body,
+        "a cache keyed by URL alone would serve the wrong variant"
+    );
+    let n = send(
+        &c,
+        c.get(srv.url("/negotiate")).header("accept", "image/png"),
+    )
+    .await;
     assert_eq!(n.status.as_u16(), 406);
-    let gz = send(&c, c.get(srv.url("/negotiate")).header("accept", "text/plain").header("accept-encoding", "gzip")).await;
+    let gz = send(
+        &c,
+        c.get(srv.url("/negotiate"))
+            .header("accept", "text/plain")
+            .header("accept-encoding", "gzip"),
+    )
+    .await;
     assert_eq!(gz.h("content-encoding"), "gzip");
     assert!(gz.body.starts_with(&[0x1f, 0x8b]), "gzip magic number");
-    assert!(gz.body.len() < t.body.len() / 5, "highly repetitive text compresses well");
-    assert!(gz.h("vary").to_ascii_lowercase().contains("accept-encoding"), "encoding choice is a Vary dimension");
-    let auto = reqwest::Client::builder().no_proxy().gzip(true).build().unwrap(); // sends Accept-Encoding, decodes
-    let decoded = auto.get(srv.url("/negotiate")).header("accept", "text/plain").send().await.unwrap();
-    assert!(decoded.headers().get("content-encoding").is_none(), "reqwest strips the header after decoding");
-    assert_eq!(decoded.bytes().await.unwrap(), t.body, "decoded gzip body equals the identity body");
-    println!("gzip: {} bytes on the wire vs {} identity; decoded body identical\n", gz.body.len(), t.body.len());
+    assert!(
+        gz.body.len() < t.body.len() / 5,
+        "highly repetitive text compresses well"
+    );
+    assert!(
+        gz.h("vary")
+            .to_ascii_lowercase()
+            .contains("accept-encoding"),
+        "encoding choice is a Vary dimension"
+    );
+    let auto = reqwest::Client::builder()
+        .no_proxy()
+        .gzip(true)
+        .build()
+        .unwrap(); // sends Accept-Encoding, decodes
+    let decoded = auto
+        .get(srv.url("/negotiate"))
+        .header("accept", "text/plain")
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        decoded.headers().get("content-encoding").is_none(),
+        "reqwest strips the header after decoding"
+    );
+    assert_eq!(
+        decoded.bytes().await.unwrap(),
+        t.body,
+        "decoded gzip body equals the identity body"
+    );
+    println!(
+        "gzip: {} bytes on the wire vs {} identity; decoded body identical\n",
+        gz.body.len(),
+        t.body.len()
+    );
 
     title("5. Range requests: 206, 416, multi-range, If-Range");
     let full = blob();
     let r = send(&c, c.get(srv.url("/blob")).header("range", "bytes=100-199")).await;
-    assert_eq!((r.status.as_u16(), r.h("content-range")), (206, "bytes 100-199/10000".to_string()));
+    assert_eq!(
+        (r.status.as_u16(), r.h("content-range")),
+        (206, "bytes 100-199/10000".to_string())
+    );
     assert_eq!(r.body, full[100..200]);
     let r = send(&c, c.get(srv.url("/blob")).header("range", "bytes=-50")).await;
-    assert_eq!((r.status.as_u16(), r.h("content-range")), (206, "bytes 9950-9999/10000".to_string()));
+    assert_eq!(
+        (r.status.as_u16(), r.h("content-range")),
+        (206, "bytes 9950-9999/10000".to_string())
+    );
     let r = send(&c, c.get(srv.url("/blob")).header("range", "bytes=9990-")).await;
-    assert_eq!((r.h("content-range"), r.body.len()), ("bytes 9990-9999/10000".to_string(), 10));
+    assert_eq!(
+        (r.h("content-range"), r.body.len()),
+        ("bytes 9990-9999/10000".to_string(), 10)
+    );
     let r = send(&c, c.get(srv.url("/blob")).header("range", "bytes=20000-")).await;
-    assert_eq!((r.status.as_u16(), r.h("content-range")), (416, "bytes */10000".to_string()));
-    let r = send(&c, c.get(srv.url("/blob")).header("range", "bytes=0-9,20-29")).await;
-    assert_eq!(r.status.as_u16(), 200, "multi-range ignored => full representation (RFC allows)");
+    assert_eq!(
+        (r.status.as_u16(), r.h("content-range")),
+        (416, "bytes */10000".to_string())
+    );
+    let r = send(
+        &c,
+        c.get(srv.url("/blob")).header("range", "bytes=0-9,20-29"),
+    )
+    .await;
+    assert_eq!(
+        r.status.as_u16(),
+        200,
+        "multi-range ignored => full representation (RFC allows)"
+    );
     assert_eq!(r.body.len(), BLOB_LEN);
-    let r = send(&c, c.get(srv.url("/blob")).header("range", "bytes=0-9").header("if-range", "\"stale-etag\"")).await;
-    assert_eq!(r.status.as_u16(), 200, "If-Range validator mismatch => whole new representation, not a corrupt splice");
+    let r = send(
+        &c,
+        c.get(srv.url("/blob"))
+            .header("range", "bytes=0-9")
+            .header("if-range", "\"stale-etag\""),
+    )
+    .await;
+    assert_eq!(
+        r.status.as_u16(),
+        200,
+        "If-Range validator mismatch => whole new representation, not a corrupt splice"
+    );
     let r = send(&c, c.get(srv.url("/blob"))).await;
     assert_eq!(r.h("accept-ranges"), "bytes");
 
-    title("6. resumable download: connection dies mid-body, client reconnects with Range: bytes=N-");
+    title(
+        "6. resumable download: connection dies mid-body, client reconnects with Range: bytes=N-",
+    );
     let (mut buf, mut attempts) = (Vec::<u8>::new(), 0);
     let (mut etag, mut want_sum, mut total) = (String::new(), String::new(), 0usize);
     while attempts < 10 && (buf.is_empty() || buf.len() < total) {
         attempts += 1;
         let mut rb = c.get(srv.url("/flaky"));
         if !buf.is_empty() {
-            rb = rb.header("range", format!("bytes={}-", buf.len())).header("if-range", &etag);
+            rb = rb
+                .header("range", format!("bytes={}-", buf.len()))
+                .header("if-range", &etag);
         }
         let mut resp = rb.send().await.unwrap();
         if buf.is_empty() {
@@ -737,8 +1111,14 @@ async fn main() {
             want_sum = resp.headers()["x-sha256"].to_str().unwrap().to_string();
         } else {
             assert_eq!(resp.status().as_u16(), 206);
-            let cr = resp.headers()["content-range"].to_str().unwrap().to_string();
-            assert!(cr.starts_with(&format!("bytes {}-", buf.len())), "server resumed at our offset: {cr}");
+            let cr = resp.headers()["content-range"]
+                .to_str()
+                .unwrap()
+                .to_string();
+            assert!(
+                cr.starts_with(&format!("bytes {}-", buf.len())),
+                "server resumed at our offset: {cr}"
+            );
         }
         let before = buf.len();
         loop {
@@ -748,32 +1128,81 @@ async fn main() {
                 Err(_) => break, // connection broken mid-body: keep what we have
             }
         }
-        println!("attempt {attempts}: {} -> have {} / {total} bytes", if before == 0 { "GET /flaky".to_string() } else { format!("GET /flaky Range: bytes={before}-") }, buf.len());
+        println!(
+            "attempt {attempts}: {} -> have {} / {total} bytes",
+            if before == 0 {
+                "GET /flaky".to_string()
+            } else {
+                format!("GET /flaky Range: bytes={before}-")
+            },
+            buf.len()
+        );
     }
     println!();
-    assert_eq!(attempts, 3, "10000 bytes at 3500 per connection = 3 connections");
+    assert_eq!(
+        attempts, 3,
+        "10000 bytes at 3500 per connection = 3 connections"
+    );
     assert_eq!(buf.len(), BLOB_LEN);
-    assert_eq!(hex(&sha256(&buf)), want_sum, "final checksum verifies the stitched download");
+    assert_eq!(
+        hex(&sha256(&buf)),
+        want_sum,
+        "final checksum verifies the stitched download"
+    );
     assert_eq!(buf, full);
     assert_eq!(state.hits("flaky"), 3);
 
     title("7. If-Match / If-None-Match preconditions: 412 on lost update");
-    let r = send(&c, c.put(srv.url("/notes/a")).header("if-none-match", "*").body("v1")).await;
+    let r = send(
+        &c,
+        c.put(srv.url("/notes/a"))
+            .header("if-none-match", "*")
+            .body("v1"),
+    )
+    .await;
     assert_eq!(r.status.as_u16(), 201, "create-only PUT");
     let e1 = r.h("etag").to_string();
-    let r = send(&c, c.put(srv.url("/notes/a")).header("if-none-match", "*").body("again")).await;
+    let r = send(
+        &c,
+        c.put(srv.url("/notes/a"))
+            .header("if-none-match", "*")
+            .body("again"),
+    )
+    .await;
     assert_eq!(r.status.as_u16(), 412, "already exists");
     let r = send(&c, c.put(srv.url("/notes/a")).body("blind overwrite")).await;
     assert_eq!(r.status.as_u16(), 428, "server demands a precondition");
-    let r = send(&c, c.put(srv.url("/notes/a")).header("if-match", &e1).body("alice's edit")).await;
+    let r = send(
+        &c,
+        c.put(srv.url("/notes/a"))
+            .header("if-match", &e1)
+            .body("alice's edit"),
+    )
+    .await;
     assert_eq!(r.status.as_u16(), 200);
     let e2 = r.h("etag").to_string();
     assert_ne!(e1, e2);
-    let r = send(&c, c.put(srv.url("/notes/a")).header("if-match", &e1).body("bob's edit (based on stale v1)")).await;
-    assert_eq!(r.status.as_u16(), 412, "bob's write would have clobbered alice's");
+    let r = send(
+        &c,
+        c.put(srv.url("/notes/a"))
+            .header("if-match", &e1)
+            .body("bob's edit (based on stale v1)"),
+    )
+    .await;
+    assert_eq!(
+        r.status.as_u16(),
+        412,
+        "bob's write would have clobbered alice's"
+    );
     let r = c.get(srv.url("/notes/a")).send().await.unwrap();
     assert_eq!(r.text().await.unwrap(), "alice's edit");
-    let r = send(&c, c.put(srv.url("/notes/a")).header("if-match", &e2).body("bob re-reads and retries")).await;
+    let r = send(
+        &c,
+        c.put(srv.url("/notes/a"))
+            .header("if-match", &e2)
+            .body("bob re-reads and retries"),
+    )
+    .await;
     assert_eq!(r.status.as_u16(), 200);
 
     drop(cache);

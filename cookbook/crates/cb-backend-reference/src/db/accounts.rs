@@ -164,11 +164,13 @@ pub async fn refresh_by_hash(c: &mut SqliteConnection, hash: &str) -> Result<Opt
 
 /// Atomic claim of a refresh token: exactly one concurrent caller gets `true`.
 pub async fn mark_rotated(c: &mut SqliteConnection, id: &str, now: i64) -> Result<bool, sqlx::Error> {
-    let r = sqlx::query("UPDATE refresh_tokens SET rotated_at = ? WHERE id = ? AND rotated_at IS NULL AND revoked_at IS NULL")
-        .bind(now)
-        .bind(id)
-        .execute(c)
-        .await?;
+    let r = sqlx::query(
+        "UPDATE refresh_tokens SET rotated_at = ? WHERE id = ? AND rotated_at IS NULL AND revoked_at IS NULL",
+    )
+    .bind(now)
+    .bind(id)
+    .execute(c)
+    .await?;
     Ok(r.rows_affected() == 1)
 }
 
@@ -258,9 +260,20 @@ mod tests {
         let db = Db::memory().await.unwrap();
         let mut c = db.pool().acquire().await.unwrap();
         insert_org(&mut c, "o1", "Acme", 1).await.unwrap();
-        insert_user(&mut c, &NewUser { id: "u1", org_id: "o1", email: "A@X.io", password_hash: "h", role: "owner", verified: false, now: 5 })
-            .await
-            .unwrap();
+        insert_user(
+            &mut c,
+            &NewUser {
+                id: "u1",
+                org_id: "o1",
+                email: "A@X.io",
+                password_hash: "h",
+                role: "owner",
+                verified: false,
+                now: 5,
+            },
+        )
+        .await
+        .unwrap();
         drop(c);
         db
     }
@@ -269,9 +282,20 @@ mod tests {
     async fn emails_are_case_insensitive_unique() {
         let db = seeded().await;
         let mut c = db.pool().acquire().await.unwrap();
-        let dup = insert_user(&mut c, &NewUser { id: "u2", org_id: "o1", email: "a@x.IO", password_hash: "h", role: "member", verified: false, now: 6 })
-            .await
-            .unwrap_err();
+        let dup = insert_user(
+            &mut c,
+            &NewUser {
+                id: "u2",
+                org_id: "o1",
+                email: "a@x.IO",
+                password_hash: "h",
+                role: "member",
+                verified: false,
+                now: 6,
+            },
+        )
+        .await
+        .unwrap_err();
         assert!(is_unique_violation(&dup));
         assert!(user_by_email(&mut c, "a@X.io").await.unwrap().is_some());
     }

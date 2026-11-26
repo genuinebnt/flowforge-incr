@@ -31,7 +31,10 @@ unsafe impl<T: Send> Send for MyCell<T> {}
 
 impl<T> MyCell<T> {
     fn new(v: T) -> Self {
-        Self { value: UnsafeCell::new(v), _not_sync: PhantomData }
+        Self {
+            value: UnsafeCell::new(v),
+            _not_sync: PhantomData,
+        }
     }
     fn replace(&self, new: T) -> T {
         // SAFETY: MyCell is !Sync so no other thread can be here, and we never hand out references into the cell,
@@ -75,7 +78,11 @@ struct RefMut<'a, T> {
 
 impl<T> MyRefCell<T> {
     fn new(v: T) -> Self {
-        Self { value: UnsafeCell::new(v), state: Cell::new(0), _not_sync: PhantomData }
+        Self {
+            value: UnsafeCell::new(v),
+            state: Cell::new(0),
+            _not_sync: PhantomData,
+        }
     }
     fn try_borrow(&self) -> Result<Ref<'_, T>, BorrowError> {
         let s = self.state.get();
@@ -214,5 +221,8 @@ fn main() {
     let _ = std::panic::take_hook();
     assert!(r.is_err());
     assert!(rc.try_borrow_mut().is_ok());
-    println!("MyCell/MyRefCell agree with std over 20000 random steps; final value {}", *mine.borrow());
+    println!(
+        "MyCell/MyRefCell agree with std over 20000 random steps; final value {}",
+        *mine.borrow()
+    );
 }

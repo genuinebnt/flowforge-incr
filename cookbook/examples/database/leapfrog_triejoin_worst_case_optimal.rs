@@ -1,9 +1,9 @@
 //! RECIPE 840 (database): worst-case optimal joins: AGM bound, Generic Join and Leapfrog Triejoin vs binary hash-join plans.
 //! LEVEL: advanced
 //! Use in: graph pattern matching (triangles, cliques), Datalog engines, RDF/SPARQL stores, any multiway join with cycles.   Run: cargo run --release --example leapfrog_triejoin_worst_case_optimal
-//! COMMON USES: LogicBlox (LogiQL) built its engine on Leapfrog Triejoin; Datalog engines such as Soufflé and
-//! Differential Datalog use multiway/worst-case-optimal style joins; Umbra and several graph engines added WCOJ operators for
-//! cyclic patterns; Kuzu's multiway joins follow the same idea. Triangle/clique counting in social-graph analytics.
+//! COMMON USES: LogicBlox (LogiQL) built its engine on Leapfrog Triejoin (see Veldhuizen's paper below); research and
+//! graph databases such as Umbra and Kuzu describe worst-case-optimal / multiway join operators for cyclic patterns.
+//! Triangle and clique counting in social-graph analytics, graph pattern matching in general.
 //! Course: CMU 15-721 (advanced DB) covers multiway joins; the papers below are the primary sources.
 #![allow(dead_code)]
 //!
@@ -148,13 +148,26 @@ fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
 fn agm_bound(q: &Query) -> (f64, Vec<f64>) {
     let m = q.atoms.len();
     let n = q.nvars;
-    let cost: Vec<f64> = q.atoms.iter().map(|a| (q.rels[a.rel].len().max(1) as f64).ln()).collect();
+    let cost: Vec<f64> = q
+        .atoms
+        .iter()
+        .map(|a| (q.rels[a.rel].len().max(1) as f64).ln())
+        .collect();
     // constraint c < n: cover of variable c (rhs 1); c >= n: x_{c-n} = 0.
     let row = |c: usize| -> (Vec<f64>, f64) {
         if c < n {
-            (q.atoms.iter().map(|a| if a.x == c || a.y == c { 1.0 } else { 0.0 }).collect(), 1.0)
+            (
+                q.atoms
+                    .iter()
+                    .map(|a| if a.x == c || a.y == c { 1.0 } else { 0.0 })
+                    .collect(),
+                1.0,
+            )
         } else {
-            ((0..m).map(|e| if e == c - n { 1.0 } else { 0.0 }).collect(), 0.0)
+            (
+                (0..m).map(|e| if e == c - n { 1.0 } else { 0.0 }).collect(),
+                0.0,
+            )
         }
     };
     let mut best: Option<(f64, Vec<f64>)> = None;
@@ -165,7 +178,15 @@ fn agm_bound(q: &Query) -> (f64, Vec<f64>) {
         let (a, b): (Vec<_>, Vec<_>) = (0..n + m).filter(|c| mask >> c & 1 == 1).map(row).unzip();
         let Some(x) = solve(a, b) else { continue };
         let feasible = x.iter().all(|&v| v > -1e-9)
-            && (0..n).all(|v| q.atoms.iter().zip(&x).filter(|(a, _)| a.x == v || a.y == v).map(|(_, w)| w).sum::<f64>() > 1.0 - 1e-9);
+            && (0..n).all(|v| {
+                q.atoms
+                    .iter()
+                    .zip(&x)
+                    .filter(|(a, _)| a.x == v || a.y == v)
+                    .map(|(_, w)| w)
+                    .sum::<f64>()
+                    > 1.0 - 1e-9
+            });
         if !feasible {
             continue;
         }
@@ -183,7 +204,15 @@ fn col(r: &[(u32, u32)], i: usize, c: usize) -> u32 {
     if c == 0 { r[i].0 } else { r[i].1 }
 }
 /// Galloping search from `lo`: first index in [lo,hi) with col > k (strict) or col >= k. Cost ~ log(distance moved).
-fn gallop(r: &[(u32, u32)], lo: usize, hi: usize, k: u32, c: usize, strict: bool, st: &mut Stats) -> usize {
+fn gallop(
+    r: &[(u32, u32)],
+    lo: usize,
+    hi: usize,
+    k: u32,
+    c: usize,
+    strict: bool,
+    st: &mut Stats,
+) -> usize {
     let before = |v: u32| if strict { v <= k } else { v < k };
     let mut bound = 1usize;
     while lo + bound < hi && {
@@ -197,7 +226,11 @@ fn gallop(r: &[(u32, u32)], lo: usize, hi: usize, k: u32, c: usize, strict: bool
     while a < b {
         let mid = (a + b) / 2;
         st.probes += 1;
-        if before(col(r, mid, c)) { a = mid + 1 } else { b = mid }
+        if before(col(r, mid, c)) {
+            a = mid + 1
+        } else {
+            b = mid
+        }
     }
     a
 }
@@ -209,7 +242,10 @@ struct Trie<'a> {
 }
 impl<'a> Trie<'a> {
     fn new(r: &'a [(u32, u32)]) -> Self {
-        Trie { r, stack: Vec::new() }
+        Trie {
+            r,
+            stack: Vec::new(),
+        }
     }
     fn top(&self) -> (usize, usize, usize) {
         *self.stack.last().unwrap()
@@ -239,7 +275,11 @@ impl<'a> Trie<'a> {
     fn next(&mut self, st: &mut Stats) {
         st.nexts += 1;
         let (lo, hi, p) = self.top();
-        let np = if self.level() == 0 { gallop(self.r, p, hi, self.r[p].0, 0, true, st) } else { p + 1 };
+        let np = if self.level() == 0 {
+            gallop(self.r, p, hi, self.r[p].0, 0, true, st)
+        } else {
+            p + 1
+        };
         *self.stack.last_mut().unwrap() = (lo, hi, np);
     }
     fn seek(&mut self, k: u32, st: &mut Stats) {
@@ -320,7 +360,11 @@ fn leapfrog(q: &Query) -> LfResult {
         bindings_per_level: vec![0; q.nvars],
     };
     lf.rec(0);
-    LfResult { rows: lf.out, st: lf.st, levels: lf.bindings_per_level }
+    LfResult {
+        rows: lf.out,
+        st: lf.st,
+        levels: lf.bindings_per_level,
+    }
 }
 
 // ---------------- generic join (hash/binary-search based) ----------------
@@ -342,7 +386,14 @@ fn generic_join(q: &Query) -> (Vec<Vec<u32>>, u64) {
     let mut out = vec![];
     let mut ops = 0u64;
     let mut binding = vec![0u32; q.nvars];
-    fn rec(q: &Query, idx: &[Index], i: usize, b: &mut Vec<u32>, out: &mut Vec<Vec<u32>>, ops: &mut u64) {
+    fn rec(
+        q: &Query,
+        idx: &[Index],
+        i: usize,
+        b: &mut Vec<u32>,
+        out: &mut Vec<Vec<u32>>,
+        ops: &mut u64,
+    ) {
         if i == q.nvars {
             out.push(b.clone());
             return;
@@ -354,7 +405,11 @@ fn generic_join(q: &Query) -> (Vec<Vec<u32>>, u64) {
             .filter(|a| a.x == i || a.y == i)
             .map(|a| {
                 let ix = &idx[a.rel];
-                if a.x == i { &ix.firsts[..] } else { ix.seconds.get(&b[a.x]).unwrap_or(&empty).as_slice() }
+                if a.x == i {
+                    &ix.firsts[..]
+                } else {
+                    ix.seconds.get(&b[a.x]).unwrap_or(&empty).as_slice()
+                }
             })
             .collect();
         let smallest = (0..lists.len()).min_by_key(|&j| lists[j].len()).unwrap();
@@ -407,10 +462,18 @@ fn binary_plan(q: &Query, order: &[usize]) -> PlanResult {
                 }
             }
             (true, false) | (false, true) => {
-                let (bv, nv, fwd) = if bound[a.x] { (a.x, a.y, true) } else { (a.y, a.x, false) };
+                let (bv, nv, fwd) = if bound[a.x] {
+                    (a.x, a.y, true)
+                } else {
+                    (a.y, a.x, false)
+                };
                 let mut h: HashMap<u32, Vec<u32>> = HashMap::new();
                 for &(p, s) in r {
-                    if fwd { h.entry(p).or_default().push(s) } else { h.entry(s).or_default().push(p) }
+                    if fwd {
+                        h.entry(p).or_default().push(s)
+                    } else {
+                        h.entry(s).or_default().push(p)
+                    }
                 }
                 for row in &table {
                     ops += 1;
@@ -439,7 +502,11 @@ fn binary_plan(q: &Query, order: &[usize]) -> PlanResult {
         table = next;
         inter.push(table.len());
     }
-    PlanResult { rows: table, inter, ops }
+    PlanResult {
+        rows: table,
+        inter,
+        ops,
+    }
 }
 fn permutations(n: usize) -> Vec<Vec<usize>> {
     if n == 0 {
@@ -466,12 +533,23 @@ fn best_binary_plan(q: &Query) -> PlanResult {
 
 // ---------------- oracle, variable orders ----------------
 fn brute_force(q: &Query, domain: u32) -> Vec<Vec<u32>> {
-    let sets: Vec<HashSet<(u32, u32)>> = q.rels.iter().map(|r| r.iter().copied().collect()).collect();
+    let sets: Vec<HashSet<(u32, u32)>> =
+        q.rels.iter().map(|r| r.iter().copied().collect()).collect();
     let mut out = vec![];
     let mut b = vec![0u32; q.nvars];
-    fn rec(q: &Query, sets: &[HashSet<(u32, u32)>], d: u32, i: usize, b: &mut Vec<u32>, out: &mut Vec<Vec<u32>>) {
+    fn rec(
+        q: &Query,
+        sets: &[HashSet<(u32, u32)>],
+        d: u32,
+        i: usize,
+        b: &mut Vec<u32>,
+        out: &mut Vec<Vec<u32>>,
+    ) {
         if i == q.nvars {
-            if q.atoms.iter().all(|a| sets[a.rel].contains(&(b[a.x], b[a.y]))) {
+            if q.atoms
+                .iter()
+                .all(|a| sets[a.rel].contains(&(b[a.x], b[a.y])))
+            {
                 out.push(b.clone());
             }
             return;
@@ -495,14 +573,26 @@ fn reorder(q: &Query, perm: &[usize]) -> Query {
             let r = &q.rels[a.rel];
             if nx < ny {
                 rels.push(r.clone());
-                Atom { x: nx, y: ny, rel: rels.len() - 1 }
+                Atom {
+                    x: nx,
+                    y: ny,
+                    rel: rels.len() - 1,
+                }
             } else {
                 rels.push(norm(r.iter().map(|&(p, s)| (s, p)).collect()));
-                Atom { x: ny, y: nx, rel: rels.len() - 1 }
+                Atom {
+                    x: ny,
+                    y: nx,
+                    rel: rels.len() - 1,
+                }
             }
         })
         .collect();
-    Query { nvars: q.nvars, atoms, rels }
+    Query {
+        nvars: q.nvars,
+        atoms,
+        rels,
+    }
 }
 /// Greedy order: most-constrained variable first, then the variable sharing most atoms with the chosen set. Returns perm[old]=new.
 fn heuristic_perm(q: &Query) -> Vec<usize> {
@@ -512,7 +602,13 @@ fn heuristic_perm(q: &Query) -> Vec<usize> {
         let v = (0..q.nvars)
             .filter(|v| !chosen.contains(v))
             .max_by_key(|&v| {
-                let link = q.atoms.iter().filter(|a| (a.x == v && chosen.contains(&a.y)) || (a.y == v && chosen.contains(&a.x))).count();
+                let link = q
+                    .atoms
+                    .iter()
+                    .filter(|a| {
+                        (a.x == v && chosen.contains(&a.y)) || (a.y == v && chosen.contains(&a.x))
+                    })
+                    .count();
                 (link, deg(v), usize::MAX - v)
             })
             .unwrap();
@@ -537,15 +633,32 @@ fn random_oriented_graph(r: &mut Rng, n: u32, m: usize) -> Rel {
     norm(e)
 }
 fn random_directed_graph(r: &mut Rng, n: u32, m: usize) -> Rel {
-    norm((0..m).map(|_| (r.below(n as u64) as u32, r.below(n as u64) as u32)).collect())
+    norm(
+        (0..m)
+            .map(|_| (r.below(n as u64) as u32, r.below(n as u64) as u32))
+            .collect(),
+    )
 }
 /// {(0,j)} U {(i,0)}: every pairwise join has ~m^2 rows but the triangle output is only ~3m.
 fn cross_rel(m: u32) -> Rel {
-    norm((0..m).map(|j| (0, j)).chain((0..m).map(|i| (i, 0))).collect())
+    norm(
+        (0..m)
+            .map(|j| (0, j))
+            .chain((0..m).map(|i| (i, 0)))
+            .collect(),
+    )
 }
 fn cross_query(m: u32) -> Query {
     let r = cross_rel(m);
-    Query { nvars: 3, atoms: vec![Atom { x: 0, y: 1, rel: 0 }, Atom { x: 1, y: 2, rel: 1 }, Atom { x: 0, y: 2, rel: 2 }], rels: vec![r.clone(), r.clone(), r] }
+    Query {
+        nvars: 3,
+        atoms: vec![
+            Atom { x: 0, y: 1, rel: 0 },
+            Atom { x: 1, y: 2, rel: 1 },
+            Atom { x: 0, y: 2, rel: 2 },
+        ],
+        rels: vec![r.clone(), r.clone(), r],
+    }
 }
 fn sorted(mut v: Vec<Vec<u32>>) -> Vec<Vec<u32>> {
     v.sort();
@@ -562,16 +675,32 @@ fn check_random_graphs() {
         let m = r.below(n as u64 * 3) as usize + 1;
         let e = random_oriented_graph(&mut r, n, m);
         let d = random_directed_graph(&mut r, n, m);
-        let queries = [("triangle", triangle(&e)), ("4-clique", clique4(&e)), ("path3", path3(&d))];
+        let queries = [
+            ("triangle", triangle(&e)),
+            ("4-clique", clique4(&e)),
+            ("path3", path3(&d)),
+        ];
         for (name, q) in &queries {
             let oracle = sorted(brute_force(q, n));
             let lf = leapfrog(q);
-            assert_eq!(sorted(lf.rows.clone()), oracle, "leapfrog wrong on {name}, case {case}");
+            assert_eq!(
+                sorted(lf.rows.clone()),
+                oracle,
+                "leapfrog wrong on {name}, case {case}"
+            );
             let (gj, g_ops) = generic_join(q);
-            assert_eq!(sorted(gj), oracle, "generic join wrong on {name}, case {case}");
+            assert_eq!(
+                sorted(gj),
+                oracle,
+                "generic join wrong on {name}, case {case}"
+            );
             let order: Vec<usize> = (0..q.atoms.len()).collect();
             let bp = binary_plan(q, &order);
-            assert_eq!(sorted(bp.rows), oracle, "binary plan wrong on {name}, case {case}");
+            assert_eq!(
+                sorted(bp.rows),
+                oracle,
+                "binary plan wrong on {name}, case {case}"
+            );
             total_out += oracle.len();
             lf_ops += lf.st.ops();
             gj_ops += g_ops;
@@ -582,40 +711,71 @@ fn check_random_graphs() {
             let envelope = 8.0 * q.atoms.len() as f64 * (agm + nmax) * (nmax.log2() + 2.0);
             let ratio = lf.st.ops() as f64 / envelope;
             worst_ratio = worst_ratio.max(ratio);
-            assert!(ratio <= 1.0, "leapfrog ops {} exceed AGM*log envelope {envelope:.0} on {name}", lf.st.ops());
-            assert!(oracle.len() as f64 <= agm + 1e-6, "output {} exceeds AGM bound {agm}", oracle.len());
+            assert!(
+                ratio <= 1.0,
+                "leapfrog ops {} exceed AGM*log envelope {envelope:.0} on {name}",
+                lf.st.ops()
+            );
+            assert!(
+                oracle.len() as f64 <= agm + 1e-6,
+                "output {} exceeds AGM bound {agm}",
+                oracle.len()
+            );
         }
         // every variable order gives the same triangle count
         let tri = triangle(&e);
         let want = brute_force(&tri, n).len();
         for p in permutations(3) {
             let re = reorder(&tri, &p);
-            assert_eq!(leapfrog(&re).rows.len(), want, "variable order {p:?} changes the answer");
+            assert_eq!(
+                leapfrog(&re).rows.len(),
+                want,
+                "variable order {p:?} changes the answer"
+            );
         }
         let heur = reorder(&tri, &heuristic_perm(&tri));
         assert_eq!(leapfrog(&heur).rows.len(), want);
     }
-    println!("500 random graphs x {{triangle, 4-clique, path3}}: leapfrog == generic join == binary plan == brute force");
-    println!("  total output rows {total_out}; ops leapfrog {lf_ops}, generic {gj_ops}, binary {bp_ops}");
+    println!(
+        "500 random graphs x {{triangle, 4-clique, path3}}: leapfrog == generic join == binary plan == brute force"
+    );
+    println!(
+        "  total output rows {total_out}; ops leapfrog {lf_ops}, generic {gj_ops}, binary {bp_ops}"
+    );
     println!("  worst leapfrog-ops / (AGM*log envelope) = {worst_ratio:.4} (must stay <= 1)");
 }
 
 fn check_agm() {
     let e: Rel = (0..1000u32).map(|i| (i, i + 1)).collect();
     let (b, w) = agm_bound(&triangle(&e));
-    assert!((b - 1000f64.powf(1.5)).abs() / b < 1e-6, "triangle AGM = N^1.5, got {b}");
+    assert!(
+        (b - 1000f64.powf(1.5)).abs() / b < 1e-6,
+        "triangle AGM = N^1.5, got {b}"
+    );
     assert!(w.iter().all(|x| (x - 0.5).abs() < 1e-6));
     let (b4, _) = agm_bound(&clique4(&e));
-    assert!((b4 - 1000f64.powi(2)).abs() / b4 < 1e-6, "4-clique AGM = N^2, got {b4}");
+    assert!(
+        (b4 - 1000f64.powi(2)).abs() / b4 < 1e-6,
+        "4-clique AGM = N^2, got {b4}"
+    );
     let (bp, _) = agm_bound(&path3(&e));
-    assert!((bp - 1000f64.powi(2)).abs() / bp < 1e-6, "3-edge path AGM = N^2 (cover e1,e3), got {bp}");
+    assert!(
+        (bp - 1000f64.powi(2)).abs() / bp < 1e-6,
+        "3-edge path AGM = N^2 (cover e1,e3), got {bp}"
+    );
     // unequal sizes: tiny T makes the bound collapse
     let mut q = triangle(&e);
     q.rels = vec![e.clone(), e.clone(), e[..10].to_vec()];
     q.atoms[2].rel = 2;
     let (bt, _) = agm_bound(&q);
-    assert!(bt < 1000f64.powf(1.5) / 5.0, "small T must tighten the bound, got {bt}");
-    println!("AGM bounds: triangle N^1.5 = {:.0}, 4-clique N^2 = {:.0}, path3 N^2 = {:.0}, tiny-T triangle = {:.0}", b, b4, bp, bt);
+    assert!(
+        bt < 1000f64.powf(1.5) / 5.0,
+        "small T must tighten the bound, got {bt}"
+    );
+    println!(
+        "AGM bounds: triangle N^1.5 = {:.0}, 4-clique N^2 = {:.0}, path3 N^2 = {:.0}, tiny-T triangle = {:.0}",
+        b, b4, bp, bt
+    );
 }
 
 fn check_skew_gap() {
@@ -626,7 +786,10 @@ fn check_skew_gap() {
     assert_eq!(sorted(generic_join(&small).0), oracle);
 
     println!("\nthe 'cross' instance R=S=T={{(0,j)}} U {{(i,0)}}, N = 2m-1 tuples per relation:");
-    println!("{:>5} {:>7} {:>10} {:>8} {:>13} {:>11} {:>10} {:>10}", "m", "N", "AGM=N^1.5", "output", "binary-interm", "binary ops", "leapfrog", "generic");
+    println!(
+        "{:>5} {:>7} {:>10} {:>8} {:>13} {:>11} {:>10} {:>10}",
+        "m", "N", "AGM=N^1.5", "output", "binary-interm", "binary ops", "leapfrog", "generic"
+    );
     let mut rows = vec![];
     for m in [100u32, 200, 400, 800] {
         let q = cross_query(m);
@@ -638,20 +801,36 @@ fn check_skew_gap() {
         assert_eq!(lf.rows.len(), gj.len());
         assert_eq!(lf.rows.len(), bp.rows.len());
         let maxi = *bp.inter.iter().max().unwrap();
-        println!("{m:>5} {n:>7} {agm:>10.0} {:>8} {maxi:>13} {:>11} {:>10} {gj_ops:>10}", lf.rows.len(), bp.ops, lf.st.ops());
+        println!(
+            "{m:>5} {n:>7} {agm:>10.0} {:>8} {maxi:>13} {:>11} {:>10} {gj_ops:>10}",
+            lf.rows.len(),
+            bp.ops,
+            lf.st.ops()
+        );
         // quadratic intermediate for EVERY order, well above the AGM bound
         for o in permutations(3) {
             let p = binary_plan(&q, &o);
-            assert!(*p.inter.iter().max().unwrap() >= (m as usize) * (m as usize), "order {o:?} was supposed to blow up");
+            assert!(
+                *p.inter.iter().max().unwrap() >= (m as usize) * (m as usize),
+                "order {o:?} was supposed to blow up"
+            );
         }
         rows.push((maxi as f64, bp.ops as f64, lf.st.ops() as f64));
     }
     // m grows 8x. quadratic => ~64x, near-linear (with log) => < 12x.
     let (first, last) = (rows[0], rows[3]);
     let (bin_growth, lf_growth) = (last.1 / first.1, last.2 / first.2);
-    println!("growth when m is multiplied by 8: binary ops x{bin_growth:.1} (quadratic ~64), leapfrog ops x{lf_growth:.1} (linear*log ~8-12)");
-    assert!(bin_growth > 40.0 && lf_growth < 14.0, "asymptotic gap not observed");
-    assert!(last.0 > 10.0 * (2.0 * 800.0), "intermediate must dwarf the input");
+    println!(
+        "growth when m is multiplied by 8: binary ops x{bin_growth:.1} (quadratic ~64), leapfrog ops x{lf_growth:.1} (linear*log ~8-12)"
+    );
+    assert!(
+        bin_growth > 40.0 && lf_growth < 14.0,
+        "asymptotic gap not observed"
+    );
+    assert!(
+        last.0 > 10.0 * (2.0 * 800.0),
+        "intermediate must dwarf the input"
+    );
 
     // variable orders on the skewed instance
     let q = cross_query(400);
@@ -661,7 +840,11 @@ fn check_skew_gap() {
         let re = reorder(&q, &p);
         let res = leapfrog(&re);
         assert_eq!(res.rows.len(), want);
-        println!("  perm {p:?}: ops {:>7}, partial bindings per level {:?}", res.st.ops(), res.levels);
+        println!(
+            "  perm {p:?}: ops {:>7}, partial bindings per level {:?}",
+            res.st.ops(),
+            res.levels
+        );
     }
     println!("  heuristic perm: {:?}", heuristic_perm(&q));
 }

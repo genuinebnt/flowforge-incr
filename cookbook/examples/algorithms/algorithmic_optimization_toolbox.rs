@@ -51,7 +51,10 @@ fn vec_below(r: &mut Rng, len: usize, m: u64) -> Vec<i64> {
 const ROUNDS: usize = 300;
 
 fn report(name: &str, naive: u64, opt: u64) {
-    println!("  {name:<34} naive ops {naive:>12}   optimised ops {opt:>10}   gap x{:.1}", naive as f64 / opt.max(1) as f64);
+    println!(
+        "  {name:<34} naive ops {naive:>12}   optimised ops {opt:>10}   gap x{:.1}",
+        naive as f64 / opt.max(1) as f64
+    );
 }
 
 // 1. O(n^2) pair counting -> sort + two pointers (or hashing) -------------------------------------------------
@@ -83,8 +86,16 @@ fn pairs_two_pointers(a: &[i64], t: i64, ops: &mut u64) -> u64 {
         } else {
             let (lv, rv) = (s[l], s[e - 1]);
             let (mut lc, mut rc) = (0u64, 0u64);
-            while s[l] == lv { l += 1; lc += 1; *ops += 1; }
-            while s[e - 1] == rv { e -= 1; rc += 1; *ops += 1; }
+            while s[l] == lv {
+                l += 1;
+                lc += 1;
+                *ops += 1;
+            }
+            while s[e - 1] == rv {
+                e -= 1;
+                rc += 1;
+                *ops += 1;
+            }
             c += lc * rc;
         }
     }
@@ -120,12 +131,23 @@ fn range_add_diff(n: usize, updates: &[(usize, usize, i64)], ops: &mut u64) -> V
         *ops += 2;
     }
     let mut acc = 0;
-    (0..n).map(|i| { acc += d[i]; *ops += 1; acc }).collect()
+    (0..n)
+        .map(|i| {
+            acc += d[i];
+            *ops += 1;
+            acc
+        })
+        .collect()
 }
 
 // 3. sliding window maximum -> monotonic deque -------------------------------------------------------------------
 fn sliding_max_naive(a: &[i64], k: usize, ops: &mut u64) -> Vec<i64> {
-    a.windows(k).map(|w| { *ops += k as u64; *w.iter().max().unwrap() }).collect()
+    a.windows(k)
+        .map(|w| {
+            *ops += k as u64;
+            *w.iter().max().unwrap()
+        })
+        .collect()
 }
 fn sliding_max_deque(a: &[i64], k: usize, ops: &mut u64) -> Vec<i64> {
     let mut dq: VecDeque<usize> = VecDeque::new(); // indices, values strictly decreasing from front to back
@@ -150,7 +172,16 @@ fn sliding_max_deque(a: &[i64], k: usize, ops: &mut u64) -> Vec<i64> {
 
 // 4. meet in the middle: count subsets with a given sum -----------------------------------------------------------
 fn subsets_naive(a: &[i64], t: i64, ops: &mut u64) -> u64 {
-    (0u32..1 << a.len()).filter(|&m| { *ops += 1; (0..a.len()).filter(|&i| m >> i & 1 == 1).map(|i| a[i]).sum::<i64>() == t }).count() as u64
+    (0u32..1 << a.len())
+        .filter(|&m| {
+            *ops += 1;
+            (0..a.len())
+                .filter(|&i| m >> i & 1 == 1)
+                .map(|i| a[i])
+                .sum::<i64>()
+                == t
+        })
+        .count() as u64
 }
 fn all_sums(a: &[i64], ops: &mut u64) -> Vec<i64> {
     let mut s = vec![0];
@@ -170,7 +201,12 @@ fn subsets_mitm(a: &[i64], t: i64, ops: &mut u64) -> u64 {
     for &x in &sr {
         *m.entry(x).or_default() += 1;
     }
-    sl.iter().map(|&x| { *ops += 1; m.get(&(t - x)).copied().unwrap_or(0) }).sum()
+    sl.iter()
+        .map(|&x| {
+            *ops += 1;
+            m.get(&(t - x)).copied().unwrap_or(0)
+        })
+        .sum()
 }
 
 // 5a. sqrt decomposition: point update, range sum --------------------------------------------------------------
@@ -212,7 +248,16 @@ impl Sqrt {
 
 // 5b. Mo's algorithm: offline range-distinct-count --------------------------------------------------------------
 fn distinct_naive(a: &[usize], qs: &[(usize, usize)], ops: &mut u64) -> Vec<usize> {
-    qs.iter().map(|&(l, r)| { let mut s = std::collections::HashSet::new(); for &x in &a[l..=r] { s.insert(x); *ops += 1; } s.len() }).collect()
+    qs.iter()
+        .map(|&(l, r)| {
+            let mut s = std::collections::HashSet::new();
+            for &x in &a[l..=r] {
+                s.insert(x);
+                *ops += 1;
+            }
+            s.len()
+        })
+        .collect()
 }
 fn mo_distinct(a: &[usize], qs: &[(usize, usize)], moves: &mut u64) -> (Vec<usize>, usize) {
     let q = qs.len().max(1);
@@ -222,13 +267,34 @@ fn mo_distinct(a: &[usize], qs: &[(usize, usize)], moves: &mut u64) -> (Vec<usiz
     let mut cnt = vec![0usize; a.len().max(1)];
     let (mut cl, mut cr, mut distinct) = (0usize, 0usize, 0usize); // window is [cl, cr)
     let mut ans = vec![0; qs.len()];
-    let add = |x: usize, cnt: &mut Vec<usize>, d: &mut usize| { cnt[x] += 1; *d += (cnt[x] == 1) as usize; };
+    let add = |x: usize, cnt: &mut Vec<usize>, d: &mut usize| {
+        cnt[x] += 1;
+        *d += (cnt[x] == 1) as usize;
+    };
     for i in order {
         let (l, r) = (qs[i].0, qs[i].1 + 1);
-        while cl > l { cl -= 1; add(a[cl], &mut cnt, &mut distinct); *moves += 1; }
-        while cr < r { add(a[cr], &mut cnt, &mut distinct); cr += 1; *moves += 1; }
-        while cl < l { cnt[a[cl]] -= 1; distinct -= (cnt[a[cl]] == 0) as usize; cl += 1; *moves += 1; }
-        while cr > r { cr -= 1; cnt[a[cr]] -= 1; distinct -= (cnt[a[cr]] == 0) as usize; *moves += 1; }
+        while cl > l {
+            cl -= 1;
+            add(a[cl], &mut cnt, &mut distinct);
+            *moves += 1;
+        }
+        while cr < r {
+            add(a[cr], &mut cnt, &mut distinct);
+            cr += 1;
+            *moves += 1;
+        }
+        while cl < l {
+            cnt[a[cl]] -= 1;
+            distinct -= (cnt[a[cl]] == 0) as usize;
+            cl += 1;
+            *moves += 1;
+        }
+        while cr > r {
+            cr -= 1;
+            cnt[a[cr]] -= 1;
+            distinct -= (cnt[a[cr]] == 0) as usize;
+            *moves += 1;
+        }
         ans[i] = distinct;
     }
     (ans, b)
@@ -237,9 +303,16 @@ fn mo_distinct(a: &[usize], qs: &[(usize, usize)], moves: &mut u64) -> (Vec<usiz
 // 6a. divide-and-conquer DP optimisation: split into g groups minimising the sum of squared group sums --------
 fn partition_naive(a: &[i64], g: usize, ops: &mut u64) -> i64 {
     let n = a.len();
-    let pre: Vec<i64> = std::iter::once(0).chain(a.iter().scan(0, |s, &x| { *s += x; Some(*s) })).collect();
+    let pre: Vec<i64> = std::iter::once(0)
+        .chain(a.iter().scan(0, |s, &x| {
+            *s += x;
+            Some(*s)
+        }))
+        .collect();
     let cost = |l: usize, r: usize| (pre[r] - pre[l]).pow(2);
-    let mut prev: Vec<i64> = (0..=n).map(|i| if i == 0 { 0 } else { cost(0, i) }).collect();
+    let mut prev: Vec<i64> = (0..=n)
+        .map(|i| if i == 0 { 0 } else { cost(0, i) })
+        .collect();
     for _ in 2..=g {
         let mut cur = vec![i64::MAX; n + 1];
         cur[0] = 0;
@@ -255,11 +328,25 @@ fn partition_naive(a: &[i64], g: usize, ops: &mut u64) -> i64 {
 }
 fn partition_dc(a: &[i64], g: usize, ops: &mut u64) -> i64 {
     let n = a.len();
-    let pre: Vec<i64> = std::iter::once(0).chain(a.iter().scan(0, |s, &x| { *s += x; Some(*s) })).collect();
+    let pre: Vec<i64> = std::iter::once(0)
+        .chain(a.iter().scan(0, |s, &x| {
+            *s += x;
+            Some(*s)
+        }))
+        .collect();
     let mut prev: Vec<i64> = (0..=n).map(|i| (pre[i]).pow(2)).collect();
     // opt(i) = best split point j for cur[i]; for convex (Monge) costs opt is monotone in i, so recurse on halves.
     #[allow(clippy::too_many_arguments)]
-    fn solve(lo: usize, hi: usize, olo: usize, ohi: usize, prev: &[i64], cur: &mut [i64], pre: &[i64], ops: &mut u64) {
+    fn solve(
+        lo: usize,
+        hi: usize,
+        olo: usize,
+        ohi: usize,
+        prev: &[i64],
+        cur: &mut [i64],
+        pre: &[i64],
+        ops: &mut u64,
+    ) {
         if lo > hi {
             return;
         }
@@ -274,7 +361,9 @@ fn partition_dc(a: &[i64], g: usize, ops: &mut u64) -> i64 {
             }
         }
         cur[mid] = best;
-        if mid > lo { solve(lo, mid - 1, olo, arg, prev, cur, pre, ops); }
+        if mid > lo {
+            solve(lo, mid - 1, olo, arg, prev, cur, pre, ops);
+        }
         solve(mid + 1, hi, arg, ohi, prev, cur, pre, ops);
     }
     for _ in 2..=g {
@@ -291,19 +380,37 @@ fn partition_dc(a: &[i64], g: usize, ops: &mut u64) -> i64 {
 // 6b. Knuth optimisation: merge adjacent piles at cost = total weight ---------------------------------------------
 fn stones_cubic(w: &[i64], ops: &mut u64) -> i64 {
     let n = w.len();
-    let pre: Vec<i64> = std::iter::once(0).chain(w.iter().scan(0, |s, &x| { *s += x; Some(*s) })).collect();
+    let pre: Vec<i64> = std::iter::once(0)
+        .chain(w.iter().scan(0, |s, &x| {
+            *s += x;
+            Some(*s)
+        }))
+        .collect();
     let mut dp = vec![vec![0i64; n]; n];
     for len in 2..=n {
         for i in 0..=n - len {
             let j = i + len - 1;
-            dp[i][j] = (i..j).map(|k| { *ops += 1; dp[i][k] + dp[k + 1][j] }).min().unwrap() + pre[j + 1] - pre[i];
+            dp[i][j] = (i..j)
+                .map(|k| {
+                    *ops += 1;
+                    dp[i][k] + dp[k + 1][j]
+                })
+                .min()
+                .unwrap()
+                + pre[j + 1]
+                - pre[i];
         }
     }
     dp[0][n - 1]
 }
 fn stones_knuth(w: &[i64], ops: &mut u64) -> i64 {
     let n = w.len();
-    let pre: Vec<i64> = std::iter::once(0).chain(w.iter().scan(0, |s, &x| { *s += x; Some(*s) })).collect();
+    let pre: Vec<i64> = std::iter::once(0)
+        .chain(w.iter().scan(0, |s, &x| {
+            *s += x;
+            Some(*s)
+        }))
+        .collect();
     let mut dp = vec![vec![0i64; n]; n];
     let mut opt = vec![vec![0usize; n]; n];
     for i in 0..n {
@@ -332,7 +439,13 @@ fn stones_knuth(w: &[i64], ops: &mut u64) -> i64 {
 fn frog_naive(h: &[i64], c: i64, ops: &mut u64) -> i64 {
     let mut dp = vec![0i64; h.len()];
     for i in 1..h.len() {
-        dp[i] = (0..i).map(|j| { *ops += 1; dp[j] + (h[i] - h[j]).pow(2) + c }).min().unwrap();
+        dp[i] = (0..i)
+            .map(|j| {
+                *ops += 1;
+                dp[j] + (h[i] - h[j]).pow(2) + c
+            })
+            .min()
+            .unwrap();
     }
     *dp.last().unwrap()
 }
@@ -394,7 +507,9 @@ fn subset_sum_bitset(a: &[usize], cap: usize, ops: &mut u64) -> Vec<bool> {
     for &w in a {
         shift_or(&mut bits, w, ops);
     }
-    (0..=cap).map(|s| bits[s / 64] >> (s % 64) & 1 == 1).collect()
+    (0..=cap)
+        .map(|s| bits[s / 64] >> (s % 64) & 1 == 1)
+        .collect()
 }
 
 // 8. memoisation vs tabulation vs state compression: 0/1 knapsack value -------------------------------------------
@@ -404,9 +519,20 @@ fn knap_rec(i: usize, cap: usize, w: &[usize], v: &[i64], calls: &mut u64) -> i6
         return 0;
     }
     let skip = knap_rec(i + 1, cap, w, v, calls);
-    if w[i] <= cap { skip.max(v[i] + knap_rec(i + 1, cap - w[i], w, v, calls)) } else { skip }
+    if w[i] <= cap {
+        skip.max(v[i] + knap_rec(i + 1, cap - w[i], w, v, calls))
+    } else {
+        skip
+    }
 }
-fn knap_memo(i: usize, cap: usize, w: &[usize], v: &[i64], memo: &mut HashMap<(usize, usize), i64>, calls: &mut u64) -> i64 {
+fn knap_memo(
+    i: usize,
+    cap: usize,
+    w: &[usize],
+    v: &[i64],
+    memo: &mut HashMap<(usize, usize), i64>,
+    calls: &mut u64,
+) -> i64 {
     *calls += 1;
     if i == w.len() {
         return 0;
@@ -415,7 +541,11 @@ fn knap_memo(i: usize, cap: usize, w: &[usize], v: &[i64], memo: &mut HashMap<(u
         return x;
     }
     let skip = knap_memo(i + 1, cap, w, v, memo, calls);
-    let r = if w[i] <= cap { skip.max(v[i] + knap_memo(i + 1, cap - w[i], w, v, memo, calls)) } else { skip };
+    let r = if w[i] <= cap {
+        skip.max(v[i] + knap_memo(i + 1, cap - w[i], w, v, memo, calls))
+    } else {
+        skip
+    };
     memo.insert((i, cap), r);
     r
 }
@@ -459,7 +589,13 @@ struct Dsu {
 }
 impl Dsu {
     fn new(n: usize, compress: bool, by_size: bool) -> Self {
-        Dsu { p: (0..n).collect(), sz: vec![1; n], hops: 0, compress, by_size }
+        Dsu {
+            p: (0..n).collect(),
+            sz: vec![1; n],
+            hops: 0,
+            compress,
+            by_size,
+        }
     }
     fn find(&mut self, mut x: usize) -> usize {
         let mut root = x;
@@ -496,7 +632,11 @@ fn quickselect(a: &mut [i64], k: usize, random: bool, r: &mut Rng, cmps: &mut u6
         if lo == hi {
             return a[lo];
         }
-        let p = if random { lo + r.below((hi - lo + 1) as u64) as usize } else { lo };
+        let p = if random {
+            lo + r.below((hi - lo + 1) as u64) as usize
+        } else {
+            lo
+        };
         a.swap(p, hi);
         let pivot = a[hi];
         let mut store = lo;
@@ -551,7 +691,14 @@ fn bfs_grid(g: &[Vec<bool>], s: (usize, usize), t: (usize, usize)) -> (Option<u3
     (None, exp)
 }
 fn nbrs(y: usize, x: usize, h: usize, w: usize) -> impl Iterator<Item = (usize, usize)> {
-    [(y.wrapping_sub(1), x), (y + 1, x), (y, x.wrapping_sub(1)), (y, x + 1)].into_iter().filter(move |&(a, b)| a < h && b < w)
+    [
+        (y.wrapping_sub(1), x),
+        (y + 1, x),
+        (y, x.wrapping_sub(1)),
+        (y, x + 1),
+    ]
+    .into_iter()
+    .filter(move |&(a, b)| a < h && b < w)
 }
 fn astar_grid(g: &[Vec<bool>], s: (usize, usize), t: (usize, usize)) -> (Option<u32>, u64) {
     let (h, w) = (g.len(), g[0].len());
@@ -581,15 +728,25 @@ fn astar_grid(g: &[Vec<bool>], s: (usize, usize), t: (usize, usize)) -> (Option<
     (None, exp)
 }
 fn prime_naive(n: u64, ops: &mut u64) -> bool {
-    n >= 2 && (2..n).all(|d| { *ops += 1; n % d != 0 })
+    n >= 2
+        && (2..n).all(|d| {
+            *ops += 1;
+            n % d != 0
+        })
 }
 fn prime_6k(n: u64, ops: &mut u64) -> bool {
-    if n < 4 { return n >= 2; }
-    if n % 2 == 0 || n % 3 == 0 { return false; }
+    if n < 4 {
+        return n >= 2;
+    }
+    if n % 2 == 0 || n % 3 == 0 {
+        return false;
+    }
     let mut d = 5;
     while d * d <= n {
         *ops += 2;
-        if n % d == 0 || n % (d + 2) == 0 { return false; } // early termination + sqrt bound + skip multiples of 2, 3
+        if n % d == 0 || n % (d + 2) == 0 {
+            return false;
+        } // early termination + sqrt bound + skip multiples of 2, 3
         d += 6;
     }
     true
@@ -604,7 +761,12 @@ struct LruCache {
 }
 impl LruCache {
     fn new(cap_lines: usize, line_elems: usize) -> Self {
-        LruCache { lines: VecDeque::new(), cap: cap_lines, line_elems, misses: 0 }
+        LruCache {
+            lines: VecDeque::new(),
+            cap: cap_lines,
+            line_elems,
+            misses: 0,
+        }
     }
     fn touch(&mut self, addr: usize) {
         let l = addr / self.line_elems;
@@ -630,7 +792,13 @@ fn transpose_naive(src: &[i64], dst: &mut [i64], n: usize, c: &mut LruCache) {
 }
 /// Recursively split the larger dimension until the tile is tiny. At SOME depth a tile fits in cache whatever the
 /// cache size is, and no code mentions the cache size: that is what "cache-oblivious" means.
-fn transpose_rec(src: &[i64], dst: &mut [i64], n: usize, (r0, r1, c0, c1): (usize, usize, usize, usize), c: &mut LruCache) {
+fn transpose_rec(
+    src: &[i64],
+    dst: &mut [i64],
+    n: usize,
+    (r0, r1, c0, c1): (usize, usize, usize, usize),
+    c: &mut LruCache,
+) {
     let (h, w) = (r1 - r0, c1 - c0);
     if h <= 2 && w <= 2 {
         for i in r0..r1 {
@@ -661,28 +829,52 @@ fn main() {
         let len = 5 + r.below(60) as usize;
         let a = vec_below(&mut r, len, 12);
         let t = r.below(24) as i64;
-        let (x, y, z) = (pairs_naive(&a, t, &mut cn), pairs_two_pointers(&a, t, &mut co), pairs_hash(&a, t, &mut ch));
+        let (x, y, z) = (
+            pairs_naive(&a, t, &mut cn),
+            pairs_two_pointers(&a, t, &mut co),
+            pairs_hash(&a, t, &mut ch),
+        );
         assert_eq!((x, y), (x, z), "hash vs naive");
         assert_eq!(x, y, "two pointers vs naive on {a:?} t={t}");
         assert!(ch as usize <= 65 * ROUNDS);
     }
     let big = vec_below(&mut r, 3000, 1_000_000);
     let (mut on, mut ot) = (0, 0);
-    assert_eq!(pairs_naive(&big, 777_777, &mut on), pairs_two_pointers(&big, 777_777, &mut ot));
+    assert_eq!(
+        pairs_naive(&big, 777_777, &mut on),
+        pairs_two_pointers(&big, 777_777, &mut ot)
+    );
     assert!(ot <= 2 * big.len() as u64 + 8 && on == 3000 * 2999 / 2);
     report("pairs (n=3000): nested / sorted 2-ptr", on, ot);
 
     println!("2. range add");
     for _ in 0..ROUNDS {
         let n = 1 + r.below(50) as usize;
-        let ups: Vec<(usize, usize, i64)> = (0..r.below(30)).map(|_| { let l = r.below(n as u64) as usize; (l, l + r.below((n - l) as u64) as usize, r.below(9) as i64 - 4) }).collect();
+        let ups: Vec<(usize, usize, i64)> = (0..r.below(30))
+            .map(|_| {
+                let l = r.below(n as u64) as usize;
+                (
+                    l,
+                    l + r.below((n - l) as u64) as usize,
+                    r.below(9) as i64 - 4,
+                )
+            })
+            .collect();
         let (mut a, mut b) = (0, 0);
-        assert_eq!(range_add_naive(n, &ups, &mut a), range_add_diff(n, &ups, &mut b));
+        assert_eq!(
+            range_add_naive(n, &ups, &mut a),
+            range_add_diff(n, &ups, &mut b)
+        );
         assert_eq!(b, 2 * ups.len() as u64 + n as u64);
     }
-    let ups: Vec<(usize, usize, i64)> = (0..2000).map(|_| (r.below(1000) as usize, 1000 + r.below(9000) as usize, 1)).collect();
+    let ups: Vec<(usize, usize, i64)> = (0..2000)
+        .map(|_| (r.below(1000) as usize, 1000 + r.below(9000) as usize, 1))
+        .collect();
     let (mut a, mut b) = (0, 0);
-    assert_eq!(range_add_naive(10_000, &ups, &mut a), range_add_diff(10_000, &ups, &mut b));
+    assert_eq!(
+        range_add_naive(10_000, &ups, &mut a),
+        range_add_diff(10_000, &ups, &mut b)
+    );
     assert!(a > 50 * b);
     report("2000 range adds on n=10000", a, b);
 
@@ -692,12 +884,21 @@ fn main() {
         let a = vec_below(&mut r, n, 10);
         let k = 1 + r.below(n as u64) as usize;
         let (mut x, mut y) = (0, 0);
-        assert_eq!(sliding_max_naive(&a, k, &mut x), sliding_max_deque(&a, k, &mut y));
-        assert!(y <= 3 * n as u64, "each index is pushed once, popped at most once: <= 2n (+1 front pops)");
+        assert_eq!(
+            sliding_max_naive(&a, k, &mut x),
+            sliding_max_deque(&a, k, &mut y)
+        );
+        assert!(
+            y <= 3 * n as u64,
+            "each index is pushed once, popped at most once: <= 2n (+1 front pops)"
+        );
     }
     let a = vec_below(&mut r, 20_000, 1 << 30);
     let (mut x, mut y) = (0, 0);
-    assert_eq!(sliding_max_naive(&a, 500, &mut x), sliding_max_deque(&a, 500, &mut y));
+    assert_eq!(
+        sliding_max_naive(&a, 500, &mut x),
+        sliding_max_deque(&a, 500, &mut y)
+    );
     assert!(y <= 3 * 20_000);
     report("window max n=20000 k=500", x, y);
 
@@ -711,7 +912,10 @@ fn main() {
     }
     let a = vec_below(&mut r, 20, 1000);
     let (mut x, mut y) = (0, 0);
-    assert_eq!(subsets_naive(&a, 2500, &mut x), subsets_mitm(&a, 2500, &mut y));
+    assert_eq!(
+        subsets_naive(&a, 2500, &mut x),
+        subsets_mitm(&a, 2500, &mut y)
+    );
     assert!(y * 100 < x);
     report("n=20 subsets: 2^n vs 2*2^(n/2)", x, y);
 
@@ -736,23 +940,44 @@ fn main() {
             qn += (rr - l) as u64;
         }
     }
-    assert!(worst <= 3 * 100 + 2, "per query <= 2*sqrt(n) partial + sqrt(n) blocks");
+    assert!(
+        worst <= 3 * 100 + 2,
+        "per query <= 2*sqrt(n) partial + sqrt(n) blocks"
+    );
     report("range sums n=10000 (sqrt blocks)", qn, qs);
     for _ in 0..ROUNDS / 3 {
         let n = 50 + r.below(250) as usize;
         let a: Vec<usize> = (0..n).map(|_| r.below(15) as usize).collect();
-        let qs_: Vec<(usize, usize)> = (0..50 + r.below(250)).map(|_| { let x = r.below(n as u64) as usize; let y = r.below(n as u64) as usize; (x.min(y), x.max(y)) }).collect();
+        let qs_: Vec<(usize, usize)> = (0..50 + r.below(250))
+            .map(|_| {
+                let x = r.below(n as u64) as usize;
+                let y = r.below(n as u64) as usize;
+                (x.min(y), x.max(y))
+            })
+            .collect();
         let (mut o1, mut mv) = (0, 0);
         let want = distinct_naive(&a, &qs_, &mut o1);
         let (got, b) = mo_distinct(&a, &qs_, &mut mv);
         assert_eq!(got, want);
         let q = qs_.len() as u64;
-        assert!(mv <= 2 * q * b as u64 + (n as u64) * (n as u64 / b as u64 + 1) + n as u64, "Mo bound: q*B + n*(n/B)");
+        assert!(
+            mv <= 2 * q * b as u64 + (n as u64) * (n as u64 / b as u64 + 1) + n as u64,
+            "Mo bound: q*B + n*(n/B)"
+        );
     }
     let a: Vec<usize> = (0..20_000).map(|_| r.below(500) as usize).collect();
-    let qq: Vec<(usize, usize)> = (0..20_000).map(|_| { let x = r.below(20_000) as usize; let y = r.below(20_000) as usize; (x.min(y), x.max(y)) }).collect();
+    let qq: Vec<(usize, usize)> = (0..20_000)
+        .map(|_| {
+            let x = r.below(20_000) as usize;
+            let y = r.below(20_000) as usize;
+            (x.min(y), x.max(y))
+        })
+        .collect();
     let (mut o1, mut mv) = (0, 0);
-    assert_eq!(distinct_naive(&a, &qq, &mut o1), mo_distinct(&a, &qq, &mut mv).0);
+    assert_eq!(
+        distinct_naive(&a, &qq, &mut o1),
+        mo_distinct(&a, &qq, &mut mv).0
+    );
     assert!(mv * 5 < o1);
     report("Mo distinct n=q=20000", o1, mv);
 
@@ -762,7 +987,11 @@ fn main() {
         let a = vec_below(&mut r, n, 20);
         let g = 1 + r.below(n as u64 / 2 + 1) as usize;
         let (mut x, mut y) = (0, 0);
-        assert_eq!(partition_naive(&a, g, &mut x), partition_dc(&a, g, &mut y), "{a:?} g={g}");
+        assert_eq!(
+            partition_naive(&a, g, &mut x),
+            partition_dc(&a, g, &mut y),
+            "{a:?} g={g}"
+        );
         let (mut s1, mut s2) = (0, 0);
         assert_eq!(stones_cubic(&a, &mut s1), stones_knuth(&a, &mut s2));
         let mut hs = vec_below(&mut r, n, 30);
@@ -793,14 +1022,22 @@ fn main() {
 
     println!("7. bitset subset-sum");
     for _ in 0..ROUNDS {
-        let a: Vec<usize> = (0..1 + r.below(12)).map(|_| 1 + r.below(130) as usize).collect();
+        let a: Vec<usize> = (0..1 + r.below(12))
+            .map(|_| 1 + r.below(130) as usize)
+            .collect();
         let cap = r.below(500) as usize;
         let (mut x, mut y) = (0, 0);
-        assert_eq!(subset_sum_bool(&a, cap, &mut x), subset_sum_bitset(&a, cap, &mut y));
+        assert_eq!(
+            subset_sum_bool(&a, cap, &mut x),
+            subset_sum_bitset(&a, cap, &mut y)
+        );
     }
     let a: Vec<usize> = (0..200).map(|_| 1 + r.below(900) as usize).collect();
     let (mut x, mut y) = (0, 0);
-    assert_eq!(subset_sum_bool(&a, 100_000, &mut x), subset_sum_bitset(&a, 100_000, &mut y));
+    assert_eq!(
+        subset_sum_bool(&a, 100_000, &mut x),
+        subset_sum_bitset(&a, 100_000, &mut y)
+    );
     assert!(y * 30 < x);
     report("subset sum 200 items cap 1e5", x, y);
 
@@ -816,20 +1053,33 @@ fn main() {
         let b = knap_memo(0, cap, &w, &v, &mut HashMap::new(), &mut c2);
         assert_eq!((a, b), (a, knap_1d(&w, &v, cap)));
         assert_eq!(a, b);
-        assert!(c2 <= 2 * (n as u64) * (cap as u64 + 1) + 1, "memo visits <= 2 calls per distinct state");
+        assert!(
+            c2 <= 2 * (n as u64) * (cap as u64 + 1) + 1,
+            "memo visits <= 2 calls per distinct state"
+        );
         tot_rec += c1;
         tot_memo += c2;
     }
     assert!(tot_memo < tot_rec);
     report("knapsack recursion vs memo (n<=13)", tot_rec, tot_memo);
-    let (w, v): (Vec<usize>, Vec<i64>) = ((0..20).map(|_| 1 + r.below(4) as usize).collect(), vec_below(&mut r, 20, 50));
+    let (w, v): (Vec<usize>, Vec<i64>) = (
+        (0..20).map(|_| 1 + r.below(4) as usize).collect(),
+        vec_below(&mut r, 20, 50),
+    );
     let (mut c1, mut c2) = (0, 0);
-    assert_eq!(knap_rec(0, 30, &w, &v, &mut c1), knap_memo(0, 30, &w, &v, &mut HashMap::new(), &mut c2));
+    assert_eq!(
+        knap_rec(0, 30, &w, &v, &mut c1),
+        knap_memo(0, 30, &w, &v, &mut HashMap::new(), &mut c2)
+    );
     report("knapsack n=20 cap=30", c1, c2);
 
     println!("9. amortised analysis");
     for _ in 0..ROUNDS {
-        let mut q = TwoStackQueue { inbox: vec![], outbox: vec![], moves: 0 };
+        let mut q = TwoStackQueue {
+            inbox: vec![],
+            outbox: vec![],
+            moves: 0,
+        };
         let mut model = VecDeque::new();
         let mut pushes = 0u64;
         for i in 0..200 {
@@ -841,7 +1091,10 @@ fn main() {
                 assert_eq!(q.pop(), model.pop_front());
             }
         }
-        assert!(q.moves <= pushes, "each element is moved inbox->outbox at most once");
+        assert!(
+            q.moves <= pushes,
+            "each element is moved inbox->outbox at most once"
+        );
     }
     let mut vec_copies = 0u64;
     let (mut cap, mut len) = (1usize, 0usize);
@@ -852,7 +1105,10 @@ fn main() {
         }
         len += 1;
     }
-    assert!(vec_copies < 2 * len as u64, "doubling: total copies < 2n, i.e. O(1) amortised per push");
+    assert!(
+        vec_copies < 2 * len as u64,
+        "doubling: total copies < 2n, i.e. O(1) amortised per push"
+    );
     let n = 4000;
     let chain = |compress| {
         let mut d = Dsu::new(n, compress, false);
@@ -876,7 +1132,11 @@ fn main() {
             let (a, b) = (r.below(n as u64) as usize, r.below(n as u64) as usize);
             d.union(a, b);
             let (la, lb) = (label[a], label[b]);
-            label.iter_mut().for_each(|x| if *x == lb { *x = la });
+            label.iter_mut().for_each(|x| {
+                if *x == lb {
+                    *x = la
+                }
+            });
         }
         for a in 0..n {
             for b in 0..n {
@@ -895,17 +1155,34 @@ fn main() {
         let mut sorted = a.clone();
         sorted.sort();
         let mut c = 0;
-        assert_eq!(quickselect(&mut a, k, true, &mut r, &mut c), sorted[k], "trial {t}");
+        assert_eq!(
+            quickselect(&mut a, k, true, &mut r, &mut c),
+            sorted[k],
+            "trial {t}"
+        );
         tr += c;
     }
     let mut sorted_input: Vec<i64> = (0..n as i64).collect();
     let mut c = 0;
-    assert_eq!(quickselect(&mut sorted_input, n - 1, false, &mut r, &mut c), n as i64 - 1);
+    assert_eq!(
+        quickselect(&mut sorted_input, n - 1, false, &mut r, &mut c),
+        n as i64 - 1
+    );
     tf += c;
     let mean = tr as f64 / trials as f64;
-    assert!(mean < 3.6 * n as f64, "expected comparisons of random-pivot quickselect <= 2(1+ln2)n ~ 3.39n; got {mean}");
-    assert!(tf > (n as u64 * (n as u64 - 1)) / 2 - n as u64, "first-element pivot on sorted input is quadratic");
-    println!("  quickselect n=2000: random pivot mean {mean:.0} comparisons ({:.2} n); first-pivot on sorted input {tf} ({:.0} n)", mean / n as f64, tf as f64 / n as f64);
+    assert!(
+        mean < 3.6 * n as f64,
+        "expected comparisons of random-pivot quickselect <= 2(1+ln2)n ~ 3.39n; got {mean}"
+    );
+    assert!(
+        tf > (n as u64 * (n as u64 - 1)) / 2 - n as u64,
+        "first-element pivot on sorted input is quadratic"
+    );
+    println!(
+        "  quickselect n=2000: random pivot mean {mean:.0} comparisons ({:.2} n); first-pivot on sorted input {tf} ({:.0} n)",
+        mean / n as f64,
+        tf as f64 / n as f64
+    );
     let (nn, kk, trials) = (10usize, 3usize, 30_000u64);
     let mut hits = vec![0u64; nn];
     for _ in 0..trials {
@@ -916,28 +1193,41 @@ fn main() {
     let expect = trials as f64 * kk as f64 / nn as f64;
     let sigma = (trials as f64 * 0.3 * 0.7).sqrt();
     for &h in &hits {
-        assert!((h as f64 - expect).abs() < 5.0 * sigma, "reservoir must be uniform: {hits:?}");
+        assert!(
+            (h as f64 - expect).abs() < 5.0 * sigma,
+            "reservoir must be uniform: {hits:?}"
+        );
     }
-    println!("  reservoir sampling k=3 of 10: counts {hits:?} (expect {expect:.0} +- {:.0})", 5.0 * sigma);
+    println!(
+        "  reservoir sampling k=3 of 10: counts {hits:?} (expect {expect:.0} +- {:.0})",
+        5.0 * sigma
+    );
 
     println!("11. pruning: A* and early termination");
     let (mut sb, mut sa, mut solvable) = (0u64, 0u64, 0);
     for _ in 0..ROUNDS {
         let (h, w) = (4 + r.below(20) as usize, 4 + r.below(20) as usize);
-        let mut g: Vec<Vec<bool>> = (0..h).map(|_| (0..w).map(|_| r.below(100) < 22).collect()).collect();
+        let mut g: Vec<Vec<bool>> = (0..h)
+            .map(|_| (0..w).map(|_| r.below(100) < 22).collect())
+            .collect();
         g[0][0] = false;
         g[h - 1][w - 1] = false;
         let (db, eb) = bfs_grid(&g, (0, 0), (h - 1, w - 1));
         let (da, ea) = astar_grid(&g, (0, 0), (h - 1, w - 1));
         assert_eq!(db, da, "A* with a consistent heuristic is optimal");
         if db.is_some() {
-            assert!(ea <= eb, "A* never expands more than BFS here: {ea} vs {eb}");
+            assert!(
+                ea <= eb,
+                "A* never expands more than BFS here: {ea} vs {eb}"
+            );
             solvable += 1;
         }
         sb += eb;
         sa += ea;
     }
-    println!("  grid search ({solvable} solvable of {ROUNDS}): BFS expansions {sb}, A* expansions {sa}");
+    println!(
+        "  grid search ({solvable} solvable of {ROUNDS}): BFS expansions {sb}, A* expansions {sa}"
+    );
     let (mut a, mut b) = (0, 0);
     for n in 0..3000u64 {
         assert_eq!(prime_naive(n, &mut a), prime_6k(n, &mut b), "n={n}");
@@ -967,7 +1257,10 @@ fn main() {
     transpose_naive(&src, &mut d1, n, &mut c1);
     transpose_rec(&src, &mut d2, n, (0, n, 0, n), &mut c2);
     assert_eq!(d1, d2);
-    assert!(c2.misses * 2 < c1.misses, "recursive layout should miss far less");
+    assert!(
+        c2.misses * 2 < c1.misses,
+        "recursive layout should miss far less"
+    );
     report("transpose 256x256 cache misses", c1.misses, c2.misses);
     println!("all algorithmic_optimization_toolbox checks passed");
 }

@@ -36,7 +36,6 @@
 //! https://www.rfc-editor.org/rfc/rfc5280 ; ITU-T X.690 (BER/DER) https://www.itu.int/rec/T-REC-X.690 ;
 //! RFC 8448 (example TLS 1.3 traces) https://www.rfc-editor.org/rfc/rfc8448 ; RFC 5869 (HKDF) https://www.rfc-editor.org/rfc/rfc5869
 
-
 // ---- SHA-256 / HMAC / HKDF, copied from examples/cryptography/hmac_hkdf_pbkdf2.rs (see that recipe for the walk-through)
 const K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -61,13 +60,20 @@ fn compress(state: &mut [u32; 8], block: &[u8]) {
     for i in 16..64 {
         let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
         let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-        w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        w[i] = w[i - 16]
+            .wrapping_add(s0)
+            .wrapping_add(w[i - 7])
+            .wrapping_add(s1);
     }
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
     for i in 0..64 {
         let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
         let ch = (e & f) ^ (!e & g);
-        let t1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+        let t1 = h
+            .wrapping_add(s1)
+            .wrapping_add(ch)
+            .wrapping_add(K[i])
+            .wrapping_add(w[i]);
         let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
         let maj = (a & b) ^ (a & c) ^ (b & c);
         let t2 = s0.wrapping_add(maj);
@@ -96,7 +102,12 @@ struct Sha256 {
 
 impl Sha256 {
     fn new() -> Self {
-        Sha256 { state: IV, buf: [0; 64], buf_len: 0, total: 0 }
+        Sha256 {
+            state: IV,
+            buf: [0; 64],
+            buf_len: 0,
+            total: 0,
+        }
     }
     /// Resume from a known digest as if `already` bytes (a multiple of 64) had been hashed. This is the
     /// attacker's primitive in length extension: it needs no secret, only a public digest.
@@ -106,7 +117,12 @@ impl Sha256 {
         for i in 0..8 {
             state[i] = u32::from_be_bytes(digest[4 * i..4 * i + 4].try_into().unwrap());
         }
-        Sha256 { state, buf: [0; 64], buf_len: 0, total: already }
+        Sha256 {
+            state,
+            buf: [0; 64],
+            buf_len: 0,
+            total: already,
+        }
     }
     fn update(&mut self, mut data: &[u8]) {
         self.total += data.len() as u64;
@@ -165,7 +181,9 @@ fn hex(b: &[u8]) -> String {
 }
 
 fn unhex(s: &str) -> Vec<u8> {
-    (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect()
+    (0..s.len() / 2)
+        .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+        .collect()
 }
 
 /// HMAC-SHA256: H((K' ^ opad) || H((K' ^ ipad) || msg)), K' = key zero-padded (or hashed if > 64 bytes).
@@ -207,7 +225,6 @@ fn hkdf_expand(prk: &[u8], info: &[u8], len: usize) -> Vec<u8> {
     okm.truncate(len);
     okm
 }
-
 
 // ======================================================================================================
 // (a) ASN.1 DER
@@ -317,7 +334,8 @@ fn encode(d: &Der) -> Vec<u8> {
 }
 
 fn printable_ok(s: &[u8]) -> bool {
-    s.iter().all(|&c| c.is_ascii_alphanumeric() || b" '()+,-./:=?".contains(&c))
+    s.iter()
+        .all(|&c| c.is_ascii_alphanumeric() || b" '()+,-./:=?".contains(&c))
 }
 
 /// Decode one TLV from the front of `input`; returns the value and the remaining bytes.
@@ -366,7 +384,15 @@ fn decode_one(input: &[u8], depth: usize) -> Result<(Der, &[u8]), DerError> {
         }
         Ok(out)
     };
-    let prim = |ok: bool| if ok { Ok(()) } else { Err(DerError::BadTag("wrong primitive/constructed form for this type")) };
+    let prim = |ok: bool| {
+        if ok {
+            Ok(())
+        } else {
+            Err(DerError::BadTag(
+                "wrong primitive/constructed form for this type",
+            ))
+        }
+    };
     let v = match id >> 6 {
         0 => match tag {
             0x01 => {
@@ -379,18 +405,30 @@ fn decode_one(input: &[u8], depth: usize) -> Result<(Der, &[u8]), DerError> {
             }
             0x02 => {
                 prim(!constructed)?;
-                if c.is_empty() || (c.len() > 1 && ((c[0] == 0 && c[1] & 0x80 == 0) || (c[0] == 0xff && c[1] & 0x80 != 0))) {
+                if c.is_empty()
+                    || (c.len() > 1
+                        && ((c[0] == 0 && c[1] & 0x80 == 0) || (c[0] == 0xff && c[1] & 0x80 != 0)))
+                {
                     return Err(DerError::Invalid("INTEGER empty or not minimal"));
                 }
                 Der::Int(c.to_vec())
             }
             0x03 => {
                 prim(!constructed)?;
-                let (&u, b) = c.split_first().ok_or(DerError::Invalid("empty BIT STRING"))?;
-                if u > 7 || (b.is_empty() && u != 0) || b.last().is_some_and(|&l| u > 0 && l & ((1u8 << u) - 1) != 0) {
+                let (&u, b) = c
+                    .split_first()
+                    .ok_or(DerError::Invalid("empty BIT STRING"))?;
+                if u > 7
+                    || (b.is_empty() && u != 0)
+                    || b.last()
+                        .is_some_and(|&l| u > 0 && l & ((1u8 << u) - 1) != 0)
+                {
                     return Err(DerError::Invalid("bad BIT STRING padding"));
                 }
-                Der::BitString { unused: u, bytes: b.to_vec() }
+                Der::BitString {
+                    unused: u,
+                    bytes: b.to_vec(),
+                }
             }
             0x04 => {
                 prim(!constructed)?;
@@ -413,7 +451,10 @@ fn decode_one(input: &[u8], depth: usize) -> Result<(Der, &[u8]), DerError> {
                         return Err(DerError::Invalid("OID subidentifier not minimal"));
                     }
                     start = false;
-                    cur = cur.checked_mul(128).ok_or(DerError::Invalid("OID arc overflow"))? | (b & 0x7f) as u64;
+                    cur = cur
+                        .checked_mul(128)
+                        .ok_or(DerError::Invalid("OID arc overflow"))?
+                        | (b & 0x7f) as u64;
                     if cur > u32::MAX as u64 + 80 {
                         return Err(DerError::Invalid("OID arc too large"));
                     }
@@ -427,21 +468,47 @@ fn decode_one(input: &[u8], depth: usize) -> Result<(Der, &[u8]), DerError> {
                     return Err(DerError::Invalid("OID truncated or empty"));
                 }
                 let f = subs[0];
-                let (a, b) = if f < 40 { (0, f) } else if f < 80 { (1, f - 40) } else { (2, f - 80) };
-                let mut arcs = vec![a as u32, u32::try_from(b).map_err(|_| DerError::Invalid("OID arc too large"))?];
+                let (a, b) = if f < 40 {
+                    (0, f)
+                } else if f < 80 {
+                    (1, f - 40)
+                } else {
+                    (2, f - 80)
+                };
+                let mut arcs = vec![
+                    a as u32,
+                    u32::try_from(b).map_err(|_| DerError::Invalid("OID arc too large"))?,
+                ];
                 for &s in &subs[1..] {
-                    arcs.push(u32::try_from(s).map_err(|_| DerError::Invalid("OID arc too large"))?);
+                    arcs.push(
+                        u32::try_from(s).map_err(|_| DerError::Invalid("OID arc too large"))?,
+                    );
                 }
                 Der::Oid(arcs)
             }
             0x0c | 0x13 | 0x16 | 0x17 | 0x18 => {
                 prim(!constructed)?;
-                let s = std::str::from_utf8(c).map_err(|_| DerError::Invalid("string is not UTF-8"))?;
+                let s =
+                    std::str::from_utf8(c).map_err(|_| DerError::Invalid("string is not UTF-8"))?;
                 match tag {
-                    0x13 if !printable_ok(c) => return Err(DerError::Invalid("PrintableString charset")),
-                    0x16 if !c.is_ascii() => return Err(DerError::Invalid("IA5String must be ASCII")),
-                    0x17 if !(c.len() == 13 && c[..12].iter().all(u8::is_ascii_digit) && c[12] == b'Z') => return Err(DerError::Invalid("UTCTime must be YYMMDDHHMMSSZ")),
-                    0x18 if !(c.len() == 15 && c[..14].iter().all(u8::is_ascii_digit) && c[14] == b'Z') => return Err(DerError::Invalid("GeneralizedTime must be YYYYMMDDHHMMSSZ")),
+                    0x13 if !printable_ok(c) => {
+                        return Err(DerError::Invalid("PrintableString charset"));
+                    }
+                    0x16 if !c.is_ascii() => {
+                        return Err(DerError::Invalid("IA5String must be ASCII"));
+                    }
+                    0x17 if !(c.len() == 13
+                        && c[..12].iter().all(u8::is_ascii_digit)
+                        && c[12] == b'Z') =>
+                    {
+                        return Err(DerError::Invalid("UTCTime must be YYMMDDHHMMSSZ"));
+                    }
+                    0x18 if !(c.len() == 15
+                        && c[..14].iter().all(u8::is_ascii_digit)
+                        && c[14] == b'Z') =>
+                    {
+                        return Err(DerError::Invalid("GeneralizedTime must be YYYYMMDDHHMMSSZ"));
+                    }
                     _ => {}
                 }
                 match tag {
@@ -471,7 +538,11 @@ fn decode_one(input: &[u8], depth: usize) -> Result<(Der, &[u8]), DerError> {
 
 fn decode(input: &[u8]) -> Result<Der, DerError> {
     let (d, rest) = decode_one(input, 0)?;
-    if rest.is_empty() { Ok(d) } else { Err(DerError::Trailing) }
+    if rest.is_empty() {
+        Ok(d)
+    } else {
+        Err(DerError::Trailing)
+    }
 }
 
 fn oid_str(a: &[u32]) -> String {
@@ -507,7 +578,9 @@ fn gen_der(r: &mut Rng, depth: usize) -> Der {
         1 => {
             let n = 1 + r.below(20);
             let mut b = r.bytes(n);
-            while b.len() > 1 && ((b[0] == 0 && b[1] & 0x80 == 0) || (b[0] == 0xff && b[1] & 0x80 != 0)) {
+            while b.len() > 1
+                && ((b[0] == 0 && b[1] & 0x80 == 0) || (b[0] == 0xff && b[1] & 0x80 != 0))
+            {
                 b.remove(0); // canonicalise: drop redundant leading 00/FF bytes
             }
             Der::Int(b)
@@ -515,7 +588,11 @@ fn gen_der(r: &mut Rng, depth: usize) -> Der {
         2 => {
             let n = r.below(10);
             let mut bytes = r.bytes(n);
-            let unused = if bytes.is_empty() { 0 } else { r.below(8) as u8 };
+            let unused = if bytes.is_empty() {
+                0
+            } else {
+                r.below(8) as u8
+            };
             if let Some(l) = bytes.last_mut() {
                 *l &= !((1u16 << unused) - 1) as u8;
             }
@@ -528,17 +605,38 @@ fn gen_der(r: &mut Rng, depth: usize) -> Der {
         4 => Der::Null,
         5 => {
             let first = r.below(3) as u32;
-            let second = if first < 2 { r.below(40) as u32 } else { r.below(1_000_000) as u32 };
+            let second = if first < 2 {
+                r.below(40) as u32
+            } else {
+                r.below(1_000_000) as u32
+            };
             let mut a = vec![first, second];
             for _ in 0..r.below(8) {
-                a.push(if r.below(3) == 0 { r.next() as u32 } else { r.below(300) as u32 });
+                a.push(if r.below(3) == 0 {
+                    r.next() as u32
+                } else {
+                    r.below(300) as u32
+                });
             }
             Der::Oid(a)
         }
-        6 => Der::Utf8(["", "h\u{e9}llo", "\u{65e5}\u{672c}", "plain", "crab \u{1F980}"][r.below(5)].repeat(1 + r.below(3))),
+        6 => Der::Utf8(
+            [
+                "",
+                "h\u{e9}llo",
+                "\u{65e5}\u{672c}",
+                "plain",
+                "crab \u{1F980}",
+            ][r.below(5)]
+            .repeat(1 + r.below(3)),
+        ),
         7 => {
             let n = r.below(30);
-            Der::Printable((0..n).map(|_| b"ABCxyz019 '()+,-./:=?"[r.below(21)] as char).collect())
+            Der::Printable(
+                (0..n)
+                    .map(|_| b"ABCxyz019 '()+,-./:=?"[r.below(21)] as char)
+                    .collect(),
+            )
         }
         8 => {
             let n = r.below(40);
@@ -560,34 +658,65 @@ fn gen_der(r: &mut Rng, depth: usize) -> Der {
         }
         _ => {
             let n = r.below(4);
-            Der::Ctx(r.below(31) as u8, (0..n).map(|_| gen_der(r, depth + 1)).collect())
+            Der::Ctx(
+                r.below(31) as u8,
+                (0..n).map(|_| gen_der(r, depth + 1)).collect(),
+            )
         }
     }
 }
 
 fn test_der() {
-    assert_eq!(encode(&Der::Oid(vec![1, 2, 840, 113549, 1, 1, 11])), [0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b]);
+    assert_eq!(
+        encode(&Der::Oid(vec![1, 2, 840, 113549, 1, 1, 11])),
+        [
+            0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b
+        ]
+    );
     assert_eq!(encode(&Der::uint(0)), [2, 1, 0]);
     assert_eq!(encode(&Der::uint(127)), [2, 1, 127]);
-    assert_eq!(encode(&Der::uint(128)), [2, 2, 0, 128], "positive numbers with the top bit set need a leading 00");
+    assert_eq!(
+        encode(&Der::uint(128)),
+        [2, 2, 0, 128],
+        "positive numbers with the top bit set need a leading 00"
+    );
     assert_eq!(encode(&Der::uint(65537)), [2, 3, 1, 0, 1]);
     assert_eq!(encode(&Der::Int(vec![0xff])), [2, 1, 0xff], "-1");
-    assert_eq!(encode(&Der::Octets(vec![7; 200]))[..3], [4, 0x81, 200], "long-form length");
+    assert_eq!(
+        encode(&Der::Octets(vec![7; 200]))[..3],
+        [4, 0x81, 200],
+        "long-form length"
+    );
     assert_eq!(encode(&Der::Octets(vec![7; 300]))[..4], [4, 0x82, 1, 44]);
-    assert_eq!(decode(&[0x30, 0x06, 0x02, 0x01, 0x05, 0x01, 0x01, 0xff]).unwrap(), Der::Seq(vec![Der::Int(vec![5]), Der::Bool(true)]));
+    assert_eq!(
+        decode(&[0x30, 0x06, 0x02, 0x01, 0x05, 0x01, 0x01, 0xff]).unwrap(),
+        Der::Seq(vec![Der::Int(vec![5]), Der::Bool(true)])
+    );
     let bad: [(&[u8], &str); 12] = [
-        (&[0x04, 0x81, 0x01, 0x41], "long-form length for a short value"),
+        (
+            &[0x04, 0x81, 0x01, 0x41],
+            "long-form length for a short value",
+        ),
         (&[0x04, 0x82, 0x00, 0x90], "leading zero in length"),
         (&[0x30, 0x80, 0x00, 0x00], "indefinite length"),
         (&[0x02, 0x02, 0x00, 0x01], "padded integer"),
         (&[0x02, 0x02, 0xff, 0x80], "padded negative integer"),
         (&[0x02, 0x00], "empty integer"),
         (&[0x01, 0x01, 0x01], "BOOLEAN true must be FF"),
-        (&[0x03, 0x02, 0x03, 0xff], "BIT STRING padding bits not zero"),
-        (&[0x06, 0x03, 0x2a, 0x80, 0x01], "OID subidentifier with leading 0x80"),
+        (
+            &[0x03, 0x02, 0x03, 0xff],
+            "BIT STRING padding bits not zero",
+        ),
+        (
+            &[0x06, 0x03, 0x2a, 0x80, 0x01],
+            "OID subidentifier with leading 0x80",
+        ),
         (&[0x04, 0x05, 0x41], "length past end of input"),
         (&[0x05, 0x00, 0x00], "trailing byte"),
-        (&[0x24, 0x03, 0x04, 0x01, 0x41], "constructed OCTET STRING (BER only)"),
+        (
+            &[0x24, 0x03, 0x04, 0x01, 0x41],
+            "constructed OCTET STRING (BER only)",
+        ),
     ];
     for (b, why) in bad {
         assert!(decode(b).is_err(), "must reject: {why}");
@@ -600,9 +729,15 @@ fn test_der() {
         let bytes = encode(&d);
         let back = decode(&bytes).unwrap_or_else(|e| panic!("decode failed {e:?} for {d:?}"));
         assert_eq!(back, d);
-        assert_eq!(encode(&back), bytes, "DER is canonical: re-encoding is byte-identical");
+        assert_eq!(
+            encode(&back),
+            bytes,
+            "DER is canonical: re-encoding is byte-identical"
+        );
     }
-    println!("-- DER: known encodings OK, 12 non-DER inputs rejected, 2000 random structures round-trip byte-exactly");
+    println!(
+        "-- DER: known encodings OK, 12 non-DER inputs rejected, 2000 random structures round-trip byte-exactly"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------- time
@@ -628,7 +763,13 @@ fn time_to_unix(d: &Der) -> Option<i64> {
         let yy = n(0, 2)?;
         (if yy >= 50 { 1900 + yy } else { 2000 + yy }, 2)
     };
-    let (mo, da, h, mi, se) = (n(rest, rest + 2)?, n(rest + 2, rest + 4)?, n(rest + 4, rest + 6)?, n(rest + 6, rest + 8)?, n(rest + 8, rest + 10)?);
+    let (mo, da, h, mi, se) = (
+        n(rest, rest + 2)?,
+        n(rest + 2, rest + 4)?,
+        n(rest + 4, rest + 6)?,
+        n(rest + 6, rest + 8)?,
+        n(rest + 8, rest + 10)?,
+    );
     if !(1..=12).contains(&mo) || !(1..=31).contains(&da) || h > 23 || mi > 59 || se > 60 {
         return None;
     }
@@ -648,12 +789,21 @@ fn fmt_time(t: i64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}Z", secs / 3600, secs / 60 % 60, secs % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}Z",
+        secs / 3600,
+        secs / 60 % 60,
+        secs % 60
+    )
 }
 fn der_time(t: i64) -> Der {
     let s = fmt_time(t).replace(['-', ' ', ':'], "");
     let year: i64 = s[..4].parse().unwrap();
-    if (1950..2050).contains(&year) { Der::UtcTime(format!("{}Z", &s[2..14])) } else { Der::GenTime(s) }
+    if (1950..2050).contains(&year) {
+        Der::UtcTime(format!("{}Z", &s[2..14]))
+    } else {
+        Der::GenTime(s)
+    }
 }
 
 // ======================================================================================================
@@ -674,28 +824,42 @@ const KU_KEY_CERT_SIGN: u16 = 1 << 5;
 struct Name(Vec<(Vec<u32>, String)>);
 impl Name {
     fn new(cn: &str, o: &str) -> Name {
-        Name(vec![(OID_C.to_vec(), "US".into()), (OID_O.to_vec(), o.into()), (OID_CN.to_vec(), cn.into())])
+        Name(vec![
+            (OID_C.to_vec(), "US".into()),
+            (OID_O.to_vec(), o.into()),
+            (OID_CN.to_vec(), cn.into()),
+        ])
     }
     fn to_der(&self) -> Der {
         Der::Seq(
             self.0
                 .iter()
                 .map(|(oid, v)| {
-                    let val = if oid == &OID_C { Der::Printable(v.clone()) } else { Der::Utf8(v.clone()) };
+                    let val = if oid == &OID_C {
+                        Der::Printable(v.clone())
+                    } else {
+                        Der::Utf8(v.clone())
+                    };
                     Der::Set(vec![Der::Seq(vec![Der::Oid(oid.clone()), val])])
                 })
                 .collect(),
         )
     }
     fn from_der(d: &Der) -> Result<Name, CertError> {
-        let Der::Seq(rdns) = d else { return Err(CertError::Structure("name is not a SEQUENCE")) };
+        let Der::Seq(rdns) = d else {
+            return Err(CertError::Structure("name is not a SEQUENCE"));
+        };
         let mut out = Vec::new();
         for rdn in rdns {
-            let Der::Set(atvs) = rdn else { return Err(CertError::Structure("RDN is not a SET")) };
+            let Der::Set(atvs) = rdn else {
+                return Err(CertError::Structure("RDN is not a SET"));
+            };
             for atv in atvs {
                 match atv {
                     Der::Seq(p) => match p.as_slice() {
-                        [Der::Oid(o), Der::Utf8(s) | Der::Printable(s) | Der::Ia5(s)] => out.push((o.clone(), s.clone())),
+                        [Der::Oid(o), Der::Utf8(s) | Der::Printable(s) | Der::Ia5(s)] => {
+                            out.push((o.clone(), s.clone()))
+                        }
                         _ => return Err(CertError::Structure("attribute")),
                     },
                     _ => return Err(CertError::Structure("attribute")),
@@ -705,12 +869,25 @@ impl Name {
         Ok(Name(out))
     }
     fn cn(&self) -> Option<&str> {
-        self.0.iter().find(|(o, _)| o == &OID_CN).map(|x| x.1.as_str())
+        self.0
+            .iter()
+            .find(|(o, _)| o == &OID_CN)
+            .map(|x| x.1.as_str())
     }
     fn show(&self) -> String {
         self.0
             .iter()
-            .map(|(o, v)| format!("{}={v}", match o.as_slice() { [2, 5, 4, 3] => "CN", [2, 5, 4, 10] => "O", [2, 5, 4, 6] => "C", _ => "?" }))
+            .map(|(o, v)| {
+                format!(
+                    "{}={v}",
+                    match o.as_slice() {
+                        [2, 5, 4, 3] => "CN",
+                        [2, 5, 4, 10] => "O",
+                        [2, 5, 4, 6] => "C",
+                        _ => "?",
+                    }
+                )
+            })
             .collect::<Vec<_>>()
             .join(", ")
     }
@@ -793,10 +970,26 @@ fn issue(spec: &Spec, issuer: &Ca) -> Vec<u8> {
         let b = ku.reverse_bits().to_be_bytes();
         let n = if b[1] != 0 { 2 } else { 1 };
         let last = b[n - 1];
-        exts.push(ext(&OID_KU, true, Der::BitString { unused: last.trailing_zeros().min(7) as u8, bytes: b[..n].to_vec() }));
+        exts.push(ext(
+            &OID_KU,
+            true,
+            Der::BitString {
+                unused: last.trailing_zeros().min(7) as u8,
+                bytes: b[..n].to_vec(),
+            },
+        ));
     }
     if !spec.sans.is_empty() {
-        exts.push(ext(&OID_SAN, false, Der::Seq(spec.sans.iter().map(|s| Der::CtxPrim(2, s.as_bytes().to_vec())).collect())));
+        exts.push(ext(
+            &OID_SAN,
+            false,
+            Der::Seq(
+                spec.sans
+                    .iter()
+                    .map(|s| Der::CtxPrim(2, s.as_bytes().to_vec()))
+                    .collect(),
+            ),
+        ));
     }
     let tbs = Der::Seq(vec![
         Der::Ctx(0, vec![Der::uint(2)]), // version v3
@@ -805,17 +998,40 @@ fn issue(spec: &Spec, issuer: &Ca) -> Vec<u8> {
         issuer.name.to_der(),
         Der::Seq(vec![der_time(spec.not_before), der_time(spec.not_after)]),
         spec.subject.to_der(),
-        Der::Seq(vec![Der::Seq(vec![Der::Oid(OID_RSA.to_vec()), Der::Null]), Der::BitString { unused: 0, bytes: spec.subject_pub.clone() }]),
+        Der::Seq(vec![
+            Der::Seq(vec![Der::Oid(OID_RSA.to_vec()), Der::Null]),
+            Der::BitString {
+                unused: 0,
+                bytes: spec.subject_pub.clone(),
+            },
+        ]),
         Der::Ctx(3, vec![Der::Seq(exts)]),
     ]);
     let sig = toy_sign(&issuer.pubkey, &encode(&tbs));
-    encode(&Der::Seq(vec![tbs, alg, Der::BitString { unused: 0, bytes: sig }]))
+    encode(&Der::Seq(vec![
+        tbs,
+        alg,
+        Der::BitString {
+            unused: 0,
+            bytes: sig,
+        },
+    ]))
 }
 
 fn parse_cert(der: &[u8]) -> Result<Cert, CertError> {
     let root = decode(der)?;
-    let Der::Seq(top) = &root else { return Err(CertError::Structure("certificate is not a SEQUENCE")) };
-    let [tbs @ Der::Seq(t), outer_alg @ Der::Seq(_), Der::BitString { unused: 0, bytes: signature }] = top.as_slice() else {
+    let Der::Seq(top) = &root else {
+        return Err(CertError::Structure("certificate is not a SEQUENCE"));
+    };
+    let [
+        tbs @ Der::Seq(t),
+        outer_alg @ Der::Seq(_),
+        Der::BitString {
+            unused: 0,
+            bytes: signature,
+        },
+    ] = top.as_slice()
+    else {
         return Err(CertError::Structure("certificate layout"));
     };
     let mut it = t.iter().peekable();
@@ -829,8 +1045,12 @@ fn parse_cert(der: &[u8]) -> Result<Cert, CertError> {
         },
         _ => 1,
     };
-    let Some(Der::Int(serial)) = it.next() else { return Err(CertError::Structure("serial")) };
-    let Some(inner_alg @ Der::Seq(_)) = it.next() else { return Err(CertError::Structure("signature algorithm")) };
+    let Some(Der::Int(serial)) = it.next() else {
+        return Err(CertError::Structure("serial"));
+    };
+    let Some(inner_alg @ Der::Seq(_)) = it.next() else {
+        return Err(CertError::Structure("signature algorithm"));
+    };
     if inner_alg != outer_alg {
         return Err(CertError::Structure("signature algorithm fields differ"));
     }
@@ -853,9 +1073,13 @@ fn parse_cert(der: &[u8]) -> Result<Cert, CertError> {
     let (mut ca, mut key_usage, mut san_dns) = (None, None, Vec::new());
     for rest in it {
         let Der::Ctx(3, v) = rest else { continue }; // [1],[2] unique IDs ignored
-        let [Der::Seq(exts)] = v.as_slice() else { return Err(CertError::Structure("extensions")) };
+        let [Der::Seq(exts)] = v.as_slice() else {
+            return Err(CertError::Structure("extensions"));
+        };
         for e in exts {
-            let Der::Seq(f) = e else { return Err(CertError::Structure("extension")) };
+            let Der::Seq(f) = e else {
+                return Err(CertError::Structure("extension"));
+            };
             let (oid, critical, val) = match f.as_slice() {
                 [Der::Oid(o), Der::Octets(v)] => (o, false, v),
                 [Der::Oid(o), Der::Bool(c), Der::Octets(v)] => (o, *c, v),
@@ -863,13 +1087,23 @@ fn parse_cert(der: &[u8]) -> Result<Cert, CertError> {
             };
             match oid.as_slice() {
                 [2, 5, 29, 19] => {
-                    let Der::Seq(items) = decode(val)? else { return Err(CertError::Structure("basicConstraints")) };
+                    let Der::Seq(items) = decode(val)? else {
+                        return Err(CertError::Structure("basicConstraints"));
+                    };
                     let is_ca = matches!(items.first(), Some(Der::Bool(true)));
-                    let pl = items.iter().find_map(|i| if let Der::Int(v) = i { Some(v.iter().fold(0u32, |a, &b| a.wrapping_shl(8) | b as u32)) } else { None });
+                    let pl = items.iter().find_map(|i| {
+                        if let Der::Int(v) = i {
+                            Some(v.iter().fold(0u32, |a, &b| a.wrapping_shl(8) | b as u32))
+                        } else {
+                            None
+                        }
+                    });
                     ca = Some((is_ca, pl));
                 }
                 [2, 5, 29, 15] => {
-                    let Der::BitString { bytes, .. } = decode(val)? else { return Err(CertError::Structure("keyUsage")) };
+                    let Der::BitString { bytes, .. } = decode(val)? else {
+                        return Err(CertError::Structure("keyUsage"));
+                    };
                     let mut bits = 0u16;
                     for i in 0..9 {
                         if bytes.get(i / 8).is_some_and(|b| b & (0x80 >> (i % 8)) != 0) {
@@ -879,27 +1113,55 @@ fn parse_cert(der: &[u8]) -> Result<Cert, CertError> {
                     key_usage = Some(bits);
                 }
                 [2, 5, 29, 17] => {
-                    let Der::Seq(names) = decode(val)? else { return Err(CertError::Structure("subjectAltName")) };
+                    let Der::Seq(names) = decode(val)? else {
+                        return Err(CertError::Structure("subjectAltName"));
+                    };
                     for n in names {
                         if let Der::CtxPrim(2, b) = n {
-                            san_dns.push(String::from_utf8(b).map_err(|_| CertError::Structure("SAN not UTF-8"))?);
+                            san_dns.push(
+                                String::from_utf8(b)
+                                    .map_err(|_| CertError::Structure("SAN not UTF-8"))?,
+                            );
                         }
                     }
                 }
-                other if critical => return Err(CertError::UnknownCriticalExtension(oid_str(other))),
+                other if critical => {
+                    return Err(CertError::UnknownCriticalExtension(oid_str(other)));
+                }
                 _ => {}
             }
         }
     }
-    Ok(Cert { der: der.to_vec(), tbs: encode(tbs), version, serial: serial.clone(), issuer, subject, not_before, not_after, pubkey, ca, key_usage, san_dns, signature: signature.clone() })
+    Ok(Cert {
+        der: der.to_vec(),
+        tbs: encode(tbs),
+        version,
+        serial: serial.clone(),
+        issuer,
+        subject,
+        not_before,
+        not_after,
+        pubkey,
+        ca,
+        key_usage,
+        san_dns,
+        signature: signature.clone(),
+    })
 }
 
 /// RFC 6125-style matching: case-insensitive; a wildcard is only allowed as the ENTIRE leftmost label, matches
 /// exactly one label, and needs at least two further labels (so `*.com` never matches).
 fn hostname_matches(pattern: &str, host: &str) -> bool {
-    let (p, h) = (pattern.trim_end_matches('.').to_ascii_lowercase(), host.trim_end_matches('.').to_ascii_lowercase());
+    let (p, h) = (
+        pattern.trim_end_matches('.').to_ascii_lowercase(),
+        host.trim_end_matches('.').to_ascii_lowercase(),
+    );
     let (pl, hl): (Vec<&str>, Vec<&str>) = (p.split('.').collect(), h.split('.').collect());
-    if p.is_empty() || h.is_empty() || pl.len() != hl.len() || pl.iter().chain(hl.iter()).any(|l| l.is_empty()) {
+    if p.is_empty()
+        || h.is_empty()
+        || pl.len() != hl.len()
+        || pl.iter().chain(hl.iter()).any(|l| l.is_empty())
+    {
         return false;
     }
     if pl.iter().skip(1).any(|l| l.contains('*')) || hl.iter().any(|l| l.contains('*')) {
@@ -944,9 +1206,16 @@ enum ChainError {
 }
 
 /// `chain` is leaf-first; `roots` are the trust anchors. Certificate i must be issued by i+1 (the last by an anchor).
-fn validate_chain(chain: &[Cert], roots: &[Cert], host: &str, clock: &dyn Clock) -> Result<(), ChainError> {
+fn validate_chain(
+    chain: &[Cert],
+    roots: &[Cert],
+    host: &str,
+    clock: &dyn Clock,
+) -> Result<(), ChainError> {
     let now = clock.now();
-    let Some(leaf) = chain.first() else { return Err(ChainError::UnknownRoot) };
+    let Some(leaf) = chain.first() else {
+        return Err(ChainError::UnknownRoot);
+    };
     if !cert_names_match(leaf, host) {
         return Err(ChainError::NameMismatch);
     }
@@ -959,7 +1228,10 @@ fn validate_chain(chain: &[Cert], roots: &[Cert], host: &str, clock: &dyn Clock)
         }
         let issuer: &Cert = match chain.get(i + 1) {
             Some(next) => next,
-            None => roots.iter().find(|r| r.subject == c.issuer).ok_or(ChainError::UnknownRoot)?,
+            None => roots
+                .iter()
+                .find(|r| r.subject == c.issuer)
+                .ok_or(ChainError::UnknownRoot)?,
         };
         if issuer.subject != c.issuer {
             return Err(ChainError::IssuerMismatch(i));
@@ -977,7 +1249,10 @@ fn validate_chain(chain: &[Cert], roots: &[Cert], host: &str, clock: &dyn Clock)
             }
             _ => return Err(ChainError::NotCa(i + 1)),
         }
-        if issuer.key_usage.is_some_and(|ku| ku & KU_KEY_CERT_SIGN == 0) {
+        if issuer
+            .key_usage
+            .is_some_and(|ku| ku & KU_KEY_CERT_SIGN == 0)
+        {
             return Err(ChainError::KeyUsage(i + 1));
         }
     }
@@ -1024,7 +1299,9 @@ fn expand_label(secret: &[u8], label: &str, ctx: &[u8], len: usize) -> Vec<u8> {
     hkdf_expand(secret, &info, len)
 }
 fn derive_secret(secret: &[u8], label: &str, transcript_hash: &[u8; 32]) -> [u8; 32] {
-    expand_label(secret, label, transcript_hash, 32).try_into().unwrap()
+    expand_label(secret, label, transcript_hash, 32)
+        .try_into()
+        .unwrap()
 }
 
 struct Keys {
@@ -1043,13 +1320,21 @@ fn hs_secrets(ecdhe: &[u8; 32], th_ch_sh: &[u8; 32]) -> ([u8; 32], [u8; 32], [u8
     let early = hkdf_extract(&[0u8; 32], &[0u8; 32]); // no PSK: salt and IKM are HashLen zero bytes
     let derived = derive_secret(&early, "derived", &sha256(b""));
     let hs = hkdf_extract(&derived, ecdhe);
-    (hs, derive_secret(&hs, "c hs traffic", th_ch_sh), derive_secret(&hs, "s hs traffic", th_ch_sh))
+    (
+        hs,
+        derive_secret(&hs, "c hs traffic", th_ch_sh),
+        derive_secret(&hs, "s hs traffic", th_ch_sh),
+    )
 }
 /// handshake -> master secret, bound to Hash(ClientHello..server Finished).
 fn ap_secrets(hs: &[u8; 32], th_through_sfin: &[u8; 32]) -> ([u8; 32], [u8; 32], [u8; 32]) {
     let derived = derive_secret(hs, "derived", &sha256(b""));
     let master = hkdf_extract(&derived, &[0u8; 32]);
-    (master, derive_secret(&master, "c ap traffic", th_through_sfin), derive_secret(&master, "s ap traffic", th_through_sfin))
+    (
+        master,
+        derive_secret(&master, "c ap traffic", th_through_sfin),
+        derive_secret(&master, "s ap traffic", th_through_sfin),
+    )
 }
 fn finished_mac(base: &[u8; 32], th: &[u8; 32]) -> [u8; 32] {
     hmac_sha256(&expand_label(base, "finished", b"", 32), th)
@@ -1113,12 +1398,21 @@ impl<'a> Rd<'a> {
         self.take(n)
     }
     fn done(&self) -> Result<(), HsError> {
-        if self.b.is_empty() { Ok(()) } else { Err(HsError::Parse("trailing bytes")) }
+        if self.b.is_empty() {
+            Ok(())
+        } else {
+            Err(HsError::Parse("trailing bytes"))
+        }
     }
 }
 
 fn hs_msg(ty: u8, body: &[u8]) -> Vec<u8> {
-    let mut m = vec![ty, (body.len() >> 16) as u8, (body.len() >> 8) as u8, body.len() as u8];
+    let mut m = vec![
+        ty,
+        (body.len() >> 16) as u8,
+        (body.len() >> 8) as u8,
+        body.len() as u8,
+    ];
     m.extend(body);
     m
 }
@@ -1159,7 +1453,10 @@ fn build_client_hello(random: &[u8; 32], sid: &[u8; 32], share: &[u8; 32], host:
         ext_item(EXT_VERSIONS, &[2, 3, 4]),
         ext_item(EXT_GROUPS, &vec16(&GROUP_X25519.to_be_bytes())),
         ext_item(EXT_SIGALGS, &vec16(&0x0804u16.to_be_bytes())),
-        ext_item(EXT_KEY_SHARE, &vec16(&[&GROUP_X25519.to_be_bytes()[..], &vec16(share)].concat())),
+        ext_item(
+            EXT_KEY_SHARE,
+            &vec16(&[&GROUP_X25519.to_be_bytes()[..], &vec16(share)].concat()),
+        ),
     ]
     .concat();
     let mut body = vec![3, 3];
@@ -1183,23 +1480,40 @@ fn parse_client_hello(msg: &[u8]) -> Result<(Vec<u8>, [u8; 32]), HsError> {
     r.take(32)?;
     let sid = r.vec8()?.to_vec();
     let suites = r.vec16()?;
-    if !suites.chunks(2).any(|c| c == TLS_AES_128_GCM_SHA256.to_be_bytes()) {
+    if !suites
+        .chunks(2)
+        .any(|c| c == TLS_AES_128_GCM_SHA256.to_be_bytes())
+    {
         return Err(HsError::Parse("no common cipher suite"));
     }
     r.vec8()?;
     let exts = parse_exts(r.vec16()?)?;
     r.done()?;
-    let ks = exts.iter().find(|e| e.0 == EXT_KEY_SHARE as usize).ok_or(HsError::Parse("no key_share"))?.1;
+    let ks = exts
+        .iter()
+        .find(|e| e.0 == EXT_KEY_SHARE as usize)
+        .ok_or(HsError::Parse("no key_share"))?
+        .1;
     let mut k = Rd { b: ks };
     let mut shares = Rd { b: k.vec16()? };
     if shares.u16()? != GROUP_X25519 as usize {
         return Err(HsError::Parse("unsupported group"));
     }
-    let share: [u8; 32] = shares.vec16()?.try_into().map_err(|_| HsError::Parse("share length"))?;
+    let share: [u8; 32] = shares
+        .vec16()?
+        .try_into()
+        .map_err(|_| HsError::Parse("share length"))?;
     Ok((sid, share))
 }
 fn build_server_hello(random: &[u8; 32], sid: &[u8], share: &[u8; 32]) -> Vec<u8> {
-    let exts = [ext_item(EXT_VERSIONS, &[3, 4]), ext_item(EXT_KEY_SHARE, &[&GROUP_X25519.to_be_bytes()[..], &vec16(share)].concat())].concat();
+    let exts = [
+        ext_item(EXT_VERSIONS, &[3, 4]),
+        ext_item(
+            EXT_KEY_SHARE,
+            &[&GROUP_X25519.to_be_bytes()[..], &vec16(share)].concat(),
+        ),
+    ]
+    .concat();
     let mut body = vec![3, 3];
     body.extend(random);
     body.push(sid.len() as u8);
@@ -1225,22 +1539,48 @@ fn parse_server_hello(msg: &[u8]) -> Result<[u8; 32], HsError> {
     }
     let exts = parse_exts(r.vec16()?)?;
     r.done()?;
-    if exts.iter().find(|e| e.0 == EXT_VERSIONS as usize).map(|e| e.1) != Some(&[3, 4]) {
+    if exts
+        .iter()
+        .find(|e| e.0 == EXT_VERSIONS as usize)
+        .map(|e| e.1)
+        != Some(&[3, 4])
+    {
         return Err(HsError::Parse("not TLS 1.3"));
     }
-    let ks = exts.iter().find(|e| e.0 == EXT_KEY_SHARE as usize).ok_or(HsError::Parse("no key_share"))?.1;
+    let ks = exts
+        .iter()
+        .find(|e| e.0 == EXT_KEY_SHARE as usize)
+        .ok_or(HsError::Parse("no key_share"))?
+        .1;
     let mut k = Rd { b: ks };
     if k.u16()? != GROUP_X25519 as usize {
         return Err(HsError::Parse("group"));
     }
-    let s: [u8; 32] = k.vec16()?.try_into().map_err(|_| HsError::Parse("share length"))?;
+    let s: [u8; 32] = k
+        .vec16()?
+        .try_into()
+        .map_err(|_| HsError::Parse("share length"))?;
     k.done()?;
     Ok(s)
 }
 fn build_certificate(chain: &[Vec<u8>]) -> Vec<u8> {
-    let list: Vec<u8> = chain.iter().flat_map(|c| [&[(c.len() >> 16) as u8, (c.len() >> 8) as u8, c.len() as u8][..], c, &[0, 0]].concat()).collect();
+    let list: Vec<u8> = chain
+        .iter()
+        .flat_map(|c| {
+            [
+                &[(c.len() >> 16) as u8, (c.len() >> 8) as u8, c.len() as u8][..],
+                c,
+                &[0, 0],
+            ]
+            .concat()
+        })
+        .collect();
     let mut body = vec![0]; // certificate_request_context: empty in a server's message
-    body.extend([(list.len() >> 16) as u8, (list.len() >> 8) as u8, list.len() as u8]);
+    body.extend([
+        (list.len() >> 16) as u8,
+        (list.len() >> 8) as u8,
+        list.len() as u8,
+    ]);
     body.extend(list);
     hs_msg(11, &body)
 }
@@ -1262,7 +1602,13 @@ fn parse_certificate(msg: &[u8]) -> Result<Vec<Vec<u8>>, HsError> {
 }
 /// The bytes the server signs in CertificateVerify: 64 spaces, a context string, a zero byte, the transcript hash.
 fn cert_verify_content(th: &[u8; 32]) -> Vec<u8> {
-    [&[0x20u8; 64][..], b"TLS 1.3, server CertificateVerify", &[0], th].concat()
+    [
+        &[0x20u8; 64][..],
+        b"TLS 1.3, server CertificateVerify",
+        &[0],
+        th,
+    ]
+    .concat()
 }
 
 struct ServerCfg {
@@ -1273,7 +1619,14 @@ struct ServerCfg {
 /// Run a full handshake between an in-process client and server. `tamper` flips one bit of the message with
 /// that index as it is "delivered" (0 ClientHello, 1 ServerHello, 2 EncryptedExtensions, 3 Certificate,
 /// 4 CertificateVerify, 5 server Finished): a man in the middle.
-fn handshake(seed: u64, tamper: Option<(usize, usize, u8)>, cfg: &ServerCfg, roots: &[Cert], host: &str, clock: &dyn Clock) -> Result<(Keys, Keys), HsError> {
+fn handshake(
+    seed: u64,
+    tamper: Option<(usize, usize, u8)>,
+    cfg: &ServerCfg,
+    roots: &[Cert],
+    host: &str,
+    clock: &dyn Clock,
+) -> Result<(Keys, Keys), HsError> {
     let mut rng = Rng(seed | 1);
     let deliver = |i: usize, m: &[u8]| -> Vec<u8> {
         let mut m = m.to_vec();
@@ -1288,7 +1641,10 @@ fn handshake(seed: u64, tamper: Option<(usize, usize, u8)>, cfg: &ServerCfg, roo
     // ---- client: ClientHello
     let c_priv = rng.next() % (P - 2) + 1;
     let c_share = share_bytes(powmod(3, c_priv));
-    let (c_random, sid): ([u8; 32], [u8; 32]) = (rng.bytes(32).try_into().unwrap(), rng.bytes(32).try_into().unwrap());
+    let (c_random, sid): ([u8; 32], [u8; 32]) = (
+        rng.bytes(32).try_into().unwrap(),
+        rng.bytes(32).try_into().unwrap(),
+    );
     let ch = build_client_hello(&c_random, &sid, &c_share, host);
     // ---- server: processes ClientHello, answers with ServerHello + the encrypted flight
     let ch_at_server = deliver(0, &ch);
@@ -1315,7 +1671,11 @@ fn handshake(seed: u64, tamper: Option<(usize, usize, u8)>, cfg: &ServerCfg, roo
     let (_, c_ap_s, s_ap_s) = ap_secrets(&hs_s, &th_sfin_s);
     // ---- client: processes the server flight
     let flight = [sh, ee, cert, cv, sfin];
-    let got: Vec<Vec<u8>> = flight.iter().enumerate().map(|(i, m)| deliver(i + 1, m)).collect();
+    let got: Vec<Vec<u8>> = flight
+        .iter()
+        .enumerate()
+        .map(|(i, m)| deliver(i + 1, m))
+        .collect();
     let mut ts_c = Transcript::new();
     ts_c.add(&ch);
     let s_share_c = parse_server_hello(&got[0])?;
@@ -1328,7 +1688,10 @@ fn handshake(seed: u64, tamper: Option<(usize, usize, u8)>, cfg: &ServerCfg, roo
     }
     ts_c.add(&got[1]);
     let chain_der = parse_certificate(&got[2])?;
-    let chain: Vec<Cert> = chain_der.iter().map(|d| parse_cert(d).map_err(|e| HsError::Cert(format!("{e:?}")))).collect::<Result<_, _>>()?;
+    let chain: Vec<Cert> = chain_der
+        .iter()
+        .map(|d| parse_cert(d).map_err(|e| HsError::Cert(format!("{e:?}"))))
+        .collect::<Result<_, _>>()?;
     validate_chain(&chain, roots, host, clock).map_err(|e| HsError::Cert(format!("{e:?}")))?;
     ts_c.add(&got[2]);
     let (ty, body) = parse_hs(&got[3])?;
@@ -1350,7 +1713,9 @@ fn handshake(seed: u64, tamper: Option<(usize, usize, u8)>, cfg: &ServerCfg, roo
         return Err(HsError::Unexpected(ty));
     }
     if body != finished_mac(&s_hs_c, &ts_c.hash()) {
-        return Err(HsError::BadFinished("server Finished does not match the client's transcript"));
+        return Err(HsError::BadFinished(
+            "server Finished does not match the client's transcript",
+        ));
     }
     ts_c.add(&got[4]);
     let th_sfin_c = ts_c.hash();
@@ -1358,7 +1723,9 @@ fn handshake(seed: u64, tamper: Option<(usize, usize, u8)>, cfg: &ServerCfg, roo
     // client Finished (sent under the client handshake traffic key); the server checks it against ITS transcript
     let cfin = finished_mac(&c_hs_c, &th_sfin_c);
     if cfin != finished_mac(&c_hs_s, &th_sfin_s) {
-        return Err(HsError::BadFinished("client Finished does not match the server's transcript"));
+        return Err(HsError::BadFinished(
+            "client Finished does not match the server's transcript",
+        ));
     }
     let keys = |c_hs, s_hs, c_ap: [u8; 32], s_ap: [u8; 32]| Keys {
         c_hs,
@@ -1370,35 +1737,70 @@ fn handshake(seed: u64, tamper: Option<(usize, usize, u8)>, cfg: &ServerCfg, roo
         c_ap,
         s_ap,
     };
-    Ok((keys(c_hs_c, s_hs_c, c_ap_c, s_ap_c), keys(c_hs_s, s_hs_s, c_ap_s, s_ap_s)))
+    Ok((
+        keys(c_hs_c, s_hs_c, c_ap_c, s_ap_c),
+        keys(c_hs_s, s_hs_s, c_ap_s, s_ap_s),
+    ))
 }
 
 fn test_key_schedule() {
     // RFC 8448 section 3 ("Simple 1-RTT Handshake"): early secret with no PSK and the "derived" secret from it.
     let early = hkdf_extract(&[0u8; 32], &[0u8; 32]);
-    assert_eq!(hex(&early), "33ad0a1c607ec03b09e6cd9893680ce210adf300aa1f2660e1b22e10f170f92a", "RFC 8448 early secret");
+    assert_eq!(
+        hex(&early),
+        "33ad0a1c607ec03b09e6cd9893680ce210adf300aa1f2660e1b22e10f170f92a",
+        "RFC 8448 early secret"
+    );
     let derived = derive_secret(&early, "derived", &sha256(b""));
-    assert_eq!(hex(&derived), "6f2615a108c702c5678f54fc9dbab69716c076189c48250cebeac3576c3611ba", "RFC 8448 derived secret");
+    assert_eq!(
+        hex(&derived),
+        "6f2615a108c702c5678f54fc9dbab69716c076189c48250cebeac3576c3611ba",
+        "RFC 8448 derived secret"
+    );
     // ... and with the trace's (EC)DHE shared secret the handshake secret must come out as published
     let shared = unhex("8bd4054fb55b9d63fdfbacf9f04b9f0d35e6d63f537563efd46272900f89492d");
-    assert_eq!(hex(&hkdf_extract(&derived, &shared)), "1dc826e93606aa6fdc0aadc12f741b01046aa6b99f691ed221a9f0ca043fbeac", "RFC 8448 handshake secret");
-    println!("-- key schedule: early/derived/handshake secrets match the RFC 8448 trace byte for byte");
+    assert_eq!(
+        hex(&hkdf_extract(&derived, &shared)),
+        "1dc826e93606aa6fdc0aadc12f741b01046aa6b99f691ed221a9f0ca043fbeac",
+        "RFC 8448 handshake secret"
+    );
+    println!(
+        "-- key schedule: early/derived/handshake secrets match the RFC 8448 trace byte for byte"
+    );
     // HKDF-Expand-Label layout: 00 20 | 0d "tls13 derived" | 20 <hash>
     let mut info = vec![0, 32, 13];
     info.extend(b"tls13 derived");
     info.push(32);
     info.extend(sha256(b""));
-    assert_eq!(expand_label(&early, "derived", &sha256(b""), 32), hkdf_expand(&early, &info, 32));
+    assert_eq!(
+        expand_label(&early, "derived", &sha256(b""), 32),
+        hkdf_expand(&early, &info, 32)
+    );
 }
 
 fn test_time_and_names() {
     assert_eq!(utc(1970, 1, 1), 0);
     assert_eq!(utc(2000, 3, 1), 951_868_800);
     assert_eq!(fmt_time(951_868_800 + 3661), "2000-03-01 01:01:01Z");
-    assert_eq!(time_to_unix(&Der::UtcTime("490101000000Z".into())), Some(utc(2049, 1, 1)), "YY < 50 means 20YY");
-    assert_eq!(time_to_unix(&Der::UtcTime("500101000000Z".into())), Some(utc(1950, 1, 1)), "YY >= 50 means 19YY");
-    assert_eq!(time_to_unix(&Der::GenTime("20510101000000Z".into())), Some(utc(2051, 1, 1)));
-    assert_eq!(time_to_unix(&Der::UtcTime("251301000000Z".into())), None, "month 13");
+    assert_eq!(
+        time_to_unix(&Der::UtcTime("490101000000Z".into())),
+        Some(utc(2049, 1, 1)),
+        "YY < 50 means 20YY"
+    );
+    assert_eq!(
+        time_to_unix(&Der::UtcTime("500101000000Z".into())),
+        Some(utc(1950, 1, 1)),
+        "YY >= 50 means 19YY"
+    );
+    assert_eq!(
+        time_to_unix(&Der::GenTime("20510101000000Z".into())),
+        Some(utc(2051, 1, 1))
+    );
+    assert_eq!(
+        time_to_unix(&Der::UtcTime("251301000000Z".into())),
+        None,
+        "month 13"
+    );
     let cases = [
         ("www.example.com", "www.example.com", true),
         ("WWW.Example.COM", "www.example.com", true),
@@ -1415,7 +1817,10 @@ fn test_time_and_names() {
     for (p, h, want) in cases {
         assert_eq!(hostname_matches(p, h), want, "pattern {p:?} host {h:?}");
     }
-    println!("-- names/time: {} wildcard and case rules, UTCTime pivot (49 -> 2049, 50 -> 1950), civil-date arithmetic OK", cases.len());
+    println!(
+        "-- names/time: {} wildcard and case rules, UTCTime pivot (49 -> 2049, 50 -> 1950), civil-date arithmetic OK",
+        cases.len()
+    );
 }
 
 fn main() {
@@ -1425,57 +1830,283 @@ fn main() {
 
     // ---- build a PKI by hand: root -> intermediate (pathLen 0) -> leaf
     let key = |label: &str| sha256(label.as_bytes()).to_vec(); // "public key" bytes of the toy scheme
-    let root = Ca { name: Name::new("Example Root CA", "Example Trust"), pubkey: key("root") };
-    let inter = Ca { name: Name::new("Example Intermediate CA", "Example Trust"), pubkey: key("inter") };
-    let root_der = issue(&Spec { subject: root.name.clone(), subject_pub: root.pubkey.clone(), serial: 1, not_before: utc(2020, 1, 1), not_after: utc(2040, 1, 1), ca: Some((true, None)), key_usage: Some(KU_KEY_CERT_SIGN), sans: &[] }, &root);
-    let inter_der = issue(&Spec { subject: inter.name.clone(), subject_pub: inter.pubkey.clone(), serial: 0x1234_5678_9abc, not_before: utc(2022, 1, 1), not_after: utc(2035, 1, 1), ca: Some((true, Some(0))), key_usage: Some(KU_KEY_CERT_SIGN), sans: &[] }, &root);
+    let root = Ca {
+        name: Name::new("Example Root CA", "Example Trust"),
+        pubkey: key("root"),
+    };
+    let inter = Ca {
+        name: Name::new("Example Intermediate CA", "Example Trust"),
+        pubkey: key("inter"),
+    };
+    let root_der = issue(
+        &Spec {
+            subject: root.name.clone(),
+            subject_pub: root.pubkey.clone(),
+            serial: 1,
+            not_before: utc(2020, 1, 1),
+            not_after: utc(2040, 1, 1),
+            ca: Some((true, None)),
+            key_usage: Some(KU_KEY_CERT_SIGN),
+            sans: &[],
+        },
+        &root,
+    );
+    let inter_der = issue(
+        &Spec {
+            subject: inter.name.clone(),
+            subject_pub: inter.pubkey.clone(),
+            serial: 0x1234_5678_9abc,
+            not_before: utc(2022, 1, 1),
+            not_after: utc(2035, 1, 1),
+            ca: Some((true, Some(0))),
+            key_usage: Some(KU_KEY_CERT_SIGN),
+            sans: &[],
+        },
+        &root,
+    );
     let leaf_pub = key("leaf");
-    let leaf_der = issue(&Spec { subject: Name::new("www.example.com", "Example Inc"), subject_pub: leaf_pub.clone(), serial: 0xdead_beef_cafe, not_before: utc(2025, 1, 1), not_after: utc(2026, 1, 1), ca: Some((false, None)), key_usage: Some(KU_DIGITAL_SIGNATURE), sans: &["www.example.com", "*.example.org"] }, &inter);
-    let (rc, ic, lc) = (parse_cert(&root_der).unwrap(), parse_cert(&inter_der).unwrap(), parse_cert(&leaf_der).unwrap());
-    println!("-- certificates assembled with the DER encoder and parsed back ({} / {} / {} bytes):", root_der.len(), inter_der.len(), leaf_der.len());
+    let leaf_der = issue(
+        &Spec {
+            subject: Name::new("www.example.com", "Example Inc"),
+            subject_pub: leaf_pub.clone(),
+            serial: 0xdead_beef_cafe,
+            not_before: utc(2025, 1, 1),
+            not_after: utc(2026, 1, 1),
+            ca: Some((false, None)),
+            key_usage: Some(KU_DIGITAL_SIGNATURE),
+            sans: &["www.example.com", "*.example.org"],
+        },
+        &inter,
+    );
+    let (rc, ic, lc) = (
+        parse_cert(&root_der).unwrap(),
+        parse_cert(&inter_der).unwrap(),
+        parse_cert(&leaf_der).unwrap(),
+    );
+    println!(
+        "-- certificates assembled with the DER encoder and parsed back ({} / {} / {} bytes):",
+        root_der.len(),
+        inter_der.len(),
+        leaf_der.len()
+    );
     for (label, c) in [("root", &rc), ("intermediate", &ic), ("leaf", &lc)] {
         println!(
             "   {label:<12} v{} serial {} subject [{}] issuer [{}] valid {} .. {} CA {:?} keyUsage {:?} SAN {:?}",
-            c.version, hex(&c.serial), c.subject.show(), c.issuer.show(), fmt_time(c.not_before), fmt_time(c.not_after), c.ca, c.key_usage.map(|k| format!("{k:#b}")), c.san_dns
+            c.version,
+            hex(&c.serial),
+            c.subject.show(),
+            c.issuer.show(),
+            fmt_time(c.not_before),
+            fmt_time(c.not_after),
+            c.ca,
+            c.key_usage.map(|k| format!("{k:#b}")),
+            c.san_dns
         );
         assert_eq!(c.version, 3);
     }
-    assert_eq!(lc.serial, vec![0x00, 0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe], "serial gets a 00 pad because its top bit is set");
+    assert_eq!(
+        lc.serial,
+        vec![0x00, 0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe],
+        "serial gets a 00 pad because its top bit is set"
+    );
     assert_eq!(rc.issuer, rc.subject, "root is self-issued");
-    assert_eq!(decode(&leaf_der).map(|d| encode(&d)).unwrap(), leaf_der, "DER round-trips a whole certificate");
+    assert_eq!(
+        decode(&leaf_der).map(|d| encode(&d)).unwrap(),
+        leaf_der,
+        "DER round-trips a whole certificate"
+    );
 
     // ---- chain validation scenarios
     let now = FixedClock(utc(2025, 6, 1));
     let roots = vec![rc.clone()];
     let chain = vec![lc.clone(), ic.clone()];
-    assert_eq!(validate_chain(&chain, &roots, "www.example.com", &now), Ok(()));
-    assert_eq!(validate_chain(&chain, &roots, "foo.example.org", &now), Ok(()), "wildcard SAN");
-    assert_eq!(validate_chain(&chain, &roots, "example.org", &now), Err(ChainError::NameMismatch));
-    assert_eq!(validate_chain(&chain, &roots, "evil.example.com", &now), Err(ChainError::NameMismatch), "CN is ignored when SAN exists");
-    assert_eq!(validate_chain(&chain, &roots, "www.example.com", &FixedClock(utc(2026, 6, 1))), Err(ChainError::Expired(0)));
-    assert_eq!(validate_chain(&chain, &roots, "www.example.com", &FixedClock(utc(2024, 6, 1))), Err(ChainError::NotYetValid(0)));
-    assert_eq!(validate_chain(&chain, &roots, "www.example.com", &FixedClock(utc(2036, 1, 1))), Err(ChainError::Expired(0)));
-    assert_eq!(validate_chain(&chain, &[], "www.example.com", &now), Err(ChainError::UnknownRoot));
-    assert_eq!(validate_chain(&[lc.clone()], &roots, "www.example.com", &now), Err(ChainError::UnknownRoot), "missing intermediate");
+    assert_eq!(
+        validate_chain(&chain, &roots, "www.example.com", &now),
+        Ok(())
+    );
+    assert_eq!(
+        validate_chain(&chain, &roots, "foo.example.org", &now),
+        Ok(()),
+        "wildcard SAN"
+    );
+    assert_eq!(
+        validate_chain(&chain, &roots, "example.org", &now),
+        Err(ChainError::NameMismatch)
+    );
+    assert_eq!(
+        validate_chain(&chain, &roots, "evil.example.com", &now),
+        Err(ChainError::NameMismatch),
+        "CN is ignored when SAN exists"
+    );
+    assert_eq!(
+        validate_chain(
+            &chain,
+            &roots,
+            "www.example.com",
+            &FixedClock(utc(2026, 6, 1))
+        ),
+        Err(ChainError::Expired(0))
+    );
+    assert_eq!(
+        validate_chain(
+            &chain,
+            &roots,
+            "www.example.com",
+            &FixedClock(utc(2024, 6, 1))
+        ),
+        Err(ChainError::NotYetValid(0))
+    );
+    assert_eq!(
+        validate_chain(
+            &chain,
+            &roots,
+            "www.example.com",
+            &FixedClock(utc(2036, 1, 1))
+        ),
+        Err(ChainError::Expired(0))
+    );
+    assert_eq!(
+        validate_chain(&chain, &[], "www.example.com", &now),
+        Err(ChainError::UnknownRoot)
+    );
+    assert_eq!(
+        validate_chain(&[lc.clone()], &roots, "www.example.com", &now),
+        Err(ChainError::UnknownRoot),
+        "missing intermediate"
+    );
     // a leaf pretending to be a CA-signed cert but signed by the WRONG key
-    let rogue = Ca { name: inter.name.clone(), pubkey: key("attacker") };
-    let forged = parse_cert(&issue(&Spec { subject: Name::new("www.example.com", "Evil"), subject_pub: key("evil"), serial: 9, not_before: utc(2025, 1, 1), not_after: utc(2026, 1, 1), ca: None, key_usage: None, sans: &["www.example.com"] }, &rogue)).unwrap();
-    assert_eq!(validate_chain(&[forged, ic.clone()], &roots, "www.example.com", &now), Err(ChainError::BadSignature(0)));
+    let rogue = Ca {
+        name: inter.name.clone(),
+        pubkey: key("attacker"),
+    };
+    let forged = parse_cert(&issue(
+        &Spec {
+            subject: Name::new("www.example.com", "Evil"),
+            subject_pub: key("evil"),
+            serial: 9,
+            not_before: utc(2025, 1, 1),
+            not_after: utc(2026, 1, 1),
+            ca: None,
+            key_usage: None,
+            sans: &["www.example.com"],
+        },
+        &rogue,
+    ))
+    .unwrap();
+    assert_eq!(
+        validate_chain(&[forged, ic.clone()], &roots, "www.example.com", &now),
+        Err(ChainError::BadSignature(0))
+    );
     // issuer is not a CA
-    let leaf_ca = Ca { name: lc.subject.clone(), pubkey: leaf_pub.clone() };
-    let child = parse_cert(&issue(&Spec { subject: Name::new("sub.example.com", "X"), subject_pub: key("child"), serial: 3, not_before: utc(2025, 1, 1), not_after: utc(2026, 1, 1), ca: None, key_usage: None, sans: &["sub.example.com"] }, &leaf_ca)).unwrap();
-    assert_eq!(validate_chain(&[child, lc.clone(), ic.clone()], &roots, "sub.example.com", &now), Err(ChainError::NotCa(1)));
+    let leaf_ca = Ca {
+        name: lc.subject.clone(),
+        pubkey: leaf_pub.clone(),
+    };
+    let child = parse_cert(&issue(
+        &Spec {
+            subject: Name::new("sub.example.com", "X"),
+            subject_pub: key("child"),
+            serial: 3,
+            not_before: utc(2025, 1, 1),
+            not_after: utc(2026, 1, 1),
+            ca: None,
+            key_usage: None,
+            sans: &["sub.example.com"],
+        },
+        &leaf_ca,
+    ))
+    .unwrap();
+    assert_eq!(
+        validate_chain(
+            &[child, lc.clone(), ic.clone()],
+            &roots,
+            "sub.example.com",
+            &now
+        ),
+        Err(ChainError::NotCa(1))
+    );
     // pathLen: intermediate with pathLen 0 may not sign another intermediate
-    let inter2 = Ca { name: Name::new("Sub Intermediate", "Example Trust"), pubkey: key("inter2") };
-    let inter2_c = parse_cert(&issue(&Spec { subject: inter2.name.clone(), subject_pub: inter2.pubkey.clone(), serial: 4, not_before: utc(2023, 1, 1), not_after: utc(2030, 1, 1), ca: Some((true, None)), key_usage: Some(KU_KEY_CERT_SIGN), sans: &[] }, &inter)).unwrap();
-    let leaf2 = parse_cert(&issue(&Spec { subject: Name::new("deep.example.com", "Example Inc"), subject_pub: key("l2"), serial: 5, not_before: utc(2025, 1, 1), not_after: utc(2026, 1, 1), ca: None, key_usage: None, sans: &["deep.example.com"] }, &inter2)).unwrap();
-    assert_eq!(validate_chain(&[leaf2, inter2_c, ic.clone()], &roots, "deep.example.com", &now), Err(ChainError::PathLen(2)));
+    let inter2 = Ca {
+        name: Name::new("Sub Intermediate", "Example Trust"),
+        pubkey: key("inter2"),
+    };
+    let inter2_c = parse_cert(&issue(
+        &Spec {
+            subject: inter2.name.clone(),
+            subject_pub: inter2.pubkey.clone(),
+            serial: 4,
+            not_before: utc(2023, 1, 1),
+            not_after: utc(2030, 1, 1),
+            ca: Some((true, None)),
+            key_usage: Some(KU_KEY_CERT_SIGN),
+            sans: &[],
+        },
+        &inter,
+    ))
+    .unwrap();
+    let leaf2 = parse_cert(&issue(
+        &Spec {
+            subject: Name::new("deep.example.com", "Example Inc"),
+            subject_pub: key("l2"),
+            serial: 5,
+            not_before: utc(2025, 1, 1),
+            not_after: utc(2026, 1, 1),
+            ca: None,
+            key_usage: None,
+            sans: &["deep.example.com"],
+        },
+        &inter2,
+    ))
+    .unwrap();
+    assert_eq!(
+        validate_chain(
+            &[leaf2, inter2_c, ic.clone()],
+            &roots,
+            "deep.example.com",
+            &now
+        ),
+        Err(ChainError::PathLen(2))
+    );
     // key usage without keyCertSign
-    let weak = Ca { name: Name::new("No Sign CA", "X"), pubkey: key("weak") };
-    let weak_c = parse_cert(&issue(&Spec { subject: weak.name.clone(), subject_pub: weak.pubkey.clone(), serial: 6, not_before: utc(2023, 1, 1), not_after: utc(2030, 1, 1), ca: Some((true, None)), key_usage: Some(KU_DIGITAL_SIGNATURE), sans: &[] }, &root)).unwrap();
-    let l3 = parse_cert(&issue(&Spec { subject: Name::new("w.example.com", "X"), subject_pub: key("l3"), serial: 7, not_before: utc(2025, 1, 1), not_after: utc(2026, 1, 1), ca: None, key_usage: None, sans: &["w.example.com"] }, &weak)).unwrap();
-    assert_eq!(validate_chain(&[l3, weak_c], &roots, "w.example.com", &now), Err(ChainError::KeyUsage(1)));
-    println!("-- chain validation: ok, wildcard SAN, name mismatch, expired, not yet valid, unknown root, missing intermediate, forged signature, non-CA issuer, pathLen, keyUsage: all as expected");
+    let weak = Ca {
+        name: Name::new("No Sign CA", "X"),
+        pubkey: key("weak"),
+    };
+    let weak_c = parse_cert(&issue(
+        &Spec {
+            subject: weak.name.clone(),
+            subject_pub: weak.pubkey.clone(),
+            serial: 6,
+            not_before: utc(2023, 1, 1),
+            not_after: utc(2030, 1, 1),
+            ca: Some((true, None)),
+            key_usage: Some(KU_DIGITAL_SIGNATURE),
+            sans: &[],
+        },
+        &root,
+    ))
+    .unwrap();
+    let l3 = parse_cert(&issue(
+        &Spec {
+            subject: Name::new("w.example.com", "X"),
+            subject_pub: key("l3"),
+            serial: 7,
+            not_before: utc(2025, 1, 1),
+            not_after: utc(2026, 1, 1),
+            ca: None,
+            key_usage: None,
+            sans: &["w.example.com"],
+        },
+        &weak,
+    ))
+    .unwrap();
+    assert_eq!(
+        validate_chain(&[l3, weak_c], &roots, "w.example.com", &now),
+        Err(ChainError::KeyUsage(1))
+    );
+    println!(
+        "-- chain validation: ok, wildcard SAN, name mismatch, expired, not yet valid, unknown root, missing intermediate, forged signature, non-CA issuer, pathLen, keyUsage: all as expected"
+    );
 
     // every single-bit flip anywhere in the leaf certificate must be caught (parse error or validation error)
     let (mut parse_fail, mut validate_fail) = (0, 0);
@@ -1487,31 +2118,73 @@ fn main() {
                 Err(_) => parse_fail += 1,
                 Ok(c) => {
                     let r = validate_chain(&[c, ic.clone()], &roots, "www.example.com", &now);
-                    assert!(r.is_err(), "bit flip at byte {byte} bit {bit} went unnoticed");
+                    assert!(
+                        r.is_err(),
+                        "bit flip at byte {byte} bit {bit} went unnoticed"
+                    );
                     validate_fail += 1;
                 }
             }
         }
     }
-    println!("-- all {} single-bit corruptions of the leaf certificate rejected ({parse_fail} by the DER/X.509 parser, {validate_fail} by name/validity/signature checks)", leaf_der.len() * 8);
+    println!(
+        "-- all {} single-bit corruptions of the leaf certificate rejected ({parse_fail} by the DER/X.509 parser, {validate_fail} by name/validity/signature checks)",
+        leaf_der.len() * 8
+    );
 
     // ---- TLS 1.3 handshake
-    let cfg = ServerCfg { chain_der: vec![leaf_der.clone(), inter_der.clone()], leaf_pub: leaf_pub.clone() };
-    let (ck, sk) = handshake(42, None, &cfg, &roots, "www.example.com", &now).expect("handshake succeeds");
-    assert_eq!((&ck.c_ap, &ck.s_ap, &ck.c_hs, &ck.s_hs), (&sk.c_ap, &sk.s_ap, &sk.c_hs, &sk.s_hs), "both sides derive identical secrets");
-    assert_eq!((&ck.c_key, &ck.c_iv, &ck.s_key, &ck.s_iv), (&sk.c_key, &sk.c_iv, &sk.s_key, &sk.s_iv));
+    let cfg = ServerCfg {
+        chain_der: vec![leaf_der.clone(), inter_der.clone()],
+        leaf_pub: leaf_pub.clone(),
+    };
+    let (ck, sk) =
+        handshake(42, None, &cfg, &roots, "www.example.com", &now).expect("handshake succeeds");
+    assert_eq!(
+        (&ck.c_ap, &ck.s_ap, &ck.c_hs, &ck.s_hs),
+        (&sk.c_ap, &sk.s_ap, &sk.c_hs, &sk.s_hs),
+        "both sides derive identical secrets"
+    );
+    assert_eq!(
+        (&ck.c_key, &ck.c_iv, &ck.s_key, &ck.s_iv),
+        (&sk.c_key, &sk.c_iv, &sk.s_key, &sk.s_iv)
+    );
     assert_ne!(ck.c_ap, ck.s_ap);
     assert_ne!(ck.c_key, ck.s_key, "directions use different keys");
-    println!("-- TLS 1.3 handshake (ClientHello, ServerHello, EncryptedExtensions, Certificate, CertificateVerify, Finished x2):");
+    println!(
+        "-- TLS 1.3 handshake (ClientHello, ServerHello, EncryptedExtensions, Certificate, CertificateVerify, Finished x2):"
+    );
     println!("   client_application_traffic_secret_0 = {}", hex(&ck.c_ap));
-    println!("   server write key {} iv {} (AES-128-GCM sizes: 16 + 12 bytes)", hex(&ck.s_key), hex(&ck.s_iv));
+    println!(
+        "   server write key {} iv {} (AES-128-GCM sizes: 16 + 12 bytes)",
+        hex(&ck.s_key),
+        hex(&ck.s_iv)
+    );
     let (ck2, _) = handshake(44, None, &cfg, &roots, "www.example.com", &now).unwrap();
-    assert_ne!(ck.c_ap, ck2.c_ap, "fresh randoms and DH shares give fresh keys per connection");
+    assert_ne!(
+        ck.c_ap, ck2.c_ap,
+        "fresh randoms and DH shares give fresh keys per connection"
+    );
     // wrong server name / expired certificate / unknown root fail INSIDE the handshake
     for (what, r) in [
-        ("wrong host name", handshake(1, None, &cfg, &roots, "mail.example.net", &now)),
-        ("expired certificate", handshake(1, None, &cfg, &roots, "www.example.com", &FixedClock(utc(2027, 1, 1)))),
-        ("untrusted root", handshake(1, None, &cfg, &[], "www.example.com", &now)),
+        (
+            "wrong host name",
+            handshake(1, None, &cfg, &roots, "mail.example.net", &now),
+        ),
+        (
+            "expired certificate",
+            handshake(
+                1,
+                None,
+                &cfg,
+                &roots,
+                "www.example.com",
+                &FixedClock(utc(2027, 1, 1)),
+            ),
+        ),
+        (
+            "untrusted root",
+            handshake(1, None, &cfg, &[], "www.example.com", &now),
+        ),
     ] {
         match r {
             Err(HsError::Cert(why)) => println!("   {what}: handshake aborted ({why})"),
@@ -1519,29 +2192,62 @@ fn main() {
         }
     }
     // a server that does not hold the leaf private key cannot produce a valid CertificateVerify
-    let imposter = ServerCfg { chain_der: cfg.chain_der.clone(), leaf_pub: key("not-the-leaf-key") };
-    assert!(matches!(handshake(5, None, &imposter, &roots, "www.example.com", &now), Err(HsError::BadCertVerify)));
-    println!("   a server replaying the real certificate chain without the key fails CertificateVerify");
+    let imposter = ServerCfg {
+        chain_der: cfg.chain_der.clone(),
+        leaf_pub: key("not-the-leaf-key"),
+    };
+    assert!(matches!(
+        handshake(5, None, &imposter, &roots, "www.example.com", &now),
+        Err(HsError::BadCertVerify)
+    ));
+    println!(
+        "   a server replaying the real certificate chain without the key fails CertificateVerify"
+    );
 
     // transcript binding: flip ONE bit in ANY handshake message and the handshake must fail
     let mut kinds: std::collections::BTreeMap<String, usize> = Default::default();
     let mut rng = Rng(0x7157_0000_0001);
-    let sizes = [200usize, 90, 4 + 2, 4 + 3 + 1 + 3 + 3 + leaf_der.len() + inter_der.len(), 4 + 2 + 2 + 32, 4 + 32];
+    let sizes = [
+        200usize,
+        90,
+        4 + 2,
+        4 + 3 + 1 + 3 + 3 + leaf_der.len() + inter_der.len(),
+        4 + 2 + 2 + 32,
+        4 + 32,
+    ];
     let mut flips = 0;
     for msg in 0..6 {
         for _ in 0..120 {
             let (byte, bit) = (rng.below(sizes[msg].max(1) * 4), rng.below(8) as u8);
-            match handshake(7 + flips as u64, Some((msg, byte, bit)), &cfg, &roots, "www.example.com", &now) {
-                Ok(_) => panic!("a bit flip in message {msg} (byte {byte}, bit {bit}) was not detected"),
+            match handshake(
+                7 + flips as u64,
+                Some((msg, byte, bit)),
+                &cfg,
+                &roots,
+                "www.example.com",
+                &now,
+            ) {
+                Ok(_) => {
+                    panic!("a bit flip in message {msg} (byte {byte}, bit {bit}) was not detected")
+                }
                 Err(e) => {
                     let s = format!("{e:?}");
-                    *kinds.entry(s.split(|c| c == '(' || c == ' ').next().unwrap().to_string()).or_default() += 1;
+                    *kinds
+                        .entry(
+                            s.split(|c| c == '(' || c == ' ')
+                                .next()
+                                .unwrap()
+                                .to_string(),
+                        )
+                        .or_default() += 1;
                 }
             }
             flips += 1;
         }
     }
-    println!("   {flips} one-bit tamperings (client hello, server hello, EE, Certificate, CertificateVerify, Finished) all failed the handshake: {kinds:?}");
+    println!(
+        "   {flips} one-bit tamperings (client hello, server hello, EE, Certificate, CertificateVerify, Finished) all failed the handshake: {kinds:?}"
+    );
     // the Finished MAC itself: same keys, one bit different transcript
     let th = sha256(b"transcript");
     let base = [9u8; 32];
@@ -1551,7 +2257,9 @@ fn main() {
         t[bit / 8] ^= 1 << (bit % 8);
         assert_ne!(finished_mac(&base, &t), mac);
     }
-    println!("   Finished = HMAC(finished_key, transcript hash): all 256 single-bit changes of the hash change the MAC");
+    println!(
+        "   Finished = HMAC(finished_key, transcript hash): all 256 single-bit changes of the hash change the MAC"
+    );
 
     // ---- fuzz the DER decoder and the certificate parser
     let mut rng = Rng(0xF022_5EED);
@@ -1571,7 +2279,8 @@ fn main() {
             }
             2 => encode(&gen_der(&mut rng, 0)),
             _ => {
-                let mut d = [leaf_der.clone(), inter_der.clone(), root_der.clone()][rng.below(3)].clone();
+                let mut d =
+                    [leaf_der.clone(), inter_der.clone(), root_der.clone()][rng.below(3)].clone();
                 for _ in 0..1 + rng.below(4) {
                     let j = rng.below(d.len());
                     d[j] = rng.next() as u8;
@@ -1589,7 +2298,9 @@ fn main() {
             Err(_) => err += 1,
         }
     }
-    println!("-- fuzz: 30000 inputs (random, SEQUENCE-shaped, valid, mutated certificates) -> {ok} decoded, {err} rejected, 0 panics");
+    println!(
+        "-- fuzz: 30000 inputs (random, SEQUENCE-shaped, valid, mutated certificates) -> {ok} decoded, {err} rejected, 0 panics"
+    );
     assert_eq!(ok + err, 30_000);
     assert!(ok > 5000 && err > 5000);
     println!("tls_handshake_x509_der: all checks passed");

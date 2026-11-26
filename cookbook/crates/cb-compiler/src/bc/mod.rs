@@ -89,7 +89,22 @@ pub struct Chunk {
 
 impl BcFunc {
     pub fn empty(name: &str) -> BcFunc {
-        BcFunc { name: name.into(), nregs: 0, nparams: 0, code: vec![], lists: vec![], switches: vec![], scopes: vec![Scope { name: name.into(), parent: None, call_site: Span::default() }], pc_scope: vec![], pc_span: vec![], is_const: false }
+        BcFunc {
+            name: name.into(),
+            nregs: 0,
+            nparams: 0,
+            code: vec![],
+            lists: vec![],
+            switches: vec![],
+            scopes: vec![Scope {
+                name: name.into(),
+                parent: None,
+                call_site: Span::default(),
+            }],
+            pc_scope: vec![],
+            pc_span: vec![],
+            is_const: false,
+        }
     }
 }
 
@@ -181,13 +196,23 @@ impl OperandKind for Flag {
 impl OperandKind for Lst {
     fn show(&self, f: &BcFunc) -> String {
         match f.lists.get(self.0 as usize) {
-            Some(l) => format!("[{}]", l.iter().map(|r| format!("r{r}")).collect::<Vec<_>>().join(", ")),
+            Some(l) => format!(
+                "[{}]",
+                l.iter()
+                    .map(|r| format!("r{r}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
             None => format!("[bad list {}]", self.0),
         }
     }
     fn parse(t: &str, b: &mut Builder) -> Option<Self> {
         let inner = t.strip_prefix('[')?.strip_suffix(']')?.trim();
-        let regs: Option<Vec<u16>> = if inner.is_empty() { Some(vec![]) } else { inner.split(',').map(|x| num(x.trim(), "r")).collect() };
+        let regs: Option<Vec<u16>> = if inner.is_empty() {
+            Some(vec![])
+        } else {
+            inner.split(',').map(|x| num(x.trim(), "r")).collect()
+        };
         b.lists.push(regs?.into_boxed_slice());
         Some(Lst((b.lists.len() - 1) as u32))
     }
@@ -199,7 +224,8 @@ impl OperandKind for Swt {
     fn show(&self, f: &BcFunc) -> String {
         match f.switches.get(self.0 as usize) {
             Some(s) => {
-                let mut parts: Vec<String> = s.cases.iter().map(|(v, t)| format!("{v}:@{t}")).collect();
+                let mut parts: Vec<String> =
+                    s.cases.iter().map(|(v, t)| format!("{v}:@{t}")).collect();
                 parts.push(format!("_:@{}", s.default));
                 format!("{{{}}}", parts.join(", "))
             }
@@ -219,7 +245,10 @@ impl OperandKind for Swt {
                 cases.push((k.trim().parse().ok()?, target));
             }
         }
-        b.switches.push(SwitchTable { cases, default: default? });
+        b.switches.push(SwitchTable {
+            cases,
+            default: default?,
+        });
         Some(Swt((b.switches.len() - 1) as u32))
     }
     fn visit(&self, v: &mut dyn FnMut(Visit)) {
@@ -341,6 +370,9 @@ define_instrs! {
 impl Instr {
     /// Can control continue to the next instruction?
     pub fn falls_through(&self) -> bool {
-        !matches!(self, Instr::Jmp { .. } | Instr::Ret { .. } | Instr::Switch { .. } | Instr::Unreachable {})
+        !matches!(
+            self,
+            Instr::Jmp { .. } | Instr::Ret { .. } | Instr::Switch { .. } | Instr::Unreachable {}
+        )
     }
 }

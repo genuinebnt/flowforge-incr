@@ -7,7 +7,11 @@ use crate::analysis::syntax::{Comment, CommentKind};
 pub fn doc_comment(src: &str, comments: &[Comment], item_start: usize) -> Option<String> {
     let mut lines: Vec<&str> = Vec::new();
     let mut at = item_start;
-    for c in comments.iter().rev().filter(|c| c.span.end as usize <= item_start) {
+    for c in comments
+        .iter()
+        .rev()
+        .filter(|c| c.span.end as usize <= item_start)
+    {
         if c.kind != CommentKind::DocLine {
             break;
         }
@@ -15,7 +19,13 @@ pub fn doc_comment(src: &str, comments: &[Comment], item_start: usize) -> Option
         if !gap.trim().is_empty() || gap.matches('\n').count() > 1 {
             break;
         }
-        lines.push(c.text.trim_start_matches('/').strip_prefix(' ').unwrap_or(c.text.trim_start_matches('/')).trim_end());
+        lines.push(
+            c.text
+                .trim_start_matches('/')
+                .strip_prefix(' ')
+                .unwrap_or(c.text.trim_start_matches('/'))
+                .trim_end(),
+        );
         at = c.span.start as usize;
     }
     if lines.is_empty() {

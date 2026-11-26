@@ -31,7 +31,8 @@
 //! identical counts and sums; the cracker invariant holds after every one of the first 64 queries and at the end, and the cracked
 //! column is a permutation of the input. Work is counted in values touched (plus a model of n*ceil(log2 n) comparisons for the
 //! sort). Asserted: cracking's first query costs about one scan, its cumulative work crosses below the scan's within 3 queries,
-//! its average per-query work falls monotonically across query windows, and a sequential workload costs several times more than a
+//! its average per-query work falls monotonically across query windows, it is still cheaper than sorting after 2000 queries but
+//! does overtake the sort's total if the random queries keep coming, and a sequential workload costs several times more than a
 //! random one. Zone map pruning is asserted high on sorted data and ~zero on random data; imprints beat zone maps on holey blocks.
 //! Read: Idreos, Kersten, Manegold, "Database Cracking" CIDR 2007 http://cidrdb.org/cidr2007/papers/cidr07p07.pdf
 //!       Sidirourgos, Kersten, "Column Imprints: A Secondary Index Structure" SIGMOD 2013 (cited by title; URL not checked)
@@ -70,7 +71,9 @@ const DOMAIN: i64 = 1_000_000;
 
 /// Ground truth: (count, sum) of values in [lo,hi).
 fn scan(col: &[i64], lo: i64, hi: i64) -> (u64, i64) {
-    col.iter().filter(|&&v| v >= lo && v < hi).fold((0, 0), |(c, s), &v| (c + 1, s + v))
+    col.iter()
+        .filter(|&&v| v >= lo && v < hi)
+        .fold((0, 0), |(c, s), &v| (c + 1, s + v))
 }
 
 // ---------------- zone maps ----------------
@@ -89,7 +92,16 @@ struct ZStats {
 }
 impl ZoneMap {
     fn build(col: &[i64]) -> Self {
-        ZoneMap { mins: col.chunks(ZBLOCK).map(|c| *c.iter().min().unwrap()).collect(), maxs: col.chunks(ZBLOCK).map(|c| *c.iter().max().unwrap()).collect() }
+        ZoneMap {
+            mins: col
+                .chunks(ZBLOCK)
+                .map(|c| *c.iter().min().unwrap())
+                .collect(),
+            maxs: col
+                .chunks(ZBLOCK)
+                .map(|c| *c.iter().max().unwrap())
+                .collect(),
+        }
     }
     fn query(&self, col: &[i64], lo: i64, hi: i64, st: &mut ZStats) -> (u64, i64) {
         let (mut c, mut s) = (0, 0);
@@ -125,12 +137,22 @@ impl Imprints {
         self.bounds.partition_point(|&b| b <= v)
     }
     fn build(col: &[i64]) -> Self {
-        let mut sample: Vec<i64> = col.iter().step_by((col.len() / 4096).max(1)).copied().collect();
+        let mut sample: Vec<i64> = col
+            .iter()
+            .step_by((col.len() / 4096).max(1))
+            .copied()
+            .collect();
         sample.sort_unstable();
         let mut bounds: Vec<i64> = (1..64).map(|i| sample[i * sample.len() / 64]).collect();
         bounds.dedup();
-        let mut me = Imprints { bounds, imps: vec![] };
-        me.imps = col.chunks(IBLOCK).map(|c| c.iter().fold(0u64, |m, &v| m | 1 << me.bin(v))).collect();
+        let mut me = Imprints {
+            bounds,
+            imps: vec![],
+        };
+        me.imps = col
+            .chunks(IBLOCK)
+            .map(|c| c.iter().fold(0u64, |m, &v| m | 1 << me.bin(v)))
+            .collect();
         me
     }
     /// Bit mask of bins that may intersect [lo,hi), and of bins entirely inside it.
@@ -139,7 +161,11 @@ impl Imprints {
         let (mut any, mut inner) = (0u64, 0u64);
         for i in 0..nb {
             let b_lo = if i == 0 { i64::MIN } else { self.bounds[i - 1] }; // bin i covers [b_lo, b_hi)
-            let b_hi = if i == nb - 1 { i64::MAX } else { self.bounds[i] };
+            let b_hi = if i == nb - 1 {
+                i64::MAX
+            } else {
+                self.bounds[i]
+            };
             if b_hi > lo && b_lo < hi {
                 any |= 1 << i;
                 if b_lo >= lo && b_hi <= hi && i != 0 && i != nb - 1 {
@@ -181,12 +207,20 @@ struct Cracker {
 }
 impl Cracker {
     fn new(col: &[i64]) -> Self {
-        Cracker { col: col.to_vec(), idx: BTreeMap::new(), work: 0 }
+        Cracker {
+            col: col.to_vec(),
+            idx: BTreeMap::new(),
+            work: 0,
+        }
     }
     /// The piece [start,end) that contains values near `v`: bounded by the nearest pivots at or below / above it.
     fn piece(&self, v: i64) -> (usize, usize) {
         let start = self.idx.range(..=v).next_back().map_or(0, |(_, &p)| p);
-        let end = self.idx.range((Bound::Excluded(v), Bound::Unbounded)).next().map_or(self.col.len(), |(_, &p)| p);
+        let end = self
+            .idx
+            .range((Bound::Excluded(v), Bound::Unbounded))
+            .next()
+            .map_or(self.col.len(), |(_, &p)| p);
         (start, end)
     }
     /// Partition [l,h) so that values < pivot come first; returns the split position. One pass, each element examined once.
@@ -237,7 +271,11 @@ impl Cracker {
             return (0, 0);
         }
         let (p1, p2);
-        if three_way && !self.idx.contains_key(&lo) && !self.idx.contains_key(&hi) && self.piece(lo) == self.piece(hi) {
+        if three_way
+            && !self.idx.contains_key(&lo)
+            && !self.idx.contains_key(&hi)
+            && self.piece(lo) == self.piece(hi)
+        {
             let (l, h) = self.piece(lo);
             (p1, p2) = self.crack_in_three(l, h, lo, hi);
             self.idx.insert(lo, p1);
@@ -252,11 +290,22 @@ impl Cracker {
         // Linear-time check: with monotone positions, "everything before pos is < pivot and everything after is >= pivot"
         // for every pivot is equivalent to "each piece lies inside [its pivot, the next pivot)".
         let cuts: Vec<(i64, usize)> = self.idx.iter().map(|(&p, &q)| (p, q)).collect();
-        assert!(cuts.windows(2).all(|w| w[0].1 <= w[1].1), "pivot positions must be monotone in the pivot");
+        assert!(
+            cuts.windows(2).all(|w| w[0].1 <= w[1].1),
+            "pivot positions must be monotone in the pivot"
+        );
         let mut start = 0;
         let mut lower = i64::MIN;
-        for &(pivot, pos) in cuts.iter().chain(std::iter::once(&(i64::MAX, self.col.len()))) {
-            assert!(self.col[start..pos].iter().all(|&v| v >= lower && (v < pivot || pivot == i64::MAX)), "piece [{start},{pos}) escapes [{lower},{pivot})");
+        for &(pivot, pos) in cuts
+            .iter()
+            .chain(std::iter::once(&(i64::MAX, self.col.len())))
+        {
+            assert!(
+                self.col[start..pos]
+                    .iter()
+                    .all(|&v| v >= lower && (v < pivot || pivot == i64::MAX)),
+                "piece [{start},{pos}) escapes [{lower},{pivot})"
+            );
             start = pos;
             lower = pivot;
         }
@@ -296,7 +345,13 @@ fn datasets(r: &mut Rng) -> Vec<(&'static str, Vec<i64>)> {
         }
     }
     holey.resize(N, 0);
-    vec![("random", random), ("sorted", sorted), ("nearly sorted", nearly), ("batch-clustered", clustered), ("two-window blocks", holey)]
+    vec![
+        ("random", random),
+        ("sorted", sorted),
+        ("nearly sorted", nearly),
+        ("batch-clustered", clustered),
+        ("two-window blocks", holey),
+    ]
 }
 fn range_queries(r: &mut Rng, count: usize, sel_pct_x10: u64) -> Vec<(i64, i64)> {
     (0..count)
@@ -310,8 +365,13 @@ fn range_queries(r: &mut Rng, count: usize, sel_pct_x10: u64) -> Vec<(i64, i64)>
 
 // ---------------- checks ----------------
 fn check_zone_maps_and_imprints(r: &mut Rng) {
-    println!("pruning by data layout (1% selectivity queries, 200 per dataset); % of values actually read:");
-    println!("{:>18} {:>10} {:>10} {:>11} {:>11}", "dataset", "zone map", "imprints", "zm pruned%", "imp pruned%");
+    println!(
+        "pruning by data layout (1% selectivity queries, 200 per dataset); % of values actually read:"
+    );
+    println!(
+        "{:>18} {:>10} {:>10} {:>11} {:>11}",
+        "dataset", "zone map", "imprints", "zm pruned%", "imp pruned%"
+    );
     let mut table = BTreeMap::new();
     for (name, col) in datasets(r) {
         let zm = ZoneMap::build(&col);
@@ -319,22 +379,54 @@ fn check_zone_maps_and_imprints(r: &mut Rng) {
         let (mut zs, mut is) = (ZStats::default(), ZStats::default());
         for (lo, hi) in range_queries(r, 200, 10) {
             let want = scan(&col, lo, hi);
-            assert_eq!(zm.query(&col, lo, hi, &mut zs), want, "zone map wrong on {name}");
-            assert_eq!(im.query(&col, lo, hi, &mut is), want, "imprints wrong on {name}");
+            assert_eq!(
+                zm.query(&col, lo, hi, &mut zs),
+                want,
+                "zone map wrong on {name}"
+            );
+            assert_eq!(
+                im.query(&col, lo, hi, &mut is),
+                want,
+                "imprints wrong on {name}"
+            );
         }
         let total = (200 * col.len()) as f64;
-        let (zr, ir) = (zs.values_read as f64 / total * 100.0, is.values_read as f64 / total * 100.0);
-        let (zp, ip) = (zs.pruned as f64 / zs.blocks as f64 * 100.0, is.pruned as f64 / is.blocks as f64 * 100.0);
+        let (zr, ir) = (
+            zs.values_read as f64 / total * 100.0,
+            is.values_read as f64 / total * 100.0,
+        );
+        let (zp, ip) = (
+            zs.pruned as f64 / zs.blocks as f64 * 100.0,
+            is.pruned as f64 / is.blocks as f64 * 100.0,
+        );
         println!("{name:>18} {zr:>9.1}% {ir:>9.1}% {zp:>10.1}% {ip:>10.1}%");
         table.insert(name, (zr, ir));
     }
     let (zm_bytes, im_bytes) = (N / ZBLOCK * 16, N / IBLOCK * 8);
-    println!("metadata size: zone map {zm_bytes} bytes, imprints {im_bytes} bytes, column {} bytes", N * 8);
-    assert!(table["sorted"].0 < 3.0, "sorted data: zone maps should read ~1% of values");
-    assert!(table["random"].0 > 90.0, "random data: every block spans the domain, zone maps cannot prune");
-    assert!(table["batch-clustered"].0 < 10.0, "clustered batches keep ranges narrow");
-    assert!(table["two-window blocks"].0 > 90.0 && table["two-window blocks"].1 < 30.0, "imprints must see the hole that min/max cannot");
-    assert!(table["nearly sorted"].0 > table["sorted"].0, "outliers wreck min/max pruning");
+    println!(
+        "metadata size: zone map {zm_bytes} bytes, imprints {im_bytes} bytes, column {} bytes",
+        N * 8
+    );
+    assert!(
+        table["sorted"].0 < 3.0,
+        "sorted data: zone maps should read ~1% of values"
+    );
+    assert!(
+        table["random"].0 > 90.0,
+        "random data: every block spans the domain, zone maps cannot prune"
+    );
+    assert!(
+        table["batch-clustered"].0 < 10.0,
+        "clustered batches keep ranges narrow"
+    );
+    assert!(
+        table["two-window blocks"].0 > 90.0 && table["two-window blocks"].1 < 30.0,
+        "imprints must see the hole that min/max cannot"
+    );
+    assert!(
+        table["nearly sorted"].0 > table["sorted"].0,
+        "outliers wreck min/max pruning"
+    );
 }
 
 fn check_cracking(r: &mut Rng) {
@@ -344,7 +436,13 @@ fn check_cracking(r: &mut Rng) {
     sorted.sort_unstable();
     let lg = (N as f64).log2().ceil() as u64;
     let sort_cost = N as u64 * lg;
-    let prefix: Vec<i64> = sorted.iter().scan(0i64, |s, &v| { *s += v; Some(*s) }).collect();
+    let prefix: Vec<i64> = sorted
+        .iter()
+        .scan(0i64, |s, &v| {
+            *s += v;
+            Some(*s)
+        })
+        .collect();
     let mut cr = Cracker::new(&col);
     let mut cr2 = Cracker::new(&col); // identical queries, but always two crack-in-two passes (no crack-in-three)
     let (mut cum_scan, mut cum_sort, mut cum_crack) = (0u64, 0u64, 0u64);
@@ -355,12 +453,23 @@ fn check_cracking(r: &mut Rng) {
         let before = cr.work;
         assert_eq!(cr.query(lo, hi, true), want, "cracking wrong at query {i}");
         assert_eq!(cr2.query(lo, hi, false), want);
-        let (a, b) = (sorted.partition_point(|&v| v < lo), sorted.partition_point(|&v| v < hi));
-        assert_eq!(((b - a) as u64, prefix.get(b.wrapping_sub(1)).copied().unwrap_or(0) - prefix.get(a.wrapping_sub(1)).copied().unwrap_or(0)), want, "sorted array wrong");
+        let (a, b) = (
+            sorted.partition_point(|&v| v < lo),
+            sorted.partition_point(|&v| v < hi),
+        );
+        assert_eq!(
+            (
+                (b - a) as u64,
+                prefix.get(b.wrapping_sub(1)).copied().unwrap_or(0)
+                    - prefix.get(a.wrapping_sub(1)).copied().unwrap_or(0)
+            ),
+            want,
+            "sorted array wrong"
+        );
         per_query.push(cr.work - before);
         cum_scan += N as u64;
         cum_sort += if i == 0 { sort_cost } else { 0 } + 2 * lg;
-        cum_crack = cr.work;
+        cum_crack = cr.work + 2 * lg * (i as u64 + 1); // same lookup charge as binary search: two O(log) probes
         if i < 64 {
             cr.check_invariant();
         }
@@ -373,10 +482,19 @@ fn check_cracking(r: &mut Rng) {
     a.sort_unstable();
     let mut b = cr.col.clone();
     b.sort_unstable();
-    assert_eq!(a, b, "the cracked column must be a permutation of the original");
+    assert_eq!(
+        a, b,
+        "the cracked column must be a permutation of the original"
+    );
 
-    println!("\ncumulative work (values touched; sort modelled as n*ceil(log2 n) comparisons), {} queries of 0.1-5% width:", queries.len());
-    println!("{:>8} {:>14} {:>14} {:>14}", "queries", "scan", "sort+bsearch", "cracking");
+    println!(
+        "\ncumulative work (values touched; sort modelled as n*ceil(log2 n) comparisons), {} queries of 0.1-5% width:",
+        queries.len()
+    );
+    println!(
+        "{:>8} {:>14} {:>14} {:>14}",
+        "queries", "scan", "sort+bsearch", "cracking"
+    );
     for (q, s, so, c) in &marks {
         println!("{q:>8} {s:>14} {so:>14} {c:>14}");
     }
@@ -384,32 +502,87 @@ fn check_cracking(r: &mut Rng) {
         let c: u64 = per_query[..q].iter().sum();
         c < (q * N) as u64
     });
-    let mut cum = 0;
-    let crossover_sort = per_query.iter().position(|&w| {
-        cum += w;
-        false
-    });
-    let mut run = 0u64;
-    let sort_vs_crack = (0..queries.len()).find(|&q| {
-        run += per_query[q];
-        run > sort_cost + 2 * lg * (q as u64 + 1)
-    });
-    println!("cracking first query: {} values touched (a scan is {N}); cracking undercuts scanning from query {:?}", per_query[0], crossover_scan);
-    println!("cracking overtakes sort+binary-search (cumulative) at query {sort_vs_crack:?} (None = never within {} queries)", queries.len());
-    println!("cracker index: {} pivots, largest remaining piece {} values; crack-in-three saved {} touches over always-two-pass", cr.idx.len(), cr.max_piece(), cr2.work as i64 - cr.work as i64);
+    println!(
+        "cracking first query: {} values touched (a scan is {N}); cracking undercuts scanning from query {:?}",
+        per_query[0], crossover_scan
+    );
+    println!(
+        "cracker index: {} pivots, largest remaining piece {} values; crack-in-three saved {} touches over always-two-pass",
+        cr.idx.len(),
+        cr.max_piece(),
+        cr2.work as i64 - cr.work as i64
+    );
     let win = |a: usize, b: usize| per_query[a..b].iter().sum::<u64>() as f64 / (b - a) as f64;
     let (w1, w2, w3, w4) = (win(0, 10), win(10, 100), win(100, 1000), win(1000, 2000));
-    println!("average values touched per query: first 10: {w1:.0}, 10-100: {w2:.0}, 100-1000: {w3:.0}, 1000-2000: {w4:.0}  (convergence)");
-    assert!(per_query[0] <= N as u64 && per_query[0] > N as u64 / 2, "first query costs about one scan");
-    assert!(crossover_scan.unwrap() <= 3, "cracking's cumulative cost must undercut scanning within 3 queries");
-    assert!(w1 > w2 && w2 > w3 && w3 > w4, "work per query must fall as the column gets cracked");
-    assert!(cum_crack < cum_scan / 20, "after 2000 queries cracking must have saved >20x vs scanning");
-    assert!(cr.work <= cr2.work, "crack-in-three never costs more than two passes");
-    let _ = crossover_sort;
+    println!(
+        "average values touched per query: first 10: {w1:.0}, 10-100: {w2:.0}, 100-1000: {w3:.0}, 1000-2000: {w4:.0}  (convergence)"
+    );
+    assert!(
+        per_query[0] <= N as u64 && per_query[0] > N as u64 / 2,
+        "first query costs about one scan"
+    );
+    assert!(
+        crossover_scan.unwrap() <= 3,
+        "cracking's cumulative cost must undercut scanning within 3 queries"
+    );
+    assert!(
+        w1 > w2 && w2 > w3 && w3 > w4,
+        "work per query must fall as the column gets cracked"
+    );
+    assert!(
+        cum_crack < cum_scan / 20,
+        "after 2000 queries cracking must have saved >20x vs scanning"
+    );
+    assert!(
+        cr.work <= cr2.work,
+        "crack-in-three never costs more than two passes"
+    );
+
+    // The OTHER crossover. Both sides pay the same per-query lookups, so cracking has spent more in total than "sort once" exactly
+    // when its partitioning work exceeds the sort's comparisons. Random cracking is a lazy quicksort (~2 n ln n comparisons if run
+    // to completion, about 1.39 n log2 n), so with enough distinct bounds it ends up paying MORE than an eager sort. Keep querying
+    // a COPY of the workload's cracker until that happens.
+    assert!(
+        cr.work < sort_cost,
+        "within {} queries cracking is still cheaper than sorting up front",
+        queries.len()
+    );
+    let mut long = Cracker {
+        col: cr.col.clone(),
+        idx: cr.idx.clone(),
+        work: cr.work,
+    };
+    let mut more = Rng(0x10C6);
+    let mut total_queries = queries.len();
+    while long.work <= sort_cost {
+        let (lo, hi) = range_queries(&mut more, 1, 50)[0];
+        let (a, b) = (
+            sorted.partition_point(|&v| v < lo),
+            sorted.partition_point(|&v| v < hi),
+        );
+        let sum_before = |i: usize| if i == 0 { 0 } else { prefix[i - 1] };
+        assert_eq!(
+            long.query(lo, hi, true),
+            ((b - a) as u64, sum_before(b) - sum_before(a)),
+            "cracking wrong at query {total_queries}"
+        );
+        total_queries += 1;
+        assert!(
+            total_queries <= 500_000,
+            "no crossover with the sort within 500k queries"
+        );
+    }
+    long.check_invariant();
+    println!(
+        "cracking's cumulative work overtakes sort+binary-search at query {total_queries} ({} pivots by then); before that, lazy wins",
+        long.idx.len()
+    );
 
     // sequential workload: bounds advance monotonically, each crack re-partitions the huge right-hand piece
     let step = (DOMAIN / 2000).max(1);
-    let seq: Vec<(i64, i64)> = (0..2000).map(|i| (i as i64 * step, i as i64 * step + step)).collect();
+    let seq: Vec<(i64, i64)> = (0..2000)
+        .map(|i| (i as i64 * step, i as i64 * step + step))
+        .collect();
     let mut cs = Cracker::new(&col);
     for &(lo, hi) in &seq {
         assert_eq!(cs.query(lo, hi, true), scan(&col, lo, hi));
@@ -425,7 +598,10 @@ fn check_cracking(r: &mut Rng) {
         cr_rand.work,
         cs.work as f64 / cr_rand.work as f64
     );
-    assert!(cs.work > 3 * cr_rand.work, "sequential bounds should be several times worse than random ones");
+    assert!(
+        cs.work > 3 * cr_rand.work,
+        "sequential bounds should be several times worse than random ones"
+    );
 }
 
 fn check_edge_cases() {
@@ -441,7 +617,10 @@ fn check_edge_cases() {
     let mut st = ZStats::default();
     assert_eq!(zm.query(&flat, 7, 8, &mut st), (3000, 21000));
     assert_eq!(zm.query(&flat, 8, 9, &mut st), (0, 0));
-    assert_eq!(st.values_read, 0, "all-equal blocks are decided from metadata alone");
+    assert_eq!(
+        st.values_read, 0,
+        "all-equal blocks are decided from metadata alone"
+    );
     println!("edge cases (duplicates, empty/out-of-domain ranges, constant blocks) pass");
 }
 

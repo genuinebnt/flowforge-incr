@@ -13,10 +13,16 @@ pub mod sync;
 /// The entry point a fuzzer would call: arbitrary bytes in, must never panic or loop forever.
 /// Properties checked inside: whatever parses must print and re-parse to the same tree.
 pub fn fuzz_target(data: &[u8]) {
-    let Ok(text) = std::str::from_utf8(data) else { return };
+    let Ok(text) = std::str::from_utf8(data) else {
+        return;
+    };
     if let Ok(e) = expr::parse_expr(text) {
         let printed = expr::format_expr(&e);
-        assert_eq!(expr::parse_expr(&printed), Ok(e), "round trip broke for {text:?}");
+        assert_eq!(
+            expr::parse_expr(&printed),
+            Ok(e),
+            "round trip broke for {text:?}"
+        );
     }
     let _ = duration::parse_duration(text);
 }

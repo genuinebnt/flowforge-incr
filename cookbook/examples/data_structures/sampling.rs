@@ -57,14 +57,23 @@ fn reservoir<T>(stream: impl IntoIterator<Item = T>, k: usize, rng: &mut Rng) ->
 }
 
 /// A-Res: keep the k items with the largest u^(1/w). k is small, so a linear scan for the min is fine.
-fn weighted_reservoir<T>(stream: impl IntoIterator<Item = (T, f64)>, k: usize, rng: &mut Rng) -> Vec<T> {
+fn weighted_reservoir<T>(
+    stream: impl IntoIterator<Item = (T, f64)>,
+    k: usize,
+    rng: &mut Rng,
+) -> Vec<T> {
     let mut keep: Vec<(f64, T)> = Vec::with_capacity(k);
     for (item, w) in stream {
         let key = rng.unit().powf(1.0 / w);
         if keep.len() < k {
             keep.push((key, item));
         } else {
-            let (min_i, min_key) = keep.iter().enumerate().map(|(i, e)| (i, e.0)).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
+            let (min_i, min_key) = keep
+                .iter()
+                .enumerate()
+                .map(|(i, e)| (i, e.0))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .unwrap();
             if key > min_key {
                 keep[min_i] = (key, item);
             }
@@ -103,7 +112,10 @@ fn sample_with_replacement(n: usize, k: usize, rng: &mut Rng) -> Vec<usize> {
 }
 
 fn spread(counts: &HashMap<[u8; 3], u32>) -> (u32, u32) {
-    (*counts.values().max().unwrap(), *counts.values().min().unwrap())
+    (
+        *counts.values().max().unwrap(),
+        *counts.values().min().unwrap(),
+    )
 }
 
 fn main() {
@@ -118,8 +130,13 @@ fn main() {
         }
     }
     let expected = (trials * k / n) as f64;
-    let chi2: f64 = counts.iter().map(|&c| (c as f64 - expected).powi(2) / expected).sum();
-    println!("reservoir: expected {expected} per item, chi-square {chi2:.1} (49 dof => mean ~49; limit 120)");
+    let chi2: f64 = counts
+        .iter()
+        .map(|&c| (c as f64 - expected).powi(2) / expected)
+        .sum();
+    println!(
+        "reservoir: expected {expected} per item, chi-square {chi2:.1} (49 dof => mean ~49; limit 120)"
+    );
     assert!(chi2 < 120.0);
     // The first and last stream items must be treated alike (the classic off-by-one check).
     assert!((counts[0] as f64 - counts[n - 1] as f64).abs() < 0.15 * expected);
@@ -129,7 +146,11 @@ fn main() {
     let mut wc = [0u32; 4];
     let wt = 40_000;
     for _ in 0..wt {
-        let pick = weighted_reservoir(weights.iter().enumerate().map(|(i, &w)| (i, w)), 1, &mut rng);
+        let pick = weighted_reservoir(
+            weights.iter().enumerate().map(|(i, &w)| (i, w)),
+            1,
+            &mut rng,
+        );
         wc[pick[0]] += 1;
     }
     for (i, &c) in wc.iter().enumerate() {
@@ -151,7 +172,11 @@ fn main() {
     dist.sort();
     println!("naive shuffle, 27 paths over 6 permutations (uniform would be 4.5 each): {dist:?}");
     let (hi, lo) = spread(&exact);
-    assert_eq!((hi, lo), (5, 4), "27 is not divisible by 6, so bias is unavoidable");
+    assert_eq!(
+        (hi, lo),
+        (5, 4),
+        "27 is not divisible by 6, so bias is unavoidable"
+    );
 
     // 4) Measure it, and compare with Fisher-Yates (6 outcomes, 60k trials => ~10k each, sd ~ 91).
     let (mut naive, mut fy): (HashMap<[u8; 3], u32>, HashMap<[u8; 3], u32>) = Default::default();
@@ -165,18 +190,34 @@ fn main() {
     }
     let (nh, nl) = spread(&naive);
     let (fh, fl) = spread(&fy);
-    println!("naive: most {nh} / least {nl} = {:.2}x   fisher-yates: most {fh} / least {fl} = {:.2}x", nh as f64 / nl as f64, fh as f64 / fl as f64);
+    println!(
+        "naive: most {nh} / least {nl} = {:.2}x   fisher-yates: most {fh} / least {fl} = {:.2}x",
+        nh as f64 / nl as f64,
+        fh as f64 / fl as f64
+    );
     assert_eq!(fy.len(), 6);
-    assert!(nh as f64 / nl as f64 > 1.12, "naive bias should be clearly visible (5/4 expected)");
-    assert!((fh as f64 / fl as f64) < 1.1, "fisher-yates must be uniform");
+    assert!(
+        nh as f64 / nl as f64 > 1.12,
+        "naive bias should be clearly visible (5/4 expected)"
+    );
+    assert!(
+        (fh as f64 / fl as f64) < 1.1,
+        "fisher-yates must be uniform"
+    );
 
     // 5) With vs without replacement.
     let without = sample_without_replacement(1_000, 1_000, &mut rng);
     let mut sorted = without.clone();
     sorted.sort();
-    assert!(sorted.iter().copied().eq(0..1_000), "without replacement must be a permutation");
+    assert!(
+        sorted.iter().copied().eq(0..1_000),
+        "without replacement must be a permutation"
+    );
     let with = sample_with_replacement(10_000, 10_000, &mut rng);
     let distinct = with.iter().collect::<std::collections::HashSet<_>>().len() as f64 / 10_000.0;
-    println!("with replacement: {:.1}% distinct of n draws from n (theory 1 - 1/e = 63.2%)", distinct * 100.0);
+    println!(
+        "with replacement: {:.1}% distinct of n draws from n (theory 1 - 1/e = 63.2%)",
+        distinct * 100.0
+    );
     assert!((0.62..0.645).contains(&distinct));
 }

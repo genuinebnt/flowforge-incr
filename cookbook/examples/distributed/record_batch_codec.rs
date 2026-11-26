@@ -57,7 +57,11 @@ const CRC_TABLE: [u32; 256] = {
         let mut c = i as u32;
         let mut bit = 0;
         while bit < 8 {
-            c = if c & 1 == 1 { (c >> 1) ^ 0x82F6_3B78 } else { c >> 1 };
+            c = if c & 1 == 1 {
+                (c >> 1) ^ 0x82F6_3B78
+            } else {
+                c >> 1
+            };
             bit += 1;
         }
         table[i] = c;
@@ -119,7 +123,10 @@ impl<'a> Reader<'a> {
     /// the only place that slices the buffer; returns a slice with the INPUT's lifetime, not the reader's
     fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         let end = self.pos.checked_add(n).filter(|&e| e <= self.buf.len());
-        let end = end.ok_or(CodecError::Truncated { needed: n, have: self.remaining() })?;
+        let end = end.ok_or(CodecError::Truncated {
+            needed: n,
+            have: self.remaining(),
+        })?;
         let s = &self.buf[self.pos..end];
         self.pos = end;
         Ok(s)
@@ -156,7 +163,10 @@ impl<'a> Reader<'a> {
     /// a non-negative length that must also fit in what is left (stops huge-allocation attacks)
     fn length(&mut self) -> Result<usize> {
         let n = self.signed()?;
-        usize::try_from(n).ok().filter(|&n| n <= self.remaining()).ok_or(CodecError::BadLength(n))
+        usize::try_from(n)
+            .ok()
+            .filter(|&n| n <= self.remaining())
+            .ok_or(CodecError::BadLength(n))
     }
     fn nullable(&mut self) -> Result<Option<&'a [u8]>> {
         let n = self.signed()?;
@@ -164,7 +174,9 @@ impl<'a> Reader<'a> {
             return Ok(None);
         }
         let n = usize::try_from(n).ok().filter(|&n| n <= self.remaining());
-        Ok(Some(self.take(n.ok_or(CodecError::BadLength(n.map_or(-2, |x| x as i64)))?)?))
+        Ok(Some(self.take(n.ok_or(CodecError::BadLength(
+            n.map_or(-2, |x| x as i64),
+        ))?)?))
     }
 }
 
@@ -182,7 +194,11 @@ fn rle_compress(src: &[u8]) -> Vec<u8> {
     };
     let mut i = 0;
     while i < src.len() {
-        let run = src[i..].iter().take(130).take_while(|&&b| b == src[i]).count();
+        let run = src[i..]
+            .iter()
+            .take(130)
+            .take_while(|&&b| b == src[i])
+            .count();
         if run >= 3 {
             flush(&mut lit, &mut out);
             out.extend([128 + (run - 3) as u8, src[i]]);
@@ -304,7 +320,10 @@ fn parse_batch(buf: &[u8]) -> Result<BatchView<'_>> {
     let base_offset = r.i64()?;
     let len = i32::from_be_bytes(r.take(4)?.try_into().unwrap());
     let min = HEADER_LEN - LEN_FIELD_END;
-    let len = usize::try_from(len).ok().filter(|&l| l >= min).ok_or(CodecError::BadLength(len as i64))?;
+    let len = usize::try_from(len)
+        .ok()
+        .filter(|&l| l >= min)
+        .ok_or(CodecError::BadLength(len as i64))?;
     let mut body = Reader::new(r.take(len)?);
     let magic = body.u8()?;
     if magic != MAGIC {
@@ -321,7 +340,14 @@ fn parse_batch(buf: &[u8]) -> Result<BatchView<'_>> {
     }
     let (count, base_timestamp) = (body.u32()?, body.i64()?);
     let payload = body.take(body.remaining())?;
-    Ok(BatchView { base_offset, attributes, count, base_timestamp, payload, total_len: LEN_FIELD_END + len })
+    Ok(BatchView {
+        base_offset,
+        attributes,
+        count,
+        base_timestamp,
+        payload,
+        total_len: LEN_FIELD_END + len,
+    })
 }
 
 impl<'a> BatchView<'a> {
@@ -366,9 +392,21 @@ impl<'a> BatchView<'a> {
         if r.remaining() != 0 {
             return Err(CodecError::RecordLengthMismatch);
         }
-        let offset = self.base_offset.checked_add(off_delta).ok_or(CodecError::OffsetOverflow)?;
-        let timestamp = self.base_timestamp.checked_add(ts_delta).ok_or(CodecError::OffsetOverflow)?;
-        Ok(Record { offset, timestamp, key, value, headers })
+        let offset = self
+            .base_offset
+            .checked_add(off_delta)
+            .ok_or(CodecError::OffsetOverflow)?;
+        let timestamp = self
+            .base_timestamp
+            .checked_add(ts_delta)
+            .ok_or(CodecError::OffsetOverflow)?;
+        Ok(Record {
+            offset,
+            timestamp,
+            key,
+            value,
+            headers,
+        })
     }
 }
 
@@ -398,14 +436,23 @@ impl Rng {
     /// random bytes; with some probability a long run so compression has something to find
     fn bytes(&mut self, max: u64) -> Vec<u8> {
         let n = self.below(max + 1) as usize;
-        if self.below(3) == 0 { vec![self.next() as u8; n] } else { (0..n).map(|_| self.next() as u8).collect() }
+        if self.below(3) == 0 {
+            vec![self.next() as u8; n]
+        } else {
+            (0..n).map(|_| self.next() as u8).collect()
+        }
     }
 }
 
 /// owned storage for one random batch; `view()` borrows it as records
 struct Owned {
     base_offset: i64,
-    rows: Vec<(i64, Option<Vec<u8>>, Option<Vec<u8>>, Vec<(Vec<u8>, Vec<u8>)>)>,
+    rows: Vec<(
+        i64,
+        Option<Vec<u8>>,
+        Option<Vec<u8>>,
+        Vec<(Vec<u8>, Vec<u8>)>,
+    )>,
 }
 fn random_owned(rng: &mut Rng) -> Owned {
     let base_offset = rng.below(1 << 40) as i64;
@@ -413,8 +460,16 @@ fn random_owned(rng: &mut Rng) -> Owned {
     let rows = (0..1 + rng.below(40))
         .map(|_| {
             ts += rng.below(50) as i64 - 5; // mostly forward, sometimes slightly backwards (zigzag handles it)
-            let opt = |rng: &mut Rng, m| if rng.below(5) == 0 { None } else { Some(rng.bytes(m)) };
-            let headers = (0..rng.below(3)).map(|_| (rng.bytes(8), rng.bytes(20))).collect();
+            let opt = |rng: &mut Rng, m| {
+                if rng.below(5) == 0 {
+                    None
+                } else {
+                    Some(rng.bytes(m))
+                }
+            };
+            let headers = (0..rng.below(3))
+                .map(|_| (rng.bytes(8), rng.bytes(20)))
+                .collect();
             (ts, opt(rng, 16), opt(rng, 120), headers)
         })
         .collect();
@@ -426,7 +481,13 @@ impl Owned {
         let mut out = vec![];
         for (ts, k, v, h) in &self.rows {
             let headers = h.iter().map(|(a, b)| (&a[..], &b[..])).collect();
-            out.push(Record { offset: off, timestamp: *ts, key: k.as_deref(), value: v.as_deref(), headers });
+            out.push(Record {
+                offset: off,
+                timestamp: *ts,
+                key: k.as_deref(),
+                value: v.as_deref(),
+                headers,
+            });
             off += 1;
         }
         out
@@ -434,7 +495,11 @@ impl Owned {
 }
 
 fn test_primitives() {
-    assert_eq!(crc32c(b"123456789"), 0xE306_9283, "standard CRC32C check value");
+    assert_eq!(
+        crc32c(b"123456789"),
+        0xE306_9283,
+        "standard CRC32C check value"
+    );
     assert_eq!(crc32c(b""), 0);
     let zz: Vec<u64> = [0i64, -1, 1, -2, 2].iter().map(|&n| zigzag(n)).collect();
     assert_eq!(zz, [0, 1, 2, 3, 4]);
@@ -452,8 +517,14 @@ fn test_primitives() {
         put_signed(n, &mut buf);
         assert_eq!(Reader::new(&buf).signed(), Ok(n));
     }
-    assert_eq!(Reader::new(&[0xff; 11]).varint(), Err(CodecError::VarintOverflow));
-    assert_eq!(Reader::new(&[0x80]).varint(), Err(CodecError::Truncated { needed: 1, have: 0 }));
+    assert_eq!(
+        Reader::new(&[0xff; 11]).varint(),
+        Err(CodecError::VarintOverflow)
+    );
+    assert_eq!(
+        Reader::new(&[0x80]).varint(),
+        Err(CodecError::Truncated { needed: 1, have: 0 })
+    );
     // RLE round trip + malformed input
     for _ in 0..500 {
         let data = rng.bytes(300);
@@ -475,11 +546,20 @@ fn test_round_trip_and_truncation() {
         compressed_seen += (parse_batch(&enc).unwrap().attributes & ATTR_RLE) as usize;
         // every strict prefix must be rejected cleanly: never a panic, never a bogus success
         for cut in 0..enc.len() {
-            assert!(decode_batch(&enc[..cut], &mut vec![]).is_err(), "prefix {cut}/{} accepted", enc.len());
+            assert!(
+                decode_batch(&enc[..cut], &mut vec![]).is_err(),
+                "prefix {cut}/{} accepted",
+                enc.len()
+            );
         }
     }
-    assert!(compressed_seen > 0, "some batches should have used compression");
-    println!("round trip ok on 300 random batches ({compressed_seen} compressed); every truncation rejected");
+    assert!(
+        compressed_seen > 0,
+        "some batches should have used compression"
+    );
+    println!(
+        "round trip ok on 300 random batches ({compressed_seen} compressed); every truncation rejected"
+    );
 }
 
 fn test_bit_flips() {
@@ -495,7 +575,10 @@ fn test_bit_flips() {
                 match byte {
                     12 => assert!(matches!(err, CodecError::BadMagic(_))),
                     8..12 => {} // length field: any framing error is fine
-                    _ => assert!(matches!(err, CodecError::CrcMismatch { .. }), "byte {byte} bit {bit}: {err:?}"),
+                    _ => assert!(
+                        matches!(err, CodecError::CrcMismatch { .. }),
+                        "byte {byte} bit {bit}: {err:?}"
+                    ),
                 }
             }
         }
@@ -504,7 +587,9 @@ fn test_bit_flips() {
         moved[..8].copy_from_slice(&999i64.to_be_bytes());
         assert!(decode_batch(&moved, &mut vec![]).is_ok());
     }
-    println!("every single-bit flip after the offset field is caught (CRC32C detects all single-bit errors)");
+    println!(
+        "every single-bit flip after the offset field is caught (CRC32C detects all single-bit errors)"
+    );
 }
 
 /// corrupt the payload then FIX the CRC: now only the structural checks stand between us and a panic
@@ -529,18 +614,33 @@ fn fuzz() {
         let _ = decode_batch(&junk, &mut vec![]);
     }
     assert!(err > 0);
-    println!("fuzz ok: 20000 corrupted-but-resealed batches -> {ok} still valid, {err} rejected, 0 panics");
+    println!(
+        "fuzz ok: 20000 corrupted-but-resealed batches -> {ok} still valid, {err} rejected, 0 panics"
+    );
 }
 
 fn test_zero_copy() {
     let (k, v) = (b"user-42".to_vec(), b"payload-bytes".to_vec());
-    let rec = Record { offset: 7, timestamp: 100, key: Some(&k), value: Some(&v), headers: vec![(b"h", b"x")] };
+    let rec = Record {
+        offset: 7,
+        timestamp: 100,
+        key: Some(&k),
+        value: Some(&v),
+        headers: vec![(b"h", b"x")],
+    };
     let enc = encode_batch(&[rec], false);
     let mut scratch = vec![];
     let out = decode_batch(&enc, &mut scratch).unwrap();
     let range = enc.as_ptr_range();
-    for slice in [out[0].key.unwrap(), out[0].value.unwrap(), out[0].headers[0].1] {
-        assert!(range.contains(&slice.as_ptr()), "slice must point into the input buffer");
+    for slice in [
+        out[0].key.unwrap(),
+        out[0].value.unwrap(),
+        out[0].headers[0].1,
+    ] {
+        assert!(
+            range.contains(&slice.as_ptr()),
+            "slice must point into the input buffer"
+        );
     }
     assert!(scratch.is_empty(), "uncompressed decode needs no scratch");
     println!("zero copy ok: key/value/header slices point inside the input buffer");
@@ -554,22 +654,37 @@ fn size_benchmark() {
         .map(|i| {
             ts += rng.below(4) as i64; // events arrive milliseconds apart
             let key = format!("user-{:04}", rng.below(5000)).into_bytes();
-            let value = format!("{{\"id\":{i},\"status\":\"ok\",\"note\":\"{:<24}\"}}", "").into_bytes();
+            let value =
+                format!("{{\"id\":{i},\"status\":\"ok\",\"note\":\"{:<24}\"}}", "").into_bytes();
             (ts, key, value)
         })
         .collect();
     let records: Vec<Record> = owned
         .iter()
         .enumerate()
-        .map(|(i, (ts, k, v))| Record { offset: 50_000 + i as i64, timestamp: *ts, key: Some(k), value: Some(v), headers: vec![] })
+        .map(|(i, (ts, k, v))| Record {
+            offset: 50_000 + i as i64,
+            timestamp: *ts,
+            key: Some(k),
+            value: Some(v),
+            headers: vec![],
+        })
         .collect();
     // fixed-width: i64 offset + i64 timestamp + i32 key len + key + i32 value len + value + i32 header count
-    let fixed: usize = owned.iter().map(|(_, k, v)| 8 + 8 + 4 + k.len() + 4 + v.len() + 4).sum();
+    let fixed: usize = owned
+        .iter()
+        .map(|(_, k, v)| 8 + 8 + 4 + k.len() + 4 + v.len() + 4)
+        .sum();
     let plain = encode_batch(&records, false);
     let packed = encode_batch(&records, true);
     let pct = |x: usize| 100.0 - 100.0 * x as f64 / fixed as f64;
-    println!("size for {n} records: fixed-width {fixed} B | delta+varint {} B ({:.1}% smaller) | + RLE {} B ({:.1}% smaller)",
-        plain.len(), pct(plain.len()), packed.len(), pct(packed.len()));
+    println!(
+        "size for {n} records: fixed-width {fixed} B | delta+varint {} B ({:.1}% smaller) | + RLE {} B ({:.1}% smaller)",
+        plain.len(),
+        pct(plain.len()),
+        packed.len(),
+        pct(packed.len())
+    );
     assert!(plain.len() < fixed && packed.len() < plain.len());
     let mut scratch = vec![];
     assert_eq!(decode_batch(&packed, &mut scratch).unwrap(), records);

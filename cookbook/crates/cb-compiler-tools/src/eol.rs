@@ -53,7 +53,9 @@ pub fn detect(text: &str) -> Eol {
         first[k] = first[k].min(i);
         i += 1;
     }
-    let best = (0..3).max_by_key(|&k| (counts[k], std::cmp::Reverse(first[k]))).unwrap_or(0);
+    let best = (0..3)
+        .max_by_key(|&k| (counts[k], std::cmp::Reverse(first[k])))
+        .unwrap_or(0);
     if counts[best] == 0 {
         return Eol::Lf;
     }

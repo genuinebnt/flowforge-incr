@@ -91,7 +91,10 @@ fn role_adds(r: Role) -> &'static [&'static str] {
     }
 }
 fn role_has(r: Role, perm: &str) -> bool {
-    [Role::Viewer, Role::Editor, Role::Admin, Role::Owner].iter().filter(|x| **x <= r).any(|x| role_adds(*x).contains(&perm))
+    [Role::Viewer, Role::Editor, Role::Admin, Role::Owner]
+        .iter()
+        .filter(|x| **x <= r)
+        .any(|x| role_adds(*x).contains(&perm))
 }
 
 #[derive(Debug, Clone)]
@@ -138,23 +141,40 @@ struct Decision {
 type RuleFn = fn(&Req) -> bool;
 /// (name, effect, predicate "does this rule apply?")
 const RULES: &[(&str, Effect, RuleFn)] = &[
-    ("rbac", Effect::Allow, |r| role_has(r.subject.role, r.action.perm())),
-    ("owner", Effect::Allow, |r| {
-        matches!(r.action, Action::Read | Action::Write) && r.resource.is_some_and(|d| d.owner == r.subject.id)
+    ("rbac", Effect::Allow, |r| {
+        role_has(r.subject.role, r.action.perm())
     }),
-    ("cross_tenant", Effect::Deny, |r| r.resource.is_some_and(|d| d.tenant != r.subject.tenant)),
-    ("classification", Effect::Deny, |r| r.resource.is_some_and(|d| d.classification > r.subject.clearance)),
+    ("owner", Effect::Allow, |r| {
+        matches!(r.action, Action::Read | Action::Write)
+            && r.resource.is_some_and(|d| d.owner == r.subject.id)
+    }),
+    ("cross_tenant", Effect::Deny, |r| {
+        r.resource.is_some_and(|d| d.tenant != r.subject.tenant)
+    }),
+    ("classification", Effect::Deny, |r| {
+        r.resource
+            .is_some_and(|d| d.classification > r.subject.clearance)
+    }),
     ("archived_readonly", Effect::Deny, |r| {
         matches!(r.action, Action::Write | Action::Delete) && r.resource.is_some_and(|d| d.archived)
     }),
     ("after_hours_delete", Effect::Deny, |r| {
         r.action == Action::Delete && !(8..18).contains(&r.ctx.hour) && r.subject.role < Role::Owner
     }),
-    ("scope", Effect::Deny, |r| r.subject.scopes.as_ref().is_some_and(|s| !s.contains(r.action.perm()))),
+    ("scope", Effect::Deny, |r| {
+        r.subject
+            .scopes
+            .as_ref()
+            .is_some_and(|s| !s.contains(r.action.perm()))
+    }),
 ];
 
 fn decide(r: &Req) -> Decision {
-    let mut d = Decision { allowed: false, allow_rules: vec![], deny_rules: vec![] };
+    let mut d = Decision {
+        allowed: false,
+        allow_rules: vec![],
+        deny_rules: vec![],
+    };
     for (name, effect, applies) in RULES {
         if applies(r) {
             match effect {
@@ -184,25 +204,63 @@ struct App {
 }
 impl App {
     fn authorize(&self, s: &Subject, action: Action, doc: Option<&Doc>) -> Decision {
-        let ctx = Ctx { hour: self.hour.load(Ordering::Relaxed) };
-        let d = decide(&Req { subject: s, action, resource: doc, ctx });
-        let rules = if d.allowed { d.allow_rules.clone() } else { d.deny_rules.clone() };
-        self.audit.lock().push(AuditEntry { subject: s.id, action, resource: doc.map(|d| d.id), allowed: d.allowed, rules });
+        let ctx = Ctx {
+            hour: self.hour.load(Ordering::Relaxed),
+        };
+        let d = decide(&Req {
+            subject: s,
+            action,
+            resource: doc,
+            ctx,
+        });
+        let rules = if d.allowed {
+            d.allow_rules.clone()
+        } else {
+            d.deny_rules.clone()
+        };
+        self.audit.lock().push(AuditEntry {
+            subject: s.id,
+            action,
+            resource: doc.map(|d| d.id),
+            allowed: d.allowed,
+            rules,
+        });
         d
     }
 }
 
 fn subject(id: u32, tenant: u32, role: Role, clearance: u8, scopes: Option<&[&str]>) -> Subject {
-    Subject { id: UserId(id), tenant: TenantId(tenant), role, clearance, scopes: scopes.map(|s| s.iter().map(|x| x.to_string()).collect()) }
+    Subject {
+        id: UserId(id),
+        tenant: TenantId(tenant),
+        role,
+        clearance,
+        scopes: scopes.map(|s| s.iter().map(|x| x.to_string()).collect()),
+    }
 }
 fn seed() -> Arc<App> {
-    let doc = |id, tenant, owner, class, title: &str| (id, Doc { id, tenant: TenantId(tenant), owner: UserId(owner), classification: class, archived: false, title: title.into() });
+    let doc = |id, tenant, owner, class, title: &str| {
+        (
+            id,
+            Doc {
+                id,
+                tenant: TenantId(tenant),
+                owner: UserId(owner),
+                classification: class,
+                archived: false,
+                title: title.into(),
+            },
+        )
+    };
     let tokens = HashMap::from([
         ("tok-alice", subject(1, 1, Role::Editor, 1, None)),
         ("tok-bob", subject(2, 1, Role::Admin, 3, None)),
         ("tok-carol", subject(3, 2, Role::Admin, 3, None)),
         ("tok-dave", subject(4, 1, Role::Viewer, 1, None)),
-        ("key-alice-ro", subject(1, 1, Role::Editor, 1, Some(&["doc:read"]))),
+        (
+            "key-alice-ro",
+            subject(1, 1, Role::Editor, 1, Some(&["doc:read"])),
+        ),
     ]);
     Arc::new(App {
         docs: Mutex::new(HashMap::from([
@@ -219,18 +277,31 @@ fn seed() -> Arc<App> {
 // ------------------------------------------------------------------ HTTP glue ----------------------------------------
 /// Authentication middleware: identity comes ONLY from the credential. Headers like X-Tenant / X-Role are never read.
 async fn authn(State(app): State<Arc<App>>, mut req: Request, next: Next) -> Response {
-    let tok = req.headers().get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
+    let tok = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "));
     match tok.and_then(|t| app.tokens.get(t)) {
         Some(s) => {
             req.extensions_mut().insert(s.clone());
             next.run(req).await
         }
-        None => (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, "Bearer")], "unauthenticated").into_response(),
+        None => (
+            StatusCode::UNAUTHORIZED,
+            [(header::WWW_AUTHENTICATE, "Bearer")],
+            "unauthenticated",
+        )
+            .into_response(),
     }
 }
 /// Coarse route-level check: cheap, needs no resource. Fine-grained checks stay in handlers.
 async fn require_admin(Extension(s): Extension<Subject>, req: Request, next: Next) -> Response {
-    if s.role >= Role::Admin { next.run(req).await } else { (StatusCode::FORBIDDEN, "admin only").into_response() }
+    if s.role >= Role::Admin {
+        next.run(req).await
+    } else {
+        (StatusCode::FORBIDDEN, "admin only").into_response()
+    }
 }
 
 /// VULNERABLE (on purpose): authenticated is not the same as authorised. Any user can read any doc id.
@@ -241,18 +312,30 @@ async fn get_doc_v0(State(app): State<Arc<App>>, Path(id): Path<u32>) -> Respons
     }
 }
 /// FIXED: load, authorise per resource, and conceal existence (404) when the caller may not even read it.
-async fn get_doc_v1(State(app): State<Arc<App>>, Extension(s): Extension<Subject>, Path(id): Path<u32>) -> Response {
+async fn get_doc_v1(
+    State(app): State<Arc<App>>,
+    Extension(s): Extension<Subject>,
+    Path(id): Path<u32>,
+) -> Response {
     let doc = app.docs.lock().get(&id).cloned();
-    let Some(d) = doc else { return StatusCode::NOT_FOUND.into_response() };
+    let Some(d) = doc else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     if app.authorize(&s, Action::Read, Some(&d)).allowed {
         Json(json!({"id": d.id, "title": d.title})).into_response()
     } else {
         StatusCode::NOT_FOUND.into_response() // 404, not 403: do not confirm that id 3 exists in another tenant
     }
 }
-async fn delete_doc(State(app): State<Arc<App>>, Extension(s): Extension<Subject>, Path(id): Path<u32>) -> Response {
+async fn delete_doc(
+    State(app): State<Arc<App>>,
+    Extension(s): Extension<Subject>,
+    Path(id): Path<u32>,
+) -> Response {
     let doc = app.docs.lock().get(&id).cloned();
-    let Some(d) = doc else { return StatusCode::NOT_FOUND.into_response() };
+    let Some(d) = doc else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     if !app.authorize(&s, Action::Read, Some(&d)).allowed {
         return StatusCode::NOT_FOUND.into_response(); // cannot see it => cannot know it exists
     }
@@ -269,7 +352,9 @@ async fn stats(State(app): State<Arc<App>>, Extension(s): Extension<Subject>) ->
     Json(json!({"docs": app.docs.lock().len()})).into_response()
 }
 fn router(app: Arc<App>) -> Router {
-    let admin = Router::new().route("/admin/stats", get(stats)).route_layer(from_fn(require_admin));
+    let admin = Router::new()
+        .route("/admin/stats", get(stats))
+        .route_layer(from_fn(require_admin));
     Router::new()
         .route("/v0/docs/{id}", get(get_doc_v0))
         .route("/v1/docs/{id}", get(get_doc_v1).merge(delete(delete_doc)))
@@ -277,7 +362,13 @@ fn router(app: Arc<App>) -> Router {
         .layer(from_fn_with_state(app.clone(), authn))
         .with_state(app)
 }
-async fn call(r: &Router, method: &str, uri: &str, token: Option<&str>, extra: &[(&str, &str)]) -> (StatusCode, Value) {
+async fn call(
+    r: &Router,
+    method: &str,
+    uri: &str,
+    token: Option<&str>,
+    extra: &[(&str, &str)],
+) -> (StatusCode, Value) {
     let mut b = Request::builder().method(method).uri(uri);
     if let Some(t) = token {
         b = b.header("authorization", format!("Bearer {t}"));
@@ -285,7 +376,11 @@ async fn call(r: &Router, method: &str, uri: &str, token: Option<&str>, extra: &
     for (k, v) in extra {
         b = b.header(*k, *v);
     }
-    let resp = r.clone().oneshot(b.body(Body::empty()).unwrap()).await.unwrap();
+    let resp = r
+        .clone()
+        .oneshot(b.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
     let st = resp.status();
     let bytes = resp.into_body().collect().await.unwrap().to_bytes();
     (st, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
@@ -296,44 +391,92 @@ async fn everyday_core() {
     println!("== Everyday core: 401/403/404, RBAC hierarchy, ownership, audit");
     let app = seed();
     let r = router(app.clone());
-    assert_eq!(call(&r, "GET", "/v1/docs/1", None, &[]).await.0, StatusCode::UNAUTHORIZED);
-    assert_eq!(call(&r, "GET", "/v1/docs/1", Some("nope"), &[]).await.0, StatusCode::UNAUTHORIZED);
-    assert_eq!(call(&r, "GET", "/v1/docs/1", Some("tok-dave"), &[]).await.0, StatusCode::OK); // viewer reads
-    assert_eq!(call(&r, "GET", "/admin/stats", Some("tok-alice"), &[]).await.0, StatusCode::FORBIDDEN); // route guard
-    assert_eq!(call(&r, "GET", "/admin/stats", Some("tok-bob"), &[]).await.0, StatusCode::OK);
+    assert_eq!(
+        call(&r, "GET", "/v1/docs/1", None, &[]).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call(&r, "GET", "/v1/docs/1", Some("nope"), &[]).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call(&r, "GET", "/v1/docs/1", Some("tok-dave"), &[]).await.0,
+        StatusCode::OK
+    ); // viewer reads
+    assert_eq!(
+        call(&r, "GET", "/admin/stats", Some("tok-alice"), &[])
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    ); // route guard
+    assert_eq!(
+        call(&r, "GET", "/admin/stats", Some("tok-bob"), &[])
+            .await
+            .0,
+        StatusCode::OK
+    );
     // hierarchy: admin inherits viewer+editor perms
-    assert!(role_has(Role::Admin, "doc:read") && role_has(Role::Admin, "doc:write") && !role_has(Role::Editor, "doc:delete"));
+    assert!(
+        role_has(Role::Admin, "doc:read")
+            && role_has(Role::Admin, "doc:write")
+            && !role_has(Role::Editor, "doc:delete")
+    );
     // delete: viewer can read doc 1 but not delete -> 403; stranger gets 404 for the secret doc
-    assert_eq!(call(&r, "DELETE", "/v1/docs/1", Some("tok-dave"), &[]).await.0, StatusCode::FORBIDDEN);
-    assert_eq!(call(&r, "DELETE", "/v1/docs/2", Some("tok-dave"), &[]).await.0, StatusCode::NOT_FOUND); // clearance too low: concealed
+    assert_eq!(
+        call(&r, "DELETE", "/v1/docs/1", Some("tok-dave"), &[])
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(&r, "DELETE", "/v1/docs/2", Some("tok-dave"), &[])
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    ); // clearance too low: concealed
     // audit contains both allow and deny with rule names
     let audit = app.audit.lock().clone();
     assert!(audit.iter().any(|a| a.allowed && a.rules == ["rbac"]));
-    assert!(audit.iter().any(|a| !a.allowed && a.rules.contains(&"classification")));
+    assert!(
+        audit
+            .iter()
+            .any(|a| !a.allowed && a.rules.contains(&"classification"))
+    );
     println!("   audit entries so far: {}", audit.len());
 }
 
 // ------------------------------------------------------------------ intermediate -------------------------------------
 async fn intermediate() {
-    println!("== Intermediate: IDOR exploit, spoofed headers, tenant scoping, API-key scopes, after-hours rule");
+    println!(
+        "== Intermediate: IDOR exploit, spoofed headers, tenant scoping, API-key scopes, after-hours rule"
+    );
     let app = seed();
     let r = router(app.clone());
     // EXPLOIT: alice (tenant 1) enumerates ids on the vulnerable route and reads carol's tenant-2 doc.
     let leaked: Vec<u64> = {
         let mut v = vec![];
         for id in 1..=3 {
-            let (st, body) = call(&r, "GET", &format!("/v0/docs/{id}"), Some("tok-dave"), &[]).await;
+            let (st, body) =
+                call(&r, "GET", &format!("/v0/docs/{id}"), Some("tok-dave"), &[]).await;
             if st == StatusCode::OK && id != 1 {
                 v.push(body["id"].as_u64().unwrap());
             }
         }
         v
     };
-    assert_eq!(leaked, [2, 3], "v0 leaks other users' and other tenants' docs (the bug)");
+    assert_eq!(
+        leaked,
+        [2, 3],
+        "v0 leaks other users' and other tenants' docs (the bug)"
+    );
     // FIX: same enumeration on v1 only ever returns what dave may read.
     let mut visible = vec![];
     for id in 1..=3 {
-        if call(&r, "GET", &format!("/v1/docs/{id}"), Some("tok-dave"), &[]).await.0 == StatusCode::OK {
+        if call(&r, "GET", &format!("/v1/docs/{id}"), Some("tok-dave"), &[])
+            .await
+            .0
+            == StatusCode::OK
+        {
             visible.push(id);
         }
     }
@@ -343,22 +486,58 @@ async fn intermediate() {
     let b = call(&r, "GET", "/v1/docs/999", Some("tok-alice"), &[]).await;
     assert_eq!(a, b);
     // client-supplied identity headers are ignored: carol cannot become tenant 1
-    let (st, _) = call(&r, "GET", "/v1/docs/1", Some("tok-carol"), &[("x-tenant-id", "1"), ("x-role", "owner")]).await;
+    let (st, _) = call(
+        &r,
+        "GET",
+        "/v1/docs/1",
+        Some("tok-carol"),
+        &[("x-tenant-id", "1"), ("x-role", "owner")],
+    )
+    .await;
     assert_eq!(st, StatusCode::NOT_FOUND);
     // API key narrowed to doc:read: alice may read but a write-ish delete is denied by the `scope` rule
-    assert_eq!(call(&r, "GET", "/v1/docs/1", Some("key-alice-ro"), &[]).await.0, StatusCode::OK);
-    let d = decide(&Req { subject: &app.tokens["key-alice-ro"], action: Action::Write, resource: app.docs.lock().get(&1), ctx: Ctx { hour: 10 } });
+    assert_eq!(
+        call(&r, "GET", "/v1/docs/1", Some("key-alice-ro"), &[])
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let d = decide(&Req {
+        subject: &app.tokens["key-alice-ro"],
+        action: Action::Write,
+        resource: app.docs.lock().get(&1),
+        ctx: Ctx { hour: 10 },
+    });
     assert!(!d.allowed && d.deny_rules == ["scope"] && d.allow_rules == ["rbac", "owner"]);
     // after-hours delete rule (clock injected)
     app.hour.store(23, Ordering::Relaxed);
-    assert_eq!(call(&r, "DELETE", "/v1/docs/1", Some("tok-bob"), &[]).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(
+        call(&r, "DELETE", "/v1/docs/1", Some("tok-bob"), &[])
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
     app.hour.store(9, Ordering::Relaxed);
-    assert_eq!(call(&r, "DELETE", "/v1/docs/1", Some("tok-bob"), &[]).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(
+        call(&r, "DELETE", "/v1/docs/1", Some("tok-bob"), &[])
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
     println!("   v0 leaked {:?}; v1 visible {:?}", leaked, visible);
 }
 
 // ------------------------------------------------------------------ less known: truth table + oracle -----------------
-fn oracle(role: Role, action: Action, owner: bool, same_tenant: bool, clear_ok: bool, archived: bool, hour: u32, scope: Option<bool>) -> bool {
+fn oracle(
+    role: Role,
+    action: Action,
+    owner: bool,
+    same_tenant: bool,
+    clear_ok: bool,
+    archived: bool,
+    hour: u32,
+    scope: Option<bool>,
+) -> bool {
     let rbac = match action {
         Action::Read => true,
         Action::Write => role >= Role::Editor,
@@ -387,11 +566,34 @@ fn less_known() {
                     tenant: TenantId(1),
                     role,
                     clearance: if clear { 2 } else { 0 },
-                    scopes: scope.map(|has| if has { BTreeSet::from([action.perm().to_string()]) } else { BTreeSet::new() }),
+                    scopes: scope.map(|has| {
+                        if has {
+                            BTreeSet::from([action.perm().to_string()])
+                        } else {
+                            BTreeSet::new()
+                        }
+                    }),
                 };
-                let d = Doc { id: 9, tenant: TenantId(if same { 1 } else { 2 }), owner: UserId(if owner { 1 } else { 7 }), classification: 1, archived, title: String::new() };
-                let got = decide(&Req { subject: &s, action, resource: Some(&d), ctx: Ctx { hour } }).allowed;
-                assert_eq!(got, oracle(role, action, owner, same, clear, archived, hour, scope), "{role:?} {action:?} owner={owner} same={same} clear={clear} arch={archived} h={hour} scope={scope:?}");
+                let d = Doc {
+                    id: 9,
+                    tenant: TenantId(if same { 1 } else { 2 }),
+                    owner: UserId(if owner { 1 } else { 7 }),
+                    classification: 1,
+                    archived,
+                    title: String::new(),
+                };
+                let got = decide(&Req {
+                    subject: &s,
+                    action,
+                    resource: Some(&d),
+                    ctx: Ctx { hour },
+                })
+                .allowed;
+                assert_eq!(
+                    got,
+                    oracle(role, action, owner, same, clear, archived, hour, scope),
+                    "{role:?} {action:?} owner={owner} same={same} clear={clear} arch={archived} h={hour} scope={scope:?}"
+                );
                 // property: cross-tenant is NEVER allowed, whatever else holds
                 if !same {
                     assert!(!got);
@@ -407,12 +609,21 @@ fn less_known() {
             assert!(allowed_by_role[&(w[1], action)] >= allowed_by_role[&(w[0], action)]);
         }
     }
-    println!("   {cases} combinations match the oracle; allowed counts (Viewer..Owner, Delete): {:?}", roles.map(|r| allowed_by_role[&(r, Action::Delete)]));
+    println!(
+        "   {cases} combinations match the oracle; allowed counts (Viewer..Owner, Delete): {:?}",
+        roles.map(|r| allowed_by_role[&(r, Action::Delete)])
+    );
     println!("   role x action grid (plain case: same tenant, cleared, not owner, 10:00):");
     for role in roles {
         let row: String = actions
             .iter()
-            .map(|a| if oracle(role, *a, false, true, true, false, 10, None) { 'Y' } else { '-' })
+            .map(|a| {
+                if oracle(role, *a, false, true, true, false, 10, None) {
+                    'Y'
+                } else {
+                    '-'
+                }
+            })
             .collect();
         println!("     {role:<7?} read/write/delete = {row}");
     }
@@ -443,24 +654,63 @@ async fn production_tips() {
     let r = router(app.clone());
     let s = subject(9, 1, Role::Viewer, 0, None);
     // 1. Default deny: an action nobody wrote a rule for is refused. WHY: new endpoints must be opt-in, not opt-out.
-    assert!(!decide(&Req { subject: &s, action: Action::Stats, resource: None, ctx: Ctx { hour: 10 } }).allowed);
+    assert!(
+        !decide(&Req {
+            subject: &s,
+            action: Action::Stats,
+            resource: None,
+            ctx: Ctx { hour: 10 }
+        })
+        .allowed
+    );
     // 2. Deny overrides allow, independent of rule order. WHY: a safety rule must not be defeated by adding a new allow.
-    let d = Doc { id: 1, tenant: TenantId(2), owner: UserId(9), classification: 0, archived: false, title: String::new() };
-    let dec = decide(&Req { subject: &s, action: Action::Read, resource: Some(&d), ctx: Ctx { hour: 10 } });
-    assert!(!dec.allowed && dec.allow_rules.contains(&"owner") && dec.deny_rules == ["cross_tenant"]);
+    let d = Doc {
+        id: 1,
+        tenant: TenantId(2),
+        owner: UserId(9),
+        classification: 0,
+        archived: false,
+        title: String::new(),
+    };
+    let dec = decide(&Req {
+        subject: &s,
+        action: Action::Read,
+        resource: Some(&d),
+        ctx: Ctx { hour: 10 },
+    });
+    assert!(
+        !dec.allowed && dec.allow_rules.contains(&"owner") && dec.deny_rules == ["cross_tenant"]
+    );
     // 3. Authorise on the server-loaded resource, never on client-sent attributes (owner_id in the JSON body). WHY: mass assignment.
     // 4. Return 404 for resources the caller cannot see (assert: identical to missing). WHY: no existence oracle for enumeration.
-    assert_eq!(call(&r, "GET", "/v1/docs/3", Some("tok-alice"), &[]).await, call(&r, "GET", "/v1/docs/12345", Some("tok-alice"), &[]).await);
+    assert_eq!(
+        call(&r, "GET", "/v1/docs/3", Some("tok-alice"), &[]).await,
+        call(&r, "GET", "/v1/docs/12345", Some("tok-alice"), &[]).await
+    );
     // 5. Unguessable IDs (UUIDv4/v7) are defence in depth, NOT authorisation: sequential ids made the exploit trivial, but policy is the fix.
     // 6. Intersect API-key scopes with user permissions; a key can never exceed its owner (asserted in intermediate()).
     // 7. Authorise every verb on every route; test with a table of (token, method, path, expected) so a new route cannot ship open.
-    let table = [("tok-dave", "GET", "/v1/docs/1", 200), ("tok-dave", "DELETE", "/v1/docs/1", 403), ("tok-carol", "DELETE", "/v1/docs/1", 404), (""   , "GET", "/admin/stats", 401)];
+    let table = [
+        ("tok-dave", "GET", "/v1/docs/1", 200),
+        ("tok-dave", "DELETE", "/v1/docs/1", 403),
+        ("tok-carol", "DELETE", "/v1/docs/1", 404),
+        ("", "GET", "/admin/stats", 401),
+    ];
     for (tok, m, path, want) in table {
         let t = (!tok.is_empty()).then_some(tok);
-        assert_eq!(call(&r, m, path, t, &[]).await.0.as_u16(), want, "{tok} {m} {path}");
+        assert_eq!(
+            call(&r, m, path, t, &[]).await.0.as_u16(),
+            want,
+            "{tok} {m} {path}"
+        );
     }
     // 8. Audit denies too (they are the interesting events), with rule names and WITHOUT resource contents. WHY: forensics + alerting.
-    assert!(app.audit.lock().iter().all(|a| a.resource.is_some() || a.action == Action::Stats));
+    assert!(
+        app.audit
+            .lock()
+            .iter()
+            .all(|a| a.resource.is_some() || a.action == Action::Stats)
+    );
     // 9. Keep the policy pure + versioned (inject clock): exhaustive tests are only possible because decide() has no I/O.
     // 10. Authorisation also belongs in the QUERY (WHERE tenant_id = ?) so a forgotten check cannot leak rows: backend_multi_tenancy_patterns.
     // 11. Anti-pattern: `if user.role == "admin"` scattered in handlers; centralise in `decide()` so rules are reviewable in one file.

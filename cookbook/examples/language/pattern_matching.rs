@@ -70,15 +70,37 @@ fn port(s: &str) -> Result<u16, String> {
 }
 
 fn main() {
-    for s in [Shape::Circle { r: 1.0 }, Shape::Rect { w: 2.0, h: 2.0 }, Shape::Rect { w: 2.0, h: 3.0 }, Shape::Point] {
+    for s in [
+        Shape::Circle { r: 1.0 },
+        Shape::Rect { w: 2.0, h: 2.0 },
+        Shape::Rect { w: 2.0, h: 3.0 },
+        Shape::Point,
+    ] {
         println!("{:.2}", area(&s));
     }
     println!("{:?}", [-5, 0, 2, 10, 11].map(describe));
-    for m in [Msg::Quit, Msg::Move { x: 0, y: 5 }, Msg::Move { x: 3, y: 0 }, Msg::Move { x: 1, y: 2 }, Msg::Text(String::new()), Msg::Text("abc".into()), Msg::Pair(1, 15), Msg::Pair(1, 99)] {
+    for m in [
+        Msg::Quit,
+        Msg::Move { x: 0, y: 5 },
+        Msg::Move { x: 3, y: 0 },
+        Msg::Move { x: 1, y: 2 },
+        Msg::Text(String::new()),
+        Msg::Text("abc".into()),
+        Msg::Pair(1, 15),
+        Msg::Pair(1, 99),
+    ] {
         println!("{}", handle(&m));
     }
-    println!("{:?}", [&[][..], &[7], &[4, 5, 4], &[1, 2, 3]].map(slice_pat));
-    println!("{:?} {:?} {:?}", port("host:8080"), port("host"), port("h:xx"));
+    println!(
+        "{:?}",
+        [&[][..], &[7], &[4, 5, 4], &[1, 2, 3]].map(slice_pat)
+    );
+    println!(
+        "{:?} {:?} {:?}",
+        port("host:8080"),
+        port("host"),
+        port("h:xx")
+    );
 
     // tuples, nesting, matches!, while-let, if-let chains of Option/Result
     let pair = (3, "x");

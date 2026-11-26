@@ -126,7 +126,12 @@ impl Problem for Queens {
     fn candidates(&mut self) -> Vec<usize> {
         let r = self.cols.len();
         (0..self.n)
-            .filter(|&c| self.cols.iter().enumerate().all(|(i, &x)| x != c && x.abs_diff(c) != r - i))
+            .filter(|&c| {
+                self.cols
+                    .iter()
+                    .enumerate()
+                    .all(|(i, &x)| x != c && x.abs_diff(c) != r - i)
+            })
             .collect()
     }
     fn is_solution(&self) -> bool {
@@ -165,7 +170,10 @@ struct Colouring<'a> {
 }
 impl Colouring<'_> {
     fn neigh_mask(&self, v: usize) -> u32 {
-        self.adj[v].iter().filter(|&&w| self.col[w] >= 0).fold(0, |m, &w| m | 1 << self.col[w])
+        self.adj[v]
+            .iter()
+            .filter(|&&w| self.col[w] >= 0)
+            .fold(0, |m, &w| m | 1 << self.col[w])
     }
 }
 impl Problem for Colouring<'_> {
@@ -173,13 +181,17 @@ impl Problem for Colouring<'_> {
     fn candidates(&mut self) -> Vec<(usize, usize)> {
         let unc = (0..self.col.len()).filter(|&v| self.col[v] < 0);
         let v = if self.dsatur {
-            unc.max_by_key(|&v| (self.neigh_mask(v).count_ones(), self.adj[v].len())).unwrap()
+            unc.max_by_key(|&v| (self.neigh_mask(v).count_ones(), self.adj[v].len()))
+                .unwrap()
         } else {
             unc.min().unwrap()
         };
         let m = self.neigh_mask(v);
         // symmetry breaking: never open a colour beyond used+1
-        (0..self.k.min(self.used + 1)).filter(|&c| m >> c & 1 == 0).map(|c| (v, c)).collect()
+        (0..self.k.min(self.used + 1))
+            .filter(|&c| m >> c & 1 == 0)
+            .map(|c| (v, c))
+            .collect()
     }
     fn is_solution(&self) -> bool {
         self.done == self.col.len()
@@ -201,13 +213,24 @@ impl Problem for Colouring<'_> {
 fn chromatic(adj: &[Vec<usize>], dsatur: bool) -> (usize, u64) {
     let mut total = 0;
     for k in 1.. {
-        let mut p = Colouring { adj, col: vec![-1; adj.len()], k, used: 0, hist: vec![], done: 0, dsatur };
+        let mut p = Colouring {
+            adj,
+            col: vec![-1; adj.len()],
+            k,
+            used: 0,
+            hist: vec![],
+            done: 0,
+            dsatur,
+        };
         let mut st = Stats::default();
         let found = search_first(&mut p, &mut st);
         total += st.nodes;
         if found {
             for v in 0..adj.len() {
-                assert!(adj[v].iter().all(|&w| p.col[w] != p.col[v]), "proper colouring");
+                assert!(
+                    adj[v].iter().all(|&w| p.col[w] != p.col[v]),
+                    "proper colouring"
+                );
             }
             return (k, total);
         }
@@ -250,7 +273,13 @@ fn subset_sum_mitm(items: &[i64], target: i64) -> Option<u64> {
 }
 
 fn subset_sum_brute(items: &[i64], target: i64) -> bool {
-    (0u64..1 << items.len()).any(|m| (0..items.len()).filter(|&i| m >> i & 1 == 1).map(|i| items[i]).sum::<i64>() == target)
+    (0u64..1 << items.len()).any(|m| {
+        (0..items.len())
+            .filter(|&i| m >> i & 1 == 1)
+            .map(|i| items[i])
+            .sum::<i64>()
+            == target
+    })
 }
 
 // ================================================================ 4. knapsack
@@ -326,7 +355,10 @@ fn held_karp(d: &[Vec<u32>]) -> u32 {
             }
         }
     }
-    (0..m).map(|j| dp[(1 << m) - 1][j] + d[j + 1][0]).min().unwrap()
+    (0..m)
+        .map(|j| dp[(1 << m) - 1][j] + d[j + 1][0])
+        .min()
+        .unwrap()
 }
 
 /// Weight of a minimum spanning tree over the cities in `mask` (Prim, O(m^2)).
@@ -340,7 +372,10 @@ fn mst_weight(d: &[Vec<u32>], mask: u32) -> u32 {
     dist[0] = 0;
     let mut total = 0;
     for _ in 0..nodes.len() {
-        let u = (0..nodes.len()).filter(|&i| !in_tree[i]).min_by_key(|&i| dist[i]).unwrap();
+        let u = (0..nodes.len())
+            .filter(|&i| !in_tree[i])
+            .min_by_key(|&i| dist[i])
+            .unwrap();
         in_tree[u] = true;
         total += dist[u];
         for v in 0..nodes.len() {
@@ -393,7 +428,10 @@ fn bk(adj: &[u32], r: u32, mut p: u32, mut x: u32, pivot: bool, best: &mut u32, 
     }
     let cand = if pivot {
         // pivot u in P|X maximising |P & N(u)|: only branch on vertices NOT adjacent to u
-        let u = (0..adj.len()).filter(|&u| (p | x) >> u & 1 == 1).max_by_key(|&u| (p & adj[u]).count_ones()).unwrap();
+        let u = (0..adj.len())
+            .filter(|&u| (p | x) >> u & 1 == 1)
+            .max_by_key(|&u| (p & adj[u]).count_ones())
+            .unwrap();
         p & !adj[u]
     } else {
         p
@@ -411,7 +449,10 @@ fn clique_brute(adj: &[u32]) -> u32 {
     let n = adj.len();
     let mut best = 0;
     for m in 0u32..1 << n {
-        if (0..n).filter(|&v| m >> v & 1 == 1).all(|v| (m & !(1 << v)) & !adj[v] == 0) {
+        if (0..n)
+            .filter(|&v| m >> v & 1 == 1)
+            .all(|v| (m & !(1 << v)) & !adj[v] == 0)
+        {
             best = best.max(m.count_ones());
         }
     }
@@ -459,12 +500,18 @@ fn vc_two_approx(edges: &[(usize, usize)], n: usize) -> Vec<usize> {
 /// Fixed-parameter branching: pick an uncovered edge (u,v); one endpoint must be in the cover. Depth <= k, so 2^k leaves.
 fn vc_fpt(edges: &[(usize, usize)], k: usize, nodes: &mut u64) -> bool {
     *nodes += 1;
-    let Some(&(u, v)) = edges.first() else { return true };
+    let Some(&(u, v)) = edges.first() else {
+        return true;
+    };
     if k == 0 {
         return false;
     }
     for w in [u, v] {
-        let rest: Vec<_> = edges.iter().cloned().filter(|&(a, b)| a != w && b != w).collect();
+        let rest: Vec<_> = edges
+            .iter()
+            .cloned()
+            .filter(|&(a, b)| a != w && b != w)
+            .collect();
         if vc_fpt(&rest, k - 1, nodes) {
             return true;
         }
@@ -474,7 +521,11 @@ fn vc_fpt(edges: &[(usize, usize)], k: usize, nodes: &mut u64) -> bool {
 
 fn vc_brute(edges: &[(usize, usize)], n: usize) -> usize {
     (0u32..1 << n)
-        .filter(|&m| edges.iter().all(|&(u, v)| m >> u & 1 == 1 || m >> v & 1 == 1))
+        .filter(|&m| {
+            edges
+                .iter()
+                .all(|&(u, v)| m >> u & 1 == 1 || m >> v & 1 == 1)
+        })
         .map(|m| m.count_ones() as usize)
         .min()
         .unwrap()
@@ -490,7 +541,13 @@ enum Mode {
 
 /// 3-colour a graph (domains are bitmasks). Returns (assignment, nodes).
 fn csp_colour(adj: &[Vec<usize>], colours: u32, mode: Mode) -> (Option<Vec<usize>>, u64) {
-    fn go(adj: &[Vec<usize>], dom: &mut Vec<u32>, col: &mut Vec<i32>, mode: Mode, nodes: &mut u64) -> bool {
+    fn go(
+        adj: &[Vec<usize>],
+        dom: &mut Vec<u32>,
+        col: &mut Vec<i32>,
+        mode: Mode,
+        nodes: &mut u64,
+    ) -> bool {
         *nodes += 1;
         let n = adj.len();
         let unc: Vec<usize> = (0..n).filter(|&v| col[v] < 0).collect();
@@ -498,7 +555,9 @@ fn csp_colour(adj: &[Vec<usize>], colours: u32, mode: Mode) -> (Option<Vec<usize
             return true;
         }
         let v = if mode == Mode::ForwardMrv {
-            *unc.iter().min_by_key(|&&v| (dom[v].count_ones(), usize::MAX - adj[v].len())).unwrap()
+            *unc.iter()
+                .min_by_key(|&&v| (dom[v].count_ones(), usize::MAX - adj[v].len()))
+                .unwrap()
         } else {
             unc[0]
         };
@@ -543,7 +602,10 @@ fn main() {
     let mut st1 = Stats::default();
     let mut q2 = Queens { n: 8, cols: vec![] };
     assert!(search_first(&mut q2, &mut st1));
-    println!("[framework] 8-queens: {} solutions in {} nodes (recursive); first solution {:?} after {} nodes (explicit stack)", st.solutions, st.nodes, q2.cols, st1.nodes);
+    println!(
+        "[framework] 8-queens: {} solutions in {} nodes (recursive); first solution {:?} after {} nodes (explicit stack)",
+        st.solutions, st.nodes, q2.cols, st1.nodes
+    );
     for (n, want) in [(1, 1), (2, 0), (3, 0), (4, 2), (5, 10), (6, 4), (7, 40)] {
         let mut s = Stats::default();
         search(&mut Queens { n, cols: vec![] }, &mut s, &mut |_| false);
@@ -568,7 +630,9 @@ fn main() {
         naive_nodes += n1;
         dsatur_nodes += n2;
     }
-    println!("[colouring] 8 random G(18,0.5): naive order {naive_nodes} nodes, DSATUR {dsatur_nodes} nodes");
+    println!(
+        "[colouring] 8 random G(18,0.5): naive order {naive_nodes} nodes, DSATUR {dsatur_nodes} nodes"
+    );
     let cycle5: Vec<Vec<usize>> = (0..5).map(|i| vec![(i + 1) % 5, (i + 4) % 5]).collect();
     assert_eq!(chromatic(&cycle5, true).0, 3, "odd cycle needs 3");
 
@@ -583,15 +647,28 @@ fn main() {
         let m = subset_sum_mitm(&items, target);
         assert_eq!(m.is_some(), subset_sum_brute(&items, target));
         if let Some(mask) = m {
-            let s: i64 = (0..20).filter(|&i| mask >> i & 1 == 1).map(|i| items[i]).sum();
+            let s: i64 = (0..20)
+                .filter(|&i| mask >> i & 1 == 1)
+                .map(|i| items[i])
+                .sum();
             assert_eq!(s, target);
         }
     }
     let big: Vec<i64> = (0..40).map(|_| 1 + rng.below(1 << 40) as i64).collect();
     let target: i64 = big.iter().step_by(3).sum();
     let mask = subset_sum_mitm(&big, target).expect("planted subset found");
-    assert_eq!((0..40).filter(|&i| mask >> i & 1 == 1).map(|i| big[i]).sum::<i64>(), target);
-    println!("[subset sum] n=40: meet-in-the-middle touches 2*2^20 = {} sums; brute force would need 2^40 = {}", 2 << 20, 1u64 << 40);
+    assert_eq!(
+        (0..40)
+            .filter(|&i| mask >> i & 1 == 1)
+            .map(|i| big[i])
+            .sum::<i64>(),
+        target
+    );
+    println!(
+        "[subset sum] n=40: meet-in-the-middle touches 2*2^20 = {} sums; brute force would need 2^40 = {}",
+        2 << 20,
+        1u64 << 40
+    );
 
     // ---------------- 4. knapsack
     let (mut with_b, mut without_b) = (0, 0);
@@ -604,15 +681,31 @@ fn main() {
         idx.sort_by(|&a, &b| (v[b] * w[a] as u64).cmp(&(v[a] * w[b] as u64))); // best ratio first
         let (ws, vs): (Vec<usize>, Vec<u64>) = idx.iter().map(|&i| (w[i], v[i])).unzip();
         let opt = knapsack_dp(&w, &v, cap);
-        let mut a = Knap { w: &ws, v: &vs, cap, best: 0, nodes: 0, use_bound: true };
+        let mut a = Knap {
+            w: &ws,
+            v: &vs,
+            cap,
+            best: 0,
+            nodes: 0,
+            use_bound: true,
+        };
         a.go(0, 0, 0);
-        let mut b = Knap { w: &ws, v: &vs, cap, best: 0, nodes: 0, use_bound: false };
+        let mut b = Knap {
+            w: &ws,
+            v: &vs,
+            cap,
+            best: 0,
+            nodes: 0,
+            use_bound: false,
+        };
         b.go(0, 0, 0);
         assert_eq!((a.best, b.best), (opt, opt));
         with_b += a.nodes;
         without_b += b.nodes;
     }
-    println!("[knapsack] 5 instances n=22: bound pruning {with_b} nodes vs capacity-only {without_b} nodes");
+    println!(
+        "[knapsack] 5 instances n=22: bound pruning {with_b} nodes vs capacity-only {without_b} nodes"
+    );
 
     // ---------------- 5. TSP
     let (mut tsp_b, mut tsp_n) = (0, 0);
@@ -626,15 +719,27 @@ fn main() {
             }
         }
         let hk = held_karp(&d);
-        let mut a = Tsp { d: &d, best: u32::MAX, nodes: 0, use_bound: true };
+        let mut a = Tsp {
+            d: &d,
+            best: u32::MAX,
+            nodes: 0,
+            use_bound: true,
+        };
         a.go(0, 1, 0);
-        let mut b = Tsp { d: &d, best: u32::MAX, nodes: 0, use_bound: false };
+        let mut b = Tsp {
+            d: &d,
+            best: u32::MAX,
+            nodes: 0,
+            use_bound: false,
+        };
         b.go(0, 1, 0);
         assert_eq!((a.best, b.best), (hk, hk));
         tsp_b += a.nodes;
         tsp_n += b.nodes;
     }
-    println!("[tsp] 3 instances n=11: MST bound {tsp_b} nodes vs cost-only pruning {tsp_n} nodes (Held-Karp agrees)");
+    println!(
+        "[tsp] 3 instances n=11: MST bound {tsp_b} nodes vs cost-only pruning {tsp_n} nodes (Held-Karp agrees)"
+    );
 
     // ---------------- 6. clique
     let (mut calls_p, mut calls_n) = (0, 0);
@@ -648,7 +753,9 @@ fn main() {
         let brute = clique_brute(&g);
         assert_eq!((b1, b2), (brute, brute));
     }
-    println!("[clique] 200 random graphs n=14: Bron-Kerbosch pivot {calls_p} calls vs no pivot {calls_n} calls");
+    println!(
+        "[clique] 200 random graphs n=14: Bron-Kerbosch pivot {calls_p} calls vs no pivot {calls_n} calls"
+    );
 
     // ---------------- 7. vertex cover
     let (mut fpt_nodes, mut full) = (0u64, 0u64);
@@ -657,7 +764,10 @@ fn main() {
         let e = edges_of(&g);
         let opt = vc_brute(&e, 12);
         let approx = vc_two_approx(&e, 12);
-        assert!(e.iter().all(|&(u, v)| approx.contains(&u) || approx.contains(&v)));
+        assert!(
+            e.iter()
+                .all(|&(u, v)| approx.contains(&u) || approx.contains(&v))
+        );
         assert!(approx.len() <= 2 * opt);
         let k = (0..).find(|&k| vc_fpt(&e, k, &mut 0)).unwrap();
         assert_eq!(k, opt, "FPT branching is optimal");
@@ -666,7 +776,9 @@ fn main() {
         fpt_nodes += nodes;
         full += (1u64 << (opt + 1)) - 1;
     }
-    println!("[vertex cover] 60 graphs n=12: FPT nodes at k=opt {fpt_nodes} (worst-case bound 2^(k+1)-1 summed = {full}); 2-approx within factor 2");
+    println!(
+        "[vertex cover] 60 graphs n=12: FPT nodes at k=opt {fpt_nodes} (worst-case bound 2^(k+1)-1 summed = {full}); 2-approx within factor 2"
+    );
 
     // ---------------- 8. CSP
     let australia: Vec<Vec<usize>> = vec![
@@ -690,11 +802,21 @@ fn main() {
             }
         }
     }
-    let k4: Vec<Vec<usize>> = (0..4).map(|i| (0..4).filter(|&j| j != i).collect()).collect();
-    for (name, g, expect_sat) in [("Australia", &australia, true), ("triangulated 6x6 grid", &grid, true), ("K4 with 3 colours", &k4, false)] {
+    let k4: Vec<Vec<usize>> = (0..4)
+        .map(|i| (0..4).filter(|&j| j != i).collect())
+        .collect();
+    for (name, g, expect_sat) in [
+        ("Australia", &australia, true),
+        ("triangulated 6x6 grid", &grid, true),
+        ("K4 with 3 colours", &k4, false),
+    ] {
         let mut line = format!("[csp] {name:22}");
         let mut verdicts = vec![];
-        for (label, mode) in [("plain", Mode::Plain), ("forward", Mode::Forward), ("fc+mrv", Mode::ForwardMrv)] {
+        for (label, mode) in [
+            ("plain", Mode::Plain),
+            ("forward", Mode::Forward),
+            ("fc+mrv", Mode::ForwardMrv),
+        ] {
             let (sol, nodes) = csp_colour(g, 3, mode);
             if let Some(c) = &sol {
                 assert!((0..g.len()).all(|v| g[v].iter().all(|&w| c[w] != c[v])));

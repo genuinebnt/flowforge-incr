@@ -74,7 +74,17 @@ struct Obj {
 
 impl Obj {
     fn new(tag: u8, payload: u64) -> Obj {
-        Obj { live: true, color: Color::White, age: 0, remembered: false, rc: 0, fwd: NIL, tag, payload, fields: [NIL; NF] }
+        Obj {
+            live: true,
+            color: Color::White,
+            age: 0,
+            remembered: false,
+            rc: 0,
+            fwd: NIL,
+            tag,
+            payload,
+            fields: [NIL; NF],
+        }
     }
 }
 
@@ -88,7 +98,11 @@ struct View {
 
 impl View {
     fn of(o: &Obj) -> View {
-        View { tag: o.tag, payload: o.payload, fields: o.fields }
+        View {
+            tag: o.tag,
+            payload: o.payload,
+            fields: o.fields,
+        }
     }
 }
 
@@ -132,7 +146,11 @@ struct Arena {
 
 impl Arena {
     fn new() -> Arena {
-        Arena { objs: Vec::new(), free_head: NIL, live: 0 }
+        Arena {
+            objs: Vec::new(),
+            free_head: NIL,
+            live: 0,
+        }
     }
     /// Reuse the free-list head if any: allocation is O(1) pop, and recycled slots are why dangling handles matter.
     fn alloc(&mut self, o: Obj) -> Ref {
@@ -163,7 +181,10 @@ impl Arena {
         let mut n = 0;
         let mut r = self.free_head;
         while r != NIL {
-            let o = self.objs.get(r as usize).ok_or("free list index out of range")?;
+            let o = self
+                .objs
+                .get(r as usize)
+                .ok_or("free list index out of range")?;
             if o.live {
                 return Err("live object on the free list".into());
             }
@@ -174,13 +195,23 @@ impl Arena {
             r = o.fields[0];
         }
         if n + self.live != self.objs.len() {
-            return Err(format!("free {} + live {} != slots {}", n, self.live, self.objs.len()));
+            return Err(format!(
+                "free {} + live {} != slots {}",
+                n,
+                self.live,
+                self.objs.len()
+            ));
         }
         let valid = |r: Ref| r == NIL || self.get(r).is_some();
         if !roots.iter().all(|&r| valid(r)) {
             return Err("dangling root".into());
         }
-        if self.objs.iter().filter(|o| o.live).any(|o| !o.fields.iter().all(|&f| valid(f))) {
+        if self
+            .objs
+            .iter()
+            .filter(|o| o.live)
+            .any(|o| !o.fields.iter().all(|&f| valid(f)))
+        {
             return Err("live object points at a freed slot".into());
         }
         Ok(())
@@ -198,7 +229,13 @@ struct MarkSweep {
 
 impl MarkSweep {
     fn new() -> Self {
-        MarkSweep { a: Arena::new(), stack: Vec::new(), since: 0, trigger: 128, pauses: Vec::new() }
+        MarkSweep {
+            a: Arena::new(),
+            stack: Vec::new(),
+            since: 0,
+            trigger: 128,
+            pauses: Vec::new(),
+        }
     }
     fn mark_from(&mut self, r: Ref) {
         if r != NIL && self.a.objs[r as usize].color == Color::White {
@@ -265,7 +302,12 @@ impl Heap for MarkSweep {
     }
     fn check_invariants(&self, roots: &[Ref]) -> Result<(), String> {
         self.a.check(roots)?;
-        if self.a.objs.iter().any(|o| o.live && o.color != Color::White) {
+        if self
+            .a
+            .objs
+            .iter()
+            .any(|o| o.live && o.color != Color::White)
+        {
             return Err("mark bit left set after sweep".into());
         }
         Ok(())
@@ -296,7 +338,16 @@ struct Incremental {
 
 impl Incremental {
     fn new(barrier: bool) -> Self {
-        Incremental { a: Arena::new(), barrier, phase: Phase::Idle, grey: Vec::new(), since: 0, trigger: 128, budget: 8, pauses: Vec::new() }
+        Incremental {
+            a: Arena::new(),
+            barrier,
+            phase: Phase::Idle,
+            grey: Vec::new(),
+            since: 0,
+            trigger: 128,
+            budget: 8,
+            pauses: Vec::new(),
+        }
     }
     /// white -> grey: queue for scanning.
     fn shade(&mut self, r: Ref) {
@@ -337,7 +388,9 @@ impl Incremental {
     }
     /// Sweep up to `n` slots; returns true when the sweep is complete.
     fn sweep_step(&mut self, n: usize) -> bool {
-        let Phase::Sweeping(mut cur) = self.phase else { return true };
+        let Phase::Sweeping(mut cur) = self.phase else {
+            return true;
+        };
         for _ in 0..n {
             if cur >= self.a.objs.len() {
                 break;
@@ -366,7 +419,11 @@ impl Incremental {
 
 impl Heap for Incremental {
     fn name(&self) -> &'static str {
-        if self.barrier { "incremental+barrier" } else { "incremental NO barrier" }
+        if self.barrier {
+            "incremental+barrier"
+        } else {
+            "incremental NO barrier"
+        }
     }
     fn alloc(&mut self, tag: u8, payload: u64) -> Ref {
         self.since += 1;
@@ -428,7 +485,11 @@ impl Heap for Incremental {
         if self.phase == Phase::Idle {
             self.begin(roots);
         }
-        let n = if self.phase == Phase::Marking { self.finish_mark(roots) } else { 0 };
+        let n = if self.phase == Phase::Marking {
+            self.finish_mark(roots)
+        } else {
+            0
+        };
         self.sweep_step(usize::MAX);
         self.pauses.push(n + self.a.objs.len());
     }
@@ -439,11 +500,16 @@ impl Heap for Incremental {
         self.a.check(roots)?;
         let live = self.a.objs.iter().filter(|o| o.live);
         match self.phase {
-            Phase::Idle if live.clone().any(|o| o.color != Color::White) => Err("non-white object while idle".into()),
+            Phase::Idle if live.clone().any(|o| o.color != Color::White) => {
+                Err("non-white object while idle".into())
+            }
             Phase::Marking => {
                 // The strong tri-colour invariant: no black object points at a white one.
                 for o in live.filter(|o| o.color == Color::Black) {
-                    if o.fields.iter().any(|&f| f != NIL && self.a.objs[f as usize].color == Color::White) {
+                    if o.fields
+                        .iter()
+                        .any(|&f| f != NIL && self.a.objs[f as usize].color == Color::White)
+                    {
                         return Err("tri-colour invariant broken: black -> white".into());
                     }
                 }
@@ -483,7 +549,11 @@ fn forward(from: &mut [Obj], r: Ref, to: &mut Vec<Obj>) -> Ref {
 
 impl Cheney {
     fn new() -> Self {
-        Cheney { space: Vec::new(), trigger: 128, pauses: Vec::new() }
+        Cheney {
+            space: Vec::new(),
+            trigger: 128,
+            pauses: Vec::new(),
+        }
     }
 }
 
@@ -542,7 +612,11 @@ impl Heap for Cheney {
         if roots.iter().any(|&r| r != NIL && r >= n) {
             return Err("root outside the space".into());
         }
-        if self.space.iter().any(|o| o.fwd != NIL || o.fields.iter().any(|&f| f != NIL && f >= n)) {
+        if self
+            .space
+            .iter()
+            .any(|o| o.fwd != NIL || o.fields.iter().any(|&f| f != NIL && f >= n))
+        {
             return Err("stale forwarding pointer or out-of-space field".into());
         }
         Ok(())
@@ -599,7 +673,11 @@ impl Generational {
         }
     }
     fn obj_mut(&mut self, r: Ref) -> &mut Obj {
-        if is_old(r) { &mut self.old.objs[(r & !OLD) as usize] } else { &mut self.nursery[r as usize] }
+        if is_old(r) {
+            &mut self.old.objs[(r & !OLD) as usize]
+        } else {
+            &mut self.nursery[r as usize]
+        }
     }
     /// Copy a nursery object to the survivor space (`to`) or promote it; old/NIL refs pass through unchanged.
     fn evac(&mut self, r: Ref, to: &mut Vec<Obj>, promoted: &mut Vec<Ref>, promote_age: u8) -> Ref {
@@ -705,7 +783,11 @@ impl Generational {
 
 impl Heap for Generational {
     fn name(&self) -> &'static str {
-        if self.barrier { "generational+rset" } else { "generational NO barrier" }
+        if self.barrier {
+            "generational+rset"
+        } else {
+            "generational NO barrier"
+        }
     }
     fn alloc(&mut self, tag: u8, payload: u64) -> Ref {
         self.nursery.push(Obj::new(tag, payload));
@@ -747,7 +829,10 @@ impl Heap for Generational {
         if !roots.iter().all(|&r| valid(r)) {
             return Err("dangling root".into());
         }
-        let all = self.nursery.iter().chain(self.old.objs.iter().filter(|o| o.live));
+        let all = self
+            .nursery
+            .iter()
+            .chain(self.old.objs.iter().filter(|o| o.live));
         if all.clone().any(|o| !o.fields.iter().all(|&f| valid(f))) {
             return Err("dangling field".into());
         }
@@ -757,7 +842,11 @@ impl Heap for Generational {
                 return Err("old->young pointer missing from remembered set".into());
             }
         }
-        if self.rset.iter().any(|&r| !self.obj(r).is_some_and(|o| o.remembered)) {
+        if self
+            .rset
+            .iter()
+            .any(|&r| !self.obj(r).is_some_and(|o| o.remembered))
+        {
             return Err("remembered set entry without flag".into());
         }
         Ok(())
@@ -781,7 +870,13 @@ struct RefCount {
 
 impl RefCount {
     fn new(cycle_gc: bool) -> Self {
-        RefCount { a: Arena::new(), cycle_gc, since: 0, trigger: 256, pauses: Vec::new() }
+        RefCount {
+            a: Arena::new(),
+            cycle_gc,
+            since: 0,
+            trigger: 256,
+            pauses: Vec::new(),
+        }
     }
     fn inc(&mut self, r: Ref) {
         if r != NIL {
@@ -813,7 +908,11 @@ impl RefCount {
 
 impl Heap for RefCount {
     fn name(&self) -> &'static str {
-        if self.cycle_gc { "refcount+cycle-gc" } else { "refcount (leaks cycles)" }
+        if self.cycle_gc {
+            "refcount+cycle-gc"
+        } else {
+            "refcount (leaks cycles)"
+        }
     }
     fn alloc(&mut self, tag: u8, payload: u64) -> Ref {
         self.since += 1;
@@ -847,14 +946,21 @@ impl Heap for RefCount {
     /// cyclic garbage (including whatever hangs off it).
     fn collect(&mut self, _roots: &mut [Ref]) {
         let n = self.a.objs.len();
-        let mut gc: Vec<i64> = self.a.objs.iter().map(|o| if o.live { o.rc as i64 } else { 0 }).collect();
+        let mut gc: Vec<i64> = self
+            .a
+            .objs
+            .iter()
+            .map(|o| if o.live { o.rc as i64 } else { 0 })
+            .collect();
         for o in self.a.objs.iter().filter(|o| o.live) {
             for &f in o.fields.iter().filter(|&&f| f != NIL) {
                 gc[f as usize] -= 1;
             }
         }
         let mut reach = vec![false; n];
-        let mut stack: Vec<usize> = (0..n).filter(|&i| self.a.objs[i].live && gc[i] > 0).collect();
+        let mut stack: Vec<usize> = (0..n)
+            .filter(|&i| self.a.objs[i].live && gc[i] > 0)
+            .collect();
         for &i in &stack {
             reach[i] = true;
         }
@@ -866,7 +972,9 @@ impl Heap for RefCount {
                 }
             }
         }
-        let garbage: Vec<usize> = (0..n).filter(|&i| self.a.objs[i].live && !reach[i]).collect();
+        let garbage: Vec<usize> = (0..n)
+            .filter(|&i| self.a.objs[i].live && !reach[i])
+            .collect();
         for &g in &garbage {
             for f in self.a.objs[g].fields {
                 if f != NIL && reach[f as usize] {
@@ -897,7 +1005,10 @@ impl Heap for RefCount {
         }
         for (i, o) in self.a.objs.iter().enumerate().filter(|(_, o)| o.live) {
             if o.rc != indeg[i] {
-                return Err(format!("object {i}: rc {} but in-degree {}", o.rc, indeg[i]));
+                return Err(format!(
+                    "object {i}: rc {} but in-degree {}",
+                    o.rc, indeg[i]
+                ));
             }
         }
         Ok(())
@@ -925,10 +1036,18 @@ struct Model {
 
 impl Model {
     fn new(nroots: usize) -> Model {
-        Model { objs: Vec::new(), roots: vec![None; nroots], gone: Vec::new() }
+        Model {
+            objs: Vec::new(),
+            roots: vec![None; nroots],
+            gone: Vec::new(),
+        }
     }
     fn alloc(&mut self, tag: u8, payload: u64) -> usize {
-        self.objs.push(MObj { tag, payload, fields: [None; NF] });
+        self.objs.push(MObj {
+            tag,
+            payload,
+            fields: [None; NF],
+        });
         self.gone.push(false);
         self.objs.len() - 1
     }
@@ -952,7 +1071,9 @@ impl Model {
                 indeg[t] += 1;
             }
         }
-        let mut queue: Vec<usize> = (0..self.objs.len()).filter(|&i| in_g(i) && indeg[i] == 0).collect();
+        let mut queue: Vec<usize> = (0..self.objs.len())
+            .filter(|&i| in_g(i) && indeg[i] == 0)
+            .collect();
         let (mut peeled, total) = (0, (0..self.objs.len()).filter(|&i| in_g(i)).count());
         while let Some(x) = queue.pop() {
             peeled += 1;
@@ -988,10 +1109,15 @@ fn check_graph(heap: &dyn Heap, roots: &[Ref], m: &Model) -> Result<usize, Strin
         }
         h2m.insert(h, mi);
         m2h.insert(mi, h);
-        let v = heap.view(h).ok_or_else(|| format!("DANGLING reference {h:#x} (reachable object lost)"))?;
+        let v = heap
+            .view(h)
+            .ok_or_else(|| format!("DANGLING reference {h:#x} (reachable object lost)"))?;
         let mo = &m.objs[mi];
         if v.tag != mo.tag || v.payload != mo.payload {
-            return Err(format!("contents differ at {h:#x}: heap payload {} vs model {}", v.payload, mo.payload));
+            return Err(format!(
+                "contents differ at {h:#x}: heap payload {} vs model {}",
+                v.payload, mo.payload
+            ));
         }
         for i in 0..NF {
             match (v.fields[i], mo.fields[i]) {
@@ -1012,11 +1138,15 @@ fn check(heap: &dyn Heap, roots: &[Ref], m: &mut Model, exact: bool) -> Result<u
     if heap.leaks_cycles() {
         let leaked = m.leaked_by_rc(&reach);
         if live != reachable + leaked {
-            return Err(format!("RC: live {live} != reachable {reachable} + cyclic garbage {leaked}"));
+            return Err(format!(
+                "RC: live {live} != reachable {reachable} + cyclic garbage {leaked}"
+            ));
         }
     } else if exact {
         if live != reachable {
-            return Err(format!("garbage not reclaimed: live {live} vs reachable {reachable}"));
+            return Err(format!(
+                "garbage not reclaimed: live {live} vs reachable {reachable}"
+            ));
         }
         for (g, &r) in m.gone.iter_mut().zip(&reach) {
             *g |= !r;
@@ -1052,29 +1182,48 @@ struct Report {
 }
 
 /// Pick an object by walking a random path from a random root, in lock step on heap and model.
-fn pick(heap: &dyn Heap, roots: &[Ref], m: &Model, rng: &mut Rng) -> Result<Option<(Ref, usize)>, String> {
+fn pick(
+    heap: &dyn Heap,
+    roots: &[Ref],
+    m: &Model,
+    rng: &mut Rng,
+) -> Result<Option<(Ref, usize)>, String> {
     let slot = rng.below(roots.len());
     let steps = rng.below(5);
     let (mut h, Some(mut mi)) = (roots[slot], m.roots[slot]) else {
-        return if roots[slot] == NIL { Ok(None) } else { Err("root nil-ness differs".into()) };
+        return if roots[slot] == NIL {
+            Ok(None)
+        } else {
+            Err("root nil-ness differs".into())
+        };
     };
     for _ in 0..steps {
         let i = rng.below(NF);
-        let v = heap.view(h).ok_or("DANGLING reference met by the mutator")?;
+        let v = heap
+            .view(h)
+            .ok_or("DANGLING reference met by the mutator")?;
         match (v.fields[i], m.objs[mi].fields[i]) {
             (NIL, None) => break,
             (NIL, Some(_)) | (_, None) => return Err("field nil-ness differs".into()),
             (hf, Some(mf)) => (h, mi) = (hf, mf),
         }
     }
-    let v = heap.view(h).ok_or("DANGLING reference met by the mutator")?;
+    let v = heap
+        .view(h)
+        .ok_or("DANGLING reference met by the mutator")?;
     if v.payload != m.objs[mi].payload {
         return Err("object contents corrupted".into());
     }
     Ok(Some((h, mi)))
 }
 
-fn drive(heap: &mut dyn Heap, seed: u64, ops: usize, nroots: usize, verify: bool) -> Result<Report, String> {
+fn drive(
+    heap: &mut dyn Heap,
+    seed: u64,
+    ops: usize,
+    nroots: usize,
+    verify: bool,
+) -> Result<Report, String> {
     let mut rng = Rng(seed);
     let mut m = Model::new(nroots);
     let mut roots = vec![NIL; nroots];
@@ -1094,7 +1243,10 @@ fn drive(heap: &mut dyn Heap, seed: u64, ops: usize, nroots: usize, verify: bool
                 rep.allocs += 1;
             }
             30..=64 => {
-                if let (Some(a), Some(b)) = (pick(heap, &roots, &m, &mut rng)?, pick(heap, &roots, &m, &mut rng)?) {
+                if let (Some(a), Some(b)) = (
+                    pick(heap, &roots, &m, &mut rng)?,
+                    pick(heap, &roots, &m, &mut rng)?,
+                ) {
                     let i = rng.below(NF);
                     heap.set_field(a.0, i, b.0);
                     m.objs[a.1].fields[i] = Some(b.1);
@@ -1128,7 +1280,10 @@ fn drive(heap: &mut dyn Heap, seed: u64, ops: usize, nroots: usize, verify: bool
             }
             _ => {
                 // Build a 2-cycle (or a self-loop) on purpose: the case RC cannot reclaim.
-                if let (Some(a), Some(b)) = (pick(heap, &roots, &m, &mut rng)?, pick(heap, &roots, &m, &mut rng)?) {
+                if let (Some(a), Some(b)) = (
+                    pick(heap, &roots, &m, &mut rng)?,
+                    pick(heap, &roots, &m, &mut rng)?,
+                ) {
                     heap.set_field(a.0, 0, b.0);
                     m.objs[a.1].fields[0] = Some(b.1);
                     heap.set_field(b.0, 1, a.0);
@@ -1194,7 +1349,10 @@ fn demo_mark_sweep() {
     assert_eq!(h.live_objects(), 3);
     assert!([x, y, g].iter().all(|&r| h.view(r).is_none()));
     let z = h.alloc(2, 99);
-    assert!([x, y, g].contains(&z), "allocation reuses a freed slot from the free list");
+    assert!(
+        [x, y, g].contains(&z),
+        "allocation reuses a freed slot from the free list"
+    );
     // A 100k-object list: a recursive marker would blow the stack, the explicit stack does not care.
     let mut head = NIL;
     for i in 0..100_000u64 {
@@ -1204,8 +1362,15 @@ fn demo_mark_sweep() {
     }
     roots[1] = head;
     h.collect(&mut roots);
-    assert_eq!(h.live_objects(), 3 + 100_000, "a,b,c + the list; the unrooted z was freed");
-    println!("(a) mark-sweep: cycle freed, slot reused, 100k-long list marked without recursion (live {})", h.live_objects());
+    assert_eq!(
+        h.live_objects(),
+        3 + 100_000,
+        "a,b,c + the list; the unrooted z was freed"
+    );
+    println!(
+        "(a) mark-sweep: cycle freed, slot reused, 100k-long list marked without recursion (live {})",
+        h.live_objects()
+    );
 }
 
 /// The classic lost-object schedule. Returns true if a reachable object was freed.
@@ -1228,9 +1393,17 @@ fn lost_object_schedule(barrier: bool) -> bool {
 }
 
 fn demo_incremental() {
-    assert!(lost_object_schedule(false), "without the barrier the reachable object C is freed");
-    assert!(!lost_object_schedule(true), "the insertion barrier shades C and saves it");
-    println!("(b) incremental: barrier OFF loses reachable object C; barrier ON keeps it (Dijkstra insertion barrier)");
+    assert!(
+        lost_object_schedule(false),
+        "without the barrier the reachable object C is freed"
+    );
+    assert!(
+        !lost_object_schedule(true),
+        "the insertion barrier shades C and saves it"
+    );
+    println!(
+        "(b) incremental: barrier OFF loses reachable object C; barrier ON keeps it (Dijkstra insertion barrier)"
+    );
 }
 
 fn demo_cheney() {
@@ -1238,7 +1411,11 @@ fn demo_cheney() {
     for i in 0..5 {
         both(&mut h, &mut m, 9, 500 + i); // garbage, allocated first so live data must slide down
     }
-    let (a, b, c) = (both(&mut h, &mut m, 0, 1), both(&mut h, &mut m, 0, 2), both(&mut h, &mut m, 0, 3));
+    let (a, b, c) = (
+        both(&mut h, &mut m, 0, 1),
+        both(&mut h, &mut m, 0, 2),
+        both(&mut h, &mut m, 0, 3),
+    );
     let shared = both(&mut h, &mut m, 1, 4);
     link(&mut h, &mut m, a, 0, b);
     link(&mut h, &mut m, b, 0, c);
@@ -1253,10 +1430,24 @@ fn demo_cheney() {
     assert_eq!(h.live_objects(), 9);
     h.collect(&mut roots);
     assert_ne!(before, roots, "addresses change when objects move");
-    assert_eq!(h.live_objects(), 4, "dead objects are not even touched; space is compacted");
-    assert_eq!(check_graph(&h, &roots, &m), Ok(4), "same graph: cycle and sharing preserved");
-    assert_eq!(roots, [0, 1], "roots are evacuated first, so to-space starts with them, densely");
-    println!("(c) cheney: roots {before:?} -> {roots:?}, 9 objects -> 4 compacted, cycle + sharing intact");
+    assert_eq!(
+        h.live_objects(),
+        4,
+        "dead objects are not even touched; space is compacted"
+    );
+    assert_eq!(
+        check_graph(&h, &roots, &m),
+        Ok(4),
+        "same graph: cycle and sharing preserved"
+    );
+    assert_eq!(
+        roots,
+        [0, 1],
+        "roots are evacuated first, so to-space starts with them, densely"
+    );
+    println!(
+        "(c) cheney: roots {before:?} -> {roots:?}, 9 objects -> 4 compacted, cycle + sharing intact"
+    );
 }
 
 fn old_to_young(barrier: bool) -> bool {
@@ -1276,9 +1467,17 @@ fn old_to_young(barrier: bool) -> bool {
 }
 
 fn demo_generational() {
-    assert!(old_to_young(true), "remembered set keeps the young child alive");
-    assert!(!old_to_young(false), "without the barrier the old->young pointer is lost");
-    println!("(d) generational: old->young pointer survives a minor GC with the barrier, is lost without it");
+    assert!(
+        old_to_young(true),
+        "remembered set keeps the young child alive"
+    );
+    assert!(
+        !old_to_young(false),
+        "without the barrier the old->young pointer is lost"
+    );
+    println!(
+        "(d) generational: old->young pointer survives a minor GC with the barrier, is lost without it"
+    );
 }
 
 fn demo_refcount() {
@@ -1294,12 +1493,17 @@ fn demo_refcount() {
     h.set_field(c, 0, d);
     h.set_root(&mut roots, 0, NIL);
     h.set_root(&mut roots, 1, NIL);
-    assert!(h.view(c).is_none() && h.view(d).is_none(), "acyclic garbage is freed immediately");
+    assert!(
+        h.view(c).is_none() && h.view(d).is_none(),
+        "acyclic garbage is freed immediately"
+    );
     assert_eq!(h.live_objects(), 3, "the cycle and its tail leak");
     assert!(h.check_invariants(&roots).is_ok());
     h.collect(&mut roots); // trial deletion
     assert_eq!(h.live_objects(), 0);
-    println!("(e) refcount: cascade freed c,d at once; cycle a<->b + tail leaked (3 objects) until trial deletion reclaimed them");
+    println!(
+        "(e) refcount: cascade freed c,d at once; cycle a<->b + tail leaked (3 objects) until trial deletion reclaimed them"
+    );
 }
 
 // ---------- reporting ----------
@@ -1309,7 +1513,12 @@ fn pause_stats(p: &[usize]) -> (usize, usize, usize, f64) {
     }
     let mut s = p.to_vec();
     s.sort_unstable();
-    (p.len(), s[s.len() / 2], *s.last().unwrap(), p.iter().sum::<usize>() as f64 / p.len() as f64)
+    (
+        p.len(),
+        s[s.len() / 2],
+        *s.last().unwrap(),
+        p.iter().sum::<usize>() as f64 / p.len() as f64,
+    )
 }
 
 fn collectors() -> Vec<Box<dyn Heap>> {
@@ -1330,13 +1539,20 @@ fn main() {
     demo_generational();
     demo_refcount();
 
-    println!("\n== differential fuzz: random mutator vs reachability oracle (3 seeds x 30k ops) ==");
+    println!(
+        "\n== differential fuzz: random mutator vs reachability oracle (3 seeds x 30k ops) =="
+    );
     for h in collectors().iter().map(|h| h.name()) {
         let mut cycles = 0;
         let mut checks = 0;
-        for seed in [0x9E3779B97F4A7C15u64, 0xD1B54A32D192ED03, 0x2545F4914F6CDD1D] {
+        for seed in [
+            0x9E3779B97F4A7C15u64,
+            0xD1B54A32D192ED03,
+            0x2545F4914F6CDD1D,
+        ] {
             let mut heap = collectors().into_iter().find(|c| c.name() == h).unwrap();
-            let r = drive(heap.as_mut(), seed, 30_000, 16, true).unwrap_or_else(|e| panic!("{h}: oracle failure: {e}"));
+            let r = drive(heap.as_mut(), seed, 30_000, 16, true)
+                .unwrap_or_else(|e| panic!("{h}: oracle failure: {e}"));
             cycles += r.cycles;
             checks += r.checks;
         }
@@ -1349,10 +1565,14 @@ fn main() {
         let mut caught = 0;
         let mut name = "";
         for seed in 1..=8u64 {
-            let mut heap: Box<dyn Heap> =
-                if barrier_off { Box::new(Generational::new(false)) } else { Box::new(Incremental::new(false)) };
+            let mut heap: Box<dyn Heap> = if barrier_off {
+                Box::new(Generational::new(false))
+            } else {
+                Box::new(Incremental::new(false))
+            };
             name = heap.name();
-            caught += drive(heap.as_mut(), seed * 0x9E3779B97F4A7C15, 30_000, 16, true).is_err() as usize;
+            caught +=
+                drive(heap.as_mut(), seed * 0x9E3779B97F4A7C15, 30_000, 16, true).is_err() as usize;
         }
         println!("  {name:<26} oracle caught corruption in {caught}/8 random runs");
         if barrier_off {
@@ -1360,8 +1580,13 @@ fn main() {
         }
     }
 
-    println!("\n== pauses (objects scanned/swept per GC step) and throughput, 300k ops, 32 roots ==");
-    println!("  {:<26} {:>6} {:>7} {:>8} {:>8} {:>9} {:>8} {:>10}", "collector", "pauses", "median", "max", "mean", "gc ms", "total ms", "Mops/s");
+    println!(
+        "\n== pauses (objects scanned/swept per GC step) and throughput, 300k ops, 32 roots =="
+    );
+    println!(
+        "  {:<26} {:>6} {:>7} {:>8} {:>8} {:>9} {:>8} {:>10}",
+        "collector", "pauses", "median", "max", "mean", "gc ms", "total ms", "Mops/s"
+    );
     for mut heap in collectors() {
         let name = heap.name();
         let rep = drive(heap.as_mut(), 7, 300_000, 32, false).expect("unverified run");

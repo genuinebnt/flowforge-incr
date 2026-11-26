@@ -26,6 +26,14 @@
       },
       "title": "PEBBLE"
     },
+    "configurationDefaults": {
+      "[pebble]": {
+        "editor.formatOnType": true,
+        "editor.insertSpaces": true,
+        "editor.semanticHighlighting.enabled": true,
+        "editor.tabSize": 4
+      }
+    },
     "grammars": [
       {
         "language": "pebble",

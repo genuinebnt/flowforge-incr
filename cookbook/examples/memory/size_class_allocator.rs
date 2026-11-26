@@ -40,9 +40,9 @@ const NIL: u32 = 0; // payload offsets are >= 16, so 0 can mean "none"
 
 struct Heap {
     mem: Vec<u8>,
-    bins: [u32; NCLASS], // head payload offset per size class
-    first: usize,        // header offset of the first block
-    end: usize,          // one past the last block
+    bins: [u32; NCLASS],         // head payload offset per size class
+    first: usize,                // header offset of the first block
+    end: usize,                  // one past the last block
     live: HashMap<usize, usize>, // payload offset -> requested size (for stats and double-free detection)
 }
 
@@ -55,24 +55,48 @@ struct Report {
 }
 impl Report {
     fn external_frag(&self) -> f64 {
-        if self.free_bytes == 0 { 0.0 } else { 1.0 - self.largest_free as f64 / self.free_bytes as f64 }
+        if self.free_bytes == 0 {
+            0.0
+        } else {
+            1.0 - self.largest_free as f64 / self.free_bytes as f64
+        }
     }
     fn internal_frag(&self) -> f64 {
-        if self.allocated_block_bytes == 0 { 0.0 } else { self.internal_bytes as f64 / self.allocated_block_bytes as f64 }
+        if self.allocated_block_bytes == 0 {
+            0.0
+        } else {
+            self.internal_bytes as f64 / self.allocated_block_bytes as f64
+        }
     }
 }
 
 fn class_of(size: usize) -> usize {
-    if size < 512 { (size - MIN_BLOCK) / 16 } else { (30 + size.ilog2() as usize - 9).min(NCLASS - 1) }
+    if size < 512 {
+        (size - MIN_BLOCK) / 16
+    } else {
+        (30 + size.ilog2() as usize - 9).min(NCLASS - 1)
+    }
 }
 fn block_for(size: usize) -> Option<usize> {
-    Some(size.checked_add(15)?.checked_div(16)?.checked_mul(16)?.checked_add(16)?.max(MIN_BLOCK))
+    Some(
+        size.checked_add(15)?
+            .checked_div(16)?
+            .checked_mul(16)?
+            .checked_add(16)?
+            .max(MIN_BLOCK),
+    )
 }
 
 impl Heap {
     fn new(total: usize) -> Heap {
         assert!(total % 16 == 0 && total >= 64);
-        let mut h = Heap { mem: vec![0; total], bins: [NIL; NCLASS], first: 8, end: total - 8, live: HashMap::new() };
+        let mut h = Heap {
+            mem: vec![0; total],
+            bins: [NIL; NCLASS],
+            first: 8,
+            end: total - 8,
+            live: HashMap::new(),
+        };
         let (f, n) = (h.first, h.end - h.first);
         h.set_block(f, n, false);
         h.bin_insert(f);
@@ -115,7 +139,11 @@ impl Heap {
     fn bin_remove(&mut self, h: usize) {
         let (p, c) = (h + HDR, class_of(self.size_at(h)));
         let (next, prev) = (self.rd32(p), self.rd32(p + 4));
-        if prev != NIL { self.wr32(prev as usize, next) } else { self.bins[c] = next }
+        if prev != NIL {
+            self.wr32(prev as usize, next)
+        } else {
+            self.bins[c] = next
+        }
         if next != NIL {
             self.wr32(next as usize + 4, prev);
         }
@@ -161,7 +189,10 @@ impl Heap {
     }
 
     fn free(&mut self, p: usize) {
-        assert!(self.live.remove(&p).is_some(), "invalid or double free of {p}");
+        assert!(
+            self.live.remove(&p).is_some(),
+            "invalid or double free of {p}"
+        );
         let (mut h, mut size) = (p - HDR, self.size_at(p - HDR));
         assert!(self.is_alloc(h));
         if h > self.first && self.rd(h - HDR) & 1 == 0 {
@@ -207,7 +238,13 @@ impl Heap {
     }
 
     fn report(&self) -> Report {
-        let mut r = Report { free_bytes: 0, free_blocks: 0, largest_free: 0, internal_bytes: 0, allocated_block_bytes: 0 };
+        let mut r = Report {
+            free_bytes: 0,
+            free_blocks: 0,
+            largest_free: 0,
+            internal_bytes: 0,
+            allocated_block_bytes: 0,
+        };
         let mut h = self.first;
         while h < self.end {
             let s = self.size_at(h);
@@ -229,11 +266,25 @@ impl Heap {
         let (mut h, mut prev_free, mut free_blocks) = (self.first, false, 0);
         while h < self.end {
             let s = self.size_at(h);
-            assert!(s >= MIN_BLOCK && s % 16 == 0 && (h + HDR) % 16 == 0 && h + s <= self.end, "bad block at {h}");
-            assert_eq!(self.rd(h), self.rd(h + s - HDR), "header/footer mismatch at {h}");
+            assert!(
+                s >= MIN_BLOCK && s % 16 == 0 && (h + HDR) % 16 == 0 && h + s <= self.end,
+                "bad block at {h}"
+            );
+            assert_eq!(
+                self.rd(h),
+                self.rd(h + s - HDR),
+                "header/footer mismatch at {h}"
+            );
             let free = !self.is_alloc(h);
-            assert!(!(free && prev_free), "adjacent free blocks at {h}: coalescing failed");
-            assert_eq!(!free, self.live.contains_key(&(h + HDR)), "live map disagrees at {h}");
+            assert!(
+                !(free && prev_free),
+                "adjacent free blocks at {h}: coalescing failed"
+            );
+            assert_eq!(
+                !free,
+                self.live.contains_key(&(h + HDR)),
+                "live map disagrees at {h}"
+            );
             free_blocks += free as usize;
             prev_free = free;
             h += s;
@@ -244,7 +295,10 @@ impl Heap {
             let (mut p, mut prev) = (self.bins[c], NIL);
             while p != NIL {
                 let bh = p as usize - HDR;
-                assert!(!self.is_alloc(bh) && class_of(self.size_at(bh)) == c, "wrong block in bin {c}");
+                assert!(
+                    !self.is_alloc(bh) && class_of(self.size_at(bh)) == c,
+                    "wrong block in bin {c}"
+                );
                 assert_eq!(self.rd32(p as usize + 4), prev, "broken prev link");
                 prev = p;
                 p = self.rd32(p as usize);
@@ -272,7 +326,11 @@ fn main() {
     // 1. basics: split, coalesce, reuse
     let mut h = Heap::new(4096);
     let total = h.report().free_bytes;
-    let (a, b, c) = (h.alloc(100).unwrap(), h.alloc(100).unwrap(), h.alloc(100).unwrap());
+    let (a, b, c) = (
+        h.alloc(100).unwrap(),
+        h.alloc(100).unwrap(),
+        h.alloc(100).unwrap(),
+    );
     assert!([a, b, c].iter().all(|p| p % 16 == 0));
     h.free(b);
     h.free(a); // merges with the free b (previous-neighbour boundary tag lookup)
@@ -314,10 +372,17 @@ fn main() {
     }
     h.check();
     let r = h.report();
-    assert!(h.alloc(2000).is_none(), "free memory is fragmented into 1 KiB holes");
+    assert!(
+        h.alloc(2000).is_none(),
+        "free memory is fragmented into 1 KiB holes"
+    );
     println!(
         "fragmentation: {} free bytes in {} holes (largest {}): external {:.0}%, internal {:.1}% of allocated; alloc(2000) -> None",
-        r.free_bytes, r.free_blocks, r.largest_free, 100.0 * r.external_frag(), 100.0 * r.internal_frag()
+        r.free_bytes,
+        r.free_blocks,
+        r.largest_free,
+        100.0 * r.external_frag(),
+        100.0 * r.internal_frag()
     );
     assert!(r.external_frag() > 0.9);
     for (i, p) in ps.iter().enumerate() {
@@ -338,9 +403,16 @@ fn main() {
     for step in 0..200_000u32 {
         let verify = |h: &Heap, &(p, n, tag): &(usize, usize, u8)| {
             assert_eq!(h.bytes(p).len(), n);
-            assert!(h.bytes(p).iter().all(|&b| b == tag), "corruption in block {p} (step {step})");
+            assert!(
+                h.bytes(p).iter().all(|&b| b == tag),
+                "corruption in block {p} (step {step})"
+            );
         };
-        let size = if rng.below(50) == 0 { 2000 + rng.below(20_000) } else { rng.below(600) };
+        let size = if rng.below(50) == 0 {
+            2000 + rng.below(20_000)
+        } else {
+            rng.below(600)
+        };
         match rng.below(10) {
             0..=4 => match h.alloc(size) {
                 Some(p) => {
@@ -361,7 +433,10 @@ fn main() {
                 verify(&h, &live[i]);
                 let (p, n, tag) = live[i];
                 if let Some(q) = h.realloc(p, size) {
-                    assert!(h.bytes(q)[..n.min(size)].iter().all(|&b| b == tag), "realloc lost data");
+                    assert!(
+                        h.bytes(q)[..n.min(size)].iter().all(|&b| b == tag),
+                        "realloc lost data"
+                    );
                     h.bytes_mut(q).fill(tag);
                     live[i] = (q, size, tag);
                     reallocs += 1;
@@ -374,7 +449,10 @@ fn main() {
             h.check();
             let mut iv: Vec<(usize, usize)> = live.iter().map(|&(p, n, _)| (p, p + n)).collect();
             iv.sort();
-            assert!(iv.windows(2).all(|w| w[0].1 <= w[1].0), "overlapping allocations");
+            assert!(
+                iv.windows(2).all(|w| w[0].1 <= w[1].0),
+                "overlapping allocations"
+            );
             peak = peak.max(live.len());
         }
     }
@@ -382,7 +460,9 @@ fn main() {
     let r = h.report();
     println!(
         "stress: 200000 ops, {} live (peak sampled {peak}), {fails} failed allocs, {reallocs} reallocs; external {:.0}% internal {:.1}%",
-        live.len(), 100.0 * r.external_frag(), 100.0 * r.internal_frag()
+        live.len(),
+        100.0 * r.external_frag(),
+        100.0 * r.internal_frag()
     );
     for t in &live {
         assert!(h.bytes(t.0).iter().all(|&b| b == t.2), "corruption at end");
@@ -392,7 +472,11 @@ fn main() {
     }
     h.check();
     let r = h.report();
-    assert_eq!((r.free_blocks, r.free_bytes, r.largest_free), (1, total, total), "must coalesce to one block");
+    assert_eq!(
+        (r.free_blocks, r.free_bytes, r.largest_free),
+        (1, total, total),
+        "must coalesce to one block"
+    );
     println!("after freeing everything: 1 free block of {total} bytes");
     println!("ok");
 }

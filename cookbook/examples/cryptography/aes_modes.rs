@@ -58,7 +58,8 @@ fn build_sboxes() -> ([u8; 256], [u8; 256]) {
             e >>= 1;
         }
         let b = if x == 0 { 0 } else { r };
-        let s = b ^ b.rotate_left(1) ^ b.rotate_left(2) ^ b.rotate_left(3) ^ b.rotate_left(4) ^ 0x63;
+        let s =
+            b ^ b.rotate_left(1) ^ b.rotate_left(2) ^ b.rotate_left(3) ^ b.rotate_left(4) ^ 0x63;
         sbox[x] = s;
         inv[s as usize] = x as u8;
     }
@@ -82,7 +83,12 @@ impl Aes128 {
         for i in 4..44 {
             let mut t = w[i - 1];
             if i % 4 == 0 {
-                t = [sbox[t[1] as usize] ^ rcon, sbox[t[2] as usize], sbox[t[3] as usize], sbox[t[0] as usize]];
+                t = [
+                    sbox[t[1] as usize] ^ rcon,
+                    sbox[t[2] as usize],
+                    sbox[t[3] as usize],
+                    sbox[t[0] as usize],
+                ];
                 rcon = xtime(rcon);
             }
             for j in 0..4 {
@@ -121,7 +127,11 @@ impl Aes128 {
         }
     }
     fn mix_columns(s: &mut Block, inverse: bool) {
-        let m: [u8; 4] = if inverse { [14, 11, 13, 9] } else { [2, 3, 1, 1] };
+        let m: [u8; 4] = if inverse {
+            [14, 11, 13, 9]
+        } else {
+            [2, 3, 1, 1]
+        };
         for c in 0..4 {
             let col = [s[4 * c], s[4 * c + 1], s[4 * c + 2], s[4 * c + 3]];
             for r in 0..4 {
@@ -172,7 +182,9 @@ fn xor16(a: &Block, b: &Block) -> Block {
 
 fn ecb_encrypt(aes: &Aes128, data: &[u8]) -> Vec<u8> {
     assert!(data.len() % 16 == 0);
-    data.chunks(16).flat_map(|c| aes.encrypt_block(c.try_into().unwrap())).collect()
+    data.chunks(16)
+        .flat_map(|c| aes.encrypt_block(c.try_into().unwrap()))
+        .collect()
 }
 
 fn cbc_encrypt_raw(aes: &Aes128, iv: &Block, data: &[u8]) -> Vec<u8> {
@@ -207,7 +219,8 @@ fn pkcs7_pad(data: &[u8]) -> Vec<u8> {
 
 fn pkcs7_unpad(data: &[u8]) -> Option<&[u8]> {
     let n = *data.last()? as usize;
-    if n == 0 || n > 16 || n > data.len() || data[data.len() - n..].iter().any(|&b| b as usize != n) {
+    if n == 0 || n > 16 || n > data.len() || data[data.len() - n..].iter().any(|&b| b as usize != n)
+    {
         return None;
     }
     Some(&data[..data.len() - n])
@@ -231,7 +244,11 @@ fn padding_oracle(aes: &Aes128, iv: &Block, ct: &[u8]) -> bool {
 
 /// Recover D_K(target) (the "intermediate" block) and hence the plaintext of `target`, given only the oracle
 /// and the previous ciphertext block (or IV). Never touches the key.
-fn padding_oracle_attack(oracle: impl Fn(&Block, &Block) -> bool, prev: &Block, target: &Block) -> (Block, usize) {
+fn padding_oracle_attack(
+    oracle: impl Fn(&Block, &Block) -> bool,
+    prev: &Block,
+    target: &Block,
+) -> (Block, usize) {
     let mut inter = [0u8; 16];
     let mut queries = 0;
     for n in 1..=16usize {
@@ -347,7 +364,9 @@ fn hex(b: &[u8]) -> String {
 }
 
 fn unhex(s: &str) -> Vec<u8> {
-    (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect()
+    (0..s.len() / 2)
+        .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+        .collect()
 }
 
 fn blk(s: &str) -> Block {
@@ -370,22 +389,33 @@ impl Rng {
 fn main() {
     // S-box sanity (generated, not typed in): FIPS-197 Figure 7 corners.
     let (sb, _) = build_sboxes();
-    assert_eq!((sb[0x00], sb[0x01], sb[0x53], sb[0xff]), (0x63, 0x7c, 0xed, 0x16));
+    assert_eq!(
+        (sb[0x00], sb[0x01], sb[0x53], sb[0xff]),
+        (0x63, 0x7c, 0xed, 0x16)
+    );
 
     // FIPS-197 Appendix B and C.1
     let aes = Aes128::new(&blk("2b7e151628aed2a6abf7158809cf4f3c"));
     let ct = aes.encrypt_block(&blk("3243f6a8885a308d313198a2e0370734"));
     assert_eq!(hex(&ct), "3925841d02dc09fbdc118597196a0b32");
-    assert_eq!(hex(&aes.decrypt_block(&ct)), "3243f6a8885a308d313198a2e0370734");
+    assert_eq!(
+        hex(&aes.decrypt_block(&ct)),
+        "3243f6a8885a308d313198a2e0370734"
+    );
     let aes_c1 = Aes128::new(&blk("000102030405060708090a0b0c0d0e0f"));
     let ct = aes_c1.encrypt_block(&blk("00112233445566778899aabbccddeeff"));
     assert_eq!(hex(&ct), "69c4e0d86a7b0430d8cdb78070b4c55a");
-    assert_eq!(hex(&aes_c1.decrypt_block(&ct)), "00112233445566778899aabbccddeeff");
+    assert_eq!(
+        hex(&aes_c1.decrypt_block(&ct)),
+        "00112233445566778899aabbccddeeff"
+    );
     println!("AES-128 FIPS-197 B and C.1 OK: {}", hex(&ct));
 
     // SP 800-38A shared plaintext
     let key = Aes128::new(&blk("2b7e151628aed2a6abf7158809cf4f3c"));
-    let pt = unhex("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710");
+    let pt = unhex(
+        "6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52eff69f2445df4f9b17ad2b417be66c3710",
+    );
 
     // CBC F.2.1
     let iv = blk("000102030405060708090a0b0c0d0e0f");
@@ -430,7 +460,9 @@ fn main() {
     tampered[4] ^= b'0' ^ b'9'; // flips the same bits in P[1][4]
     let dec = cbc_decrypt_raw(&key, &iv, &tampered);
     assert_eq!(dec[16 + 4], secret[16 + 4] ^ b'0' ^ b'9');
-    println!("CBC is malleable: a bit-flip in C0 predictably edits P1 (no integrity without a MAC)");
+    println!(
+        "CBC is malleable: a bit-flip in C0 predictably edits P1 (no integrity without a MAC)"
+    );
 
     // Padding oracle attack on ONE block, using only the oracle (no key access in the attacker).
     let iv2: Block = blk("101112131415161718191a1b1c1d1e1f");
@@ -442,7 +474,11 @@ fn main() {
     let oracle = |prev: &Block, tgt: &Block| padding_oracle(&key, prev, tgt);
     let (recovered, queries) = padding_oracle_attack(oracle, &iv2, &target);
     assert_eq!(&recovered, msg);
-    println!("PADDING ORACLE: recovered {:?} in {} queries, never touching the key", String::from_utf8_lossy(&recovered), queries);
+    println!(
+        "PADDING ORACLE: recovered {:?} in {} queries, never touching the key",
+        String::from_utf8_lossy(&recovered),
+        queries
+    );
 
     // GCM: McGrew-Viega / SP 800-38D test cases 1, 2 and 3
     let zk = Aes128::new(&[0; 16]);
@@ -454,7 +490,9 @@ fn main() {
     assert_eq!(hex(&t), "ab6e47d42cec13bdf53a67b21257bddf");
     let gk = Aes128::new(&blk("feffe9928665731c6d6a8f9467308308"));
     let giv: [u8; 12] = unhex("cafebabefacedbaddecaf888").try_into().unwrap();
-    let gpt = unhex("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b391aafd255");
+    let gpt = unhex(
+        "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b391aafd255",
+    );
     let (gc, gt) = gcm_seal(&gk, &giv, b"", &gpt);
     assert_eq!(
         hex(&gc),
@@ -466,7 +504,10 @@ fn main() {
     bad[0] ^= 1;
     assert!(gcm_open(&gk, &giv, b"", &bad, &gt).is_none());
     assert!(gcm_open(&gk, &giv, b"hdr", &gc, &gt).is_none());
-    println!("GCM test cases 1-3 OK; tampered ciphertext/AAD rejected, tag = {}", hex(&gt));
+    println!(
+        "GCM test cases 1-3 OK; tampered ciphertext/AAD rejected, tag = {}",
+        hex(&gt)
+    );
 
     // Seeded random round trips for every mode.
     let mut rng = Rng(0x0123_4567_89ab_cdef);

@@ -22,10 +22,18 @@ struct Account {
 
 // Deadlock-free transfer: ALWAYS lock the lower id first, whatever the direction.
 fn transfer(from: &Account, to: &Account, amount: i64) {
-    let (first, second) = if from.id < to.id { (from, to) } else { (to, from) };
+    let (first, second) = if from.id < to.id {
+        (from, to)
+    } else {
+        (to, from)
+    };
     let mut g1 = first.balance.lock().unwrap();
     let mut g2 = second.balance.lock().unwrap();
-    let (src, dst) = if from.id < to.id { (&mut *g1, &mut *g2) } else { (&mut *g2, &mut *g1) };
+    let (src, dst) = if from.id < to.id {
+        (&mut *g1, &mut *g2)
+    } else {
+        (&mut *g2, &mut *g1)
+    };
     *src -= amount;
     *dst += amount;
 }
@@ -39,13 +47,25 @@ fn main() {
             thread::spawn(move || cfg.read().unwrap().len())
         })
         .collect();
-    println!("reader lens: {:?}", readers.into_iter().map(|h| h.join().unwrap()).collect::<Vec<_>>());
+    println!(
+        "reader lens: {:?}",
+        readers
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .collect::<Vec<_>>()
+    );
     *cfg.write().unwrap() = "v2".into();
     println!("{}", cfg.read().unwrap());
 
     // opposite-direction transfers at the same time, no deadlock thanks to ordering
-    let a = Arc::new(Account { id: 1, balance: Mutex::new(1000) });
-    let b = Arc::new(Account { id: 2, balance: Mutex::new(1000) });
+    let a = Arc::new(Account {
+        id: 1,
+        balance: Mutex::new(1000),
+    });
+    let b = Arc::new(Account {
+        id: 2,
+        balance: Mutex::new(1000),
+    });
     let t1 = {
         let (a, b) = (a.clone(), b.clone());
         thread::spawn(move || (0..5000).for_each(|_| transfer(&a, &b, 1)))
@@ -56,7 +76,10 @@ fn main() {
     };
     t1.join().unwrap();
     t2.join().unwrap();
-    println!("total preserved: {}", *a.balance.lock().unwrap() + *b.balance.lock().unwrap());
+    println!(
+        "total preserved: {}",
+        *a.balance.lock().unwrap() + *b.balance.lock().unwrap()
+    );
 
     // try_lock: do not wait; useful for "skip if busy" work
     let m = Mutex::new(0);
@@ -87,7 +110,9 @@ fn main() {
         p2.1.notify_one();
     });
     let (lock, cv) = &*pair;
-    let ready = cv.wait_while(lock.lock().unwrap(), |ready| !*ready).unwrap(); // loops for spurious wakeups
+    let ready = cv
+        .wait_while(lock.lock().unwrap(), |ready| !*ready)
+        .unwrap(); // loops for spurious wakeups
     println!("condition met: {}", *ready);
     drop(ready);
     worker.join().unwrap();

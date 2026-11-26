@@ -52,8 +52,12 @@ impl Rng {
         self.0 = x;
         x
     }
-    fn range(&mut self, n: usize) -> usize { (self.next() % n as u64) as usize }
-    fn int(&mut self, lo: i32, hi: i32) -> i32 { lo + (self.next() % (hi - lo + 1) as u64) as i32 }
+    fn range(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    fn int(&mut self, lo: i32, hi: i32) -> i32 {
+        lo + (self.next() % (hi - lo + 1) as u64) as i32
+    }
 }
 fn rand_vec(r: &mut Rng, max_len: usize, lo: i32, hi: i32) -> Vec<i32> {
     let n = r.range(max_len + 1);
@@ -99,10 +103,22 @@ fn valid_string(r: &mut Rng, pairs: usize) -> String {
     }
     let inner = r.range(pairs);
     let (o, c) = [('(', ')'), ('[', ']'), ('{', '}')][r.range(3)];
-    format!("{o}{}{c}{}", valid_string(r, inner), valid_string(r, pairs - 1 - inner))
+    format!(
+        "{o}{}{c}{}",
+        valid_string(r, inner),
+        valid_string(r, pairs - 1 - inner)
+    )
 }
 fn q1() {
-    for (s, want) in [("()[]{}", true), ("(]", false), ("([)]", false), ("{[]}", true), ("", true), ("(((", false), (")", false)] {
+    for (s, want) in [
+        ("()[]{}", true),
+        ("(]", false),
+        ("([)]", false),
+        ("{[]}", true),
+        ("", true),
+        ("(((", false),
+        (")", false),
+    ] {
         assert_eq!(is_valid(s), want, "{s}");
     }
     let mut r = Rng(0x2001);
@@ -117,7 +133,9 @@ fn q1() {
             }
             v.into_iter().collect()
         } else {
-            (0..r.range(10)).map(|_| ['(', ')', '[', ']', '{', '}'][r.range(6)]).collect()
+            (0..r.range(10))
+                .map(|_| ['(', ')', '[', ']', '{', '}'][r.range(6)])
+                .collect()
         };
         let want = is_valid_oracle(&s);
         assert_eq!(is_valid(&s), want, "{s}");
@@ -137,15 +155,28 @@ struct MinMaxStack {
     items: Vec<(i32, i32, i32)>, // (value, min so far, max so far)
 }
 impl MinMaxStack {
-    fn new() -> Self { MinMaxStack { items: Vec::new() } }
+    fn new() -> Self {
+        MinMaxStack { items: Vec::new() }
+    }
     fn push(&mut self, v: i32) {
-        let (mn, mx) = self.items.last().map_or((v, v), |&(_, a, b)| (a.min(v), b.max(v)));
+        let (mn, mx) = self
+            .items
+            .last()
+            .map_or((v, v), |&(_, a, b)| (a.min(v), b.max(v)));
         self.items.push((v, mn, mx));
     }
-    fn pop(&mut self) -> Option<i32> { self.items.pop().map(|t| t.0) }
-    fn top(&self) -> Option<i32> { self.items.last().map(|t| t.0) }
-    fn min(&self) -> Option<i32> { self.items.last().map(|t| t.1) }
-    fn max(&self) -> Option<i32> { self.items.last().map(|t| t.2) }
+    fn pop(&mut self) -> Option<i32> {
+        self.items.pop().map(|t| t.0)
+    }
+    fn top(&self) -> Option<i32> {
+        self.items.last().map(|t| t.0)
+    }
+    fn min(&self) -> Option<i32> {
+        self.items.last().map(|t| t.1)
+    }
+    fn max(&self) -> Option<i32> {
+        self.items.last().map(|t| t.2)
+    }
 }
 fn q2() {
     let mut r = Rng(0x2002);
@@ -177,8 +208,15 @@ struct QueueTwoStacks<T> {
     out: Vec<T>,
 }
 impl<T> QueueTwoStacks<T> {
-    fn new() -> Self { QueueTwoStacks { inp: vec![], out: vec![] } }
-    fn push(&mut self, x: T) { self.inp.push(x); }
+    fn new() -> Self {
+        QueueTwoStacks {
+            inp: vec![],
+            out: vec![],
+        }
+    }
+    fn push(&mut self, x: T) {
+        self.inp.push(x);
+    }
     fn shuffle(&mut self) {
         if self.out.is_empty() {
             while let Some(x) = self.inp.pop() {
@@ -194,14 +232,21 @@ impl<T> QueueTwoStacks<T> {
         self.shuffle();
         self.out.last()
     }
-    fn len(&self) -> usize { self.inp.len() + self.out.len() }
+    fn len(&self) -> usize {
+        self.inp.len() + self.out.len()
+    }
 }
 struct StackTwoQueues<T> {
     q: VecDeque<T>,
     aux: VecDeque<T>,
 }
 impl<T> StackTwoQueues<T> {
-    fn new() -> Self { StackTwoQueues { q: VecDeque::new(), aux: VecDeque::new() } }
+    fn new() -> Self {
+        StackTwoQueues {
+            q: VecDeque::new(),
+            aux: VecDeque::new(),
+        }
+    }
     fn push(&mut self, x: T) {
         self.aux.push_back(x);
         while let Some(y) = self.q.pop_front() {
@@ -209,8 +254,12 @@ impl<T> StackTwoQueues<T> {
         }
         std::mem::swap(&mut self.q, &mut self.aux);
     }
-    fn pop(&mut self) -> Option<T> { self.q.pop_front() }
-    fn top(&self) -> Option<&T> { self.q.front() }
+    fn pop(&mut self) -> Option<T> {
+        self.q.pop_front()
+    }
+    fn top(&self) -> Option<&T> {
+        self.q.front()
+    }
 }
 fn q3() {
     let mut r = Rng(0x2003);
@@ -306,14 +355,27 @@ fn rand_expr(r: &mut Rng, depth: usize, ops: &[char], neg: bool) -> Expr {
         return Expr::Neg(Box::new(rand_expr(r, depth - 1, ops, neg)));
     }
     let op = ops[r.range(ops.len())];
-    Expr::Bin(op, Box::new(rand_expr(r, depth - 1, ops, neg)), Box::new(rand_expr(r, depth - 1, ops, neg)))
+    Expr::Bin(
+        op,
+        Box::new(rand_expr(r, depth - 1, ops, neg)),
+        Box::new(rand_expr(r, depth - 1, ops, neg)),
+    )
 }
 fn q4() {
     let v = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     assert_eq!(eval_rpn(&v(&["2", "1", "+", "3", "*"])), Some(9));
     assert_eq!(eval_rpn(&v(&["4", "13", "5", "/", "+"])), Some(6));
-    assert_eq!(eval_rpn(&v(&["10", "6", "9", "3", "+", "-11", "*", "/", "*", "17", "+", "5", "+"])), Some(22));
-    assert_eq!(eval_rpn(&v(&["-7", "2", "/"])), Some(-3), "truncates toward zero");
+    assert_eq!(
+        eval_rpn(&v(&[
+            "10", "6", "9", "3", "+", "-11", "*", "/", "*", "17", "+", "5", "+"
+        ])),
+        Some(22)
+    );
+    assert_eq!(
+        eval_rpn(&v(&["-7", "2", "/"])),
+        Some(-3),
+        "truncates toward zero"
+    );
     assert_eq!(eval_rpn(&v(&["1", "0", "/"])), None);
     assert_eq!(eval_rpn(&v(&["+"])), None);
     assert_eq!(eval_rpn(&v(&["1", "2"])), None);
@@ -377,8 +439,16 @@ fn infix(e: &Expr, r: &mut Rng) -> String {
             let left = infix(a, r);
             let right = infix(b, r);
             let right_is_bin = matches!(**b, Expr::Bin(..));
-            let right = if right_is_bin && (*op == '-' || r.range(2) == 0) { format!("({right})") } else { right };
-            let left = if matches!(**a, Expr::Bin(..)) && r.range(3) == 0 { format!("({left})") } else { left };
+            let right = if right_is_bin && (*op == '-' || r.range(2) == 0) {
+                format!("({right})")
+            } else {
+                right
+            };
+            let left = if matches!(**a, Expr::Bin(..)) && r.range(3) == 0 {
+                format!("({left})")
+            } else {
+                left
+            };
             format!("{left}{}{op}{}{right}", sp(r), sp(r))
         }
     }
@@ -433,7 +503,9 @@ fn gen_encoded(r: &mut Rng, depth: usize) -> (String, String) {
             enc += &format!("{k}[{e}]");
             dec += &d.repeat(k);
         } else {
-            let w: String = (0..1 + r.range(3)).map(|_| (b'a' + r.range(4) as u8) as char).collect();
+            let w: String = (0..1 + r.range(3))
+                .map(|_| (b'a' + r.range(4) as u8) as char)
+                .collect();
             enc += &w;
             dec += &w;
         }
@@ -568,28 +640,43 @@ fn next_greater_i(nums1: &[i32], nums2: &[i32]) -> Vec<i32> {
 fn q8() {
     assert_eq!(next_greater(&[2, 1, 2, 4, 3], false), vec![4, 2, 4, -1, -1]);
     assert_eq!(next_greater(&[1, 2, 1], true), vec![2, -1, 2]);
-    assert_eq!(daily_temperatures(&[73, 74, 75, 71, 69, 72, 76, 73]), vec![1, 1, 4, 2, 1, 1, 0, 0]);
+    assert_eq!(
+        daily_temperatures(&[73, 74, 75, 71, 69, 72, 76, 73]),
+        vec![1, 1, 4, 2, 1, 1, 0, 0]
+    );
     assert_eq!(next_greater_i(&[4, 1, 2], &[1, 3, 4, 2]), vec![-1, 3, -1]);
     let mut r = Rng(0x2008);
     for _ in 0..2000 {
         let v = rand_vec(&mut r, 14, -4, 4);
         let n = v.len();
         let brute = |circ: bool| -> Vec<i32> {
-            (0..n).map(|i| (1..if circ { n } else { n - i }).map(|d| v[(i + d) % n]).find(|&x| x > v[i]).unwrap_or(-1)).collect()
+            (0..n)
+                .map(|i| {
+                    (1..if circ { n } else { n - i })
+                        .map(|d| v[(i + d) % n])
+                        .find(|&x| x > v[i])
+                        .unwrap_or(-1)
+                })
+                .collect()
         };
         assert_eq!(next_greater(&v, false), brute(false));
         assert_eq!(next_greater(&v, true), brute(true));
-        let wait: Vec<usize> = (0..n).map(|i| (i + 1..n).find(|&j| v[j] > v[i]).map_or(0, |j| j - i)).collect();
+        let wait: Vec<usize> = (0..n)
+            .map(|i| (i + 1..n).find(|&j| v[j] > v[i]).map_or(0, |j| j - i))
+            .collect();
         assert_eq!(daily_temperatures(&v), wait);
         let mut perm: Vec<i32> = (0..8).collect();
         for i in (1..8).rev() {
             perm.swap(i, r.range(i + 1));
         }
         let sub: Vec<i32> = perm.iter().copied().filter(|_| r.range(2) == 0).collect();
-        let want: Vec<i32> = sub.iter().map(|x| {
-            let p = perm.iter().position(|y| y == x).unwrap();
-            perm[p + 1..].iter().copied().find(|y| y > x).unwrap_or(-1)
-        }).collect();
+        let want: Vec<i32> = sub
+            .iter()
+            .map(|x| {
+                let p = perm.iter().position(|y| y == x).unwrap();
+                perm[p + 1..].iter().copied().find(|y| y > x).unwrap_or(-1)
+            })
+            .collect();
         assert_eq!(next_greater_i(&sub, &perm), want);
     }
 }
@@ -636,7 +723,10 @@ fn q9() {
     assert_eq!(largest_rect(&[]), 0);
     assert_eq!(largest_rect(&[4]), 4);
     assert_eq!(largest_rect(&[2, 2, 2]), 6);
-    let m: Vec<Vec<u8>> = ["10100", "10111", "11111", "10010"].iter().map(|s| s.bytes().map(|b| b - b'0').collect()).collect();
+    let m: Vec<Vec<u8>> = ["10100", "10111", "11111", "10010"]
+        .iter()
+        .map(|s| s.bytes().map(|b| b - b'0').collect())
+        .collect();
     assert_eq!(maximal_rectangle(&m), 6);
     let mut r = Rng(0x2009);
     for _ in 0..2000 {
@@ -651,7 +741,9 @@ fn q9() {
         }
         assert_eq!(largest_rect(&h), best);
         let (rows, cols) = (r.range(5), 1 + r.range(5));
-        let mat: Vec<Vec<u8>> = (0..rows).map(|_| (0..cols).map(|_| r.range(2) as u8).collect()).collect();
+        let mat: Vec<Vec<u8>> = (0..rows)
+            .map(|_| (0..cols).map(|_| r.range(2) as u8).collect())
+            .collect();
         let mut want = 0;
         for r1 in 0..rows {
             for r2 in r1..rows {
@@ -721,7 +813,15 @@ fn q10() {
     for _ in 0..2000 {
         let h = rand_vec(&mut r, 16, 0, 6);
         let want: i32 = (0..h.len())
-            .map(|i| (h[..=i].iter().max().unwrap().min(h[i..].iter().max().unwrap()) - h[i]).max(0))
+            .map(|i| {
+                (h[..=i]
+                    .iter()
+                    .max()
+                    .unwrap()
+                    .min(h[i..].iter().max().unwrap())
+                    - h[i])
+                    .max(0)
+            })
             .sum();
         assert_eq!(trap_two_pointers(&h), want);
         assert_eq!(trap_stack(&h), want);
@@ -754,7 +854,10 @@ fn sliding_max(v: &[i32], k: usize) -> Vec<i32> {
     out
 }
 fn q11() {
-    assert_eq!(sliding_max(&[1, 3, -1, -3, 5, 3, 6, 7], 3), vec![3, 3, 5, 5, 6, 7]);
+    assert_eq!(
+        sliding_max(&[1, 3, -1, -3, 5, 3, 6, 7], 3),
+        vec![3, 3, 5, 5, 6, 7]
+    );
     assert_eq!(sliding_max(&[1], 1), vec![1]);
     assert_eq!(sliding_max(&[9, 9, 9], 2), vec![9, 9]);
     let mut r = Rng(0x200B);
@@ -785,10 +888,18 @@ struct Ring<T> {
 impl<T> Ring<T> {
     fn new(k: usize) -> Self {
         assert!(k > 0);
-        Ring { buf: (0..k).map(|_| None).collect(), head: 0, len: 0 }
+        Ring {
+            buf: (0..k).map(|_| None).collect(),
+            head: 0,
+            len: 0,
+        }
     }
-    fn is_full(&self) -> bool { self.len == self.buf.len() }
-    fn is_empty(&self) -> bool { self.len == 0 }
+    fn is_full(&self) -> bool {
+        self.len == self.buf.len()
+    }
+    fn is_empty(&self) -> bool {
+        self.len == 0
+    }
     fn enqueue(&mut self, x: T) -> Result<(), T> {
         if self.is_full() {
             return Err(x);
@@ -804,9 +915,15 @@ impl<T> Ring<T> {
         self.len -= 1;
         Some(x)
     }
-    fn front(&self) -> Option<&T> { self.buf[self.head].as_ref() }
+    fn front(&self) -> Option<&T> {
+        self.buf[self.head].as_ref()
+    }
     fn rear(&self) -> Option<&T> {
-        if self.is_empty() { None } else { self.buf[(self.head + self.len - 1) % self.buf.len()].as_ref() }
+        if self.is_empty() {
+            None
+        } else {
+            self.buf[(self.head + self.len - 1) % self.buf.len()].as_ref()
+        }
     }
     /// overwrite-oldest mode used by log/telemetry buffers
     fn push_overwrite(&mut self, x: T) -> Option<T> {
@@ -834,13 +951,20 @@ fn q12() {
                 2 => assert_eq!(ring.dequeue(), model.pop_front()),
                 _ => {
                     let ev = ring.push_overwrite(i);
-                    let m = if model.len() == k { model.pop_front() } else { None };
+                    let m = if model.len() == k {
+                        model.pop_front()
+                    } else {
+                        None
+                    };
                     model.push_back(i);
                     assert_eq!(ev, m);
                 }
             }
             assert_eq!((ring.front(), ring.rear()), (model.front(), model.back()));
-            assert_eq!((ring.is_full(), ring.is_empty()), (model.len() == k, model.is_empty()));
+            assert_eq!(
+                (ring.is_full(), ring.is_empty()),
+                (model.len() == k, model.is_empty())
+            );
         }
     }
 }
@@ -860,7 +984,13 @@ struct NaiveLru {
     map: HashMap<i32, i32>,
 }
 impl NaiveLru {
-    fn new(cap: usize) -> Self { NaiveLru { cap, order: VecDeque::new(), map: HashMap::new() } }
+    fn new(cap: usize) -> Self {
+        NaiveLru {
+            cap,
+            order: VecDeque::new(),
+            map: HashMap::new(),
+        }
+    }
     fn touch(&mut self, k: i32) {
         if let Some(p) = self.order.iter().position(|&x| x == k) {
             self.order.remove(p);
@@ -933,7 +1063,11 @@ fn kth_largest_heap(nums: &[i32], k: usize) -> Option<i32> {
             h.pop();
         }
     }
-    if h.len() == k { h.peek().map(|r| r.0) } else { None }
+    if h.len() == k {
+        h.peek().map(|r| r.0)
+    } else {
+        None
+    }
 }
 fn quickselect(v: &mut [i32], k: usize, rng: &mut Rng) -> i32 {
     let (mut lo, mut hi) = (0usize, v.len() - 1); // find the k-th smallest, 0-indexed
@@ -1042,8 +1176,15 @@ fn q15() {
             let got = f(&v, k);
             let mut freqs: Vec<usize> = got.iter().map(|x| cm[x]).collect();
             freqs.sort_unstable_by(|a, b| b.cmp(a));
-            assert_eq!(freqs, want, "ties may differ, but the frequencies of the answer must be the top-k frequencies");
-            assert_eq!(got.iter().collect::<BTreeSet<_>>().len(), k, "distinct elements");
+            assert_eq!(
+                freqs, want,
+                "ties may differ, but the frequencies of the answer must be the top-k frequencies"
+            );
+            assert_eq!(
+                got.iter().collect::<BTreeSet<_>>().len(),
+                k,
+                "distinct elements"
+            );
         }
     }
 }
@@ -1070,7 +1211,9 @@ impl Ord for Counted {
     }
 }
 impl PartialOrd for Counted {
-    fn partial_cmp(&self, o: &Self) -> Option<Ordering> { Some(self.cmp(o)) }
+    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
 }
 fn merge_two<T: Ord + Copy>(a: &[T], b: &[T]) -> Vec<T> {
     let (mut i, mut j) = (0, 0);
@@ -1097,7 +1240,16 @@ fn merge_dc<T: Ord + Copy>(lists: &[Vec<T>]) -> Vec<T> {
         return vec![];
     }
     while cur.len() > 1 {
-        cur = cur.chunks(2).map(|c| if c.len() == 2 { merge_two(&c[0], &c[1]) } else { c[0].clone() }).collect();
+        cur = cur
+            .chunks(2)
+            .map(|c| {
+                if c.len() == 2 {
+                    merge_two(&c[0], &c[1])
+                } else {
+                    c[0].clone()
+                }
+            })
+            .collect();
     }
     cur.pop().unwrap()
 }
@@ -1125,7 +1277,11 @@ fn count_cmps<R>(f: impl FnOnce() -> R) -> (R, u64) {
 fn q16() {
     let mut r = Rng(0x2010);
     for round in 0..2000 {
-        let k = if round % 10 == 0 { 16 + r.range(48) } else { r.range(9) };
+        let k = if round % 10 == 0 {
+            16 + r.range(48)
+        } else {
+            r.range(9)
+        };
         let lists: Vec<Vec<Counted>> = (0..k)
             .map(|_| {
                 let mut v = rand_vec(&mut r, if k >= 16 { 40 } else { 8 }, -50, 50);
@@ -1135,14 +1291,31 @@ fn q16() {
             .collect();
         let mut want: Vec<Counted> = lists.concat();
         want.sort();
-        let ((a, ca), (b, cb), (c, cc)) = (count_cmps(|| merge_one_by_one(&lists)), count_cmps(|| merge_dc(&lists)), count_cmps(|| merge_heap(&lists)));
+        let ((a, ca), (b, cb), (c, cc)) = (
+            count_cmps(|| merge_one_by_one(&lists)),
+            count_cmps(|| merge_dc(&lists)),
+            count_cmps(|| merge_heap(&lists)),
+        );
         assert_eq!((&a, &b, &c), (&want, &want, &want));
         let n = want.len() as u64;
-        let rounds = if k <= 1 { 0 } else { (usize::BITS - (k - 1).leading_zeros()) as u64 };
-        assert!(cb <= n * rounds.max(1), "divide and conquer: at most n*ceil(log2 k) comparisons ({cb} vs n={n}, rounds={rounds})");
-        assert!(cc <= 3 * n * (rounds + 1) + k as u64 * 2, "heap: O(n log k)");
+        let rounds = if k <= 1 {
+            0
+        } else {
+            (usize::BITS - (k - 1).leading_zeros()) as u64
+        };
+        assert!(
+            cb <= n * rounds.max(1),
+            "divide and conquer: at most n*ceil(log2 k) comparisons ({cb} vs n={n}, rounds={rounds})"
+        );
+        assert!(
+            cc <= 3 * n * (rounds + 1) + k as u64 * 2,
+            "heap: O(n log k)"
+        );
         if k >= 32 && n > 400 {
-            assert!(ca > cb && ca > cc, "one-by-one merging does Theta(n*k) work: {ca} vs {cb}/{cc}");
+            assert!(
+                ca > cb && ca > cc,
+                "one-by-one merging does Theta(n*k) work: {ca} vs {cb}/{cc}"
+            );
         }
     }
 }
@@ -1161,7 +1334,12 @@ struct MedianFinder {
     hi: BinaryHeap<Reverse<i32>>,
 }
 impl MedianFinder {
-    fn new() -> Self { MedianFinder { lo: BinaryHeap::new(), hi: BinaryHeap::new() } }
+    fn new() -> Self {
+        MedianFinder {
+            lo: BinaryHeap::new(),
+            hi: BinaryHeap::new(),
+        }
+    }
     fn add_num(&mut self, x: i32) {
         self.lo.push(x);
         let m = self.lo.pop().unwrap();
@@ -1172,7 +1350,11 @@ impl MedianFinder {
     }
     fn median(&self) -> Option<f64> {
         let l = *self.lo.peek()? as f64;
-        Some(if self.lo.len() > self.hi.len() { l } else { (l + self.hi.peek().unwrap().0 as f64) / 2.0 })
+        Some(if self.lo.len() > self.hi.len() {
+            l
+        } else {
+            (l + self.hi.peek().unwrap().0 as f64) / 2.0
+        })
     }
 }
 fn sliding_median(v: &[i32], k: usize) -> Vec<f64> {
@@ -1186,14 +1368,22 @@ fn sliding_median(v: &[i32], k: usize) -> Vec<f64> {
             win.remove(q);
         }
         if i + 1 >= k {
-            out.push(if k % 2 == 1 { win[k / 2] as f64 } else { (win[k / 2 - 1] as f64 + win[k / 2] as f64) / 2.0 });
+            out.push(if k % 2 == 1 {
+                win[k / 2] as f64
+            } else {
+                (win[k / 2 - 1] as f64 + win[k / 2] as f64) / 2.0
+            });
         }
     }
     out
 }
 fn median_of(sorted: &[i32]) -> f64 {
     let n = sorted.len();
-    if n % 2 == 1 { sorted[n / 2] as f64 } else { (sorted[n / 2 - 1] as f64 + sorted[n / 2] as f64) / 2.0 }
+    if n % 2 == 1 {
+        sorted[n / 2] as f64
+    } else {
+        (sorted[n / 2 - 1] as f64 + sorted[n / 2] as f64) / 2.0
+    }
 }
 fn q17() {
     let mut m = MedianFinder::new();
@@ -1218,7 +1408,14 @@ fn q17() {
             continue;
         }
         let k = 1 + r.range(v.len());
-        let want: Vec<f64> = v.windows(k).map(|w| { let mut s = w.to_vec(); s.sort(); median_of(&s) }).collect();
+        let want: Vec<f64> = v
+            .windows(k)
+            .map(|w| {
+                let mut s = w.to_vec();
+                s.sort();
+                median_of(&s)
+            })
+            .collect();
         assert_eq!(sliding_median(&v, k), want);
     }
 }
@@ -1279,7 +1476,11 @@ fn reorganize(s: &str) -> Option<String> {
             held = Some((c - 1, ch));
         }
     }
-    if out.len() == s.len() { Some(out) } else { None }
+    if out.len() == s.len() {
+        Some(out)
+    } else {
+        None
+    }
 }
 fn q18() {
     assert_eq!(least_interval(b"AAABBB", 2), 8);
@@ -1296,7 +1497,10 @@ fn q18() {
         let n = r.range(5);
         assert_eq!(least_interval(&tasks, n), least_interval_formula(&tasks, n));
         let s = String::from_utf8(tasks.iter().map(|b| b + 32).collect()).unwrap();
-        let maxf = (b'a'..=b'z').map(|c| s.bytes().filter(|&b| b == c).count()).max().unwrap();
+        let maxf = (b'a'..=b'z')
+            .map(|c| s.bytes().filter(|&b| b == c).count())
+            .max()
+            .unwrap();
         match reorganize(&s) {
             Some(o) => {
                 some += 1;
@@ -1341,11 +1545,23 @@ fn q19() {
     assert_eq!(min_rooms(&[(0, 30), (5, 10), (15, 20)]), 2);
     assert_eq!(min_rooms(&[(7, 10), (2, 4)]), 1);
     assert_eq!(min_rooms(&[]), 0);
-    assert_eq!(min_rooms(&[(1, 5), (5, 9)]), 1, "touching intervals share a room");
+    assert_eq!(
+        min_rooms(&[(1, 5), (5, 9)]),
+        1,
+        "touching intervals share a room"
+    );
     let mut r = Rng(0x2013);
     for _ in 0..2000 {
-        let iv: Vec<(i32, i32)> = (0..r.range(12)).map(|_| { let s = r.int(0, 20); (s, s + r.int(1, 8)) }).collect();
-        let want = (0..30).map(|t| iv.iter().filter(|&&(s, e)| s <= t && t < e).count()).max().unwrap();
+        let iv: Vec<(i32, i32)> = (0..r.range(12))
+            .map(|_| {
+                let s = r.int(0, 20);
+                (s, s + r.int(1, 8))
+            })
+            .collect();
+        let want = (0..30)
+            .map(|t| iv.iter().filter(|&&(s, e)| s <= t && t < e).count())
+            .max()
+            .unwrap();
         assert_eq!(min_rooms(&iv), want);
     }
 }
@@ -1373,7 +1589,9 @@ fn q20() {
     assert_eq!(k_closest(&[(100_000, 100_000), (0, 1)], 1), vec![(0, 1)]);
     let mut r = Rng(0x2014);
     for _ in 0..2000 {
-        let pts: Vec<(i32, i32)> = (0..r.range(15)).map(|_| (r.int(-6, 6), r.int(-6, 6))).collect();
+        let pts: Vec<(i32, i32)> = (0..r.range(15))
+            .map(|_| (r.int(-6, 6), r.int(-6, 6)))
+            .collect();
         let k = r.range(pts.len() + 1);
         let d = |p: &(i32, i32)| (p.0 * p.0 + p.1 * p.1) as i64;
         let mut want: Vec<i64> = pts.iter().map(d).collect();
@@ -1410,7 +1628,12 @@ fn min_cost_brute(ropes: Vec<u64>) -> u64 {
     let mut best = u64::MAX;
     for i in 0..ropes.len() {
         for j in i + 1..ropes.len() {
-            let mut rest: Vec<u64> = ropes.iter().enumerate().filter(|&(k, _)| k != i && k != j).map(|(_, &x)| x).collect();
+            let mut rest: Vec<u64> = ropes
+                .iter()
+                .enumerate()
+                .filter(|&(k, _)| k != i && k != j)
+                .map(|(_, &x)| x)
+                .collect();
             let s = ropes[i] + ropes[j];
             rest.push(s);
             best = best.min(s + min_cost_brute(rest));
@@ -1460,9 +1683,16 @@ fn smallest_range(lists: &[Vec<i32>]) -> (i32, i32) {
     best
 }
 fn q22() {
-    let l = vec![vec![4, 10, 15, 24, 26], vec![0, 9, 12, 20], vec![5, 18, 22, 30]];
+    let l = vec![
+        vec![4, 10, 15, 24, 26],
+        vec![0, 9, 12, 20],
+        vec![5, 18, 22, 30],
+    ];
     assert_eq!(smallest_range(&l), (20, 24));
-    assert_eq!(smallest_range(&[vec![1, 2, 3], vec![1, 2, 3], vec![1, 2, 3]]), (1, 1));
+    assert_eq!(
+        smallest_range(&[vec![1, 2, 3], vec![1, 2, 3], vec![1, 2, 3]]),
+        (1, 1)
+    );
     let mut r = Rng(0x2016);
     for _ in 0..2000 {
         let k = 1 + r.range(4);
@@ -1504,7 +1734,9 @@ struct MinHeap<T: Ord> {
     a: Vec<T>,
 }
 impl<T: Ord> MinHeap<T> {
-    fn new() -> Self { MinHeap { a: Vec::new() } }
+    fn new() -> Self {
+        MinHeap { a: Vec::new() }
+    }
     fn from_vec(a: Vec<T>) -> Self {
         let mut h = MinHeap { a };
         for i in (0..h.a.len() / 2).rev() {
@@ -1526,7 +1758,9 @@ impl<T: Ord> MinHeap<T> {
         self.sift_down(0);
         x
     }
-    fn peek(&self) -> Option<&T> { self.a.first() }
+    fn peek(&self) -> Option<&T> {
+        self.a.first()
+    }
     fn sift_up(&mut self, mut i: usize) {
         while i > 0 {
             let p = (i - 1) / 2;
@@ -1545,7 +1779,11 @@ impl<T: Ord> MinHeap<T> {
             if l >= n {
                 break;
             }
-            let m = if l + 1 < n && self.a[l + 1] < self.a[l] { l + 1 } else { l };
+            let m = if l + 1 < n && self.a[l + 1] < self.a[l] {
+                l + 1
+            } else {
+                l
+            };
             if self.a[m] < self.a[i] {
                 self.a.swap(i, m);
                 i = m;
@@ -1562,14 +1800,24 @@ struct IndexedHeap {
     key: Vec<i64>,
 }
 impl IndexedHeap {
-    fn new(n: usize) -> Self { IndexedHeap { heap: vec![], pos: vec![NIL; n], key: vec![0; n] } }
-    fn contains(&self, id: usize) -> bool { self.pos[id] != NIL }
+    fn new(n: usize) -> Self {
+        IndexedHeap {
+            heap: vec![],
+            pos: vec![NIL; n],
+            key: vec![0; n],
+        }
+    }
+    fn contains(&self, id: usize) -> bool {
+        self.pos[id] != NIL
+    }
     fn swap(&mut self, i: usize, j: usize) {
         self.heap.swap(i, j);
         self.pos[self.heap[i]] = i;
         self.pos[self.heap[j]] = j;
     }
-    fn less(&self, i: usize, j: usize) -> bool { (self.key[self.heap[i]], self.heap[i]) < (self.key[self.heap[j]], self.heap[j]) }
+    fn less(&self, i: usize, j: usize) -> bool {
+        (self.key[self.heap[i]], self.heap[i]) < (self.key[self.heap[j]], self.heap[j])
+    }
     fn push(&mut self, id: usize, key: i64) {
         assert!(!self.contains(id));
         self.key[id] = key;
@@ -1639,7 +1887,8 @@ fn q23() {
     }
     for _ in 0..300 {
         let n = 12;
-        let (mut ih, mut model): (IndexedHeap, BTreeSet<(i64, usize)>) = (IndexedHeap::new(n), BTreeSet::new());
+        let (mut ih, mut model): (IndexedHeap, BTreeSet<(i64, usize)>) =
+            (IndexedHeap::new(n), BTreeSet::new());
         let mut keys = vec![0i64; n];
         for _ in 0..200 {
             let id = r.range(n);
@@ -1684,23 +1933,33 @@ struct Task {
 }
 impl Ord for Task {
     fn cmp(&self, o: &Self) -> Ordering {
-        self.priority.cmp(&o.priority).then_with(|| o.name.cmp(&self.name)) // higher priority first; ties: alphabetical first
+        self.priority
+            .cmp(&o.priority)
+            .then_with(|| o.name.cmp(&self.name)) // higher priority first; ties: alphabetical first
     }
 }
 impl PartialOrd for Task {
-    fn partial_cmp(&self, o: &Self) -> Option<Ordering> { Some(self.cmp(o)) }
+    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
 }
 #[derive(Debug, Clone, Copy)]
 struct OrdF64(f64);
 impl PartialEq for OrdF64 {
-    fn eq(&self, o: &Self) -> bool { self.0.total_cmp(&o.0) == Ordering::Equal }
+    fn eq(&self, o: &Self) -> bool {
+        self.0.total_cmp(&o.0) == Ordering::Equal
+    }
 }
 impl Eq for OrdF64 {}
 impl Ord for OrdF64 {
-    fn cmp(&self, o: &Self) -> Ordering { self.0.total_cmp(&o.0) }
+    fn cmp(&self, o: &Self) -> Ordering {
+        self.0.total_cmp(&o.0)
+    }
 }
 impl PartialOrd for OrdF64 {
-    fn partial_cmp(&self, o: &Self) -> Option<Ordering> { Some(self.cmp(o)) }
+    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
 }
 fn q24() {
     // (1) max-heap and Reverse
@@ -1714,15 +1973,24 @@ fn q24() {
     let mut r = Rng(0x2018);
     let mut model = vec![];
     for i in 0..200 {
-        let t = Task { priority: r.range(5) as u32, name: format!("t{:03}", r.range(300) + i) };
+        let t = Task {
+            priority: r.range(5) as u32,
+            name: format!("t{:03}", r.range(300) + i),
+        };
         model.push((t.priority, t.name.clone()));
         tasks.push(t);
     }
     model.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    let popped: Vec<(u32, String)> = std::iter::from_fn(|| tasks.pop()).map(|t| (t.priority, t.name)).collect();
+    let popped: Vec<(u32, String)> = std::iter::from_fn(|| tasks.pop())
+        .map(|t| (t.priority, t.name))
+        .collect();
     assert_eq!(popped, model);
     // (3) f64
-    assert_eq!(f64::NAN.partial_cmp(&1.0), None, "NaN is unordered: f64 cannot be Ord");
+    assert_eq!(
+        f64::NAN.partial_cmp(&1.0),
+        None,
+        "NaN is unordered: f64 cannot be Ord"
+    );
     let mut fh: BinaryHeap<OrdF64> = BinaryHeap::new();
     let vals = [2.5, -1.0, f64::INFINITY, 0.0, -0.0, f64::NAN, 1e-9, -3.25];
     for v in vals {
@@ -1732,7 +2000,10 @@ fn q24() {
     want.sort_by(|a, b| b.total_cmp(a));
     let got: Vec<f64> = std::iter::from_fn(|| fh.pop()).map(|x| x.0).collect();
     assert!(got[0].is_nan() && got[1] == f64::INFINITY);
-    assert_eq!(got.iter().map(|x| x.to_bits()).collect::<Vec<_>>(), want.iter().map(|x| x.to_bits()).collect::<Vec<_>>());
+    assert_eq!(
+        got.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+        want.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+    );
     let mut plain = vec![2.5, -1.0, 0.5];
     plain.sort_by(f64::total_cmp); // Vec<f64> sorts fine with a comparator even though f64 is not Ord
     assert_eq!(plain, vec![-1.0, 0.5, 2.5]);
@@ -1791,7 +2062,10 @@ fn q25() {
         }
     }
     assert!(dq.iter().eq(v.iter()));
-    assert!(shifted > 500_000, "Vec::remove(0) moved {shifted} elements; pop_front moved none");
+    assert!(
+        shifted > 500_000,
+        "Vec::remove(0) moved {shifted} elements; pop_front moved none"
+    );
     let (a, b) = dq.as_slices();
     assert_eq!(a.len() + b.len(), dq.len());
 }

@@ -25,8 +25,8 @@
 //! Read: https://www.1024cores.net/home/lock-free-algorithms/queues/bounded-mpmc-queue and https://marabos.nl/atomics/ and https://docs.rs/crossbeam-queue/latest/crossbeam_queue/struct.ArrayQueue.html
 use std::cell::UnsafeCell;
 use std::mem::MaybeUninit;
-use std::sync::atomic::{AtomicUsize, Ordering::*};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::*};
 use std::thread;
 
 /// Keep the two hot counters on separate cache lines (see recipe 85, false sharing).
@@ -53,11 +53,22 @@ unsafe impl<T: Send> Sync for BoundedQueue<T> {}
 
 impl<T> BoundedQueue<T> {
     pub fn new(capacity: usize) -> Self {
-        assert!(capacity >= 2 && capacity.is_power_of_two(), "capacity must be a power of two >= 2");
+        assert!(
+            capacity >= 2 && capacity.is_power_of_two(),
+            "capacity must be a power of two >= 2"
+        );
         let buf = (0..capacity)
-            .map(|i| Cell { seq: AtomicUsize::new(i), val: UnsafeCell::new(MaybeUninit::uninit()) })
+            .map(|i| Cell {
+                seq: AtomicUsize::new(i),
+                val: UnsafeCell::new(MaybeUninit::uninit()),
+            })
             .collect();
-        Self { buf, mask: capacity - 1, enq: Padded(AtomicUsize::new(0)), deq: Padded(AtomicUsize::new(0)) }
+        Self {
+            buf,
+            mask: capacity - 1,
+            enq: Padded(AtomicUsize::new(0)),
+            deq: Padded(AtomicUsize::new(0)),
+        }
     }
 
     /// Err(item) hands the item back when the queue is full.
@@ -69,7 +80,11 @@ impl<T> BoundedQueue<T> {
             let dif = seq.wrapping_sub(pos) as isize;
             if dif == 0 {
                 // slot is empty and it is our lap: try to claim the ticket
-                match self.enq.0.compare_exchange_weak(pos, pos.wrapping_add(1), Relaxed, Relaxed) {
+                match self
+                    .enq
+                    .0
+                    .compare_exchange_weak(pos, pos.wrapping_add(1), Relaxed, Relaxed)
+                {
                     Ok(_) => {
                         // SAFETY: we won the CAS for `pos`, and seq == pos says the previous occupant was fully
                         // consumed, so no other thread reads or writes this slot until we publish below.
@@ -95,7 +110,11 @@ impl<T> BoundedQueue<T> {
             let seq = cell.seq.load(Acquire);
             let dif = seq.wrapping_sub(pos.wrapping_add(1)) as isize;
             if dif == 0 {
-                match self.deq.0.compare_exchange_weak(pos, pos.wrapping_add(1), Relaxed, Relaxed) {
+                match self
+                    .deq
+                    .0
+                    .compare_exchange_weak(pos, pos.wrapping_add(1), Relaxed, Relaxed)
+                {
                     Ok(_) => {
                         // SAFETY: seq == pos+1 (seen with Acquire) means a producer finished writing this slot,
                         // and our CAS win makes us its only reader; we move the value out exactly once.
@@ -251,7 +270,9 @@ fn stress(round: usize) {
     assert!(seen.iter().all(|&b| b));
     assert_eq!((sum, xor), (esum, exor));
     let per_consumer: Vec<usize> = got.iter().map(Vec::len).collect();
-    println!("round {round}: 1M values exactly once, FIFO per producer ok; per-consumer counts {per_consumer:?}");
+    println!(
+        "round {round}: 1M values exactly once, FIFO per producer ok; per-consumer counts {per_consumer:?}"
+    );
 }
 
 fn main() {

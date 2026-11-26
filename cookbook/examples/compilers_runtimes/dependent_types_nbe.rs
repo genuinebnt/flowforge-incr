@@ -39,7 +39,7 @@
 //! (Fundamenta Informaticae 2010, by title); https://en.wikipedia.org/wiki/Normalisation_by_evaluation
 //! TRY NEXT:
 //!   - [S] Add `Bool` with `true`, `false` and `boolrec` to `PRIM_TYPES` and `reduce_elim`; prove `not (not b) = b` by induction on `b`.
-//!   - [S] Remove the occurs check in `solve`: which of the 20 rejected programs now loops or is wrongly accepted? Predict first.
+//!   - [S] Remove the occurs check in `scope_check`: what happens to the occurs-check case in `test_holes_and_scope`? Predict first.
 //!   - [M] Replace `Type : Type` by a hierarchy `Type 0`, `Type 1`: change `Val::Ty`, `check_ty` and `unify`; then try to type `Type : Type` and observe the rejection.
 //!   - [M] Predict, then measure: time `nbe_nf` against `nf_naive` on `plus 12 12` unrolled as `natrec`; which is faster and why (sharing in closures vs substitution)?
 //!   - [A] PROJECT: pair with `hindley_milner_inference` by elaborating its `forall` types into Pi types over `Type`, so an ML program becomes a term of this kernel.
@@ -80,17 +80,26 @@ const PRIM_TYPES: &[(&str, &str)] = &[
     ("Nat", "Type"),
     ("zero", "Nat"),
     ("suc", "Nat -> Nat"),
-    ("natrec", "(P : Nat -> Type) -> P zero -> ((k : Nat) -> P k -> P (suc k)) -> (n : Nat) -> P n"),
+    (
+        "natrec",
+        "(P : Nat -> Type) -> P zero -> ((k : Nat) -> P k -> P (suc k)) -> (n : Nat) -> P n",
+    ),
     ("Vec", "Type -> Nat -> Type"),
     ("nil", "(A : Type) -> Vec A zero"),
-    ("cons", "(A : Type) -> (n : Nat) -> A -> Vec A n -> Vec A (suc n)"),
+    (
+        "cons",
+        "(A : Type) -> (n : Nat) -> A -> Vec A n -> Vec A (suc n)",
+    ),
     (
         "vecrec",
         "(A : Type) -> (P : (n : Nat) -> Vec A n -> Type) -> P zero (nil A) -> ((n : Nat) -> (x : A) -> (xs : Vec A n) -> P n xs -> P (suc n) (cons A n x xs)) -> (n : Nat) -> (v : Vec A n) -> P n v",
     ),
     ("Id", "(A : Type) -> A -> A -> Type"),
     ("refl", "(A : Type) -> (a : A) -> Id A a a"),
-    ("J", "(A : Type) -> (a : A) -> (P : (b : A) -> Id A a b -> Type) -> P a (refl A a) -> (b : A) -> (p : Id A a b) -> P b p"),
+    (
+        "J",
+        "(A : Type) -> (a : A) -> (P : (b : A) -> Id A a b -> Type) -> P a (refl A a) -> (b : A) -> (p : Id A a b) -> P b p",
+    ),
 ];
 
 // ------------------------------------------------------------------ syntax of the core: de Bruijn INDICES
@@ -112,7 +121,13 @@ fn lam_tm(n: &str, b: Tm) -> Tm {
     Tm::Lam(n.into(), Rc::new(b))
 }
 fn prim(p: &str) -> Tm {
-    Tm::Prim(PRIM_TYPES.iter().find(|(n, _)| *n == p).expect("known primitive").0)
+    Tm::Prim(
+        PRIM_TYPES
+            .iter()
+            .find(|(n, _)| *n == p)
+            .expect("known primitive")
+            .0,
+    )
 }
 fn apps(f: Tm, args: Vec<Tm>) -> Tm {
     args.into_iter().fold(f, app_tm)
@@ -197,13 +212,19 @@ fn app(f: Val, a: Val) -> Val {
         Val::Prim(p, mut args) => {
             args.push(a);
             let (arity, elim) = prim_info(p);
-            if elim && args.len() == arity { reduce_elim(p, args) } else { Val::Prim(p, args) }
+            if elim && args.len() == arity {
+                reduce_elim(p, args)
+            } else {
+                Val::Prim(p, args)
+            }
         }
         Val::Neu(h, mut sp) => {
             sp.push(a);
             Val::Neu(h, sp)
         }
-        other => panic!("applying a non-function (ill-typed term reached the evaluator): {other:?}"),
+        other => {
+            panic!("applying a non-function (ill-typed term reached the evaluator): {other:?}")
+        }
     }
 }
 /// The computation rules of the whole theory.
@@ -213,7 +234,10 @@ fn reduce_elim(p: &'static str, a: Vec<Val>) -> Val {
         "natrec" => match force(&a[3]) {
             Val::Prim("zero", _) => a[1].clone(),
             Val::Prim("suc", m) => {
-                let rec = reduce_or_stuck("natrec", vec![a[0].clone(), a[1].clone(), a[2].clone(), m[0].clone()]);
+                let rec = reduce_elim(
+                    "natrec",
+                    vec![a[0].clone(), a[1].clone(), a[2].clone(), m[0].clone()],
+                );
                 app(app(a[2].clone(), m[0].clone()), rec)
             }
             _ => stuck(a),
@@ -221,8 +245,20 @@ fn reduce_elim(p: &'static str, a: Vec<Val>) -> Val {
         "vecrec" => match force(&a[5]) {
             Val::Prim("nil", _) => a[2].clone(),
             Val::Prim("cons", c) => {
-                let rec = reduce_or_stuck("vecrec", vec![a[0].clone(), a[1].clone(), a[2].clone(), a[3].clone(), c[1].clone(), c[3].clone()]);
-                [c[1].clone(), c[2].clone(), c[3].clone(), rec].into_iter().fold(a[3].clone(), app)
+                let rec = reduce_elim(
+                    "vecrec",
+                    vec![
+                        a[0].clone(),
+                        a[1].clone(),
+                        a[2].clone(),
+                        a[3].clone(),
+                        c[1].clone(),
+                        c[3].clone(),
+                    ],
+                );
+                [c[1].clone(), c[2].clone(), c[3].clone(), rec]
+                    .into_iter()
+                    .fold(a[3].clone(), app)
             }
             _ => stuck(a),
         },
@@ -233,15 +269,25 @@ fn reduce_elim(p: &'static str, a: Vec<Val>) -> Val {
         _ => unreachable!(),
     }
 }
-fn reduce_or_stuck(p: &'static str, args: Vec<Val>) -> Val {
-    reduce_elim(p, args)
-}
 fn eval(env: &[Val], t: &Tm) -> Val {
     match t {
         Tm::V(i) => env[env.len() - 1 - i].clone(),
-        Tm::Lam(n, b) => Val::Lam(n.clone(), Rc::new(Clo { env: env.to_vec(), body: b.clone() })),
+        Tm::Lam(n, b) => Val::Lam(
+            n.clone(),
+            Rc::new(Clo {
+                env: env.to_vec(),
+                body: b.clone(),
+            }),
+        ),
         Tm::App(f, a) => app(eval(env, f), eval(env, a)),
-        Tm::Pi(n, a, b) => Val::Pi(n.clone(), Rc::new(eval(env, a)), Rc::new(Clo { env: env.to_vec(), body: b.clone() })),
+        Tm::Pi(n, a, b) => Val::Pi(
+            n.clone(),
+            Rc::new(eval(env, a)),
+            Rc::new(Clo {
+                env: env.to_vec(),
+                body: b.clone(),
+            }),
+        ),
         Tm::Ty => Val::Ty,
         Tm::Prim(p) => Val::Prim(p, vec![]),
         Tm::Meta(m) => Val::Neu(Head::Meta(*m), vec![]),
@@ -256,14 +302,20 @@ fn eval(env: &[Val], t: &Tm) -> Val {
 fn quote(lvl: usize, v: &Val) -> Tm {
     match force(v) {
         Val::Lam(n, c) => Tm::Lam(n, Rc::new(quote(lvl + 1, &c.apply(var(lvl))))),
-        Val::Pi(n, a, c) => Tm::Pi(n, Box::new(quote(lvl, &a)), Rc::new(quote(lvl + 1, &c.apply(var(lvl))))),
+        Val::Pi(n, a, c) => Tm::Pi(
+            n,
+            Box::new(quote(lvl, &a)),
+            Rc::new(quote(lvl + 1, &c.apply(var(lvl)))),
+        ),
         Val::Ty => Tm::Ty,
         Val::Prim(p, args) => apps(Tm::Prim(p), args.iter().map(|a| quote(lvl, a)).collect()),
         Val::Neu(h, sp) => {
             let head = match h {
                 Head::Lvl(l) => Tm::V(lvl - l - 1),
                 Head::Meta(m) => Tm::Meta(m),
-                Head::Stuck(p, args) => apps(Tm::Prim(p), args.iter().map(|a| quote(lvl, a)).collect()),
+                Head::Stuck(p, args) => {
+                    apps(Tm::Prim(p), args.iter().map(|a| quote(lvl, a)).collect())
+                }
             };
             apps(head, sp.iter().map(|a| quote(lvl, a)).collect())
         }
@@ -280,8 +332,16 @@ fn shift(t: &Tm, c: usize, k: usize) -> Tm {
         Tm::V(i) => Tm::V(if *i >= c { i + k } else { *i }),
         Tm::Lam(n, b) => Tm::Lam(n.clone(), Rc::new(shift(b, c + 1, k))),
         Tm::App(f, a) => app_tm(shift(f, c, k), shift(a, c, k)),
-        Tm::Pi(n, a, b) => Tm::Pi(n.clone(), Box::new(shift(a, c, k)), Rc::new(shift(b, c + 1, k))),
-        Tm::Let(n, d, b) => Tm::Let(n.clone(), Box::new(shift(d, c, k)), Rc::new(shift(b, c + 1, k))),
+        Tm::Pi(n, a, b) => Tm::Pi(
+            n.clone(),
+            Box::new(shift(a, c, k)),
+            Rc::new(shift(b, c + 1, k)),
+        ),
+        Tm::Let(n, d, b) => Tm::Let(
+            n.clone(),
+            Box::new(shift(d, c, k)),
+            Rc::new(shift(b, c + 1, k)),
+        ),
         _ => t.clone(),
     }
 }
@@ -295,8 +355,16 @@ fn subst(t: &Tm, j: usize, s: &Tm) -> Tm {
         },
         Tm::Lam(n, b) => Tm::Lam(n.clone(), Rc::new(subst(b, j + 1, s))),
         Tm::App(f, a) => app_tm(subst(f, j, s), subst(a, j, s)),
-        Tm::Pi(n, a, b) => Tm::Pi(n.clone(), Box::new(subst(a, j, s)), Rc::new(subst(b, j + 1, s))),
-        Tm::Let(n, d, b) => Tm::Let(n.clone(), Box::new(subst(d, j, s)), Rc::new(subst(b, j + 1, s))),
+        Tm::Pi(n, a, b) => Tm::Pi(
+            n.clone(),
+            Box::new(subst(a, j, s)),
+            Rc::new(subst(b, j + 1, s)),
+        ),
+        Tm::Let(n, d, b) => Tm::Let(
+            n.clone(),
+            Box::new(subst(d, j, s)),
+            Rc::new(subst(b, j + 1, s)),
+        ),
         _ => t.clone(),
     }
 }
@@ -326,11 +394,20 @@ fn nf_naive(t: &Tm) -> Tm {
             if let Tm::Prim("natrec") = h {
                 if args.len() >= 4 {
                     let (n_head, n_args) = spine(&args[3]);
-                    let rest = |t: Tm| nf_naive(&args[4..].iter().fold(t, |f, a| app_tm(f, a.clone())));
+                    let rest =
+                        |t: Tm| nf_naive(&args[4..].iter().fold(t, |f, a| app_tm(f, a.clone())));
                     match (n_head, n_args.as_slice()) {
                         (Tm::Prim("zero"), []) => return rest(args[1].clone()),
                         (Tm::Prim("suc"), [m]) => {
-                            let r = apps(Tm::Prim("natrec"), vec![args[0].clone(), args[1].clone(), args[2].clone(), (*m).clone()]);
+                            let r = apps(
+                                Tm::Prim("natrec"),
+                                vec![
+                                    args[0].clone(),
+                                    args[1].clone(),
+                                    args[2].clone(),
+                                    (*m).clone(),
+                                ],
+                            );
                             return rest(app_tm(app_tm(args[2].clone(), (*m).clone()), r));
                         }
                         _ => {}
@@ -339,6 +416,25 @@ fn nf_naive(t: &Tm) -> Tm {
             }
             apps(h, args)
         }
+        _ => t.clone(),
+    }
+}
+/// Eta-contract a beta-normal term: `\x. f x` becomes `f` when `f` does not mention `x`. Bottom-up, so nested redexes collapse too.
+/// The checker's conversion includes eta, so an oracle for CONVERSION must compare beta-eta normal forms. `nf_naive` alone (like `nbe_nf`,
+/// which does not eta-reduce either) tells `\x. f x` and `f` apart although they are definitionally equal.
+fn eta_short(t: &Tm) -> Tm {
+    match t {
+        Tm::Lam(n, b) => {
+            let b = eta_short(b);
+            match &b {
+                // index 0 is unused in `f`, so substituting anything for it only lowers the other indices by one
+                Tm::App(f, a) if **a == Tm::V(0) && !uses(f, 0) => subst(f, 0, &Tm::Ty),
+                _ => Tm::Lam(n.clone(), Rc::new(b)),
+            }
+        }
+        Tm::App(f, a) => app_tm(eta_short(f), eta_short(a)),
+        Tm::Pi(n, a, b) => Tm::Pi(n.clone(), Box::new(eta_short(a)), Rc::new(eta_short(b))),
+        Tm::Let(n, d, b) => Tm::Let(n.clone(), Box::new(eta_short(d)), Rc::new(eta_short(b))),
         _ => t.clone(),
     }
 }
@@ -377,7 +473,10 @@ fn show_tm(names: &mut Vec<String>, t: &Tm, prec: u8) -> String {
         return n.to_string();
     }
     match t {
-        Tm::V(i) => names.get(names.len().wrapping_sub(1 + i)).cloned().unwrap_or_else(|| format!("#{i}")),
+        Tm::V(i) => names
+            .get(names.len().wrapping_sub(1 + i))
+            .cloned()
+            .unwrap_or_else(|| format!("#{i}")),
         Tm::Lam(n, b) => {
             names.push(n.clone());
             let s = format!("\\{n}. {}", show_tm(names, b, 0));
@@ -390,7 +489,14 @@ fn show_tm(names: &mut Vec<String>, t: &Tm, prec: u8) -> String {
             names.push(n.clone());
             let cod = show_tm(names, b, 0);
             names.pop();
-            paren(if dep { format!("({n} : {dom}) -> {cod}") } else { format!("{dom} -> {cod}") }, prec > 0)
+            paren(
+                if dep {
+                    format!("({n} : {dom}) -> {cod}")
+                } else {
+                    format!("{dom} -> {cod}")
+                },
+                prec > 0,
+            )
         }
         Tm::App(..) => {
             let (h, args) = spine(t);
@@ -445,7 +551,13 @@ fn lex(s: &str) -> R<Vec<Tk>> {
             while i < cs.len() && cs[i].is_ascii_digit() {
                 i += 1;
             }
-            out.push(Tk::Num(cs[st..i].iter().collect::<String>().parse().map_err(|_| "bad number")?));
+            out.push(Tk::Num(
+                cs[st..i]
+                    .iter()
+                    .collect::<String>()
+                    .parse()
+                    .map_err(|_| "bad number")?,
+            ));
         } else if c.is_alphabetic() || c == '_' {
             let st = i;
             while i < cs.len() && (cs[i].is_alphanumeric() || cs[i] == '_' || cs[i] == '\'') {
@@ -496,7 +608,11 @@ impl Parser {
         }
     }
     fn expect(&mut self, s: &str) -> R<()> {
-        if self.eat(s) { Ok(()) } else { Err(format!("expected `{s}`, found {:?}", self.peek())) }
+        if self.eat(s) {
+            Ok(())
+        } else {
+            Err(format!("expected `{s}`, found {:?}", self.peek()))
+        }
     }
     fn name(&mut self) -> Option<String> {
         match self.peek() {
@@ -556,7 +672,11 @@ impl Parser {
             self.i = save;
         }
         let a = self.app()?;
-        Ok(if self.eat("->") { S::Pi("_".into(), Box::new(a), Box::new(self.term()?)) } else { a })
+        Ok(if self.eat("->") {
+            S::Pi("_".into(), Box::new(a), Box::new(self.term()?))
+        } else {
+            a
+        })
     }
     fn starts_atom(&self) -> bool {
         match self.peek() {
@@ -580,12 +700,18 @@ impl Parser {
             }
             Some(Tk::S("?")) => {
                 self.i += 1;
-                Ok(S::Named(self.name().ok_or("expected a hole name after `?`")?))
+                Ok(S::Named(
+                    self.name().ok_or("expected a hole name after `?`")?,
+                ))
             }
             Some(Tk::S("(")) => {
                 self.i += 1;
                 let e = self.term()?;
-                let e = if self.eat(":") { S::Ann(Box::new(e), Box::new(self.term()?)) } else { e };
+                let e = if self.eat(":") {
+                    S::Ann(Box::new(e), Box::new(self.term()?))
+                } else {
+                    e
+                };
                 self.expect(")")?;
                 Ok(e)
             }
@@ -620,7 +746,11 @@ struct Cx {
 }
 impl Cx {
     fn empty() -> Cx {
-        Cx { env: vec![], tys: vec![], names: vec![] }
+        Cx {
+            env: vec![],
+            tys: vec![],
+            names: vec![],
+        }
     }
     fn lvl(&self) -> usize {
         self.env.len()
@@ -647,7 +777,17 @@ impl Cx {
         if self.names.is_empty() {
             return "(empty)".into();
         }
-        self.names.iter().zip(&self.tys).map(|(n, t)| format!("{n} : {}", show_tm(&mut self.names.clone(), &quote(self.lvl(), t), 0))).collect::<Vec<_>>().join(", ")
+        self.names
+            .iter()
+            .zip(&self.tys)
+            .map(|(n, t)| {
+                format!(
+                    "{n} : {}",
+                    show_tm(&mut self.names.clone(), &quote(self.lvl(), t), 0)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 fn prim_type(p: &'static str) -> Val {
@@ -656,7 +796,8 @@ fn prim_type(p: &'static str) -> Val {
     }
     let src = PRIM_TYPES.iter().find(|(n, _)| *n == p).unwrap().1;
     let s = parse(src).expect("primitive type parses");
-    let tm = check_ty(&Cx::empty(), &s).unwrap_or_else(|e| panic!("primitive type of {p} is ill-formed: {e}"));
+    let tm = check_ty(&Cx::empty(), &s)
+        .unwrap_or_else(|e| panic!("primitive type of {p} is ill-formed: {e}"));
     let v = eval(&[], &tm);
     PRIM_TY_CACHE.with(|c| c.borrow_mut().insert(p, v.clone()));
     v
@@ -681,10 +822,20 @@ fn check(cx: &Cx, s: &S, ty: &Val) -> R<Tm> {
             Ok(Tm::Let(x.clone(), Box::new(d2), Rc::new(b2)))
         }
         (S::Hole, _) => Ok(Tm::Meta(new_meta(cx.lvl()))),
-        (S::Named(h), _) => Err(format!("hole ?{h} : {}\n    in context: {}", cx.show(&ty), cx.context())),
+        (S::Named(h), _) => Err(format!(
+            "hole ?{h} : {}\n    in context: {}",
+            cx.show(&ty),
+            cx.context()
+        )),
         _ => {
             let (t, got) = infer(cx, s)?;
-            unify(cx.lvl(), &got, &ty).map_err(|e| format!("type mismatch: expected `{}` but the term has type `{}` ({e})", cx.show(&ty), cx.show(&got)))?;
+            unify(cx.lvl(), &got, &ty).map_err(|e| {
+                format!(
+                    "type mismatch: expected `{}` but the term has type `{}` ({e})",
+                    cx.show(&ty),
+                    cx.show(&got)
+                )
+            })?;
             Ok(t)
         }
     }
@@ -701,7 +852,7 @@ fn infer(cx: &Cx, s: &S) -> R<(Tm, Val)> {
             }
         }
         S::Ty => Ok((Tm::Ty, Val::Ty)),
-        S::Num(n) => Ok((nat_lit(*n), prim_type("Nat").pipe_nat())),
+        S::Num(n) => Ok((nat_lit(*n), Val::Prim("Nat", vec![]))),
         S::Pi(x, a, b) => {
             let a2 = check_ty(cx, a)?;
             let av = eval(&cx.env, &a2);
@@ -716,7 +867,10 @@ fn infer(cx: &Cx, s: &S) -> R<(Tm, Val)> {
                     let av = eval(&cx.env, &at);
                     Ok((app_tm(ft, at), clo.apply(av)))
                 }
-                other => Err(format!("expected a function but this has type `{}`", cx.show(&other))),
+                other => Err(format!(
+                    "expected a function but this has type `{}`",
+                    cx.show(&other)
+                )),
             }
         }
         S::Ann(e, t) => {
@@ -731,8 +885,7 @@ fn infer(cx: &Cx, s: &S) -> R<(Tm, Val)> {
             let d2 = check(cx, d, &tv)?;
             let dv = eval(&cx.env, &d2);
             let (b2, bty) = infer(&cx.define(x, tv, dv), b)?;
-            // the body type may mention the let variable; keep it as a value in the extended context, so close it by quoting
-            let _ = &bty;
+            // `bty` may be used outside the `let` as it is: it is a VALUE, and `define` already put the let variable's value into it
             Ok((Tm::Let(x.clone(), Box::new(d2), Rc::new(b2)), bty))
         }
         S::Hole => {
@@ -740,44 +893,46 @@ fn infer(cx: &Cx, s: &S) -> R<(Tm, Val)> {
             let t = new_meta(cx.lvl());
             Ok((Tm::Meta(t), Val::Neu(Head::Meta(a), vec![])))
         }
-        S::Lam(..) => Err("cannot infer the type of a lambda; add an annotation like `(\\x. e : A -> B)`".into()),
+        S::Lam(..) => Err(
+            "cannot infer the type of a lambda; add an annotation like `(\\x. e : A -> B)`".into(),
+        ),
         S::Named(h) => Err(format!("hole ?{h}: its type is unknown here; annotate it")),
     }
 }
-/// tiny helper so `S::Num` can return the value of `Nat` (a canonical primitive of arity 0)
-trait PipeNat {
-    fn pipe_nat(self) -> Val;
-}
-impl PipeNat for Val {
-    fn pipe_nat(self) -> Val {
-        Val::Prim("Nat", vec![])
-    }
-}
-
 /// Definitional equality, solving metavariables on the way. Functions are compared by eta.
 fn unify(lvl: usize, a: &Val, b: &Val) -> R<()> {
     let (a, b) = (force(a), force(b));
     match (&a, &b) {
         (Val::Neu(Head::Meta(m), sp), other) if sp.is_empty() => solve(lvl, *m, other),
         (other, Val::Neu(Head::Meta(m), sp)) if sp.is_empty() => solve(lvl, *m, other),
-        (Val::Lam(_, c1), Val::Lam(_, c2)) => unify(lvl + 1, &c1.apply(var(lvl)), &c2.apply(var(lvl))),
-        (Val::Lam(_, c), other) | (other, Val::Lam(_, c)) => unify(lvl + 1, &c.apply(var(lvl)), &app(other.clone(), var(lvl))),
+        (Val::Lam(_, c1), Val::Lam(_, c2)) => {
+            unify(lvl + 1, &c1.apply(var(lvl)), &c2.apply(var(lvl)))
+        }
+        (Val::Lam(_, c), other) | (other, Val::Lam(_, c)) => {
+            unify(lvl + 1, &c.apply(var(lvl)), &app(other.clone(), var(lvl)))
+        }
         (Val::Pi(_, a1, c1), Val::Pi(_, a2, c2)) => {
             unify(lvl, a1, a2)?;
             unify(lvl + 1, &c1.apply(var(lvl)), &c2.apply(var(lvl)))
         }
         (Val::Ty, Val::Ty) => Ok(()),
-        (Val::Prim(p, xs), Val::Prim(q, ys)) if p == q && xs.len() == ys.len() => xs.iter().zip(ys).try_for_each(|(x, y)| unify(lvl, x, y)),
+        (Val::Prim(p, xs), Val::Prim(q, ys)) if p == q && xs.len() == ys.len() => {
+            xs.iter().zip(ys).try_for_each(|(x, y)| unify(lvl, x, y))
+        }
         (Val::Neu(h1, s1), Val::Neu(h2, s2)) if s1.len() == s2.len() => {
             match (h1, h2) {
                 (Head::Lvl(x), Head::Lvl(y)) if x == y => {}
-                (Head::Stuck(p, xs), Head::Stuck(q, ys)) if p == q => xs.iter().zip(ys).try_for_each(|(x, y)| unify(lvl, x, y))?,
+                (Head::Stuck(p, xs), Head::Stuck(q, ys)) if p == q => {
+                    xs.iter().zip(ys).try_for_each(|(x, y)| unify(lvl, x, y))?
+                }
                 (Head::Meta(x), Head::Meta(y)) if x == y => {}
                 _ => return Err("different heads".into()),
             }
             s1.iter().zip(s2).try_for_each(|(x, y)| unify(lvl, x, y))
         }
-        (Val::Neu(Head::Meta(_), _), _) | (_, Val::Neu(Head::Meta(_), _)) => Err("unsupported: a metavariable applied to arguments (needs pattern unification)".into()),
+        (Val::Neu(Head::Meta(_), _), _) | (_, Val::Neu(Head::Meta(_), _)) => Err(
+            "unsupported: a metavariable applied to arguments (needs pattern unification)".into(),
+        ),
         _ => Err("the two values are not convertible".into()),
     }
 }
@@ -785,7 +940,11 @@ fn scope_check(t: &Tm, depth: usize, now: usize, m: usize, m_lvl: usize) -> R<()
     match t {
         Tm::V(i) if *i >= depth => {
             let level = now + depth - 1 - i;
-            if level < m_lvl { Ok(()) } else { Err("scope check failed: the solution mentions a variable that is not in scope where the hole was created".into()) }
+            if level < m_lvl {
+                Ok(())
+            } else {
+                Err("scope check failed: the solution mentions a variable that is not in scope where the hole was created".into())
+            }
         }
         Tm::Meta(m2) => {
             if *m2 == m {
@@ -797,9 +956,13 @@ fn scope_check(t: &Tm, depth: usize, now: usize, m: usize, m_lvl: usize) -> R<()
             }
         }
         Tm::Lam(_, b) => scope_check(b, depth + 1, now, m, m_lvl),
-        Tm::App(f, a) => scope_check(f, depth, now, m, m_lvl).and_then(|_| scope_check(a, depth, now, m, m_lvl)),
-        Tm::Pi(_, a, b) => scope_check(a, depth, now, m, m_lvl).and_then(|_| scope_check(b, depth + 1, now, m, m_lvl)),
-        Tm::Let(_, d, b) => scope_check(d, depth, now, m, m_lvl).and_then(|_| scope_check(b, depth + 1, now, m, m_lvl)),
+        Tm::App(f, a) => {
+            scope_check(f, depth, now, m, m_lvl).and_then(|_| scope_check(a, depth, now, m, m_lvl))
+        }
+        Tm::Pi(_, a, b) => scope_check(a, depth, now, m, m_lvl)
+            .and_then(|_| scope_check(b, depth + 1, now, m, m_lvl)),
+        Tm::Let(_, d, b) => scope_check(d, depth, now, m, m_lvl)
+            .and_then(|_| scope_check(b, depth + 1, now, m, m_lvl)),
         _ => Ok(()),
     }
 }
@@ -818,12 +981,22 @@ fn zonk(lvl: usize, t: &Tm) -> R<Tm> {
     Ok(match t {
         Tm::Meta(m) => match meta_sol(*m) {
             Some(v) => zonk(lvl, &quote(lvl, &v))?,
-            None => return Err("unsolved hole `_`: add an explicit argument or an annotation".into()),
+            None => {
+                return Err("unsolved hole `_`: add an explicit argument or an annotation".into());
+            }
         },
         Tm::Lam(n, b) => Tm::Lam(n.clone(), Rc::new(zonk(lvl + 1, b)?)),
         Tm::App(f, a) => app_tm(zonk(lvl, f)?, zonk(lvl, a)?),
-        Tm::Pi(n, a, b) => Tm::Pi(n.clone(), Box::new(zonk(lvl, a)?), Rc::new(zonk(lvl + 1, b)?)),
-        Tm::Let(n, d, b) => Tm::Let(n.clone(), Box::new(zonk(lvl, d)?), Rc::new(zonk(lvl + 1, b)?)),
+        Tm::Pi(n, a, b) => Tm::Pi(
+            n.clone(),
+            Box::new(zonk(lvl, a)?),
+            Rc::new(zonk(lvl + 1, b)?),
+        ),
+        Tm::Let(n, d, b) => Tm::Let(
+            n.clone(),
+            Box::new(zonk(lvl, d)?),
+            Rc::new(zonk(lvl + 1, b)?),
+        ),
         _ => t.clone(),
     })
 }
@@ -849,17 +1022,40 @@ impl Program {
         let (tm, ty) = infer(&self.top, &parse(src)?)?;
         let tm = zonk(self.top.lvl(), &tm)?;
         let nf = quote(self.top.lvl(), &eval(&self.top.env, &tm));
-        Ok((show_tm(&mut self.top.names.clone(), &nf, 0), self.top.show(&ty)))
+        Ok((
+            show_tm(&mut self.top.names.clone(), &nf, 0),
+            self.top.show(&ty),
+        ))
     }
 }
 
 // ------------------------------------------------------------------ the proofs (written as terms)
 const DEFS: &[(&str, &str, &str)] = &[
-    ("plus", "Nat -> Nat -> Nat", r"\m n. natrec (\_. Nat) n (\k r. suc r) m"),
-    ("cong", "(A B : Type) -> (f : A -> B) -> (x y : A) -> Id A x y -> Id B (f x) (f y)", r"\A B f x y p. J A x (\y' _. Id B (f x) (f y')) (refl B (f x)) y p"),
-    ("sym", "(A : Type) -> (x y : A) -> Id A x y -> Id A y x", r"\A x y p. J A x (\y' _. Id A y' x) (refl A x) y p"),
-    ("trans", "(A : Type) -> (x y z : A) -> Id A x y -> Id A y z -> Id A x z", r"\A x y z p q. J A y (\z' _. Id A x z') p z q"),
-    ("transport", "(A : Type) -> (P : A -> Type) -> (x y : A) -> Id A x y -> P x -> P y", r"\A P x y p px. J A x (\y' _. P y') px y p"),
+    (
+        "plus",
+        "Nat -> Nat -> Nat",
+        r"\m n. natrec (\_. Nat) n (\k r. suc r) m",
+    ),
+    (
+        "cong",
+        "(A B : Type) -> (f : A -> B) -> (x y : A) -> Id A x y -> Id B (f x) (f y)",
+        r"\A B f x y p. J A x (\y' _. Id B (f x) (f y')) (refl B (f x)) y p",
+    ),
+    (
+        "sym",
+        "(A : Type) -> (x y : A) -> Id A x y -> Id A y x",
+        r"\A x y p. J A x (\y' _. Id A y' x) (refl A x) y p",
+    ),
+    (
+        "trans",
+        "(A : Type) -> (x y z : A) -> Id A x y -> Id A y z -> Id A x z",
+        r"\A x y z p q. J A y (\z' _. Id A x z') p z q",
+    ),
+    (
+        "transport",
+        "(A : Type) -> (P : A -> Type) -> (x y : A) -> Id A x y -> P x -> P y",
+        r"\A P x y p px. J A x (\y' _. P y') px y p",
+    ),
     ("three_plus_four", "Id Nat (plus 3 4) 7", "refl Nat 7"),
     (
         "append",
@@ -871,7 +1067,11 @@ const DEFS: &[(&str, &str, &str)] = &[
         "(A B : Type) -> (A -> B) -> (n : Nat) -> Vec A n -> Vec B n",
         r"\A B f n v. vecrec A (\n' _. Vec B n') (nil B) (\k x xs r. cons B k (f x) r) n v",
     ),
-    ("v3", "Vec Nat 3", "cons Nat _ 7 (cons Nat _ 8 (cons Nat _ 9 (nil Nat)))"),
+    (
+        "v3",
+        "Vec Nat 3",
+        "cons Nat _ 7 (cons Nat _ 8 (cons Nat _ 9 (nil Nat)))",
+    ),
     ("v6", "Vec Nat 6", "append Nat 3 3 v3 v3"),
     ("v6_inc", "Vec Nat 6", "vmap Nat Nat suc 6 v6"),
     (
@@ -895,14 +1095,26 @@ const DEFS: &[(&str, &str, &str)] = &[
         r"\a b. natrec (\a'. Id Nat (plus a' b) (plus b a')) (sym Nat _ _ (plus_zero_r b)) (\k ih. trans Nat (suc (plus k b)) (suc (plus b k)) (plus b (suc k)) (cong Nat Nat suc _ _ ih) (sym Nat _ _ (plus_suc_r b k))) a",
     ),
     ("comm_3_4", "Id Nat (plus 3 4) (plus 4 3)", "plus_comm 3 4"),
-    ("vec_len_rewrite", "Vec Nat (plus 2 3) -> Vec Nat (plus 3 2)", r"\v. transport Nat (\n. Vec Nat n) (plus 2 3) (plus 3 2) (plus_comm 2 3) v"),
+    (
+        "vec_len_rewrite",
+        "Vec Nat (plus 2 3) -> Vec Nat (plus 3 2)",
+        r"\v. transport Nat (\n. Vec Nat n) (plus 2 3) (plus 3 2) (plus_comm 2 3) v",
+    ),
     ("type_in_type", "Type", "Type"),
 ];
 /// (program name, source type, source term, expected message fragment); each is checked after the good prelude.
 const WRONG: &[(&str, &str, &str)] = &[
     ("Id Nat (plus 1 1) 3", "refl Nat 3", "type mismatch"),
-    ("(n : Nat) -> Id Nat (plus n zero) n", r"\n. refl Nat n", "type mismatch"),
-    ("(a b : Nat) -> Id Nat (plus a b) (plus b a)", r"\a b. refl Nat (plus a b)", "type mismatch"),
+    (
+        "(n : Nat) -> Id Nat (plus n zero) n",
+        r"\n. refl Nat n",
+        "type mismatch",
+    ),
+    (
+        "(a b : Nat) -> Id Nat (plus a b) (plus b a)",
+        r"\a b. refl Nat (plus a b)",
+        "type mismatch",
+    ),
     ("Vec Nat 2", "cons Nat _ 1 (nil Nat)", "type mismatch"),
     ("Vec Nat 1", "cons Nat 1 1 (nil Nat)", "type mismatch"),
     ("Nat", "suc (nil Nat)", "type mismatch"),
@@ -912,30 +1124,72 @@ const WRONG: &[(&str, &str, &str)] = &[
     ("Nat", "_", "unsolved hole"),
     ("Nat", "?goal", "hole ?goal : Nat"),
     ("Type", "Id Nat zero Nat", "type mismatch"),
-    ("(x y : Nat) -> Id Nat x y -> Id Nat y x", r"\x y p. p", "type mismatch"),
-    ("Nat -> Nat", r"natrec (\_. Nat) zero (\k r. r r)", "expected a function"),
-    ("(x y z : Nat) -> Id Nat x y -> Id Nat y z -> Id Nat x y", r"\x y z p q. q", "type mismatch"),
+    (
+        "(x y : Nat) -> Id Nat x y -> Id Nat y x",
+        r"\x y p. p",
+        "type mismatch",
+    ),
+    (
+        "Nat -> Nat",
+        r"natrec (\_. Nat) zero (\k r. r r)",
+        "expected a function",
+    ),
+    (
+        "(x y z : Nat) -> Id Nat x y -> Id Nat y z -> Id Nat x y",
+        r"\x y z p q. q",
+        "type mismatch",
+    ),
     ("Nat -> Nat", r"\n. nil Nat", "type mismatch"),
-    ("(A : Type) -> (n : Nat) -> Vec A n -> Vec A (suc n)", r"\A n v. v", "type mismatch"),
-    ("(m n : Nat) -> Vec Nat m -> Vec Nat n -> Vec Nat (plus n m)", r"\m n xs ys. append Nat m n xs ys", "type mismatch"),
+    (
+        "(A : Type) -> (n : Nat) -> Vec A n -> Vec A (suc n)",
+        r"\A n v. v",
+        "type mismatch",
+    ),
+    (
+        "(m n : Nat) -> Vec Nat m -> Vec Nat n -> Vec Nat (plus n m)",
+        r"\m n xs ys. append Nat m n xs ys",
+        "type mismatch",
+    ),
     ("Nat", r"(\x. x)", "cannot infer the type of a lambda"),
-    ("Nat -> Nat", r"\n. natrec (\_. Nat) zero (\k r. n) 3 zero", "expected a function"),
+    (
+        "Nat -> Nat",
+        r"\n. natrec (\_. Nat) zero (\k r. n) 3 zero",
+        "expected a function",
+    ),
 ];
 
 fn show_program(p: &mut Program) {
     for (name, ty, tm) in DEFS {
-        p.define(name, ty, tm).unwrap_or_else(|e| panic!("definition `{name}` should check: {e}"));
+        p.define(name, ty, tm)
+            .unwrap_or_else(|e| panic!("definition `{name}` should check: {e}"));
     }
-    println!("-- {} definitions accepted by the kernel (plus, cong, sym, trans, transport, append, vmap, plus_zero_r, plus_assoc, plus_comm, ...)", DEFS.len());
-    for src in ["plus 2 3", "v6_inc", "append Nat 1 2 (cons Nat _ 5 (nil Nat)) (cons Nat _ 6 (cons Nat _ 7 (nil Nat)))", "plus_assoc 1 2 3", "plus_comm 2 1"] {
+    println!(
+        "-- {} definitions accepted by the kernel (plus, cong, sym, trans, transport, append, vmap, plus_zero_r, plus_assoc, plus_comm, ...)",
+        DEFS.len()
+    );
+    for src in [
+        "plus 2 3",
+        "v6_inc",
+        "append Nat 1 2 (cons Nat _ 5 (nil Nat)) (cons Nat _ 6 (cons Nat _ 7 (nil Nat)))",
+        "plus_assoc 1 2 3",
+        "plus_comm 2 1",
+    ] {
         let (nf, ty) = p.normalise(src).unwrap();
         println!("   {src}\n      = {nf}\n      : {ty}");
     }
     assert_eq!(p.normalise("plus 2 3").unwrap().0, "5");
     // computation inside types: Vec of `plus 2 3` and Vec of 5 are the same type
-    p.define("same_type", "Vec Nat (plus 2 3) -> Vec Nat 5", r"\v. v").unwrap();
+    p.define("same_type", "Vec Nat (plus 2 3) -> Vec Nat 5", r"\v. v")
+        .unwrap();
     // a proof of an open statement is NOT a proof by computation: plus n zero does not reduce for variable n, and the kernel knows it
-    assert!(p.define("bad", "(n : Nat) -> Id Nat (plus n zero) n", r"\n. refl Nat n").is_err());
+    assert!(
+        p.define(
+            "bad",
+            "(n : Nat) -> Id Nat (plus n zero) n",
+            r"\n. refl Nat n"
+        )
+        .is_err()
+    );
     // the failed definition leaves the program unchanged
     assert!(p.normalise("bad").is_err());
 }
@@ -948,13 +1202,29 @@ fn test_wrong(p: &Program) {
             Ok(()) => panic!("`{tm}` : `{ty}` must be rejected"),
             Err(e) => e,
         };
-        assert!(err.contains(frag), "`{tm}`: expected a message containing `{frag}`, got `{err}`");
-        println!("   {tm:<56} -> {}", err.lines().next().unwrap().chars().take(100).collect::<String>());
+        assert!(
+            err.contains(frag),
+            "`{tm}`: expected a message containing `{frag}`, got `{err}`"
+        );
+        println!(
+            "   {tm:<56} -> {}",
+            err.lines()
+                .next()
+                .unwrap()
+                .chars()
+                .take(100)
+                .collect::<String>()
+        );
     }
     // a typed hole reports its goal and the context
     let mut q = Program { top: p.top.clone() };
-    let e = q.define("h", "(n : Nat) -> Id Nat (plus zero n) n", r"\n. ?proof").unwrap_err();
-    assert!(e.contains("hole ?proof : Id Nat n n") && e.contains("n : Nat"), "{e}");
+    let e = q
+        .define("h", "(n : Nat) -> Id Nat (plus zero n) n", r"\n. ?proof")
+        .unwrap_err();
+    assert!(
+        e.contains("hole ?proof : Id Nat n n") && e.contains("n : Nat"),
+        "{e}"
+    );
     println!("   typed hole: {}", e.replace('\n', " |"));
 }
 
@@ -981,7 +1251,11 @@ fn nat_fn() -> Sty {
     Sty::F(Box::new(Sty::N), Box::new(Sty::N))
 }
 fn gen_sty(r: &mut Rng, d: usize) -> Sty {
-    if d == 0 || r.below(3) > 0 { Sty::N } else { Sty::F(Box::new(gen_sty(r, d - 1)), Box::new(gen_sty(r, d - 1))) }
+    if d == 0 || r.below(3) > 0 {
+        Sty::N
+    } else {
+        Sty::F(Box::new(gen_sty(r, d - 1)), Box::new(gen_sty(r, d - 1)))
+    }
 }
 /// A random well-typed System T term of type `ty` in context `ctx` (oldest first); with optional convertible-but-different rewrites.
 fn gen_tm(r: &mut Rng, ty: &Sty, ctx: &[Sty], d: usize, mutate: bool) -> Tm {
@@ -1008,7 +1282,10 @@ fn gen_tm(r: &mut Rng, ty: &Sty, ctx: &[Sty], d: usize, mutate: bool) -> Tm {
                 // application of a function-typed term
                 let a = gen_sty(r, 1);
                 let f = Sty::F(Box::new(a.clone()), Box::new(ty.clone()));
-                app_tm(gen_tm(r, &f, ctx, d - 1, mutate), gen_tm(r, &a, ctx, d - 1, mutate))
+                app_tm(
+                    gen_tm(r, &f, ctx, d - 1, mutate),
+                    gen_tm(r, &a, ctx, d - 1, mutate),
+                )
             }
             3 | 4 => {
                 // natrec at type `ty`: motive is constant, step gets the predecessor and the recursive result
@@ -1016,7 +1293,15 @@ fn gen_tm(r: &mut Rng, ty: &Sty, ctx: &[Sty], d: usize, mutate: bool) -> Tm {
                 c2.push(Sty::N);
                 c2.push(ty.clone());
                 let step = lam_tm("k", lam_tm("r", gen_tm(r, ty, &c2, d - 1, mutate)));
-                apps(prim("natrec"), vec![lam_tm("_", sty_tm(ty)), gen_tm(r, ty, ctx, d - 1, mutate), step, gen_tm(r, &Sty::N, ctx, d - 1, mutate)])
+                apps(
+                    prim("natrec"),
+                    vec![
+                        lam_tm("_", sty_tm(ty)),
+                        gen_tm(r, ty, ctx, d - 1, mutate),
+                        step,
+                        gen_tm(r, &Sty::N, ctx, d - 1, mutate),
+                    ],
+                )
             }
             _ => match ty {
                 Sty::N => nat_lit(r.below(4)),
@@ -1033,7 +1318,15 @@ fn gen_tm(r: &mut Rng, ty: &Sty, ctx: &[Sty], d: usize, mutate: bool) -> Tm {
             // beta-expansion, let-expansion, natrec on zero, identity application: all CONVERTIBLE with `t`
             0 => app_tm(lam_tm("w", shift(&t, 0, 1)), nat_lit(r.below(2))),
             1 => Tm::Let("l".into(), Box::new(nat_lit(1)), Rc::new(shift(&t, 0, 1))),
-            2 => apps(prim("natrec"), vec![lam_tm("_", prim("Nat")), t, lam_tm("k", lam_tm("r", Tm::V(0))), nat_lit(0)]),
+            2 => apps(
+                prim("natrec"),
+                vec![
+                    lam_tm("_", prim("Nat")),
+                    t,
+                    lam_tm("k", lam_tm("r", Tm::V(0))),
+                    nat_lit(0),
+                ],
+            ),
             3 => app_tm(lam_tm("i", Tm::V(0)), t),
             4 if matches!(ty, Sty::F(..)) => lam_tm("e", app_tm(shift(&t, 0, 1), Tm::V(0))), // eta-expansion
             _ => t,
@@ -1049,16 +1342,23 @@ fn test_nbe_vs_naive(r: &mut Rng) {
         let t = gen_tm(r, &ty, &ctx, 3 + i % 3, i % 2 == 0);
         let want = strip(&nf_naive(&t));
         let got = strip(&nbe_nf(ctx.len(), &t));
-        assert_eq!(got, want, "NbE and substitution disagree on {}", show_tm(&mut vec!["n".into(), "f".into()], &t, 0));
+        assert_eq!(
+            got,
+            want,
+            "NbE and substitution disagree on {}",
+            show_tm(&mut vec!["n".into(), "f".into()], &t, 0)
+        );
         sizes += 1;
     }
-    println!("-- NbE vs naive substitution normaliser: {sizes} random System T terms (open, with neutrals) give identical normal forms");
+    println!(
+        "-- NbE vs naive substitution normaliser: {sizes} random System T terms (open, with neutrals) give identical normal forms"
+    );
 }
 
 fn test_conversion(r: &mut Rng) {
     let ctx = [Sty::N, nat_fn()];
     let env: Vec<Val> = (0..ctx.len()).map(var).collect();
-    let (mut eq_pairs, mut chains) = (0, 0);
+    let (mut eq_pairs, mut eta_only, mut chains) = (0, 0, 0);
     for i in 0..600 {
         let ty = if i % 3 == 0 { nat_fn() } else { Sty::N };
         let base = gen_tm(r, &ty, &ctx, 3, false);
@@ -1069,11 +1369,23 @@ fn test_conversion(r: &mut Rng) {
         let d = gen_tm(r, &ty, &ctx, 3, false);
         let conv = |x: &Tm, y: &Tm| unify(ctx.len(), &eval(&env, x), &eval(&env, y)).is_ok();
         for (x, y) in [(&a, &b), (&b, &c), (&a, &c), (&base, &c)] {
-            assert!(conv(x, y) && conv(y, x), "convertible rewrites must be convertible (symmetric)");
+            assert!(
+                conv(x, y) && conv(y, x),
+                "convertible rewrites must be convertible (symmetric)"
+            );
         }
         chains += 1;
-        // transitivity and symmetry against the independent term, with the normal form as ground truth
-        let truth = |x: &Tm, y: &Tm| strip(&nf_naive(x)) == strip(&nf_naive(y));
+        // transitivity and symmetry against the independent term, with the beta-eta normal form as ground truth
+        let beta_eta = |x: &Tm| strip(&eta_short(&nf_naive(x)));
+        let truth = |x: &Tm, y: &Tm| beta_eta(x) == beta_eta(y);
+        for x in [&a, &b, &c] {
+            assert_eq!(
+                beta_eta(x),
+                beta_eta(&base),
+                "the oracle agrees that every rewrite preserves the beta-eta normal form"
+            );
+            eta_only += usize::from(strip(&nf_naive(x)) != strip(&nf_naive(&base)));
+        }
         assert_eq!(conv(&a, &d), truth(&a, &d));
         assert_eq!(conv(&d, &a), conv(&a, &d), "symmetry");
         if conv(&a, &d) {
@@ -1081,34 +1393,72 @@ fn test_conversion(r: &mut Rng) {
             assert!(conv(&c, &d), "transitivity: a ~ c and a ~ d imply c ~ d");
         }
     }
-    println!("-- conversion: {chains} chains a~b~c checked symmetric/transitive (incl. eta); {eq_pairs} coincidentally equal independent pairs, all agree with normal forms");
+    assert!(
+        eta_only > 0,
+        "the sample must contain pairs that only the eta rule identifies, or eta is not being tested"
+    );
+    println!(
+        "-- conversion: {chains} chains a~b~c checked symmetric/transitive; {eta_only} rewrites differ from their base up to eta only;"
+    );
+    println!(
+        "   {eq_pairs} coincidentally equal independent pairs; conversion agrees with beta-eta normal forms on every independent pair"
+    );
 }
 /// Rewrite `t` into a different but convertible term (same mutation family as in `gen_tm`).
 fn gen_tm_from(r: &mut Rng, t: &Tm, ty: &Sty) -> Tm {
     match r.below(5) {
         0 => app_tm(lam_tm("w", shift(t, 0, 1)), nat_lit(r.below(3))),
         1 => Tm::Let("l".into(), Box::new(nat_lit(2)), Rc::new(shift(t, 0, 1))),
-        2 => apps(prim("natrec"), vec![lam_tm("_", prim("Nat")), t.clone(), lam_tm("k", lam_tm("r", Tm::V(0))), nat_lit(0)]),
+        2 => apps(
+            prim("natrec"),
+            vec![
+                lam_tm("_", prim("Nat")),
+                t.clone(),
+                lam_tm("k", lam_tm("r", Tm::V(0))),
+                nat_lit(0),
+            ],
+        ),
         3 if matches!(ty, Sty::F(..)) => lam_tm("e", app_tm(shift(t, 0, 1), Tm::V(0))),
         _ => app_tm(lam_tm("i", Tm::V(0)), t.clone()),
     }
 }
 
 fn test_holes_and_scope() {
-    // a hole may be solved by anything in scope at its creation, never by a later binder (scope escape)
-    let p = Program::new();
-    let mut q = Program { top: p.top.clone() };
+    let mut q = Program::new();
     q.define("id", "(A : Type) -> A -> A", r"\A x. x").unwrap();
     q.define("ok", "Nat", "id _ 3").unwrap();
     assert_eq!(q.normalise("ok").unwrap().0, "3");
     // metas solved by unification inside a nested application
-    q.define("pair_len", "Vec Nat 2", "cons _ _ 1 (cons _ _ 2 (nil _))").unwrap();
-    // the occurs check: solving ?a := ?a -> Nat is refused
-    let r = q.define("loop", "Nat", r"id _ _");
-    assert!(r.is_err());
+    q.define("pair_len", "Vec Nat 2", "cons _ _ 1 (cons _ _ 2 (nil _))")
+        .unwrap();
+    let mut rejected = |ty: &str, tm: &str, why: &str| {
+        let err = q.define("wrong_hole", ty, tm).expect_err(tm);
+        assert!(err.contains(why), "`{tm}`: expected `{why}`, got `{err}`");
+    };
+    // nothing constrains the second hole
+    rejected("Nat", "id _ _", "unsolved hole");
+    // occurs check: `refl Type _ : Id Type h h` forces h = ?X and then ?X = ?X -> Nat
+    rejected(
+        "((X : Type) -> Id Type X (X -> Nat) -> Nat) -> Nat",
+        r"\k. k _ (refl Type _)",
+        "occurs check",
+    );
+    // scope check: ?X is created OUTSIDE `\n`, so it cannot be solved by `Vec Nat n`
+    rejected(
+        "((X : Type) -> ((n : Nat) -> Id Type X (Vec Nat n)) -> Nat) -> Nat",
+        r"\k. k _ (\n. refl Type _)",
+        "scope check failed",
+    );
     // eta for functions is part of definitional equality
-    q.define("eta", "Id (Nat -> Nat) suc (\\n. suc n)", r"refl (Nat -> Nat) suc").unwrap();
-    println!("-- holes: `_` solved by unification (id _ 3, cons _ _ 1 ..), occurs/unsolved holes rejected, eta accepted");
+    q.define(
+        "eta",
+        "Id (Nat -> Nat) suc (\\n. suc n)",
+        r"refl (Nat -> Nat) suc",
+    )
+    .unwrap();
+    println!(
+        "-- holes: `_` solved by unification (id _ 3, cons _ _ 1 ..); unsolved, occurs-check and scope-escape holes rejected; eta accepted"
+    );
 }
 
 fn main() {

@@ -77,7 +77,12 @@ struct Zipf(Vec<f64>);
 impl Zipf {
     fn new(n: usize, s: f64) -> Self {
         let mut acc = 0.0;
-        let mut cdf: Vec<f64> = (1..=n).map(|k| { acc += 1.0 / (k as f64).powf(s); acc }).collect();
+        let mut cdf: Vec<f64> = (1..=n)
+            .map(|k| {
+                acc += 1.0 / (k as f64).powf(s);
+                acc
+            })
+            .collect();
         for c in cdf.iter_mut() {
             *c /= acc;
         }
@@ -154,10 +159,10 @@ trait Estimator {
 
 #[derive(Clone, Debug)]
 struct Bucket {
-    lo: usize,    // inclusive
-    hi: usize,    // exclusive
-    count: f64,   // rows in the bucket
-    ndv: usize,   // distinct values that occur in the bucket
+    lo: usize,  // inclusive
+    hi: usize,  // exclusive
+    count: f64, // rows in the bucket
+    ndv: usize, // distinct values that occur in the bucket
 }
 
 #[derive(Clone, Debug)]
@@ -181,7 +186,9 @@ impl Hist {
     }
 
     fn bucket_of(&self, v: usize) -> usize {
-        self.buckets.partition_point(|b| b.hi <= v).min(self.buckets.len() - 1)
+        self.buckets
+            .partition_point(|b| b.hi <= v)
+            .min(self.buckets.len() - 1)
     }
 
     /// Total squared deviation of the true frequencies from their bucket mean: the V-optimal objective.
@@ -212,7 +219,11 @@ impl Estimator for Hist {
     /// Uniformity within the bucket over its DISTINCT values: count / ndv.
     fn eq(&self, v: usize) -> f64 {
         let b = &self.buckets[self.bucket_of(v)];
-        if b.ndv == 0 { 0.0 } else { b.count / b.ndv as f64 }
+        if b.ndv == 0 {
+            0.0
+        } else {
+            b.count / b.ndv as f64
+        }
     }
     /// Fully covered buckets contribute their count, partially covered ones the overlapping fraction of their width.
     fn range(&self, lo: usize, hi: usize) -> f64 {
@@ -220,7 +231,11 @@ impl Estimator for Hist {
             .iter()
             .map(|b| {
                 let (l, h) = (lo.max(b.lo), (hi + 1).min(b.hi));
-                if h > l { b.count * (h - l) as f64 / (b.hi - b.lo) as f64 } else { 0.0 }
+                if h > l {
+                    b.count * (h - l) as f64 / (b.hi - b.lo) as f64
+                } else {
+                    0.0
+                }
             })
             .sum()
     }
@@ -318,7 +333,10 @@ impl McvHist {
         for &i in mcv.keys() {
             rest[i] = 0; // the histogram must not double count what the MCV list already holds
         }
-        McvHist { mcv, rest: equi_depth(&rest, b) }
+        McvHist {
+            mcv,
+            rest: equi_depth(&rest, b),
+        }
     }
 }
 
@@ -327,7 +345,12 @@ impl Estimator for McvHist {
         self.mcv.get(&v).copied().unwrap_or_else(|| self.rest.eq(v))
     }
     fn range(&self, lo: usize, hi: usize) -> f64 {
-        let head: f64 = self.mcv.iter().filter(|&(&v, _)| v >= lo && v <= hi).map(|(_, &c)| c).sum();
+        let head: f64 = self
+            .mcv
+            .iter()
+            .filter(|&(&v, _)| v >= lo && v <= hi)
+            .map(|(_, &c)| c)
+            .sum();
         head + self.rest.range(lo, hi)
     }
 }
@@ -343,7 +366,9 @@ struct Workload {
 
 /// Equality probes are drawn from the rows (so hot values are probed in proportion to their frequency), ranges are random.
 fn make_workload(col: &[u32], r: &mut Rng) -> Workload {
-    let eq = (0..1000).map(|_| col[r.below(col.len() as u64) as usize] as usize).collect();
+    let eq = (0..1000)
+        .map(|_| col[r.below(col.len() as u64) as usize] as usize)
+        .collect();
     let ranges = (0..1000)
         .map(|_| {
             let lo = r.below(D as u64) as usize;
@@ -362,26 +387,45 @@ struct Score {
 
 fn score(e: &dyn Estimator, w: &Workload, f: &[u64], pre: &[u64]) -> Score {
     let eq: Vec<f64> = w.eq.iter().map(|&v| qerr(e.eq(v), f[v] as f64)).collect();
-    let rg: Vec<f64> = w.ranges.iter().map(|&(l, h)| qerr(e.range(l, h), (pre[h + 1] - pre[l]) as f64)).collect();
+    let rg: Vec<f64> = w
+        .ranges
+        .iter()
+        .map(|&(l, h)| qerr(e.range(l, h), (pre[h + 1] - pre[l]) as f64))
+        .collect();
     let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
     let max = |v: &[f64]| v.iter().cloned().fold(0.0, f64::max);
-    Score { eq_mean: mean(&eq), eq_max: max(&eq), rg_mean: mean(&rg), rg_max: max(&rg) }
+    Score {
+        eq_mean: mean(&eq),
+        eq_max: max(&eq),
+        rg_mean: mean(&rg),
+        rg_max: max(&rg),
+    }
 }
 
 fn section_histograms() {
-    println!("== 1. histograms: q-error of =, range estimates ({BUCKETS} buckets, {ROWS} rows, domain {D}) ==");
+    println!(
+        "== 1. histograms: q-error of =, range estimates ({BUCKETS} buckets, {ROWS} rows, domain {D}) =="
+    );
     let mut r = Rng(760);
     let datasets: Vec<(&str, Vec<u32>)> = vec![
         ("uniform", gen_uniform(&mut r, ROWS)),
         ("zipf", gen_zipf(&mut r, ROWS)),
         ("clustered", gen_clustered(&mut r, ROWS)),
     ];
-    println!("{:<10} {:<12} {:>9} {:>9} {:>9} {:>9} {:>14}", "data", "method", "eq mean", "eq max", "rng mean", "rng max", "SSE");
+    println!(
+        "{:<10} {:<12} {:>9} {:>9} {:>9} {:>9} {:>14}",
+        "data", "method", "eq mean", "eq max", "rng mean", "rng max", "SSE"
+    );
     for (name, col) in &datasets {
         let (f, mut rq) = (freq_of(col), Rng(7));
         let pre = prefix(&f);
         let w = make_workload(col, &mut rq);
-        let (ew, ed, vo, md) = (equi_width(&f, BUCKETS), equi_depth(&f, BUCKETS), v_optimal(&f, BUCKETS), max_diff(&f, BUCKETS));
+        let (ew, ed, vo, md) = (
+            equi_width(&f, BUCKETS),
+            equi_depth(&f, BUCKETS),
+            v_optimal(&f, BUCKETS),
+            max_diff(&f, BUCKETS),
+        );
         let mcv = McvHist::build(&f, 10, BUCKETS - 2);
         let rows: Vec<(&str, &dyn Estimator, Option<f64>)> = vec![
             ("equi-width", &ew, Some(ew.sse(&f))),
@@ -394,20 +438,41 @@ fn section_histograms() {
         for (m, e, sse) in rows {
             let s = score(e, &w, &f, &pre);
             let sse_txt = sse.map_or("-".to_string(), |x| format!("{x:.3e}"));
-            println!("{:<10} {:<12} {:>9.2} {:>9.1} {:>9.2} {:>9.1} {:>14}", name, m, s.eq_mean, s.eq_max, s.rg_mean, s.rg_max, sse_txt);
+            println!(
+                "{:<10} {:<12} {:>9.2} {:>9.1} {:>9.2} {:>9.1} {:>14}",
+                name, m, s.eq_mean, s.eq_max, s.rg_mean, s.rg_max, sse_txt
+            );
             scores.insert(m, s);
         }
         // V-optimal is optimal for SSE among ALL B-bucket partitions, so it can never lose to the others.
         let tol = 1e-6 * ew.sse(&f).max(1.0);
-        assert!(vo.sse(&f) <= ed.sse(&f) + tol && vo.sse(&f) <= md.sse(&f) + tol && vo.sse(&f) <= ew.sse(&f) + tol, "{name}: v-optimal SSE");
+        assert!(
+            vo.sse(&f) <= ed.sse(&f) + tol
+                && vo.sse(&f) <= md.sse(&f) + tol
+                && vo.sse(&f) <= ew.sse(&f) + tol,
+            "{name}: v-optimal SSE"
+        );
         if *name == "zipf" {
-            assert!(scores["equi-depth"].eq_mean < scores["equi-width"].eq_mean, "equi-depth must beat equi-width on skew");
+            assert!(
+                scores["equi-depth"].eq_mean < scores["equi-width"].eq_mean,
+                "equi-depth must beat equi-width on skew"
+            );
             // The head: top-10 hottest values. MCV answers them exactly, a histogram averages them with their bucket.
             let head: Vec<usize> = (0..10).collect();
-            let worst = |e: &dyn Estimator| head.iter().map(|&v| qerr(e.eq(v), f[v] as f64)).fold(0.0, f64::max);
+            let worst = |e: &dyn Estimator| {
+                head.iter()
+                    .map(|&v| qerr(e.eq(v), f[v] as f64))
+                    .fold(0.0, f64::max)
+            };
             let (wm, we) = (worst(&mcv), worst(&ed));
-            println!("  zipf head (10 hottest values) worst q-error: mcv {wm:.3}, equi-depth {we:.2}, equi-width {:.2}", worst(&ew));
-            assert!(wm < 1.0001 && we > wm * 1.1 && worst(&ew) > 5.0, "MCV must fix the zipf head");
+            println!(
+                "  zipf head (10 hottest values) worst q-error: mcv {wm:.3}, equi-depth {we:.2}, equi-width {:.2}",
+                worst(&ew)
+            );
+            assert!(
+                wm < 1.0001 && we > wm * 1.1 && worst(&ew) > 5.0,
+                "MCV must fix the zipf head"
+            );
         }
     }
 }
@@ -425,7 +490,9 @@ struct Hll {
 
 impl Hll {
     fn new() -> Self {
-        Hll { regs: vec![0; 1 << HLL_P] }
+        Hll {
+            regs: vec![0; 1 << HLL_P],
+        }
     }
     fn add(&mut self, x: u64) {
         let h = mix(x ^ 0xA5A5_A5A5);
@@ -445,7 +512,11 @@ impl Hll {
         let z: f64 = self.regs.iter().map(|&r| 2f64.powi(-(r as i32))).sum();
         let raw = 0.7213 / (1.0 + 1.079 / m) * m * m / z;
         let zeros = self.regs.iter().filter(|&&r| r == 0).count() as f64;
-        if raw <= 2.5 * m && zeros > 0.0 { m * (m / zeros).ln() } else { raw } // small-range: linear counting
+        if raw <= 2.5 * m && zeros > 0.0 {
+            m * (m / zeros).ln()
+        } else {
+            raw
+        } // small-range: linear counting
     }
 }
 
@@ -475,20 +546,46 @@ fn section_ndv() -> (Vec<u64>, usize) {
     let (d, f) = fof(&sample);
     let f1 = *f.get(&1).unwrap_or(&0) as f64;
     let f2 = *f.get(&2).unwrap_or(&0) as f64;
-    let rest: f64 = f.iter().filter(|&(&j, _)| j >= 2).map(|(_, &c)| c as f64).sum();
+    let rest: f64 = f
+        .iter()
+        .filter(|&(&j, _)| j >= 2)
+        .map(|(_, &c)| c as f64)
+        .sum();
     let gee = (N as f64 / m as f64).sqrt() * f1 + rest;
     let chao = d as f64 + f1 * f1 / (2.0 * f2.max(1.0));
     let mut hll = Hll::new();
     col.iter().for_each(|&v| hll.add(v));
     let hll_est = hll.estimate();
     println!("true NDV {truth}   (rows {N}, sample {m})");
-    for (name, e) in [("naive (d in sample)", d as f64), ("GEE", gee), ("Chao1", chao), ("HyperLogLog p=12", hll_est)] {
-        println!("  {:<20} est {:>9.0}   q-error {:.3}", name, e, qerr(e, truth as f64));
+    for (name, e) in [
+        ("naive (d in sample)", d as f64),
+        ("GEE", gee),
+        ("Chao1", chao),
+        ("HyperLogLog p=12", hll_est),
+    ] {
+        println!(
+            "  {:<20} est {:>9.0}   q-error {:.3}",
+            name,
+            e,
+            qerr(e, truth as f64)
+        );
     }
-    assert!(d <= truth, "a sample cannot show more distinct values than exist");
-    assert!(qerr(hll_est, truth as f64) < 1.06, "HLL within 6% (std error 1.04/sqrt(4096) = 1.6%)");
-    assert!(qerr(gee, truth as f64) < 3.0, "GEE has a guaranteed ratio error of about sqrt(n/r)");
-    assert!(qerr(gee, truth as f64) < qerr(d as f64, truth as f64), "GEE must correct the naive underestimate");
+    assert!(
+        d <= truth,
+        "a sample cannot show more distinct values than exist"
+    );
+    assert!(
+        qerr(hll_est, truth as f64) < 1.06,
+        "HLL within 6% (std error 1.04/sqrt(4096) = 1.6%)"
+    );
+    assert!(
+        qerr(gee, truth as f64) < 3.0,
+        "GEE has a guaranteed ratio error of about sqrt(n/r)"
+    );
+    assert!(
+        qerr(gee, truth as f64) < qerr(d as f64, truth as f64),
+        "GEE must correct the naive underestimate"
+    );
 
     // Per-partition sketches: hash-partition the rows 8 ways, sketch each, merge. Summing partition NDVs would double count.
     let mut parts: Vec<Hll> = (0..8).map(|_| Hll::new()).collect();
@@ -498,9 +595,18 @@ fn section_ndv() -> (Vec<u64>, usize) {
     let sum_of_parts: f64 = parts.iter().map(|p| p.estimate()).sum();
     let mut merged = Hll::new();
     parts.iter().for_each(|p| merged.merge(p));
-    println!("  8 partitions: sum of per-partition NDV {sum_of_parts:.0} (double counts), merged sketch {:.0}", merged.estimate());
-    assert!(merged == hll, "merged sketch must equal the one-pass sketch register for register");
-    assert!(sum_of_parts > 1.3 * truth as f64, "partition NDVs overlap, so a plain sum overshoots");
+    println!(
+        "  8 partitions: sum of per-partition NDV {sum_of_parts:.0} (double counts), merged sketch {:.0}",
+        merged.estimate()
+    );
+    assert!(
+        merged == hll,
+        "merged sketch must equal the one-pass sketch register for register"
+    );
+    assert!(
+        sum_of_parts > 1.3 * truth as f64,
+        "partition NDVs overlap, so a plain sum overshoots"
+    );
     (col, truth)
 }
 
@@ -515,7 +621,10 @@ struct CountMin {
 
 impl CountMin {
     fn new(w: usize, d: usize) -> Self {
-        CountMin { w, rows: vec![vec![0; w]; d] }
+        CountMin {
+            w,
+            rows: vec![vec![0; w]; d],
+        }
     }
     fn slot(&self, row: usize, x: u64) -> usize {
         (mix(x ^ (row as u64 + 1).wrapping_mul(0x9E37_79B9)) % self.w as u64) as usize
@@ -528,7 +637,10 @@ impl CountMin {
     }
     /// Minimum over rows: collisions only ADD, so the estimate never undershoots the true count.
     fn query(&self, x: u64) -> u32 {
-        (0..self.rows.len()).map(|r| self.rows[r][self.slot(r, x)]).min().unwrap()
+        (0..self.rows.len())
+            .map(|r| self.rows[r][self.slot(r, x)])
+            .min()
+            .unwrap()
     }
 }
 
@@ -560,12 +672,21 @@ fn section_skew(col: &[u64]) {
     let mut top: Vec<(u64, u32)> = exact.iter().map(|(&x, &c)| (x, c)).collect();
     top.sort_by_key(|&(x, c)| (std::cmp::Reverse(c), x));
     let bound = (std::f64::consts::E / w as f64 * col.len() as f64) as u32; // eps * N additive error (w.h.p.)
-    println!("  width {w}, depth 5, additive error bound eps*N = {bound}; sketch memory {} KiB", w * 5 * 4 / 1024);
+    println!(
+        "  width {w}, depth 5, additive error bound eps*N = {bound}; sketch memory {} KiB",
+        w * 5 * 4 / 1024
+    );
     println!("  {:>8} {:>8} {:>8}", "value", "true", "CM est");
     for &(x, c) in top.iter().take(5) {
         println!("  {:>8} {:>8} {:>8}", x, c, cm.query(x));
-        assert!(cand.contains_key(&x), "true top-5 value {x} missing from the candidate set");
-        assert!(cm.query(x) - c <= 2 * bound, "overestimate beyond twice the CM bound");
+        assert!(
+            cand.contains_key(&x),
+            "true top-5 value {x} missing from the candidate set"
+        );
+        assert!(
+            cm.query(x) - c <= 2 * bound,
+            "overestimate beyond twice the CM bound"
+        );
     }
     assert_eq!(under, 0, "Count-Min must never underestimate");
 }
@@ -580,25 +701,41 @@ fn section_sampling() {
     let col = gen_zipf(&mut r, ROWS);
     let p = col.iter().filter(|&&v| v < 30).count() as f64 / ROWS as f64; // predicate: v < 30
     println!("  true selectivity of (v < 30) = {p:.4}");
-    println!("  {:>8} {:>12} {:>12} {:>10}", "sample", "mean |err|", "bound eps", "coverage");
+    println!(
+        "  {:>8} {:>12} {:>12} {:>10}",
+        "sample", "mean |err|", "bound eps", "coverage"
+    );
     let (mut first, mut last) = (0.0, 0.0);
     for &m in &[100usize, 400, 1600, 6400, 25600] {
         let eps = ((2.0f64 / 0.05).ln() / (2.0 * m as f64)).sqrt(); // P(|p_hat - p| > eps) <= delta
         let (mut sum_err, mut covered, trials) = (0.0, 0, 300);
         for _ in 0..trials {
-            let hits = (0..m).filter(|_| col[r.below(ROWS as u64) as usize] < 30).count();
+            let hits = (0..m)
+                .filter(|_| col[r.below(ROWS as u64) as usize] < 30)
+                .count();
             let err = (hits as f64 / m as f64 - p).abs();
             sum_err += err;
             covered += (err <= eps) as usize;
         }
         let (mean, cov) = (sum_err / trials as f64, covered as f64 / trials as f64);
-        println!("  {m:>8} {mean:>12.5} {eps:>12.5} {cov:>9.1}%", cov = cov * 100.0);
+        println!(
+            "  {m:>8} {mean:>12.5} {eps:>12.5} {cov:>9.1}%",
+            cov = cov * 100.0
+        );
         assert!(cov >= 0.95, "Hoeffding coverage {cov}");
-        if m == 100 { first = mean }
-        if m == 25600 { last = mean }
+        if m == 100 {
+            first = mean
+        }
+        if m == 25600 {
+            last = mean
+        }
     }
     // 256x more rows => ~16x smaller error (error ~ 1/sqrt(m)); allow slack for randomness.
-    assert!(first / last > 8.0, "error must shrink like 1/sqrt(m), ratio {}", first / last);
+    assert!(
+        first / last > 8.0,
+        "error must shrink like 1/sqrt(m), ratio {}",
+        first / last
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -623,7 +760,10 @@ impl Grid2d {
         Grid2d { ga, gb, cells }
     }
     fn overlap(lo: usize, hi: usize, cell: usize, g: usize, dom: usize) -> f64 {
-        let (cl, ch) = (cell as f64 * dom as f64 / g as f64, (cell + 1) as f64 * dom as f64 / g as f64);
+        let (cl, ch) = (
+            cell as f64 * dom as f64 / g as f64,
+            (cell + 1) as f64 * dom as f64 / g as f64,
+        );
         let (l, h) = ((lo as f64).max(cl), ((hi + 1) as f64).min(ch));
         ((h - l) / (ch - cl)).max(0.0)
     }
@@ -631,7 +771,9 @@ impl Grid2d {
         let mut s = 0.0;
         for i in 0..self.ga {
             let fa = Self::overlap(a.0, a.1, i, self.ga, D);
-            if fa == 0.0 { continue }
+            if fa == 0.0 {
+                continue;
+            }
             for j in 0..self.gb {
                 s += self.cells[i * self.gb + j] * fa * Self::overlap(b.0, b.1, j, self.gb, DB);
             }
@@ -647,9 +789,16 @@ fn hll_pair_ndv(rows: impl Iterator<Item = (u64, u64)>) -> f64 {
 }
 
 fn section_multicolumn() {
-    println!("\n== 5. multi-column statistics: correlated columns a, b = a/10 + {{0,1}}, c = a % 7 ==");
+    println!(
+        "\n== 5. multi-column statistics: correlated columns a, b = a/10 + {{0,1}}, c = a % 7 =="
+    );
     let mut r = Rng(5);
-    let rows: Vec<(usize, usize)> = (0..ROWS).map(|_| { let a = r.below(D as u64) as usize; (a, a / 10 + r.below(2) as usize) }).collect();
+    let rows: Vec<(usize, usize)> = (0..ROWS)
+        .map(|_| {
+            let a = r.below(D as u64) as usize;
+            (a, a / 10 + r.below(2) as usize)
+        })
+        .collect();
     let fa = freq_of(&rows.iter().map(|x| x.0 as u32).collect::<Vec<_>>());
     let mut fb = vec![0u64; DB];
     rows.iter().for_each(|x| fb[x.1] += 1);
@@ -661,16 +810,26 @@ fn section_multicolumn() {
         let (wa, wb) = (10 + r.below(90) as usize, 1 + r.below(8) as usize);
         let ar = (a.saturating_sub(wa), (a + wa).min(D - 1));
         let br = (b.saturating_sub(wb), (b + wb).min(DB - 1));
-        let actual = rows.iter().filter(|x| x.0 >= ar.0 && x.0 <= ar.1 && x.1 >= br.0 && x.1 <= br.1).count() as f64;
+        let actual = rows
+            .iter()
+            .filter(|x| x.0 >= ar.0 && x.0 <= ar.1 && x.1 >= br.0 && x.1 <= br.1)
+            .count() as f64;
         // Independence with PERFECT marginals: any remaining error is due to the independence assumption alone.
-        let est_ind = (pa[ar.1 + 1] - pa[ar.0]) as f64 * (pb[br.1 + 1] - pb[br.0]) as f64 / ROWS as f64;
+        let est_ind =
+            (pa[ar.1 + 1] - pa[ar.0]) as f64 * (pb[br.1 + 1] - pb[br.0]) as f64 / ROWS as f64;
         indep.push(qerr(est_ind, actual));
         twod.push(qerr(grid.est(ar, br), actual));
     }
     let (mi, m2) = (percentile(&mut indep, 0.5), percentile(&mut twod, 0.5));
-    println!("  range-pair queries (500): median q-error independence {mi:.2} (p90 {:.2}), 2-D grid 25x25 {m2:.2} (p90 {:.2})",
-        percentile(&mut indep, 0.9), percentile(&mut twod, 0.9));
-    assert!(m2 < mi, "2-D histogram must beat independence on correlated columns");
+    println!(
+        "  range-pair queries (500): median q-error independence {mi:.2} (p90 {:.2}), 2-D grid 25x25 {m2:.2} (p90 {:.2})",
+        percentile(&mut indep, 0.9),
+        percentile(&mut twod, 0.9)
+    );
+    assert!(
+        m2 < mi,
+        "2-D histogram must beat independence on correlated columns"
+    );
 
     // Column-group NDV: the product of per-column NDVs is capped by the row count and far too big.
     let ndv_a = fa.iter().filter(|&&c| c > 0).count();
@@ -678,16 +837,25 @@ fn section_multicolumn() {
     let true_ab = rows.iter().collect::<std::collections::HashSet<_>>().len();
     let naive = (ndv_a * ndv_b).min(ROWS) as f64;
     let sketch = hll_pair_ndv(rows.iter().map(|&(a, b)| (a as u64, b as u64)));
-    println!("  ndv(a)={ndv_a} ndv(b)={ndv_b}: true ndv(a,b)={true_ab}, naive min(n, product)={naive:.0}, HLL on pair={sketch:.0}");
+    println!(
+        "  ndv(a)={ndv_a} ndv(b)={ndv_b}: true ndv(a,b)={true_ab}, naive min(n, product)={naive:.0}, HLL on pair={sketch:.0}"
+    );
     assert!(qerr(sketch, true_ab as f64) < 1.1 && qerr(naive, true_ab as f64) > 10.0);
 
     // Functional dependency strength: ndv(determinant) / ndv(determinant, dependent); 1.0 iff the FD holds exactly.
-    let ndv_pair = |f: &dyn Fn(&(usize, usize)) -> (usize, usize)| rows.iter().map(f).collect::<std::collections::HashSet<_>>().len() as f64;
+    let ndv_pair = |f: &dyn Fn(&(usize, usize)) -> (usize, usize)| {
+        rows.iter()
+            .map(f)
+            .collect::<std::collections::HashSet<_>>()
+            .len() as f64
+    };
     let ndv_c = 7.0;
     let s_ac = ndv_a as f64 / ndv_pair(&|x| (x.0, x.0 % 7));
     let s_ab = ndv_a as f64 / true_ab as f64;
     let s_ca = ndv_c / ndv_pair(&|x| (x.0 % 7, x.0));
-    println!("  FD strength a->c {s_ac:.3} (exact FD), a->b {s_ab:.3} (noisy), c->a {s_ca:.3} (not a FD)");
+    println!(
+        "  FD strength a->c {s_ac:.3} (exact FD), a->b {s_ab:.3} (noisy), c->a {s_ca:.3} (not a FD)"
+    );
     assert!((s_ac - 1.0).abs() < 1e-12 && s_ab < 0.6 && s_ca < 0.01);
 }
 
@@ -708,17 +876,25 @@ impl Staleness {
 }
 
 fn mean_range_q(e: &dyn Estimator, pre: &[u64], w: &[(usize, usize)]) -> f64 {
-    w.iter().map(|&(l, h)| qerr(e.range(l, h), (pre[h + 1] - pre[l]) as f64)).sum::<f64>() / w.len() as f64
+    w.iter()
+        .map(|&(l, h)| qerr(e.range(l, h), (pre[h + 1] - pre[l]) as f64))
+        .sum::<f64>()
+        / w.len() as f64
 }
 
 fn section_maintenance() {
-    println!("\n== 6. maintenance: stale vs incrementally maintained vs rebuilt equi-depth histogram ==");
+    println!(
+        "\n== 6. maintenance: stale vs incrementally maintained vs rebuilt equi-depth histogram =="
+    );
     let mut r = Rng(6);
     let base = gen_uniform(&mut r, 50_000);
     let mut f = freq_of(&base);
     let stale = equi_depth(&f, BUCKETS);
     let mut maintained = stale.clone();
-    let mut track = Staleness { rows_at_analyze: 50_000, mods: 0 };
+    let mut track = Staleness {
+        rows_at_analyze: 50_000,
+        mods: 0,
+    };
     // Scripted staleness boundary: exactly at 50 + 10% = 5050 modifications the rule must still say "fresh".
     track.mods = 5050;
     assert!(!track.stale());
@@ -736,16 +912,37 @@ fn section_maintenance() {
             flagged_at = Some(i + 1);
         }
     }
-    println!("  auto-analyze would fire after {} modifications", flagged_at.unwrap());
+    println!(
+        "  auto-analyze would fire after {} modifications",
+        flagged_at.unwrap()
+    );
     assert_eq!(flagged_at, Some(5051));
     let pre = prefix(&f);
     let rebuilt = equi_depth(&f, BUCKETS);
-    let w: Vec<(usize, usize)> = (0..1000).map(|_| { let lo = r.below(D as u64) as usize; (lo, (lo + 1 + r.below(250) as usize).min(D - 1)) }).collect();
-    let (qs, qm, qr) = (mean_range_q(&stale, &pre, &w), mean_range_q(&maintained, &pre, &w), mean_range_q(&rebuilt, &pre, &w));
-    println!("  mean range q-error: stale {qs:.2}, maintained {qm:.2}, rebuilt {qr:.2}; imbalance maintained {:.2}, rebuilt {:.2}",
-        maintained.imbalance(), rebuilt.imbalance());
-    assert!(qm < qs && qr < qm, "maintained must beat stale, rebuild must beat maintained");
-    assert!(maintained.imbalance() > 2.0 && rebuilt.imbalance() < 1.5, "skew check must demand a rebuild only for the maintained one");
+    let w: Vec<(usize, usize)> = (0..1000)
+        .map(|_| {
+            let lo = r.below(D as u64) as usize;
+            (lo, (lo + 1 + r.below(250) as usize).min(D - 1))
+        })
+        .collect();
+    let (qs, qm, qr) = (
+        mean_range_q(&stale, &pre, &w),
+        mean_range_q(&maintained, &pre, &w),
+        mean_range_q(&rebuilt, &pre, &w),
+    );
+    println!(
+        "  mean range q-error: stale {qs:.2}, maintained {qm:.2}, rebuilt {qr:.2}; imbalance maintained {:.2}, rebuilt {:.2}",
+        maintained.imbalance(),
+        rebuilt.imbalance()
+    );
+    assert!(
+        qm < qs && qr < qm,
+        "maintained must beat stale, rebuild must beat maintained"
+    );
+    assert!(
+        maintained.imbalance() > 2.0 && rebuilt.imbalance() < 1.5,
+        "skew check must demand a rebuild only for the maintained one"
+    );
     // Deletes undo inserts exactly.
     let before = maintained.total();
     (0..100).for_each(|i| maintained.insert(i));

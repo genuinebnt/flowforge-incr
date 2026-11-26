@@ -52,7 +52,9 @@ fn main() {
         s ^= s << 17;
         (s % 2000) as f32 / 1000.0 - 1.0
     };
-    let data: Vec<Vec<f32>> = (0..5_000).map(|_| (0..16).map(|_| rnd()).collect()).collect();
+    let data: Vec<Vec<f32>> = (0..5_000)
+        .map(|_| (0..16).map(|_| rnd()).collect())
+        .collect();
     let query = data[42].clone();
     let hits = top_k(&query, &data, 3);
     println!("{hits:?}");

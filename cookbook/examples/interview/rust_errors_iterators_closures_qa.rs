@@ -55,7 +55,10 @@ fn quiet<R>(f: impl FnOnce() -> R) -> R {
 /// WRONG: "use panic for any error, it is simpler" / "never panic".
 /// FOLLOW-UP: `Option<Result<T,E>>` vs `Result<Option<T>,E>`: `transpose` swaps them.
 fn find_user(id: u32) -> Option<&'static str> {
-    [(1, "ann"), (2, "bob")].iter().find(|(i, _)| *i == id).map(|(_, n)| *n)
+    [(1, "ann"), (2, "bob")]
+        .iter()
+        .find(|(i, _)| *i == id)
+        .map(|(_, n)| *n)
 }
 fn parse_age(s: &str) -> Result<u8, ParseIntError> {
     s.trim().parse::<u8>()
@@ -65,7 +68,10 @@ fn q1_result_option_panic() {
     assert_eq!(find_user(9), None); // absence is normal: Option
     assert_eq!(parse_age(" 42 "), Ok(42));
     assert!(parse_age("x").is_err()); // failure with a reason: Result
-    assert_eq!(parse_age("300").unwrap_err().to_string(), "number too large to fit in target type");
+    assert_eq!(
+        parse_age("300").unwrap_err().to_string(),
+        "number too large to fit in target type"
+    );
     // Conversions between them:
     assert_eq!(find_user(9).ok_or("missing"), Err("missing"));
     assert_eq!(Ok::<u8, ()>(1).ok(), Some(1));
@@ -112,7 +118,11 @@ fn parse_positive_desugared(s: &str) -> Result<i64, AppError> {
         Ok(v) => v,
         Err(e) => return Err(From::from(e)),
     };
-    if n < 0 { Err(AppError::Negative(n)) } else { Ok(n) }
+    if n < 0 {
+        Err(AppError::Negative(n))
+    } else {
+        Ok(n)
+    }
 }
 fn first_char_upper(s: &str) -> Option<char> {
     let c = s.chars().next()?; // ? on Option inside Option fn
@@ -161,11 +171,17 @@ fn mixed(s: &str) -> Result<usize, BoxErr> {
 fn q3_box_dyn_error() {
     assert_eq!(mixed("0").unwrap_err().to_string(), "zero is not allowed");
     let e = mixed("x").unwrap_err();
-    assert!(e.downcast_ref::<ParseIntError>().is_some(), "typed info is recoverable by downcast");
+    assert!(
+        e.downcast_ref::<ParseIntError>().is_some(),
+        "typed info is recoverable by downcast"
+    );
     let e2 = mixed("5").unwrap_err();
     assert!(e2.downcast_ref::<std::str::Utf8Error>().is_some());
     // Send + Sync lets the error cross a thread boundary:
-    let from_thread = std::thread::spawn(|| mixed("")).join().unwrap().unwrap_err();
+    let from_thread = std::thread::spawn(|| mixed(""))
+        .join()
+        .unwrap()
+        .unwrap_err();
     assert!(from_thread.to_string().contains("empty"));
     // Without Send + Sync it would not compile in spawn (E0277: `dyn Error` cannot be sent between threads safely).
 }
@@ -204,8 +220,13 @@ impl Error for ConfigError {
     }
 }
 fn read_port(map: &HashMap<&str, &str>) -> Result<u16, ConfigError> {
-    let raw = map.get("port").ok_or_else(|| ConfigError::Missing("port".into()))?;
-    raw.parse().map_err(|source| ConfigError::BadNumber { key: "port".into(), source })
+    let raw = map
+        .get("port")
+        .ok_or_else(|| ConfigError::Missing("port".into()))?;
+    raw.parse().map_err(|source| ConfigError::BadNumber {
+        key: "port".into(),
+        source,
+    })
 }
 fn chain(e: &dyn Error) -> Vec<String> {
     let mut out = vec![e.to_string()];
@@ -221,7 +242,13 @@ fn q4_custom_error() {
     assert!(matches!(read_port(&m), Err(ConfigError::Missing(_))));
     m.insert("port", "80x");
     let err = read_port(&m).unwrap_err();
-    assert_eq!(chain(&err), ["key `port` is not a number", "invalid digit found in string"]);
+    assert_eq!(
+        chain(&err),
+        [
+            "key `port` is not a number",
+            "invalid digit found in string"
+        ]
+    );
     m.insert("port", "8080");
     assert_eq!(read_port(&m).unwrap(), 8080);
     let boxed: BoxErr = Box::new(err);
@@ -265,7 +292,12 @@ trait ResultExt<T> {
 }
 impl<T, E: Error + Send + Sync + 'static> ResultExt<T> for Result<T, E> {
     fn context(self, msg: &str) -> Result<T, BoxErr> {
-        self.map_err(|e| Box::new(Context { msg: msg.to_string(), source: Box::new(e) }) as BoxErr)
+        self.map_err(|e| {
+            Box::new(Context {
+                msg: msg.to_string(),
+                source: Box::new(e),
+            }) as BoxErr
+        })
     }
 }
 fn load(raw: &str) -> Result<u16, BoxErr> {
@@ -278,7 +310,10 @@ fn load(raw: &str) -> Result<u16, BoxErr> {
 fn q5_thiserror_vs_anyhow() {
     assert_eq!(load("8080").unwrap(), 8080);
     let e = load("nope").unwrap_err();
-    assert_eq!(chain(&*e), ["parsing the port", "invalid digit found in string"]);
+    assert_eq!(
+        chain(&*e),
+        ["parsing the port", "invalid digit found in string"]
+    );
     assert_eq!(load("80").unwrap_err().to_string(), "port 80 is privileged");
 }
 
@@ -313,7 +348,9 @@ fn q6_unwrap_policy() {
         .ok()
         .map(|b| *b);
     assert_eq!(msg.as_deref(), Some("config must have a port"));
-    let Some(v) = find_user(1) else { panic!("unreachable in this demo") }; // let-else: handle the miss explicitly
+    let Some(v) = find_user(1) else {
+        panic!("unreachable in this demo")
+    }; // let-else: handle the miss explicitly
     assert_eq!(v, "ann");
 }
 
@@ -347,7 +384,10 @@ fn q7_catch_unwind() {
         }))
     });
     assert!(r.is_err());
-    assert!(cleaned.get(), "unwinding ran the destructor (with panic=abort it would not)");
+    assert!(
+        cleaned.get(),
+        "unwinding ran the destructor (with panic=abort it would not)"
+    );
     // A panicking thread is isolated: join returns Err, the process lives on.
     let joined = quiet(|| std::thread::spawn(|| panic!("worker died")).join());
     assert!(joined.is_err());
@@ -390,7 +430,10 @@ fn q8_laziness() {
         })
         .collect();
     assert_eq!(out, [1, 3]);
-    assert_eq!(*log.borrow(), ["map1", "filter1", "map2", "filter2", "map3", "filter3"]);
+    assert_eq!(
+        *log.borrow(),
+        ["map1", "filter1", "map2", "filter2", "map3", "filter3"]
+    );
     // Infinite iterator + short-circuit consumer:
     assert_eq!((0..).map(|x| x * x).find(|x| *x > 50), Some(64));
     // Unused adapter does nothing (and the compiler warns: unused `Map` that must be used):
@@ -474,7 +517,10 @@ fn q10_collect_sum() {
     let (evens, odds): (Vec<i32>, Vec<i32>) = v.iter().partition(|x| **x % 2 == 0);
     assert_eq!((evens, odds), (vec![2, 4], vec![1, 3]));
     assert_eq!(v.iter().copied().reduce(|a, b| a.max(b)), Some(4));
-    assert_eq!(v.iter().fold(String::new(), |acc, x| acc + &x.to_string()), "1234");
+    assert_eq!(
+        v.iter().fold(String::new(), |acc, x| acc + &x.to_string()),
+        "1234"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -496,7 +542,13 @@ fn q11_map_family() {
     assert_eq!(chars, ['a', 'b', 'c']);
     let nested = vec![vec![1], vec![], vec![2, 3]];
     assert_eq!(nested.iter().flatten().count(), 3);
-    assert_eq!(vec![Some(1), None, Some(3)].into_iter().flatten().collect::<Vec<_>>(), [1, 3]);
+    assert_eq!(
+        vec![Some(1), None, Some(3)]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>(),
+        [1, 3]
+    );
     let mut seen = Vec::new();
     (1..=3).for_each(|x| seen.push(x * 10));
     assert_eq!(seen, [10, 20, 30]);
@@ -524,8 +576,14 @@ fn q12_adapter_tour() {
     let z: Vec<(i32, char)> = a.iter().copied().zip("abc".chars()).collect();
     assert_eq!(z, [(1, 'a'), (2, 'b'), (3, 'c')]); // shorter wins
     assert_eq!(a.iter().chain([9].iter()).count(), 6);
-    assert_eq!(a.iter().enumerate().map(|(i, x)| i as i32 * x).sum::<i32>(), 40);
-    assert_eq!(a.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>(), [1, 1, 1, 1]);
+    assert_eq!(
+        a.iter().enumerate().map(|(i, x)| i as i32 * x).sum::<i32>(),
+        40
+    );
+    assert_eq!(
+        a.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>(),
+        [1, 1, 1, 1]
+    );
     assert_eq!(a.chunks(2).map(|c| c.len()).collect::<Vec<_>>(), [2, 2, 1]);
     assert_eq!(a.chunks_exact(2).count(), 2);
     assert_eq!(a.iter().rev().take(2).collect::<Vec<_>>(), [&5, &4]);
@@ -549,7 +607,15 @@ fn q12_adapter_tour() {
     assert_eq!(tokens, ["12", "+", "34"]);
     let (xs, ys): (Vec<i32>, Vec<i32>) = [(1, 2), (3, 4)].into_iter().unzip();
     assert_eq!((xs, ys), (vec![1, 3], vec![2, 4]));
-    assert_eq!((1..=5).scan(0, |acc, x| { *acc += x; Some(*acc) }).collect::<Vec<_>>(), [1, 3, 6, 10, 15]);
+    assert_eq!(
+        (1..=5)
+            .scan(0, |acc, x| {
+                *acc += x;
+                Some(*acc)
+            })
+            .collect::<Vec<_>>(),
+        [1, 3, 6, 10, 15]
+    );
     assert_eq!([3, 1, 2].iter().max_by_key(|x| **x), Some(&3));
 }
 
@@ -598,7 +664,9 @@ impl IntoIterator for Playlist {
 }
 impl FromIterator<String> for Playlist {
     fn from_iter<I: IntoIterator<Item = String>>(it: I) -> Self {
-        Playlist { songs: it.into_iter().collect() }
+        Playlist {
+            songs: it.into_iter().collect(),
+        }
     }
 }
 fn q13_custom_iterator() {
@@ -676,7 +744,9 @@ fn q15_zero_cost() {
     }
     let t_loop = t1.elapsed();
     assert_eq!(pipeline, manual, "identical result");
-    println!("  [info] iterator pipeline {t_iter:?} vs manual loop {t_loop:?} (release mode; printed, not asserted)");
+    println!(
+        "  [info] iterator pipeline {t_iter:?} vs manual loop {t_loop:?} (release mode; printed, not asserted)"
+    );
     // No allocation difference either: both only read `data`. size of the adapter chain is just its captured state:
     let chain = data.iter().filter(|x| **x % 3 == 0).map(|x| x * 2);
     assert!(std::mem::size_of_val(&chain) <= 16);
@@ -722,7 +792,10 @@ fn q16_captures() {
         a: String,
         b: Vec<i32>,
     }
-    let mut st = S { a: "a".into(), b: vec![] };
+    let mut st = S {
+        a: "a".into(),
+        b: vec![],
+    };
     let mut push_b = |x| st.b.push(x);
     let a_len = st.a.len(); // allowed: closure captured only `st.b`
     push_b(1);

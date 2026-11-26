@@ -127,31 +127,35 @@ impl Db {
     }
 }
 
+/// Who is acting, and in which tenant. A struct so that two adjacent string ids cannot be swapped.
+#[derive(Debug, Clone, Copy)]
+pub struct Actor<'a> {
+    pub org_id: &'a str,
+    pub user_id: &'a str,
+}
+
 /// Append an audit row. Called with the SAME connection/transaction as the change it records,
 /// so "changed but not audited" is impossible, and a rolled-back change leaves no audit row.
 pub async fn audit(
     conn: &mut SqliteConnection,
-    org_id: &str,
-    actor: &str,
+    who: Actor<'_>,
     action: &str,
     entity: &str,
     entity_id: &str,
     at: i64,
     detail: &Value,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO audit_log (org_id, actor, action, entity, entity_id, at, detail) VALUES (?,?,?,?,?,?,?)",
-    )
-    .bind(org_id)
-    .bind(actor)
-    .bind(action)
-    .bind(entity)
-    .bind(entity_id)
-    .bind(at)
-    .bind(detail.to_string())
-    .execute(conn)
-    .await
-    .map(|_| ())
+    sqlx::query("INSERT INTO audit_log (org_id, actor, action, entity, entity_id, at, detail) VALUES (?,?,?,?,?,?,?)")
+        .bind(who.org_id)
+        .bind(who.user_id)
+        .bind(action)
+        .bind(entity)
+        .bind(entity_id)
+        .bind(at)
+        .bind(detail.to_string())
+        .execute(conn)
+        .await
+        .map(|_| ())
 }
 
 /// Transactional outbox: record "something happened" atomically with the change; a relay publishes it later.
@@ -185,15 +189,28 @@ pub struct AuditRow {
 }
 
 pub async fn audit_list(conn: &mut SqliteConnection, org_id: &str) -> Result<Vec<AuditRow>, sqlx::Error> {
-    sqlx::query_as("SELECT id, org_id, actor, action, entity, entity_id, at FROM audit_log WHERE org_id = ? ORDER BY id")
-        .bind(org_id)
-        .fetch_all(conn)
-        .await
+    sqlx::query_as(
+        "SELECT id, org_id, actor, action, entity, entity_id, at FROM audit_log WHERE org_id = ? ORDER BY id",
+    )
+    .bind(org_id)
+    .fetch_all(conn)
+    .await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `begin` must take the write lock immediately. With a deferred transaction the second `begin`
+    /// would succeed, and the loser would only fail later, in the middle of its work.
+    #[tokio::test]
+    async fn a_unit_of_work_takes_the_write_lock_up_front() {
+        let db = Db::temp(Duration::from_millis(20), 2).await.unwrap();
+        let first = db.begin().await.unwrap();
+        assert!(db.begin().await.is_err(), "two units of work held the write lock at once");
+        drop(first);
+        db.begin().await.unwrap();
+    }
 
     #[tokio::test]
     async fn migrations_apply_and_fts5_exists() {
@@ -209,8 +226,13 @@ mod tests {
     async fn audit_and_change_roll_back_together() {
         let db = Db::memory().await.unwrap();
         let mut tx = db.begin().await.unwrap();
-        sqlx::query("INSERT INTO orgs (id, name, created_at) VALUES ('o1','Acme',1)").execute(&mut *tx).await.unwrap();
-        audit(&mut tx, "o1", "u1", "org.create", "org", "o1", 1, &serde_json::json!({})).await.unwrap();
+        sqlx::query("INSERT INTO orgs (id, name, created_at) VALUES ('o1','Acme',1)")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        audit(&mut tx, Actor { org_id: "o1", user_id: "u1" }, "org.create", "org", "o1", 1, &serde_json::json!({}))
+            .await
+            .unwrap();
         drop(tx); // no commit = rollback
         let orgs: i64 = sqlx::query_scalar("SELECT count(*) FROM orgs").fetch_one(db.pool()).await.unwrap();
         let logs: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log").fetch_one(db.pool()).await.unwrap();
@@ -221,8 +243,13 @@ mod tests {
     async fn committed_unit_of_work_persists_both() {
         let db = Db::memory().await.unwrap();
         let mut tx = db.begin().await.unwrap();
-        sqlx::query("INSERT INTO orgs (id, name, created_at) VALUES ('o1','Acme',1)").execute(&mut *tx).await.unwrap();
-        audit(&mut tx, "o1", "u1", "org.create", "org", "o1", 1, &serde_json::json!({})).await.unwrap();
+        sqlx::query("INSERT INTO orgs (id, name, created_at) VALUES ('o1','Acme',1)")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        audit(&mut tx, Actor { org_id: "o1", user_id: "u1" }, "org.create", "org", "o1", 1, &serde_json::json!({}))
+            .await
+            .unwrap();
         outbox_push(&mut tx, "o1", "org.created", &serde_json::json!({"id":"o1"}), 1).await.unwrap();
         tx.commit().await.unwrap();
         let mut c = db.pool().acquire().await.unwrap();

@@ -5,7 +5,8 @@
 //! METHODS: std::iter::once, std::iter::once_with, std::iter::repeat, std::iter::repeat_n, std::iter::repeat_with, std::iter::empty,
 //! std::iter::from_fn, std::iter::successors, std::iter::zip, Iterator::next, Iterator::size_hint, DoubleEndedIterator::next_back,
 //! ExactSizeIterator::len, std::iter::FusedIterator, IntoIterator::into_iter, Iterator::by_ref, Iterator::peekable, Iterator::collect,
-//! std::ops::Range, std::ops::RangeInclusive, Box<dyn Iterator>, slice::windows
+//! std::ops::Range, std::ops::RangeInclusive, Box<dyn Iterator>
+//! DEFINED IN: core: the source functions and iterator traits are in `core::iter`, ranges in `core::ops`. `Box<dyn Iterator>` needs alloc.
 //! DOCS: https://doc.rust-lang.org/std/iter/index.html
 //! NOT COVERED (and why): std::iter::Step (unstable to implement), TrustedLen (unstable), Iterator::advance_by / array_chunks / intersperse (nightly).
 //!
@@ -36,10 +37,32 @@ use std::collections::VecDeque;
 use std::iter::FusedIterator;
 
 const COVERED: &[&str] = &[
-    "once", "once_with", "repeat", "repeat_n", "repeat_with", "empty", "from_fn", "successors", "zip", "Range", "RangeInclusive",
-    "Iterator for own type", "DoubleEndedIterator", "ExactSizeIterator", "FusedIterator", "IntoIterator owned", "IntoIterator &",
-    "IntoIterator &mut", "impl Iterator + '_", "Box<dyn Iterator>", "generic adaptor struct", "extension trait", "lending windows_mut",
-    "size_hint", "tree inorder", "merge sorted",
+    "once",
+    "once_with",
+    "repeat",
+    "repeat_n",
+    "repeat_with",
+    "empty",
+    "from_fn",
+    "successors",
+    "zip",
+    "Range",
+    "RangeInclusive",
+    "Iterator for own type",
+    "DoubleEndedIterator",
+    "ExactSizeIterator",
+    "FusedIterator",
+    "IntoIterator owned",
+    "IntoIterator &",
+    "IntoIterator &mut",
+    "impl Iterator + '_",
+    "Box<dyn Iterator>",
+    "generic adaptor struct",
+    "extension trait",
+    "lending windows_mut",
+    "size_hint",
+    "tree inorder",
+    "merge sorted",
 ];
 
 struct Rng(u64);
@@ -50,7 +73,9 @@ impl Rng {
         self.0 ^= self.0 << 17;
         self.0
     }
-    fn below(&mut self, n: u64) -> u64 { self.next() % n }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
 }
 
 // ------------------------------------------------------------ 1. Everyday: std sources
@@ -59,7 +84,10 @@ fn s01_std_sources() {
     assert_eq!(once(5).chain(once(6)).collect::<Vec<_>>(), [5, 6]);
     // once_with: the value is only computed if the iterator is actually polled
     let mut calls = 0;
-    let mut it = once_with(|| { calls += 1; 42 });
+    let mut it = once_with(|| {
+        calls += 1;
+        42
+    });
     assert_eq!(it.next(), Some(42));
     assert_eq!(it.next(), None);
     drop(it);
@@ -69,17 +97,35 @@ fn s01_std_sources() {
     assert_eq!(repeat_n(0u8, 5).len(), 5);
     // repeat_with: fresh value per item (e.g. fresh Vec, counter, random)
     let mut n = 0;
-    let v: Vec<i32> = repeat_with(|| { n += 2; n }).take(3).collect();
+    let v: Vec<i32> = repeat_with(|| {
+        n += 2;
+        n
+    })
+    .take(3)
+    .collect();
     assert_eq!(v, [2, 4, 6]);
     let grid: Vec<Vec<u8>> = repeat_with(|| vec![0; 2]).take(2).collect(); // `vec![vec![0;2];2]` clones; repeat_with builds
     assert_eq!(grid, [[0, 0], [0, 0]]);
     assert_eq!(empty::<u32>().count(), 0);
     // from_fn: closure-state generator
     let mut state = (0u32, 1u32);
-    let fibs: Vec<u32> = from_fn(|| { let r = state.0; state = (state.1, state.0 + state.1); Some(r) }).take(8).collect();
+    let fibs: Vec<u32> = from_fn(|| {
+        let r = state.0;
+        state = (state.1, state.0 + state.1);
+        Some(r)
+    })
+    .take(8)
+    .collect();
     assert_eq!(fibs, [0, 1, 1, 2, 3, 5, 8, 13]);
     // successors: next derived from previous; None ends it. Collatz:
-    let collatz: Vec<u64> = successors(Some(6u64), |&n| if n == 1 { None } else { Some(if n % 2 == 0 { n / 2 } else { 3 * n + 1 }) }).collect();
+    let collatz: Vec<u64> = successors(Some(6u64), |&n| {
+        if n == 1 {
+            None
+        } else {
+            Some(if n % 2 == 0 { n / 2 } else { 3 * n + 1 })
+        }
+    })
+    .collect();
     assert_eq!(collatz, [6, 3, 10, 5, 16, 8, 4, 2, 1]);
     // powers of two until overflow: successors + checked op is the idiom
     let pows = successors(Some(1u8), |&x| x.checked_mul(2)).count();
@@ -94,11 +140,19 @@ fn s01_std_sources() {
 }
 
 // ------------------------------------------------------------ 2. Custom iterator, double-ended, exact-size, fused
-struct Countdown { lo: u32, hi: u32 } // yields hi-1 .. lo? no: yields lo..hi ascending, back yields descending
+struct Countdown {
+    lo: u32,
+    hi: u32,
+} // yields hi-1 .. lo? no: yields lo..hi ascending, back yields descending
 impl Iterator for Countdown {
     type Item = u32;
     fn next(&mut self) -> Option<u32> {
-        if self.lo < self.hi { self.lo += 1; Some(self.lo - 1) } else { None }
+        if self.lo < self.hi {
+            self.lo += 1;
+            Some(self.lo - 1)
+        } else {
+            None
+        }
     }
     fn size_hint(&self) -> (usize, Option<usize>) {
         let n = (self.hi - self.lo) as usize;
@@ -107,7 +161,12 @@ impl Iterator for Countdown {
 }
 impl DoubleEndedIterator for Countdown {
     fn next_back(&mut self) -> Option<u32> {
-        if self.lo < self.hi { self.hi -= 1; Some(self.hi) } else { None }
+        if self.lo < self.hi {
+            self.hi -= 1;
+            Some(self.hi)
+        } else {
+            None
+        }
     }
 }
 impl ExactSizeIterator for Countdown {}
@@ -119,7 +178,10 @@ fn s02_custom_iterator() {
     assert_eq!(c.rev().collect::<Vec<_>>(), [4, 3, 2, 1, 0]);
     // from both ends, meeting in the middle
     let mut c = Countdown { lo: 0, hi: 4 };
-    assert_eq!((c.next(), c.next_back(), c.next(), c.next_back(), c.next()), (Some(0), Some(3), Some(1), Some(2), None));
+    assert_eq!(
+        (c.next(), c.next_back(), c.next(), c.next_back(), c.next()),
+        (Some(0), Some(3), Some(1), Some(2), None)
+    );
     // we get every adapter for free by implementing only `next`
     let s: u32 = Countdown { lo: 1, hi: 5 }.map(|x| x * x).sum();
     assert_eq!(s, 1 + 4 + 9 + 16);
@@ -130,27 +192,41 @@ fn s02_custom_iterator() {
 }
 
 // ------------------------------------------------------------ 3. IntoIterator for owned, &, &mut
-struct Stack<T> { items: Vec<T> }
+struct Stack<T> {
+    items: Vec<T>,
+}
 impl<T> IntoIterator for Stack<T> {
     type Item = T;
     type IntoIter = std::iter::Rev<std::vec::IntoIter<T>>; // pop order: top first
-    fn into_iter(self) -> Self::IntoIter { self.items.into_iter().rev() }
+    fn into_iter(self) -> Self::IntoIter {
+        self.items.into_iter().rev()
+    }
 }
 impl<'a, T> IntoIterator for &'a Stack<T> {
     type Item = &'a T;
     type IntoIter = std::iter::Rev<std::slice::Iter<'a, T>>;
-    fn into_iter(self) -> Self::IntoIter { self.items.iter().rev() }
+    fn into_iter(self) -> Self::IntoIter {
+        self.items.iter().rev()
+    }
 }
 impl<'a, T> IntoIterator for &'a mut Stack<T> {
     type Item = &'a mut T;
     type IntoIter = std::iter::Rev<std::slice::IterMut<'a, T>>;
-    fn into_iter(self) -> Self::IntoIter { self.items.iter_mut().rev() }
+    fn into_iter(self) -> Self::IntoIter {
+        self.items.iter_mut().rev()
+    }
 }
 impl<T> FromIterator<T> for Stack<T> {
-    fn from_iter<I: IntoIterator<Item = T>>(i: I) -> Self { Stack { items: i.into_iter().collect() } }
+    fn from_iter<I: IntoIterator<Item = T>>(i: I) -> Self {
+        Stack {
+            items: i.into_iter().collect(),
+        }
+    }
 }
 impl<T> Extend<T> for Stack<T> {
-    fn extend<I: IntoIterator<Item = T>>(&mut self, i: I) { self.items.extend(i) }
+    fn extend<I: IntoIterator<Item = T>>(&mut self, i: I) {
+        self.items.extend(i)
+    }
 }
 
 fn s03_into_iterator() {
@@ -158,9 +234,13 @@ fn s03_into_iterator() {
     s.extend([4]);
     let by_ref: Vec<_> = (&s).into_iter().copied().collect(); // `for x in &s`
     assert_eq!(by_ref, [4, 3, 2, 1]);
-    for x in &mut s { *x *= 10; } // `for x in &mut s`
+    for x in &mut s {
+        *x *= 10;
+    } // `for x in &mut s`
     let mut total = 0;
-    for x in &s { total += x; }
+    for x in &s {
+        total += x;
+    }
     assert_eq!(total, 100);
     let owned: Vec<i32> = s.into_iter().collect(); // consumes
     assert_eq!(owned, [40, 30, 20, 10]);
@@ -169,21 +249,34 @@ fn s03_into_iterator() {
 }
 
 // ------------------------------------------------------------ 4. Returning iterators: impl Iterator vs Box<dyn>
-struct Graph { adj: Vec<Vec<usize>> }
+struct Graph {
+    adj: Vec<Vec<usize>>,
+}
 impl Graph {
     // impl Iterator + '_ : zero allocation, static dispatch, the default choice
-    fn neighbours(&self, n: usize) -> impl Iterator<Item = usize> + '_ { self.adj[n].iter().copied() }
+    fn neighbours(&self, n: usize) -> impl Iterator<Item = usize> + '_ {
+        self.adj[n].iter().copied()
+    }
     fn edges(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
-        self.adj.iter().enumerate().flat_map(|(a, ns)| ns.iter().map(move |&b| (a, b)))
+        self.adj
+            .iter()
+            .enumerate()
+            .flat_map(|(a, ns)| ns.iter().map(move |&b| (a, b)))
     }
     // Box<dyn Iterator>: needed when branches return DIFFERENT iterator types
     fn maybe_reversed(&self, n: usize, rev: bool) -> Box<dyn Iterator<Item = usize> + '_> {
-        if rev { Box::new(self.adj[n].iter().rev().copied()) } else { Box::new(self.adj[n].iter().copied()) }
+        if rev {
+            Box::new(self.adj[n].iter().rev().copied())
+        } else {
+            Box::new(self.adj[n].iter().copied())
+        }
     }
 }
 
 fn s04_returning_iterators() {
-    let g = Graph { adj: vec![vec![1, 2], vec![2], vec![]] };
+    let g = Graph {
+        adj: vec![vec![1, 2], vec![2], vec![]],
+    };
     assert_eq!(g.neighbours(0).collect::<Vec<_>>(), [1, 2]);
     assert_eq!(g.edges().count(), 3);
     assert_eq!(g.maybe_reversed(0, true).collect::<Vec<_>>(), [2, 1]);
@@ -194,7 +287,9 @@ fn s04_returning_iterators() {
 }
 
 // ------------------------------------------------------------ 5. Generic adaptor struct + extension trait
-struct Dedup<I: Iterator> { it: std::iter::Peekable<I> }
+struct Dedup<I: Iterator> {
+    it: std::iter::Peekable<I>,
+}
 impl<I: Iterator> Iterator for Dedup<I>
 where
     I::Item: PartialEq,
@@ -213,17 +308,35 @@ where
 
 /// Extension trait: `iter.dedup_adjacent()` on EVERY iterator. Same trick as itertools / futures::StreamExt.
 trait IterExt: Iterator + Sized {
-    fn dedup_adjacent(self) -> Dedup<Self> where Self::Item: PartialEq { Dedup { it: self.peekable() } }
+    fn dedup_adjacent(self) -> Dedup<Self>
+    where
+        Self::Item: PartialEq,
+    {
+        Dedup {
+            it: self.peekable(),
+        }
+    }
     /// Consume and return (min, max) in one pass.
-    fn min_max(mut self) -> Option<(Self::Item, Self::Item)> where Self::Item: Ord + Clone {
+    fn min_max(mut self) -> Option<(Self::Item, Self::Item)>
+    where
+        Self::Item: Ord + Clone,
+    {
         let first = self.next()?;
-        Some(self.fold((first.clone(), first), |(lo, hi), x| (lo.min(x.clone()), hi.max(x))))
+        Some(self.fold((first.clone(), first), |(lo, hi), x| {
+            (lo.min(x.clone()), hi.max(x))
+        }))
     }
 }
 impl<I: Iterator> IterExt for I {} // blanket impl: all iterators get the methods
 
 fn s05_adaptors_and_extension_traits() {
-    assert_eq!([1, 1, 2, 2, 2, 1].into_iter().dedup_adjacent().collect::<Vec<_>>(), [1, 2, 1]);
+    assert_eq!(
+        [1, 1, 2, 2, 2, 1]
+            .into_iter()
+            .dedup_adjacent()
+            .collect::<Vec<_>>(),
+        [1, 2, 1]
+    );
     assert_eq!("aabccc".chars().dedup_adjacent().collect::<String>(), "abc");
     assert_eq!([3, 9, 1].into_iter().min_max(), Some((1, 9)));
     assert_eq!(Vec::<i32>::new().into_iter().min_max(), None);
@@ -233,7 +346,10 @@ fn s05_adaptors_and_extension_traits() {
         let v: Vec<u8> = (0..rng.below(30)).map(|_| rng.below(3) as u8).collect();
         let mut oracle = v.clone();
         oracle.dedup();
-        assert_eq!(v.iter().dedup_adjacent().copied().collect::<Vec<_>>(), oracle);
+        assert_eq!(
+            v.iter().dedup_adjacent().copied().collect::<Vec<_>>(),
+            oracle
+        );
     }
     println!("5. adaptors/extension ok");
 }
@@ -245,8 +361,12 @@ fn s05_adaptors_and_extension_traits() {
 /// Workaround: an inherent method that takes a callback, so the borrow ends when the callback returns.
 fn for_each_window_mut<T>(s: &mut [T], n: usize, mut f: impl FnMut(&mut [T])) {
     assert!(n > 0);
-    if s.len() < n { return; }
-    for i in 0..=s.len() - n { f(&mut s[i..i + n]); }
+    if s.len() < n {
+        return;
+    }
+    for i in 0..=s.len() - n {
+        f(&mut s[i..i + n]);
+    }
 }
 
 fn s06_lending() {
@@ -256,7 +376,9 @@ fn s06_lending() {
     assert_eq!(v, [1, 3, 6, 10, 15]); // running totals (each window saw the PREVIOUS window's write)
     // Non-overlapping case is fine with the std iterator:
     let mut u = [1, 2, 3, 4];
-    for c in u.chunks_mut(2) { c.swap(0, 1); }
+    for c in u.chunks_mut(2) {
+        c.swap(0, 1);
+    }
     assert_eq!(u, [2, 1, 4, 3]);
     // Crates like `lending-iterator` / GATs model the real signature `fn next(&mut self) -> Option<Self::Item<'_>>`.
     println!("6. lending ok");
@@ -271,17 +393,50 @@ fn random_pipeline(rng: &mut Rng) -> (Box<dyn Iterator<Item = u32>>, String) {
     for _ in 0..rng.below(5) {
         let k = rng.below(7) as usize;
         match rng.below(11) {
-            0 => { it = Box::new(it.map(|x| x + 1)); desc += ".map" }
-            1 => { it = Box::new(it.filter(|x| x % 2 == 0)); desc += ".filter" }
-            2 => { it = Box::new(it.take(k)); desc += &format!(".take({k})") }
-            3 => { it = Box::new(it.skip(k)); desc += &format!(".skip({k})") }
-            4 => { it = Box::new(it.chain(0..k as u32)); desc += &format!(".chain(0..{k})") }
-            5 => { it = Box::new(it.flat_map(|x| 0..x % 3)); desc += ".flat_map" }
-            6 => { it = Box::new(it.step_by(k.max(1))); desc += &format!(".step_by({k})") }
-            7 => { it = Box::new(it.take_while(|x| *x < 15)); desc += ".take_while" }
-            8 => { it = Box::new(it.skip_while(|x| *x < 3)); desc += ".skip_while" }
-            9 => { it = Box::new(it.enumerate().map(|(i, x)| i as u32 + x)); desc += ".enumerate" }
-            _ => { it = Box::new(it.peekable()); desc += ".peekable" }
+            0 => {
+                it = Box::new(it.map(|x| x + 1));
+                desc += ".map"
+            }
+            1 => {
+                it = Box::new(it.filter(|x| x % 2 == 0));
+                desc += ".filter"
+            }
+            2 => {
+                it = Box::new(it.take(k));
+                desc += &format!(".take({k})")
+            }
+            3 => {
+                it = Box::new(it.skip(k));
+                desc += &format!(".skip({k})")
+            }
+            4 => {
+                it = Box::new(it.chain(0..k as u32));
+                desc += &format!(".chain(0..{k})")
+            }
+            5 => {
+                it = Box::new(it.flat_map(|x| 0..x % 3));
+                desc += ".flat_map"
+            }
+            6 => {
+                it = Box::new(it.step_by(k.max(1)));
+                desc += &format!(".step_by({k})")
+            }
+            7 => {
+                it = Box::new(it.take_while(|x| *x < 15));
+                desc += ".take_while"
+            }
+            8 => {
+                it = Box::new(it.skip_while(|x| *x < 3));
+                desc += ".skip_while"
+            }
+            9 => {
+                it = Box::new(it.enumerate().map(|(i, x)| i as u32 + x));
+                desc += ".enumerate"
+            }
+            _ => {
+                it = Box::new(it.peekable());
+                desc += ".peekable"
+            }
         }
     }
     (it, desc)
@@ -295,23 +450,36 @@ fn s07_size_hint_property() {
         let (lo, hi) = it.size_hint();
         let len = it.count();
         assert!(lo <= len, "{desc}: lower bound {lo} > actual {len}");
-        if let Some(h) = hi { assert!(len <= h, "{desc}: upper bound {h} < actual {len}"); }
-        if hi == Some(lo) { tight += 1; assert_eq!(lo, len); }
+        if let Some(h) = hi {
+            assert!(len <= h, "{desc}: upper bound {h} < actual {len}");
+        }
+        if hi == Some(lo) {
+            tight += 1;
+            assert_eq!(lo, len);
+        }
     }
     println!("7. size_hint holds on 2000 pipelines ({tight} had exact hints)");
     // A BROKEN hint is a logic bug (not UB) but misleads collect and `ExactSizeIterator` users:
     struct Liar;
     impl Iterator for Liar {
         type Item = u8;
-        fn next(&mut self) -> Option<u8> { None }
-        fn size_hint(&self) -> (usize, Option<usize>) { (3, Some(3)) } // lies
+        fn next(&mut self) -> Option<u8> {
+            None
+        }
+        fn size_hint(&self) -> (usize, Option<usize>) {
+            (3, Some(3))
+        } // lies
     }
     assert_eq!(Liar.collect::<Vec<_>>().len(), 0); // std survives, but capacity was reserved for nothing
 }
 
 // ------------------------------------------------------------ 8. Scenarios
 // 8a. pagination over a fake API
-struct FakeApi { total: usize, page_size: usize, calls: std::cell::Cell<usize> }
+struct FakeApi {
+    total: usize,
+    page_size: usize,
+    calls: std::cell::Cell<usize>,
+}
 impl FakeApi {
     fn fetch(&self, cursor: usize) -> (Vec<usize>, Option<usize>) {
         self.calls.set(self.calls.get() + 1);
@@ -319,15 +487,29 @@ impl FakeApi {
         ((cursor..end).collect(), (end < self.total).then_some(end))
     }
 }
-struct Pages<'a> { api: &'a FakeApi, cursor: Option<usize>, buf: VecDeque<usize>, first: bool }
+struct Pages<'a> {
+    api: &'a FakeApi,
+    cursor: Option<usize>,
+    buf: VecDeque<usize>,
+    first: bool,
+}
 impl<'a> Pages<'a> {
-    fn new(api: &'a FakeApi) -> Self { Pages { api, cursor: Some(0), buf: VecDeque::new(), first: true } }
+    fn new(api: &'a FakeApi) -> Self {
+        Pages {
+            api,
+            cursor: Some(0),
+            buf: VecDeque::new(),
+            first: true,
+        }
+    }
 }
 impl Iterator for Pages<'_> {
     type Item = usize;
     fn next(&mut self) -> Option<usize> {
         loop {
-            if let Some(x) = self.buf.pop_front() { return Some(x); }
+            if let Some(x) = self.buf.pop_front() {
+                return Some(x);
+            }
             let c = self.cursor.take()?; // fetch lazily: only when the buffer is empty
             let (items, next) = self.api.fetch(c);
             self.buf.extend(items);
@@ -337,29 +519,52 @@ impl Iterator for Pages<'_> {
 }
 
 fn s08a_pagination() {
-    let api = FakeApi { total: 25, page_size: 10, calls: Default::default() };
+    let api = FakeApi {
+        total: 25,
+        page_size: 10,
+        calls: Default::default(),
+    };
     assert_eq!(Pages::new(&api).count(), 25);
     assert_eq!(api.calls.get(), 3);
     api.calls.set(0);
     // laziness pays: taking 5 items costs ONE request
-    assert_eq!(Pages::new(&api).take(5).collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
+    assert_eq!(
+        Pages::new(&api).take(5).collect::<Vec<_>>(),
+        [0, 1, 2, 3, 4]
+    );
     assert_eq!(api.calls.get(), 1);
     println!("8a. pagination ok");
 }
 
 // 8b. inorder traversal of a BST with an explicit stack (no recursion, no stack overflow on degenerate trees)
 #[derive(Default)]
-struct Node { key: i32, left: Option<Box<Node>>, right: Option<Box<Node>> }
+struct Node {
+    key: i32,
+    left: Option<Box<Node>>,
+    right: Option<Box<Node>>,
+}
 #[derive(Default)]
-struct Tree { root: Option<Box<Node>>, len: usize }
+struct Tree {
+    root: Option<Box<Node>>,
+    len: usize,
+}
 impl Tree {
     fn insert(&mut self, key: i32) {
         let mut cur = &mut self.root;
         while let Some(n) = cur {
-            if key == n.key { return; }
-            cur = if key < n.key { &mut n.left } else { &mut n.right };
+            if key == n.key {
+                return;
+            }
+            cur = if key < n.key {
+                &mut n.left
+            } else {
+                &mut n.right
+            };
         }
-        *cur = Some(Box::new(Node { key, ..Default::default() }));
+        *cur = Some(Box::new(Node {
+            key,
+            ..Default::default()
+        }));
         self.len += 1;
     }
     fn iter(&self) -> InOrder<'_> {
@@ -368,10 +573,15 @@ impl Tree {
         it
     }
 }
-struct InOrder<'a> { stack: Vec<&'a Node> }
+struct InOrder<'a> {
+    stack: Vec<&'a Node>,
+}
 impl<'a> InOrder<'a> {
     fn push_left(&mut self, mut n: Option<&'a Node>) {
-        while let Some(node) = n { self.stack.push(node); n = node.left.as_deref(); }
+        while let Some(node) = n {
+            self.stack.push(node);
+            n = node.left.as_deref();
+        }
     }
 }
 impl<'a> Iterator for InOrder<'a> {
@@ -387,11 +597,20 @@ fn s08b_tree() {
     let mut rng = Rng(99);
     let mut t = Tree::default();
     let mut oracle = std::collections::BTreeSet::new();
-    for _ in 0..500 { let k = rng.below(200) as i32; t.insert(k); oracle.insert(k); }
-    assert_eq!(t.iter().collect::<Vec<_>>(), oracle.into_iter().collect::<Vec<_>>());
+    for _ in 0..500 {
+        let k = rng.below(200) as i32;
+        t.insert(k);
+        oracle.insert(k);
+    }
+    assert_eq!(
+        t.iter().collect::<Vec<_>>(),
+        oracle.into_iter().collect::<Vec<_>>()
+    );
     // degenerate (sorted) insertion: a recursive traversal could overflow the stack; ours uses a heap Vec.
     let mut chain = Tree::default();
-    for k in 0..2000 { chain.insert(k); }
+    for k in 0..2000 {
+        chain.insert(k);
+    }
     assert_eq!(chain.iter().count(), 2000);
     // NOTE: dropping a very deep Box chain recurses; std's own LinkedList has a manual Drop for this reason.
     std::mem::forget(chain); // avoids relying on default recursive drop for the demo; leaking is safe
@@ -399,21 +618,40 @@ fn s08b_tree() {
 }
 
 // 8c. merge of sorted iterators
-struct MergeSorted<A: Iterator, B: Iterator<Item = A::Item>> { a: std::iter::Peekable<A>, b: std::iter::Peekable<B> }
+struct MergeSorted<A: Iterator, B: Iterator<Item = A::Item>> {
+    a: std::iter::Peekable<A>,
+    b: std::iter::Peekable<B>,
+}
 impl<A: Iterator, B: Iterator<Item = A::Item>> Iterator for MergeSorted<A, B>
-where A::Item: Ord {
+where
+    A::Item: Ord,
+{
     type Item = A::Item;
     fn next(&mut self) -> Option<A::Item> {
         match (self.a.peek(), self.b.peek()) {
-            (Some(x), Some(y)) => if x <= y { self.a.next() } else { self.b.next() }, // `<=` keeps it stable (a first)
+            (Some(x), Some(y)) => {
+                if x <= y {
+                    self.a.next()
+                } else {
+                    self.b.next()
+                }
+            } // `<=` keeps it stable (a first)
             (Some(_), None) => self.a.next(),
             (None, _) => self.b.next(),
         }
     }
 }
-fn merge_sorted<A: IntoIterator, B: IntoIterator<Item = A::Item>>(a: A, b: B) -> MergeSorted<A::IntoIter, B::IntoIter>
-where A::Item: Ord {
-    MergeSorted { a: a.into_iter().peekable(), b: b.into_iter().peekable() }
+fn merge_sorted<A: IntoIterator, B: IntoIterator<Item = A::Item>>(
+    a: A,
+    b: B,
+) -> MergeSorted<A::IntoIter, B::IntoIter>
+where
+    A::Item: Ord,
+{
+    MergeSorted {
+        a: a.into_iter().peekable(),
+        b: b.into_iter().peekable(),
+    }
 }
 
 fn s08c_merge() {
@@ -431,12 +669,16 @@ fn s08c_merge() {
 }
 
 // 8d. tokenizer iterator (struct holding &str, yields &str slices: zero copy)
-struct Words<'a> { rest: &'a str }
+struct Words<'a> {
+    rest: &'a str,
+}
 impl<'a> Iterator for Words<'a> {
     type Item = &'a str;
     fn next(&mut self) -> Option<&'a str> {
         let s = self.rest.trim_start();
-        if s.is_empty() { return None; }
+        if s.is_empty() {
+            return None;
+        }
         let end = s.find(char::is_whitespace).unwrap_or(s.len());
         let (w, rest) = s.split_at(end);
         self.rest = rest;
@@ -444,7 +686,13 @@ impl<'a> Iterator for Words<'a> {
     }
 }
 fn s08d_words() {
-    assert_eq!(Words { rest: "  a bb\t ccc\n" }.collect::<Vec<_>>(), ["a", "bb", "ccc"]);
+    assert_eq!(
+        Words {
+            rest: "  a bb\t ccc\n"
+        }
+        .collect::<Vec<_>>(),
+        ["a", "bb", "ccc"]
+    );
     assert_eq!(Words { rest: "   " }.count(), 0);
     println!("8d. words ok");
 }
@@ -452,7 +700,9 @@ fn s08d_words() {
 // ------------------------------------------------------------ 9. Production tips and tricks
 fn s09_production_tips() {
     // 1. Return `impl Iterator` and let callers choose to collect (clippy::needless_collect / avoid returning Vec just to iterate).
-    fn evens(n: u32) -> impl Iterator<Item = u32> { (0..n).filter(|x| x % 2 == 0) }
+    fn evens(n: u32) -> impl Iterator<Item = u32> {
+        (0..n).filter(|x| x % 2 == 0)
+    }
     assert_eq!(evens(10).count(), 5);
 
     // 2. Implement `size_hint` when you know it; collect() uses it to allocate once (Countdown above asserted capacity == 1000).
@@ -482,11 +732,21 @@ fn s09_production_tips() {
         type Item = Result<u8, String>;
         fn next(&mut self) -> Option<Self::Item> {
             self.0 += 1;
-            match self.0 { 1..=2 => Some(Ok(self.0)), 3 => Some(Err("boom".into())), _ => None }
+            match self.0 {
+                1..=2 => Some(Ok(self.0)),
+                3 => Some(Err("boom".into())),
+                _ => None,
+            }
         }
     }
-    assert_eq!(Flaky(0).collect::<Result<Vec<_>, _>>(), Err("boom".to_string()));
-    assert_eq!(Flaky(0).take(2).collect::<Result<Vec<_>, _>>(), Ok(vec![1, 2])); // laziness: error never pulled
+    assert_eq!(
+        Flaky(0).collect::<Result<Vec<_>, _>>(),
+        Err("boom".to_string())
+    );
+    assert_eq!(
+        Flaky(0).take(2).collect::<Result<Vec<_>, _>>(),
+        Ok(vec![1, 2])
+    ); // laziness: error never pulled
     println!("9. production tips ok");
 }
 

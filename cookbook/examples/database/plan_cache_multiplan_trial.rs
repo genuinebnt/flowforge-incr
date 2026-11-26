@@ -90,7 +90,11 @@ impl Table {
         self.col[0].len()
     }
     fn build_index(&mut self, c: usize) {
-        let mut v: Vec<(i64, u32)> = self.col[c].iter().enumerate().map(|(i, &x)| (x, i as u32)).collect();
+        let mut v: Vec<(i64, u32)> = self.col[c]
+            .iter()
+            .enumerate()
+            .map(|(i, &x)| (x, i as u32))
+            .collect();
         v.sort();
         self.idx[c] = Some(v);
     }
@@ -130,9 +134,28 @@ fn analyze(t: &Table, how: Sample) -> Stats {
 
 fn gen_db(seed: u64) -> Db {
     let mut r = Rng(seed);
-    let t = Table { col: [(0..NT as i64).map(|i| i / 4).collect(), (0..NT).map(|_| r.below(1000) as i64).collect(), (0..NT).map(|_| r.below(100) as i64).collect()], idx: [None, None, None] };
-    let u = Table { col: [(0..NU).map(|_| r.below(10_000) as i64).collect(), (0..NU).map(|_| r.below(1000) as i64).collect(), (0..NU).map(|_| r.below(100) as i64).collect()], idx: [None, None, None] };
-    let mut db = Db { stats: [analyze(&t, Sample::Good), analyze(&u, Sample::Good)], t: [t, u], schema_ver: [0; 2], stats_ver: [0; 2] };
+    let t = Table {
+        col: [
+            (0..NT as i64).map(|i| i / 4).collect(),
+            (0..NT).map(|_| r.below(1000) as i64).collect(),
+            (0..NT).map(|_| r.below(100) as i64).collect(),
+        ],
+        idx: [None, None, None],
+    };
+    let u = Table {
+        col: [
+            (0..NU).map(|_| r.below(10_000) as i64).collect(),
+            (0..NU).map(|_| r.below(1000) as i64).collect(),
+            (0..NU).map(|_| r.below(100) as i64).collect(),
+        ],
+        idx: [None, None, None],
+    };
+    let mut db = Db {
+        stats: [analyze(&t, Sample::Good), analyze(&u, Sample::Good)],
+        t: [t, u],
+        schema_ver: [0; 2],
+        stats_ver: [0; 2],
+    };
     db.create_index(T, 0);
     db.create_index(T, 1);
     db
@@ -179,7 +202,16 @@ struct Query {
 }
 
 fn sql(q: &Query) -> String {
-    let hint = q.hints.iter().map(|h| match h { Hint::Seq => "SEQ".to_string(), Hint::Index(c) => format!("INDEX({})", COLS[*c]), Hint::Build(t) => format!("BUILD({})", if *t == T { "t" } else { "u" }) }).collect::<Vec<_>>().join(" ");
+    let hint = q
+        .hints
+        .iter()
+        .map(|h| match h {
+            Hint::Seq => "SEQ".to_string(),
+            Hint::Index(c) => format!("INDEX({})", COLS[*c]),
+            Hint::Build(t) => format!("BUILD({})", if *t == T { "t" } else { "u" }),
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
     let mut conj: Vec<String> = vec![];
     for p in &q.preds {
         if p.lo == p.hi {
@@ -189,34 +221,62 @@ fn sql(q: &Query) -> String {
             conj.push(format!("{} <= {}", COLS[p.c], p.hi));
         }
     }
-    format!("SELECT {}count(*) FROM t{} {}", if hint.is_empty() { String::new() } else { format!("/*+ {hint} */ ") }, if q.join { " JOIN u ON t.c = u.c" } else { "" }, if conj.is_empty() { String::new() } else { format!("WHERE {}", conj.join(" AND ")) })
+    format!(
+        "SELECT {}count(*) FROM t{} {}",
+        if hint.is_empty() {
+            String::new()
+        } else {
+            format!("/*+ {hint} */ ")
+        },
+        if q.join { " JOIN u ON t.c = u.c" } else { "" },
+        if conj.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", conj.join(" AND "))
+        }
+    )
 }
 
 /// Normalise: lowercase, literals -> ?, conjuncts sorted, IN lists collapsed, whitespace squeezed. Hints stay: they select a different plan.
 fn fingerprint(sql: &str) -> String {
     let s = sql.to_lowercase();
-    let (head, tail) = match s.find(" where ") { Some(i) => (&s[..i], &s[i + 7..]), None => (&s[..], "") };
+    let (head, tail) = match s.find(" where ") {
+        Some(i) => (&s[..i], &s[i + 7..]),
+        None => (&s[..], ""),
+    };
     let strip = |t: &str| -> String {
         let mut out = String::new();
         let mut in_num = false;
         let mut in_list = false;
         for ch in t.chars() {
             if in_list {
-                if ch == ')' { in_list = false; out.push_str("(?)"); }
+                if ch == ')' {
+                    in_list = false;
+                    out.push_str("(?)");
+                }
                 continue;
             }
             if ch.is_ascii_digit() || (ch == '-' && !in_num && out.ends_with(' ')) {
-                if !in_num { out.push('?'); }
+                if !in_num {
+                    out.push('?');
+                }
                 in_num = true;
                 continue;
             }
             in_num = false;
-            if out.ends_with(" in ") && ch == '(' { in_list = true; continue; }
+            if out.ends_with(" in ") && ch == '(' {
+                in_list = true;
+                continue;
+            }
             out.push(ch);
         }
         out.split_whitespace().collect::<Vec<_>>().join(" ")
     };
-    let mut conj: Vec<String> = tail.split(" and ").filter(|c| !c.trim().is_empty()).map(|c| strip(c)).collect();
+    let mut conj: Vec<String> = tail
+        .split(" and ")
+        .filter(|c| !c.trim().is_empty())
+        .map(|c| strip(c))
+        .collect();
     conj.sort();
     format!("{} where {}", strip(head), conj.join(" and "))
 }
@@ -258,7 +318,15 @@ fn optimise(db: &Db, q: &Query) -> (Plan, f64, bool) {
     let rows_est: f64 = NT as f64 * q.preds.iter().map(|p| est_sel(st, p)).product::<f64>();
     let access_cost = |a: Access| match a {
         Access::Seq => NT as f64,
-        Access::Idx(c) => 2.0 + 4.0 * NT as f64 * q.preds.iter().filter(|p| p.c == c).map(|p| est_sel(st, p)).product::<f64>(),
+        Access::Idx(c) => {
+            2.0 + 4.0
+                * NT as f64
+                * q.preds
+                    .iter()
+                    .filter(|p| p.c == c)
+                    .map(|p| est_sel(st, p))
+                    .product::<f64>()
+        }
     };
     let mut ignored = false;
     let mut cands = candidates(db, q);
@@ -270,8 +338,17 @@ fn optimise(db: &Db, q: &Query) -> (Plan, f64, bool) {
             Hint::Build(_) => {}
         }
     }
-    let access = *cands.iter().min_by(|&&a, &&b| access_cost(a).partial_cmp(&access_cost(b)).unwrap()).unwrap();
-    let hash = |build: usize| if build == T { 1.5 * rows_est + NU as f64 } else { 1.5 * NU as f64 + rows_est };
+    let access = *cands
+        .iter()
+        .min_by(|&&a, &&b| access_cost(a).partial_cmp(&access_cost(b)).unwrap())
+        .unwrap();
+    let hash = |build: usize| {
+        if build == T {
+            1.5 * rows_est + NU as f64
+        } else {
+            1.5 * NU as f64 + rows_est
+        }
+    };
     let mut build = if hash(T) <= hash(U) { T } else { U };
     if let Some(Hint::Build(t)) = q.hints.iter().find(|h| matches!(h, Hint::Build(_))) {
         build = *t;
@@ -281,7 +358,9 @@ fn optimise(db: &Db, q: &Query) -> (Plan, f64, bool) {
 }
 
 fn matches(db: &Db, q: &Query, row: usize) -> bool {
-    q.preds.iter().all(|p| (p.lo..=p.hi).contains(&db.t[T].col[p.c][row]))
+    q.preds
+        .iter()
+        .all(|p| (p.lo..=p.hi).contains(&db.t[T].col[p.c][row]))
 }
 
 /// Execute a plan completely: (result count, work).
@@ -291,17 +370,24 @@ fn execute(db: &Db, q: &Query, plan: Plan) -> (u64, f64) {
         Access::Seq => {
             for r in 0..NT {
                 work += 1.0;
-                if matches(db, q, r) { rows.push(r); }
+                if matches(db, q, r) {
+                    rows.push(r);
+                }
             }
         }
         Access::Idx(c) => {
             let idx = db.t[T].idx[c].as_ref().expect("plan uses a dropped index");
             let p = q.preds.iter().find(|p| p.c == c).unwrap();
             work += 2.0;
-            let (lo, hi) = (idx.partition_point(|e| e.0 < p.lo), idx.partition_point(|e| e.0 <= p.hi));
+            let (lo, hi) = (
+                idx.partition_point(|e| e.0 < p.lo),
+                idx.partition_point(|e| e.0 <= p.hi),
+            );
             for &(_, r) in &idx[lo..hi] {
                 work += 4.0;
-                if matches(db, q, r as usize) { rows.push(r as usize); }
+                if matches(db, q, r as usize) {
+                    rows.push(r as usize);
+                }
             }
         }
     }
@@ -311,13 +397,21 @@ fn execute(db: &Db, q: &Query, plan: Plan) -> (u64, f64) {
     let count = if plan.build == T {
         work += 1.5 * rows.len() as f64 + NU as f64;
         let mut ht: HashMap<i64, u64> = HashMap::new();
-        rows.iter().for_each(|&r| *ht.entry(db.t[T].col[2][r]).or_default() += 1);
-        db.t[U].col[2].iter().map(|c| ht.get(c).copied().unwrap_or(0)).sum()
+        rows.iter()
+            .for_each(|&r| *ht.entry(db.t[T].col[2][r]).or_default() += 1);
+        db.t[U].col[2]
+            .iter()
+            .map(|c| ht.get(c).copied().unwrap_or(0))
+            .sum()
     } else {
         work += 1.5 * NU as f64 + rows.len() as f64;
         let mut ht: HashMap<i64, u64> = HashMap::new();
-        db.t[U].col[2].iter().for_each(|&c| *ht.entry(c).or_default() += 1);
-        rows.iter().map(|&r| ht.get(&db.t[T].col[2][r]).copied().unwrap_or(0)).sum()
+        db.t[U].col[2]
+            .iter()
+            .for_each(|&c| *ht.entry(c).or_default() += 1);
+        rows.iter()
+            .map(|&r| ht.get(&db.t[T].col[2][r]).copied().unwrap_or(0))
+            .sum()
     };
     (count, work)
 }
@@ -347,7 +441,9 @@ struct Cache {
 
 impl Cache {
     fn valid(db: &Db, e: &Entry) -> bool {
-        e.tables.iter().all(|&t| e.versions.0[t] == db.schema_ver[t] && e.versions.1[t] == db.stats_ver[t])
+        e.tables
+            .iter()
+            .all(|&t| e.versions.0[t] == db.schema_ver[t] && e.versions.1[t] == db.stats_ver[t])
     }
     /// Returns (plan, was_hit).
     fn get_plan(&mut self, db: &Db, q: &Query) -> (Plan, bool) {
@@ -361,7 +457,14 @@ impl Cache {
         }
         self.st.misses += 1;
         let plan = optimise(db, q).0;
-        self.map.insert(fp, Entry { plan, versions: (db.schema_ver, db.stats_ver), tables: if q.join { vec![T, U] } else { vec![T] } });
+        self.map.insert(
+            fp,
+            Entry {
+                plan,
+                versions: (db.schema_ver, db.stats_ver),
+                tables: if q.join { vec![T, U] } else { vec![T] },
+            },
+        );
         (plan, false)
     }
 }
@@ -372,15 +475,31 @@ fn random_query(r: &mut Rng, join_chance: f64) -> Query {
     for c in [0usize, 1, 2].iter().take(3).filter(|_| true) {
         if preds.len() < ncols && r.unit() < 0.7 {
             let (dom, wmax) = [(10_000.0, 10_000.0), (1000.0, 1000.0), (100.0, 100.0)][*c];
-            let width = if r.unit() < 0.3 { 0.0 } else { r.log_uniform(1.0, wmax) };
+            let width = if r.unit() < 0.3 {
+                0.0
+            } else {
+                r.log_uniform(1.0, wmax)
+            };
             let lo = r.below((dom - width) as u64) as i64;
-            preds.push(Pred { c: *c, lo, hi: lo + width as i64 });
+            preds.push(Pred {
+                c: *c,
+                lo,
+                hi: lo + width as i64,
+            });
         }
     }
     if preds.is_empty() {
-        preds.push(Pred { c: 1, lo: 5, hi: 5 + r.below(100) as i64 });
+        preds.push(Pred {
+            c: 1,
+            lo: 5,
+            hi: 5 + r.below(100) as i64,
+        });
     }
-    Query { preds, join: r.unit() < join_chance, hints: vec![] }
+    Query {
+        preds,
+        join: r.unit() < join_chance,
+        hints: vec![],
+    }
 }
 
 fn section_fingerprints() {
@@ -388,15 +507,63 @@ fn section_fingerprints() {
     let fp = |s: &str| fingerprint(s);
     let base = fp("SELECT count(*) FROM t WHERE a >= 10 AND b = 5");
     println!("  {base}");
-    assert_eq!(base, fp("select  count(*) from t where b = 99 and a >= 3"), "literals and conjunct order must not matter");
-    assert_ne!(base, fp("SELECT count(*) FROM t WHERE a > 10 AND b = 5"), "different operator = different statement");
-    assert_ne!(base, fp("SELECT count(*) FROM t WHERE a >= 10 AND c = 5"), "different column = different statement");
-    assert_eq!(fp("SELECT count(*) FROM t WHERE a IN (1, 2, 3)"), fp("SELECT count(*) FROM t WHERE a IN (7)"), "IN lists of different length share a plan");
-    assert_ne!(base, fp("SELECT /*+ SEQ */ count(*) FROM t WHERE a >= 10 AND b = 5"), "a hint selects a different plan");
-    let q1 = Query { preds: vec![Pred { c: 0, lo: 10, hi: 20 }, Pred { c: 1, lo: 5, hi: 5 }], join: false, hints: vec![] };
-    let q2 = Query { preds: vec![Pred { c: 1, lo: 77, hi: 77 }, Pred { c: 0, lo: 1, hi: 400 }], join: false, hints: vec![] };
+    assert_eq!(
+        base,
+        fp("select  count(*) from t where b = 99 and a >= 3"),
+        "literals and conjunct order must not matter"
+    );
+    assert_ne!(
+        base,
+        fp("SELECT count(*) FROM t WHERE a > 10 AND b = 5"),
+        "different operator = different statement"
+    );
+    assert_ne!(
+        base,
+        fp("SELECT count(*) FROM t WHERE a >= 10 AND c = 5"),
+        "different column = different statement"
+    );
+    assert_eq!(
+        fp("SELECT count(*) FROM t WHERE a IN (1, 2, 3)"),
+        fp("SELECT count(*) FROM t WHERE a IN (7)"),
+        "IN lists of different length share a plan"
+    );
+    assert_ne!(
+        base,
+        fp("SELECT /*+ SEQ */ count(*) FROM t WHERE a >= 10 AND b = 5"),
+        "a hint selects a different plan"
+    );
+    let q1 = Query {
+        preds: vec![
+            Pred {
+                c: 0,
+                lo: 10,
+                hi: 20,
+            },
+            Pred { c: 1, lo: 5, hi: 5 },
+        ],
+        join: false,
+        hints: vec![],
+    };
+    let q2 = Query {
+        preds: vec![
+            Pred {
+                c: 1,
+                lo: 77,
+                hi: 77,
+            },
+            Pred {
+                c: 0,
+                lo: 1,
+                hi: 400,
+            },
+        ],
+        join: false,
+        hints: vec![],
+    };
     assert_eq!(fingerprint(&sql(&q1)), fingerprint(&sql(&q2)));
-    println!("  literal / conjunct-order / whitespace variants collapse to one fingerprint; operators, columns and hints do not");
+    println!(
+        "  literal / conjunct-order / whitespace variants collapse to one fingerprint; operators, columns and hints do not"
+    );
 }
 
 fn section_cache_correctness(db: &Db) {
@@ -409,12 +576,24 @@ fn section_cache_correctness(db: &Db) {
         let (plan, _) = cache.get_plan(db, &q);
         let (c1, w1) = execute(db, &q, plan);
         let (c2, w2) = execute(db, &q, optimise(db, &q).0);
-        assert_eq!(c1, c2, "cached plan returned a different answer for {}", sql(&q));
+        assert_eq!(
+            c1,
+            c2,
+            "cached plan returned a different answer for {}",
+            sql(&q)
+        );
         w_cached += w1;
         w_fresh += w2;
     }
-    println!("  hits {}, misses {} (distinct fingerprints), invalidations {}", cache.st.hits, cache.st.misses, cache.st.invalidated);
-    println!("  executed work: cached (plan sniffed from first literals) {w_cached:.0}, fresh per query {w_fresh:.0} (cache costs {:+.1}% execution, saves 300 - {} optimiser runs)", (w_cached / w_fresh - 1.0) * 100.0, cache.st.misses);
+    println!(
+        "  hits {}, misses {} (distinct fingerprints), invalidations {}",
+        cache.st.hits, cache.st.misses, cache.st.invalidated
+    );
+    println!(
+        "  executed work: cached (plan sniffed from first literals) {w_cached:.0}, fresh per query {w_fresh:.0} (cache costs {:+.1}% execution, saves 300 - {} optimiser runs)",
+        (w_cached / w_fresh - 1.0) * 100.0,
+        cache.st.misses
+    );
     assert!(cache.st.hits > 200 && cache.st.invalidated == 0);
 }
 
@@ -422,32 +601,72 @@ fn section_invalidation() {
     println!("\n== 3. scripted invalidation: exactly the dependent entries ==");
     let mut db = gen_db(3);
     let mut cache = Cache::default();
-    let qt = Query { preds: vec![Pred { c: 0, lo: 100, hi: 200 }], join: false, hints: vec![] };
-    let qj = Query { preds: vec![Pred { c: 1, lo: 5, hi: 5 }], join: true, hints: vec![] };
+    let qt = Query {
+        preds: vec![Pred {
+            c: 0,
+            lo: 100,
+            hi: 200,
+        }],
+        join: false,
+        hints: vec![],
+    };
+    let qj = Query {
+        preds: vec![Pred { c: 1, lo: 5, hi: 5 }],
+        join: true,
+        hints: vec![],
+    };
     let step = |name: &str, db: &Db, cache: &mut Cache, expect_t_hit: bool, expect_j_hit: bool| {
         let a = cache.get_plan(db, &qt).1;
         let b = cache.get_plan(db, &qj).1;
-        println!("  {name:<44} T-only query {}, join query {}", if a { "hit " } else { "MISS" }, if b { "hit " } else { "MISS" });
+        println!(
+            "  {name:<44} T-only query {}, join query {}",
+            if a { "hit " } else { "MISS" },
+            if b { "hit " } else { "MISS" }
+        );
         assert_eq!((a, b), (expect_t_hit, expect_j_hit), "scenario {name}");
     };
     step("cold cache", &db, &mut cache, false, false);
     step("repeat", &db, &mut cache, true, true);
     db.analyze(U, Sample::Good);
-    step("ANALYZE u (only the join reads u)", &db, &mut cache, true, false);
+    step(
+        "ANALYZE u (only the join reads u)",
+        &db,
+        &mut cache,
+        true,
+        false,
+    );
     db.analyze(T, Sample::Good);
     step("ANALYZE t (both read t)", &db, &mut cache, false, false);
     db.create_index(U, 2);
-    step("CREATE INDEX on u (only the join reads u)", &db, &mut cache, true, false);
+    step(
+        "CREATE INDEX on u (only the join reads u)",
+        &db,
+        &mut cache,
+        true,
+        false,
+    );
     db.drop_index(T, 0);
-    step("DROP INDEX t(a) (both read t)", &db, &mut cache, false, false);
+    step(
+        "DROP INDEX t(a) (both read t)",
+        &db,
+        &mut cache,
+        false,
+        false,
+    );
     db.create_index(T, 0);
     step("CREATE INDEX t(a)", &db, &mut cache, false, false);
     step("repeat", &db, &mut cache, true, true);
     // the cached entry survives nothing else: a dropped index must never be used by a stale plan
     db.drop_index(T, 0);
     let (plan, hit) = cache.get_plan(&db, &qt);
-    assert!(!hit && plan.access == Access::Seq || plan.access != Access::Idx(0), "a plan must not use a dropped index");
-    println!("  plan after dropping t(a): {:?} (re-optimised, no stale index)", plan.access);
+    assert!(
+        !hit && plan.access == Access::Seq || plan.access != Access::Idx(0),
+        "a plan must not use a dropped index"
+    );
+    println!(
+        "  plan after dropping t(a): {:?} (re-optimised, no stale index)",
+        plan.access
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -464,14 +683,85 @@ enum Policy {
 const PLAN_COST: f64 = 50.0; // optimiser work charged per optimisation
 
 fn section_baselines() {
-    println!("\n== 4. plan baselines: ANALYZE from a biased sample at query 100, from a good sample at query 200 (300 queries, 6 templates) ==");
+    println!(
+        "\n== 4. plan baselines: ANALYZE from a biased sample at query 100, from a good sample at query 200 (300 queries, 6 templates) =="
+    );
     let templates: Vec<Box<dyn Fn(&mut Rng) -> Query>> = vec![
-        Box::new(|r| { let x = 2000 + r.below(6000) as i64; Query { preds: vec![Pred { c: 0, lo: x, hi: 10_000 }], join: false, hints: vec![] } }),
-        Box::new(|r| { let x = 2000 + r.below(6000) as i64; Query { preds: vec![Pred { c: 0, lo: x, hi: 10_000 }, Pred { c: 2, lo: 0, hi: 60 }], join: false, hints: vec![] } }),
-        Box::new(|r| { let x = r.below(1000) as i64; Query { preds: vec![Pred { c: 1, lo: x, hi: x }], join: false, hints: vec![] } }),
-        Box::new(|r| { let x = r.below(900) as i64; Query { preds: vec![Pred { c: 1, lo: x, hi: x + 80 }], join: false, hints: vec![] } }),
-        Box::new(|r| { let x = 3000 + r.below(5000) as i64; Query { preds: vec![Pred { c: 0, lo: x, hi: 10_000 }], join: true, hints: vec![] } }),
-        Box::new(|r| { let x = r.below(1000) as i64; Query { preds: vec![Pred { c: 1, lo: x, hi: x + 3 }], join: true, hints: vec![] } }),
+        Box::new(|r| {
+            let x = 2000 + r.below(6000) as i64;
+            Query {
+                preds: vec![Pred {
+                    c: 0,
+                    lo: x,
+                    hi: 10_000,
+                }],
+                join: false,
+                hints: vec![],
+            }
+        }),
+        Box::new(|r| {
+            let x = 2000 + r.below(6000) as i64;
+            Query {
+                preds: vec![
+                    Pred {
+                        c: 0,
+                        lo: x,
+                        hi: 10_000,
+                    },
+                    Pred {
+                        c: 2,
+                        lo: 0,
+                        hi: 60,
+                    },
+                ],
+                join: false,
+                hints: vec![],
+            }
+        }),
+        Box::new(|r| {
+            let x = r.below(1000) as i64;
+            Query {
+                preds: vec![Pred { c: 1, lo: x, hi: x }],
+                join: false,
+                hints: vec![],
+            }
+        }),
+        Box::new(|r| {
+            let x = r.below(900) as i64;
+            Query {
+                preds: vec![Pred {
+                    c: 1,
+                    lo: x,
+                    hi: x + 80,
+                }],
+                join: false,
+                hints: vec![],
+            }
+        }),
+        Box::new(|r| {
+            let x = 3000 + r.below(5000) as i64;
+            Query {
+                preds: vec![Pred {
+                    c: 0,
+                    lo: x,
+                    hi: 10_000,
+                }],
+                join: true,
+                hints: vec![],
+            }
+        }),
+        Box::new(|r| {
+            let x = r.below(1000) as i64;
+            Query {
+                preds: vec![Pred {
+                    c: 1,
+                    lo: x,
+                    hi: x + 3,
+                }],
+                join: true,
+                hints: vec![],
+            }
+        }),
     ];
     let mut results: Vec<(Vec<u64>, f64, usize, usize)> = vec![];
     for pol in [Policy::Fresh, Policy::Cache, Policy::CacheBaseline] {
@@ -481,18 +771,33 @@ fn section_baselines() {
         let mut baseline: HashMap<String, Plan> = HashMap::new(); // previous plan per fingerprint
         let (mut answers, mut work, mut rollbacks, mut window) = (vec![], 0.0, 0, 0.0);
         for i in 0..300 {
-            if i == 100 { db.analyze(T, Sample::Bad); }
-            if i == 200 { db.analyze(T, Sample::Good); }
+            if i == 100 {
+                db.analyze(T, Sample::Bad);
+            }
+            if i == 200 {
+                db.analyze(T, Sample::Good);
+            }
             let q = templates[i % templates.len()](&mut r);
             let fp = fingerprint(&sql(&q));
             let before = work;
             let (count, w) = match pol {
-                Policy::Fresh => { work += PLAN_COST; execute(&db, &q, optimise(&db, &q).0) }
-                Policy::Cache => { let (p, hit) = cache.get_plan(&db, &q); if !hit { work += PLAN_COST; } execute(&db, &q, p) }
+                Policy::Fresh => {
+                    work += PLAN_COST;
+                    execute(&db, &q, optimise(&db, &q).0)
+                }
+                Policy::Cache => {
+                    let (p, hit) = cache.get_plan(&db, &q);
+                    if !hit {
+                        work += PLAN_COST;
+                    }
+                    execute(&db, &q, p)
+                }
                 Policy::CacheBaseline => {
                     let old = cache.map.get(&fp).map(|e| e.plan);
                     let (p, hit) = cache.get_plan(&db, &q);
-                    if !hit { work += PLAN_COST; }
+                    if !hit {
+                        work += PLAN_COST;
+                    }
                     match (hit, baseline.get(&fp).copied().or(old)) {
                         (false, Some(prev)) if prev != p => {
                             // first execution of a NEW plan: run it and the baseline on the same literals, keep the cheaper (runtime comparison)
@@ -500,30 +805,59 @@ fn section_baselines() {
                             let (co, wo) = execute(&db, &q, prev);
                             assert_eq!(cn, co);
                             work += wn.max(wo); // the costlier of the two runs is pure overhead; the cheaper one is charged below as the answer
-                            let winner = if wo < wn { rollbacks += 1; prev } else { p };
+                            let winner = if wo < wn {
+                                rollbacks += 1;
+                                prev
+                            } else {
+                                p
+                            };
                             cache.map.get_mut(&fp).unwrap().plan = winner;
                             baseline.insert(fp.clone(), winner);
                             (cn, wn.min(wo))
                         }
-                        _ => { baseline.entry(fp.clone()).or_insert(p); execute(&db, &q, p) }
+                        _ => {
+                            baseline.entry(fp.clone()).or_insert(p);
+                            execute(&db, &q, p)
+                        }
                     }
                 }
             };
             work += w;
             answers.push(count);
-            if (100..200).contains(&i) { window += work - before; }
+            if (100..200).contains(&i) {
+                window += work - before;
+            }
         }
         results.push((answers, work, rollbacks, window as usize));
     }
-    let names = ["fresh optimisation per query", "plan cache", "plan cache + baseline comparison"];
-    println!("  {:<36} {:>14} {:>22} {:>10}", "policy", "total work", "work during bad stats", "rollbacks");
+    let names = [
+        "fresh optimisation per query",
+        "plan cache",
+        "plan cache + baseline comparison",
+    ];
+    println!(
+        "  {:<36} {:>14} {:>22} {:>10}",
+        "policy", "total work", "work during bad stats", "rollbacks"
+    );
     for (n, (_, w, rb, win)) in names.iter().zip(&results) {
         println!("  {n:<36} {w:>14.0} {win:>22} {rb:>10}");
     }
-    assert!(results[0].0 == results[1].0 && results[1].0 == results[2].0, "answers differ between policies");
-    assert!(results[2].3 <= results[1].3, "baselines must not cost more than the plain cache during the bad-statistics window");
-    assert!(results[2].1 <= results[1].1, "baselines must not cost more overall");
-    assert!(results[2].2 >= 1, "at least one regression must have been rolled back");
+    assert!(
+        results[0].0 == results[1].0 && results[1].0 == results[2].0,
+        "answers differ between policies"
+    );
+    assert!(
+        results[2].3 <= results[1].3,
+        "baselines must not cost more than the plain cache during the bad-statistics window"
+    );
+    assert!(
+        results[2].1 <= results[1].1,
+        "baselines must not cost more overall"
+    );
+    assert!(
+        results[2].2 >= 1,
+        "at least one regression must have been rolled back"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -552,7 +886,15 @@ impl Racer {
                 idx.partition_point(|e| e.0 <= p.hi) - idx.partition_point(|e| e.0 < p.lo)
             }
         };
-        Racer { access, pos: 0, started: false, work: 0.0, results: vec![], done: total_steps == 0, total_steps }
+        Racer {
+            access,
+            pos: 0,
+            started: false,
+            work: 0.0,
+            results: vec![],
+            done: total_steps == 0,
+            total_steps,
+        }
     }
     /// Advance by roughly `units` of work; each step is one row (cost 1) or one index entry (cost 4).
     fn run(&mut self, db: &Db, q: &Query, units: f64) {
@@ -561,19 +903,30 @@ impl Racer {
             match self.access {
                 Access::Seq => {
                     self.work += 1.0;
-                    if matches(db, q, self.pos) { self.results.push(self.pos); }
+                    if matches(db, q, self.pos) {
+                        self.results.push(self.pos);
+                    }
                 }
                 Access::Idx(c) => {
                     let idx = db.t[T].idx[c].as_ref().unwrap();
                     let p = q.preds.iter().find(|p| p.c == c).unwrap();
-                    if !self.started { self.started = true; self.work += 2.0; self.pos = idx.partition_point(|e| e.0 < p.lo); self.total_steps += self.pos; }
+                    if !self.started {
+                        self.started = true;
+                        self.work += 2.0;
+                        self.pos = idx.partition_point(|e| e.0 < p.lo);
+                        self.total_steps += self.pos;
+                    }
                     self.work += 4.0;
                     let r = idx[self.pos].1 as usize;
-                    if matches(db, q, r) { self.results.push(r); }
+                    if matches(db, q, r) {
+                        self.results.push(r);
+                    }
                 }
             }
             self.pos += 1;
-            if self.pos >= self.total_steps { self.done = true; }
+            if self.pos >= self.total_steps {
+                self.done = true;
+            }
         }
     }
     fn progress(&self) -> f64 {
@@ -583,19 +936,35 @@ impl Racer {
 
 /// Race the candidate access paths; returns (winner access, total work incl. completing the winner, answer count).
 fn trial(db: &Db, q: &Query) -> (Access, f64, u64) {
-    let mut racers: Vec<Racer> = candidates(db, q).into_iter().map(|a| Racer::new(db, q, a)).collect();
+    let mut racers: Vec<Racer> = candidates(db, q)
+        .into_iter()
+        .map(|a| Racer::new(db, q, a))
+        .collect();
     let budget = 0.29 * NT as f64;
     let mut winner = None;
     while winner.is_none() {
         for r in racers.iter_mut() {
             r.run(db, q, 4.0);
         }
-        if let Some(i) = racers.iter().position(|r| r.results.len() >= TRIAL_RESULTS || r.done) {
+        if let Some(i) = racers
+            .iter()
+            .position(|r| r.results.len() >= TRIAL_RESULTS || r.done)
+        {
             winner = Some(i); // first past the post: enough results, or EOF
         } else if racers.iter().all(|r| r.work >= budget) {
             // budget exhausted: best productivity (results per work), falling back to progress per work when nothing matched yet
-            let score = |r: &Racer| if r.results.is_empty() { r.progress() / r.work * 1e-6 } else { r.results.len() as f64 / r.work };
-            winner = Some((0..racers.len()).max_by(|&a, &b| score(&racers[a]).partial_cmp(&score(&racers[b])).unwrap()).unwrap());
+            let score = |r: &Racer| {
+                if r.results.is_empty() {
+                    r.progress() / r.work * 1e-6
+                } else {
+                    r.results.len() as f64 / r.work
+                }
+            };
+            winner = Some(
+                (0..racers.len())
+                    .max_by(|&a, &b| score(&racers[a]).partial_cmp(&score(&racers[b])).unwrap())
+                    .unwrap(),
+            );
         }
     }
     let w = winner.unwrap();
@@ -614,11 +983,28 @@ fn section_trial() {
     let good = db.stats[T].clone();
     let bad = analyze(&db.t[T], Sample::Bad);
     let (mut regrets, mut reg_bad, mut reg_good) = (vec![], vec![], vec![]);
-    let (mut t_trial, mut t_bad, mut t_good, mut t_best, mut t_seq, mut wins) = (0.0, 0.0, 0.0, 0.0, 0.0, HashMap::new());
+    let (mut t_trial, mut t_bad, mut t_good, mut t_best, mut t_seq, mut wins) =
+        (0.0, 0.0, 0.0, 0.0, 0.0, HashMap::new());
     for q in &qs {
-        let full: Vec<(Access, f64, u64)> = candidates(&db, q).into_iter().map(|a| { let (c, w) = execute(&db, q, Plan { access: a, build: T }); (a, w, c) }).collect();
+        let full: Vec<(Access, f64, u64)> = candidates(&db, q)
+            .into_iter()
+            .map(|a| {
+                let (c, w) = execute(
+                    &db,
+                    q,
+                    Plan {
+                        access: a,
+                        build: T,
+                    },
+                );
+                (a, w, c)
+            })
+            .collect();
         let best = full.iter().map(|x| x.1).fold(f64::INFINITY, f64::min);
-        assert!(full.iter().all(|x| x.2 == full[0].2), "access paths disagree on the answer");
+        assert!(
+            full.iter().all(|x| x.2 == full[0].2),
+            "access paths disagree on the answer"
+        );
         let (acc, w, cnt) = trial(&db, q);
         assert_eq!(cnt, full[0].2, "trial winner produced a wrong answer");
         db.stats[T] = bad.clone();
@@ -628,20 +1014,46 @@ fn section_trial() {
         regrets.push(w / best);
         reg_bad.push(wb / best);
         reg_good.push(wg / best);
-        (t_trial, t_bad, t_good, t_best, t_seq) = (t_trial + w, t_bad + wb, t_good + wg, t_best + best, t_seq + full[0].1);
+        (t_trial, t_bad, t_good, t_best, t_seq) = (
+            t_trial + w,
+            t_bad + wb,
+            t_good + wg,
+            t_best + best,
+            t_seq + full[0].1,
+        );
         *wins.entry(format!("{acc:?}")).or_insert(0) += 1;
     }
-    println!("  {:<34} {:>12} {:>10} {:>8} {:>8} {:>8}", "strategy", "total work", "vs best", "mean", "p95", "max");
-    for (n, tot, rg) in [("hindsight best single plan", t_best, vec![1.0]), ("trial (race, 100 results)", t_trial, regrets.clone()), ("cost-based, good statistics", t_good, reg_good.clone()), ("cost-based, biased statistics", t_bad, reg_bad.clone()), ("always sequential scan", t_seq, vec![1.0])] {
+    println!(
+        "  {:<34} {:>12} {:>10} {:>8} {:>8} {:>8}",
+        "strategy", "total work", "vs best", "mean", "p95", "max"
+    );
+    for (n, tot, rg) in [
+        ("hindsight best single plan", t_best, vec![1.0]),
+        ("trial (race, 100 results)", t_trial, regrets.clone()),
+        ("cost-based, good statistics", t_good, reg_good.clone()),
+        ("cost-based, biased statistics", t_bad, reg_bad.clone()),
+        ("always sequential scan", t_seq, vec![1.0]),
+    ] {
         let mean = rg.iter().sum::<f64>() / rg.len() as f64;
-        println!("  {n:<34} {tot:>12.0} {:>9.2}x {mean:>8.2} {:>8.2} {:>8.2}", tot / t_best, pct(&rg, 0.95), pct(&rg, 1.0));
+        println!(
+            "  {n:<34} {tot:>12.0} {:>9.2}x {mean:>8.2} {:>8.2} {:>8.2}",
+            tot / t_best,
+            pct(&rg, 0.95),
+            pct(&rg, 1.0)
+        );
     }
     let mut w: Vec<_> = wins.into_iter().collect();
     w.sort();
     println!("  trial winners: {w:?}");
     let mean = regrets.iter().sum::<f64>() / regrets.len() as f64;
-    assert!(mean <= 3.0, "trial must stay within 3x of the hindsight best on average, got {mean}");
-    assert!(t_trial < t_bad, "the trial must beat cost-based planning from biased statistics");
+    assert!(
+        mean <= 3.0,
+        "trial must stay within 3x of the hindsight best on average, got {mean}"
+    );
+    assert!(
+        t_trial < t_bad,
+        "the trial must beat cost-based planning from biased statistics"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -679,9 +1091,16 @@ fn size(e: &E) -> usize {
 
 fn random_expr(r: &mut Rng, depth: u32) -> E {
     if depth == 0 || r.below(5) == 0 {
-        return if r.below(2) == 0 { E::Arg } else { E::Const(r.below(20) as i64 - 5) };
+        return if r.below(2) == 0 {
+            E::Arg
+        } else {
+            E::Const(r.below(20) as i64 - 5)
+        };
     }
-    let (a, b) = (Box::new(random_expr(r, depth - 1)), Box::new(random_expr(r, depth - 1)));
+    let (a, b) = (
+        Box::new(random_expr(r, depth - 1)),
+        Box::new(random_expr(r, depth - 1)),
+    );
     match r.below(4) {
         0 => E::Add(a, b),
         1 => E::Mul(a, b),
@@ -705,10 +1124,39 @@ fn substitute(body: &E, with: &E) -> E {
 fn fold(e: &E) -> E {
     let c = |x: &E| if let E::Const(v) = x { Some(*v) } else { None };
     match e {
-        E::Add(a, b) => { let (a, b) = (fold(a), fold(b)); match (c(&a), c(&b)) { (Some(x), Some(y)) => E::Const(x.wrapping_add(y)), (Some(0), _) => b, (_, Some(0)) => a, _ => E::Add(Box::new(a), Box::new(b)) } }
-        E::Mul(a, b) => { let (a, b) = (fold(a), fold(b)); match (c(&a), c(&b)) { (Some(x), Some(y)) => E::Const(x.wrapping_mul(y)), (Some(1), _) => b, (_, Some(1)) => a, (Some(0), _) | (_, Some(0)) => E::Const(0), _ => E::Mul(Box::new(a), Box::new(b)) } }
-        E::Mod(a, m) => { let a = fold(a); match c(&a) { Some(x) => E::Const(x.rem_euclid(*m)), None => E::Mod(Box::new(a), *m) } }
-        E::Lt(a, b) => { let (a, b) = (fold(a), fold(b)); match (c(&a), c(&b)) { (Some(x), Some(y)) => E::Const((x < y) as i64), _ => E::Lt(Box::new(a), Box::new(b)) } }
+        E::Add(a, b) => {
+            let (a, b) = (fold(a), fold(b));
+            match (c(&a), c(&b)) {
+                (Some(x), Some(y)) => E::Const(x.wrapping_add(y)),
+                (Some(0), _) => b,
+                (_, Some(0)) => a,
+                _ => E::Add(Box::new(a), Box::new(b)),
+            }
+        }
+        E::Mul(a, b) => {
+            let (a, b) = (fold(a), fold(b));
+            match (c(&a), c(&b)) {
+                (Some(x), Some(y)) => E::Const(x.wrapping_mul(y)),
+                (Some(1), _) => b,
+                (_, Some(1)) => a,
+                (Some(0), _) | (_, Some(0)) => E::Const(0),
+                _ => E::Mul(Box::new(a), Box::new(b)),
+            }
+        }
+        E::Mod(a, m) => {
+            let a = fold(a);
+            match c(&a) {
+                Some(x) => E::Const(x.rem_euclid(*m)),
+                None => E::Mod(Box::new(a), *m),
+            }
+        }
+        E::Lt(a, b) => {
+            let (a, b) = (fold(a), fold(b));
+            match (c(&a), c(&b)) {
+                (Some(x), Some(y)) => E::Const((x < y) as i64),
+                _ => E::Lt(Box::new(a), Box::new(b)),
+            }
+        }
         other => other.clone(),
     }
 }
@@ -725,7 +1173,15 @@ enum UdfMode {
 }
 
 /// WHERE udf(c) = 1 AND a < :x AND b < :y over a scan of T. `order` lists the conjuncts in evaluation order (0 = UDF, 1 = a, 2 = b).
-fn udf_scan(db: &Db, body: &E, inlined: &E, mode: UdfMode, order: &[usize], x: i64, y: i64) -> (u64, f64) {
+fn udf_scan(
+    db: &Db,
+    body: &E,
+    inlined: &E,
+    mode: UdfMode,
+    order: &[usize],
+    x: i64,
+    y: i64,
+) -> (u64, f64) {
     let t = &db.t[T];
     let (mut work, mut count) = (0.0, 0u64);
     let mut memo: HashMap<i64, i64> = HashMap::new();
@@ -736,20 +1192,53 @@ fn udf_scan(db: &Db, body: &E, inlined: &E, mode: UdfMode, order: &[usize], x: i
                 0 => {
                     let arg = t.col[2][r];
                     match mode {
-                        UdfMode::Opaque => { work += CALL_COST; eval(body, arg) == 1 }
-                        UdfMode::Inlined => { work += 0.1 * size(inlined) as f64; eval(inlined, arg) == 1 }
-                        UdfMode::Batched => { pending += 1; work += 1.0; if pending == BATCH { work += CALL_COST; pending = 0; } eval(body, arg) == 1 }
-                        UdfMode::Memoised => { work += 1.0; let v = *memo.entry(arg).or_insert_with(|| { work += CALL_COST; eval(body, arg) }); v == 1 }
+                        UdfMode::Opaque => {
+                            work += CALL_COST;
+                            eval(body, arg) == 1
+                        }
+                        UdfMode::Inlined => {
+                            work += 0.1 * size(inlined) as f64;
+                            eval(inlined, arg) == 1
+                        }
+                        UdfMode::Batched => {
+                            pending += 1;
+                            work += 1.0;
+                            if pending == BATCH {
+                                work += CALL_COST;
+                                pending = 0;
+                            }
+                            eval(body, arg) == 1
+                        }
+                        UdfMode::Memoised => {
+                            work += 1.0;
+                            let v = *memo.entry(arg).or_insert_with(|| {
+                                work += CALL_COST;
+                                eval(body, arg)
+                            });
+                            v == 1
+                        }
                     }
                 }
-                1 => { work += 1.0; t.col[0][r] < x }
-                _ => { work += 1.0; t.col[1][r] < y }
+                1 => {
+                    work += 1.0;
+                    t.col[0][r] < x
+                }
+                _ => {
+                    work += 1.0;
+                    t.col[1][r] < y
+                }
             };
-            if !ok { break; }
-            if p == *order.last().unwrap() { count += 1; }
+            if !ok {
+                break;
+            }
+            if p == *order.last().unwrap() {
+                count += 1;
+            }
         }
     }
-    if pending > 0 { work += CALL_COST; }
+    if pending > 0 {
+        work += CALL_COST;
+    }
     (count, work)
 }
 
@@ -765,33 +1254,69 @@ fn section_udf() {
         shrunk += (size(&inlined) < size(&body) + size(&inner)) as usize;
         for _ in 0..50 {
             let c = r.below(200) as i64 - 50;
-            assert_eq!(eval(&body, eval(&inner, c)), eval(&inlined, c), "inlining changed semantics of {body:?} on {inner:?}");
+            assert_eq!(
+                eval(&body, eval(&inner, c)),
+                eval(&inlined, c),
+                "inlining changed semantics of {body:?} on {inner:?}"
+            );
         }
     }
-    println!("  inlining + constant folding preserved the value on 300 random bodies x 50 inputs ({shrunk} of 300 got smaller after folding)");
+    println!(
+        "  inlining + constant folding preserved the value on 300 random bodies x 50 inputs ({shrunk} of 300 got smaller after folding)"
+    );
 
     // (b) one realistic UDF over the table: bucket(c) = ((c * 7 + 3) % 11) < 4
     let db = gen_db(66);
-    let body = E::Lt(Box::new(E::Mod(Box::new(E::Add(Box::new(E::Mul(Box::new(E::Arg), Box::new(E::Const(7)))), Box::new(E::Const(3)))), 11)), Box::new(E::Const(4)));
+    let body = E::Lt(
+        Box::new(E::Mod(
+            Box::new(E::Add(
+                Box::new(E::Mul(Box::new(E::Arg), Box::new(E::Const(7)))),
+                Box::new(E::Const(3)),
+            )),
+            11,
+        )),
+        Box::new(E::Const(4)),
+    );
     let inlined = fold(&substitute(&body, &E::Arg));
     let (x, y) = (6000, 500);
     // Estimated per-conjunct (selectivity, cost): the UDF annotation says 20 per call; without annotation the optimizer assumes 1.
     let sel = [0.36, x as f64 / 10_000.0, y as f64 / 1000.0];
-    let ordered = |cost: [f64; 3]| { let mut o = vec![0usize, 1, 2]; o.sort_by(|&a, &b| ((1.0 - sel[b]) / cost[b]).partial_cmp(&((1.0 - sel[a]) / cost[a])).unwrap()); o };
+    let ordered = |cost: [f64; 3]| {
+        let mut o = vec![0usize, 1, 2];
+        o.sort_by(|&a, &b| {
+            ((1.0 - sel[b]) / cost[b])
+                .partial_cmp(&((1.0 - sel[a]) / cost[a]))
+                .unwrap()
+        });
+        o
+    };
     let (o_ann, o_none) = (ordered([CALL_COST, 1.0, 1.0]), ordered([1.0, 1.0, 1.0]));
     println!("  conjunct order with cost annotation {o_ann:?} (UDF last), without {o_none:?}");
     let reference = udf_scan(&db, &body, &inlined, UdfMode::Opaque, &[0, 1, 2], x, y);
     println!("  {:<28} {:>10} {:>12}", "strategy", "matches", "work");
     let mut works = HashMap::new();
-    for (name, mode, order) in [("opaque, UDF first (no cost)", UdfMode::Opaque, &o_none), ("opaque, annotated order", UdfMode::Opaque, &o_ann), ("inlined, annotated order", UdfMode::Inlined, &o_ann), ("batched 1024, annotated", UdfMode::Batched, &o_ann), ("memoised, annotated", UdfMode::Memoised, &o_ann), ("inlined, UDF first", UdfMode::Inlined, &o_none)] {
+    for (name, mode, order) in [
+        ("opaque, UDF first (no cost)", UdfMode::Opaque, &o_none),
+        ("opaque, annotated order", UdfMode::Opaque, &o_ann),
+        ("inlined, annotated order", UdfMode::Inlined, &o_ann),
+        ("batched 1024, annotated", UdfMode::Batched, &o_ann),
+        ("memoised, annotated", UdfMode::Memoised, &o_ann),
+        ("inlined, UDF first", UdfMode::Inlined, &o_none),
+    ] {
         let (c, w) = udf_scan(&db, &body, &inlined, mode, order, x, y);
         println!("  {name:<28} {c:>10} {w:>12.0}");
         assert_eq!(c, reference.0, "{name}: result differs from the reference");
         works.insert(name, w);
     }
-    assert!(works["opaque, annotated order"] < works["opaque, UDF first (no cost)"], "cost annotation must reorder the expensive UDF last");
+    assert!(
+        works["opaque, annotated order"] < works["opaque, UDF first (no cost)"],
+        "cost annotation must reorder the expensive UDF last"
+    );
     assert!(works["inlined, annotated order"] < works["opaque, annotated order"]);
-    assert!(works["memoised, annotated"] < works["opaque, annotated order"] && works["batched 1024, annotated"] < works["opaque, annotated order"]);
+    assert!(
+        works["memoised, annotated"] < works["opaque, annotated order"]
+            && works["batched 1024, annotated"] < works["opaque, annotated order"]
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -801,30 +1326,75 @@ fn section_udf() {
 fn section_hints() {
     println!("\n== 7. hints: forced access path and join build side ==");
     let db = gen_db(7);
-    let base = Query { preds: vec![Pred { c: 0, lo: 9000, hi: 9100 }, Pred { c: 1, lo: 0, hi: 900 }], join: false, hints: vec![] };
+    let base = Query {
+        preds: vec![
+            Pred {
+                c: 0,
+                lo: 9000,
+                hi: 9100,
+            },
+            Pred {
+                c: 1,
+                lo: 0,
+                hi: 900,
+            },
+        ],
+        join: false,
+        hints: vec![],
+    };
     let free = optimise(&db, &base).0;
     let mut out = vec![];
     for hint in [Hint::Seq, Hint::Index(0), Hint::Index(1), Hint::Index(2)] {
-        let q = Query { hints: vec![hint.clone()], ..base.clone() };
+        let q = Query {
+            hints: vec![hint.clone()],
+            ..base.clone()
+        };
         let (plan, _, ignored) = optimise(&db, &q);
         let (c, w) = execute(&db, &q, plan);
-        println!("  {:<12} -> {:?}{} work {w:.0}, answer {c}", format!("{hint:?}"), plan.access, if ignored { " (hint not applicable: ignored)" } else { "" });
+        println!(
+            "  {:<12} -> {:?}{} work {w:.0}, answer {c}",
+            format!("{hint:?}"),
+            plan.access,
+            if ignored {
+                " (hint not applicable: ignored)"
+            } else {
+                ""
+            }
+        );
         out.push((hint, plan, c, ignored));
     }
     let ans = execute(&db, &base, free).0;
-    assert!(out.iter().all(|o| o.2 == ans), "hints must not change the answer");
+    assert!(
+        out.iter().all(|o| o.2 == ans),
+        "hints must not change the answer"
+    );
     assert_eq!(out[0].1.access, Access::Seq);
     assert_eq!(out[1].1.access, Access::Idx(0));
     assert_eq!(out[2].1.access, Access::Idx(1));
-    assert!(out[3].3 && out[3].1.access == free.access, "an inapplicable INDEX hint falls back to the optimizer");
-    let j = Query { preds: vec![Pred { c: 1, lo: 5, hi: 8 }], join: true, hints: vec![] };
+    assert!(
+        out[3].3 && out[3].1.access == free.access,
+        "an inapplicable INDEX hint falls back to the optimizer"
+    );
+    let j = Query {
+        preds: vec![Pred { c: 1, lo: 5, hi: 8 }],
+        join: true,
+        hints: vec![],
+    };
     let (pj, _, _) = optimise(&db, &j);
     let other = if pj.build == T { U } else { T };
-    let jh = Query { hints: vec![Hint::Build(other)], ..j.clone() };
+    let jh = Query {
+        hints: vec![Hint::Build(other)],
+        ..j.clone()
+    };
     let (ph, _, _) = optimise(&db, &jh);
     let (c1, w1) = execute(&db, &j, pj);
     let (c2, w2) = execute(&db, &jh, ph);
-    println!("  join: optimizer builds on {}, hint BUILD({}) builds on {}; work {w1:.0} vs {w2:.0}; same answer {c1}", if pj.build == T { "t" } else { "u" }, if other == T { "t" } else { "u" }, if ph.build == T { "t" } else { "u" });
+    println!(
+        "  join: optimizer builds on {}, hint BUILD({}) builds on {}; work {w1:.0} vs {w2:.0}; same answer {c1}",
+        if pj.build == T { "t" } else { "u" },
+        if other == T { "t" } else { "u" },
+        if ph.build == T { "t" } else { "u" }
+    );
     assert_eq!(c1, c2);
     assert_eq!(ph.build, other);
 }

@@ -3,10 +3,14 @@
 use std::time::Duration;
 
 use cb_testing_tools::duration::{format_duration, parse_duration};
-use cb_testing_tools::expr::{Expr, Op, eval, format_expr, format_expr_buggy, parse_expr, simplify};
+use cb_testing_tools::expr::{
+    Expr, Op, eval, format_expr, format_expr_buggy, parse_expr, simplify,
+};
 use cb_testing_tools::lru::LruMap;
 use proptest::prelude::*;
-use proptest::test_runner::{Config, FileFailurePersistence, RngAlgorithm, TestError, TestRng, TestRunner};
+use proptest::test_runner::{
+    Config, FileFailurePersistence, RngAlgorithm, TestError, TestRng, TestRunner,
+};
 
 // ---- strategies ------------------------------------------------------------------------------
 
@@ -24,7 +28,11 @@ fn arb_expr() -> impl Strategy<Value = Expr> {
     leaf.prop_recursive(4, 32, 4, |inner| {
         prop_oneof![
             inner.clone().prop_map(|e| Expr::Neg(Box::new(e))),
-            (arb_op(), inner.clone(), inner).prop_map(|(op, l, r)| Expr::Bin(op, Box::new(l), Box::new(r))),
+            (arb_op(), inner.clone(), inner).prop_map(|(op, l, r)| Expr::Bin(
+                op,
+                Box::new(l),
+                Box::new(r)
+            )),
         ]
     })
 }
@@ -62,7 +70,9 @@ fn config() -> ProptestConfig {
         rng_seed: proptest::test_runner::RngSeed::Fixed(0xC0FFEE),
         // The default (`SourceParallel`) cannot locate lib.rs/main.rs for integration tests, so
         // name the regression file explicitly.
-        failure_persistence: Some(Box::new(FileFailurePersistence::Direct("proptest-regressions/proptest_properties.txt"))),
+        failure_persistence: Some(Box::new(FileFailurePersistence::Direct(
+            "proptest-regressions/proptest_properties.txt",
+        ))),
         ..ProptestConfig::default()
     }
 }
@@ -200,16 +210,29 @@ proptest! {
 
 #[test]
 fn shrinking_finds_a_minimal_counterexample() {
-    let cfg = Config { cases: 512, failure_persistence: None, ..Config::default() };
-    let mut runner = TestRunner::new_with_rng(cfg, TestRng::from_seed(RngAlgorithm::ChaCha, &[7u8; 32]));
+    let cfg = Config {
+        cases: 512,
+        failure_persistence: None,
+        ..Config::default()
+    };
+    let mut runner =
+        TestRunner::new_with_rng(cfg, TestRng::from_seed(RngAlgorithm::ChaCha, &[7u8; 32]));
     let result = runner.run(&arb_expr(), |e| {
         prop_assert_eq!(parse_expr(&format_expr_buggy(&e)), Ok(e));
         Ok(())
     });
-    let Err(TestError::Fail(_reason, minimal)) = result else { panic!("the buggy printer should be caught") };
-    println!("minimal counterexample: {minimal:?} => {}", format_expr_buggy(&minimal));
+    let Err(TestError::Fail(_reason, minimal)) = result else {
+        panic!("the buggy printer should be caught")
+    };
+    println!(
+        "minimal counterexample: {minimal:?} => {}",
+        format_expr_buggy(&minimal)
+    );
     // The smallest failing shape is Bin(op, leaf, Bin(op, leaf, leaf)) with the SAME precedence level: 5 nodes.
-    assert!(size(&minimal) <= 5, "shrinking should reach <= 5 nodes, got {minimal:?}");
+    assert!(
+        size(&minimal) <= 5,
+        "shrinking should reach <= 5 nodes, got {minimal:?}"
+    );
 }
 
 // The raw experience (random, big counterexample, writes a regression file): run with

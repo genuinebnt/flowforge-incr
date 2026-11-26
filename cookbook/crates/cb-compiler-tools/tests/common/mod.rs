@@ -9,7 +9,12 @@ pub fn compiler_dir() -> PathBuf {
 
 /// Run `f` on a thread with a big stack (the checker recurses on nested programs).
 pub fn big_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
-    std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(f).expect("spawn").join().expect("test thread panicked")
+    std::thread::Builder::new()
+        .stack_size(256 * 1024 * 1024)
+        .spawn(f)
+        .expect("spawn")
+        .join()
+        .expect("test thread panicked")
 }
 
 pub fn peb_files(sub: &str) -> Vec<PathBuf> {
@@ -94,13 +99,33 @@ pub fn lsp_position(text: &str, offset: usize) -> (usize, usize) {
             _ => i += 1,
         }
     }
-    (line, text[start..offset.min(text.len())].encode_utf16().count())
+    (
+        line,
+        text[start..offset.min(text.len())].encode_utf16().count(),
+    )
 }
 
 /// Apply LSP `TextEdit`s (all against the original text) the way a client does.
 pub fn apply_lsp_edits(text: &str, edits: &serde_json::Value) -> String {
-    let at = |p: &serde_json::Value| lsp_offset(text, p["line"].as_u64().unwrap() as usize, p["character"].as_u64().unwrap() as usize);
-    let mut es: Vec<(usize, usize, String)> = edits.as_array().unwrap().iter().map(|e| (at(&e["range"]["start"]), at(&e["range"]["end"]), e["newText"].as_str().unwrap().to_string())).collect();
+    let at = |p: &serde_json::Value| {
+        lsp_offset(
+            text,
+            p["line"].as_u64().unwrap() as usize,
+            p["character"].as_u64().unwrap() as usize,
+        )
+    };
+    let mut es: Vec<(usize, usize, String)> = edits
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                at(&e["range"]["start"]),
+                at(&e["range"]["end"]),
+                e["newText"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
     es.sort_by_key(|e| std::cmp::Reverse(e.0));
     let mut out = text.to_string();
     for (a, b, t) in es {
@@ -147,7 +172,11 @@ const NAMES: [&str; 8] = ["a", "b", "count", "total", "xs", "p", "value", "idx"]
 
 impl Gen {
     pub fn program(seed: u64) -> String {
-        let mut g = Gen { rng: Rng::new(seed), out: String::new(), depth: 0 };
+        let mut g = Gen {
+            rng: Rng::new(seed),
+            out: String::new(),
+            depth: 0,
+        };
         let n = 1 + g.rng.below(5);
         for i in 0..n {
             g.item(i);
@@ -171,7 +200,8 @@ impl Gen {
         if self.rng.chance(30) {
             self.comment();
         }
-        self.out.push_str(["\n", "\n\n", "\n\n\n", " "][self.rng.below(4)]);
+        self.out
+            .push_str(["\n", "\n\n", "\n\n\n", " "][self.rng.below(4)]);
     }
 
     fn comment(&mut self) {
@@ -343,7 +373,9 @@ impl Gen {
         match self.rng.below(16) {
             0 | 1 | 2 => {
                 self.atom();
-                let op = *self.rng.pick(&["+", "-", "*", "/", "%", "==", "<", "&&", "||", "!="]);
+                let op = *self
+                    .rng
+                    .pick(&["+", "-", "*", "/", "%", "==", "<", "&&", "||", "!="]);
                 self.tok(&format!(" {op} "));
                 // comparison operators do not chain: keep the right side parenthesised
                 self.tok("(");
@@ -480,7 +512,11 @@ pub mod client {
 
     impl Client {
         pub fn new(sync: SyncKind) -> Client {
-            Client { server: Server::new(sync), next_id: 1, last_diagnostics: Default::default() }
+            Client {
+                server: Server::new(sync),
+                next_id: 1,
+                last_diagnostics: Default::default(),
+            }
         }
 
         pub fn started(sync: SyncKind) -> Client {
@@ -493,7 +529,10 @@ pub mod client {
         fn absorb(&mut self, out: &[Value]) {
             for m in out {
                 if m["method"] == "textDocument/publishDiagnostics" {
-                    self.last_diagnostics.insert(m["params"]["uri"].as_str().unwrap_or("").to_string(), m["params"]["diagnostics"].clone());
+                    self.last_diagnostics.insert(
+                        m["params"]["uri"].as_str().unwrap_or("").to_string(),
+                        m["params"]["diagnostics"].clone(),
+                    );
                 }
             }
         }
@@ -502,9 +541,13 @@ pub mod client {
         pub fn request(&mut self, method: &str, params: Value) -> Value {
             let id = self.next_id;
             self.next_id += 1;
-            let out = self.server.handle(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+            let out = self
+                .server
+                .handle(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
             self.absorb(&out);
-            out.into_iter().find(|m| m["id"] == json!(id)).unwrap_or(Value::Null)
+            out.into_iter()
+                .find(|m| m["id"] == json!(id))
+                .unwrap_or(Value::Null)
         }
 
         pub fn result(&mut self, method: &str, params: Value) -> Value {
@@ -514,14 +557,19 @@ pub mod client {
         }
 
         pub fn notify(&mut self, method: &str, params: Value) -> Vec<Value> {
-            let out = self.server.handle(json!({"jsonrpc": "2.0", "method": method, "params": params}));
+            let out = self
+                .server
+                .handle(json!({"jsonrpc": "2.0", "method": method, "params": params}));
             self.absorb(&out);
             out
         }
 
         pub fn open(&mut self, uri: &str, text: &str) -> Value {
             self.notify("textDocument/didOpen", json!({"textDocument": {"uri": uri, "languageId": "pebble", "version": 1, "text": text}}));
-            self.last_diagnostics.get(uri).cloned().unwrap_or(Value::Null)
+            self.last_diagnostics
+                .get(uri)
+                .cloned()
+                .unwrap_or(Value::Null)
         }
 
         pub fn at(&self, uri: &str, line: usize, character: usize) -> Value {
@@ -530,11 +578,28 @@ pub mod client {
     }
 
     /// Reference implementation of an LSP range edit on UTF-16 columns, independent of the server's.
-    pub fn apply_edit_utf16(text: &str, sl: usize, sc: usize, el: usize, ec: usize, new: &str) -> String {
+    pub fn apply_edit_utf16(
+        text: &str,
+        sl: usize,
+        sc: usize,
+        el: usize,
+        ec: usize,
+        new: &str,
+    ) -> String {
         let units: Vec<u16> = text.encode_utf16().collect();
-        let line_starts: Vec<usize> = std::iter::once(0).chain(units.iter().enumerate().filter(|(_, u)| **u == 10).map(|(i, _)| i + 1)).collect();
+        let line_starts: Vec<usize> = std::iter::once(0)
+            .chain(
+                units
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, u)| **u == 10)
+                    .map(|(i, _)| i + 1),
+            )
+            .collect();
         let at = |l: usize, c: usize| -> usize {
-            let Some(&s) = line_starts.get(l) else { return units.len() };
+            let Some(&s) = line_starts.get(l) else {
+                return units.len();
+            };
             let mut e = line_starts.get(l + 1).map(|n| n - 1).unwrap_or(units.len());
             if e > s && units[e - 1] == 13 && line_starts.get(l + 1).is_some() {
                 e -= 1; // the `\r` of a CRLF terminator is not part of the line's content

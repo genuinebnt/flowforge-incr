@@ -61,7 +61,11 @@ fn icbrt(x: u128) -> u128 {
     let (mut lo, mut hi) = (0u128, 1u128 << 36);
     while lo < hi {
         let mid = (lo + hi).div_ceil(2);
-        if mid * mid * mid <= x { lo = mid } else { hi = mid - 1 }
+        if mid * mid * mid <= x {
+            lo = mid
+        } else {
+            hi = mid - 1
+        }
     }
     lo
 }
@@ -93,13 +97,20 @@ fn compress(state: &mut [u32; 8], block: &[u8]) {
     for i in 16..64 {
         let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
         let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-        w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        w[i] = w[i - 16]
+            .wrapping_add(s0)
+            .wrapping_add(w[i - 7])
+            .wrapping_add(s1);
     }
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
     for i in 0..64 {
         let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
         let ch = (e & f) ^ (!e & g);
-        let t1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(k[i]).wrapping_add(w[i]);
+        let t1 = h
+            .wrapping_add(s1)
+            .wrapping_add(ch)
+            .wrapping_add(k[i])
+            .wrapping_add(w[i]);
         let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
         let maj = (a & b) ^ (a & c) ^ (b & c);
         let t2 = s0.wrapping_add(maj);
@@ -173,27 +184,48 @@ fn pbkdf2_sha256(password: &[u8], salt: &[u8], iters: u32, dk_len: usize) -> Vec
 }
 
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && std::hint::black_box(a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y))) == 0
+    a.len() == b.len()
+        && std::hint::black_box(a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y))) == 0
 }
 
 fn test_vectors() {
-    assert_eq!(hex(&sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert_eq!(
+        hex(&sha256(b"abc")),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
     // RFC 4231 test case 2
-    assert_eq!(hex(&hmac_sha256(b"Jefe", b"what do ya want for nothing?")), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+    assert_eq!(
+        hex(&hmac_sha256(b"Jefe", b"what do ya want for nothing?")),
+        "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+    );
     // Long key (> block size) path: RFC 4231 test case 6 style key of 131 x 0xaa
     assert_eq!(
-        hex(&hmac_sha256(&[0xaa; 131], b"Test Using Larger Than Block-Size Key - Hash Key First")),
+        hex(&hmac_sha256(
+            &[0xaa; 131],
+            b"Test Using Larger Than Block-Size Key - Hash Key First"
+        )),
         "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
     );
-    assert_eq!(hex(&pbkdf2_sha256(b"password", b"salt", 1, 32)), "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b");
-    assert_eq!(hex(&pbkdf2_sha256(b"password", b"salt", 2, 32)), "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43");
-    assert_eq!(hex(&pbkdf2_sha256(b"password", b"salt", 4096, 32)), "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a");
+    assert_eq!(
+        hex(&pbkdf2_sha256(b"password", b"salt", 1, 32)),
+        "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
+    );
+    assert_eq!(
+        hex(&pbkdf2_sha256(b"password", b"salt", 2, 32)),
+        "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"
+    );
+    assert_eq!(
+        hex(&pbkdf2_sha256(b"password", b"salt", 4096, 32)),
+        "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a"
+    );
     // RFC 7914 section 11: two-block output
     assert_eq!(
         hex(&pbkdf2_sha256(b"passwd", b"salt", 1, 64)),
         "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783"
     );
-    println!("vectors: SHA-256, HMAC-SHA256 (RFC 4231), PBKDF2-HMAC-SHA256 (1, 2, 4096 iters; RFC 7914 64-byte case) ok");
+    println!(
+        "vectors: SHA-256, HMAC-SHA256 (RFC 4231), PBKDF2-HMAC-SHA256 (1, 2, 4096 iters; RFC 7914 64-byte case) ok"
+    );
 }
 
 // ---------------------------------------------------------------- randomness, nonces
@@ -203,7 +235,9 @@ fn fill_random(buf: &mut [u8]) -> std::io::Result<()> {
 }
 fn random_bytes<const N: usize>() -> [u8; N] {
     let mut b = [0u8; N];
-    fill_random(&mut b).expect("OS randomness unavailable: refuse to continue rather than fall back to something weak");
+    fill_random(&mut b).expect(
+        "OS randomness unavailable: refuse to continue rather than fall back to something weak",
+    );
     b
 }
 
@@ -228,16 +262,38 @@ fn test_random_and_nonces() {
     let b: [u8; 32] = random_bytes();
     assert_ne!(a, b);
     assert!(a.iter().any(|&x| x != 0));
-    let ones: u32 = (0..64).flat_map(|_| random_bytes::<32>()).map(|x| x.count_ones()).sum();
-    assert!((ones as f64 / (64.0 * 256.0) - 0.5).abs() < 0.05, "urandom bit balance sanity check");
-    println!("urandom: 2 x 32 bytes differ; bit balance ~0.5 ({} random bytes sample: {}...)", a.len(), hex(&a[..4]));
+    let ones: u32 = (0..64)
+        .flat_map(|_| random_bytes::<32>())
+        .map(|x| x.count_ones())
+        .sum();
+    assert!(
+        (ones as f64 / (64.0 * 256.0) - 0.5).abs() < 0.05,
+        "urandom bit balance sanity check"
+    );
+    println!(
+        "urandom: 2 x 32 bytes differ; bit balance ~0.5 ({} random bytes sample: {}...)",
+        a.len(),
+        hex(&a[..4])
+    );
 
     println!("birthday bound, random nonces:");
-    for (bits, n) in [(96, 2f64.powi(32)), (96, 2f64.powi(40)), (128, 2f64.powi(48)), (192, 2f64.powi(64))] {
-        println!("  {bits:>3}-bit nonce, n = 2^{:<2}: p(collision) = {:.3e}", n.log2() as i32, birthday(n, bits));
+    for (bits, n) in [
+        (96, 2f64.powi(32)),
+        (96, 2f64.powi(40)),
+        (128, 2f64.powi(48)),
+        (192, 2f64.powi(64)),
+    ] {
+        println!(
+            "  {bits:>3}-bit nonce, n = 2^{:<2}: p(collision) = {:.3e}",
+            n.log2() as i32,
+            birthday(n, bits)
+        );
     }
     let p96 = birthday(2f64.powi(32), 96);
-    assert!((p96 / 2f64.powi(-33) - 1.0).abs() < 1e-6, "96-bit nonce after 2^32 messages: p = 2^-33");
+    assert!(
+        (p96 / 2f64.powi(-33) - 1.0).abs() < 1e-6,
+        "96-bit nonce after 2^32 messages: p = 2^-33"
+    );
 
     // Monte Carlo on a SMALL nonce space (24 bits), n = 4096 messages: predicted p ~ 0.39.
     let (bits, n, trials) = (24, 4096usize, 4000);
@@ -251,16 +307,30 @@ fn test_random_and_nonces() {
         }
     }
     let observed = hits as f64 / trials as f64;
-    println!("monte carlo ({bits}-bit nonce, n={n}, {trials} trials): predicted {predicted:.4}, observed {observed:.4}");
-    assert!((observed - predicted).abs() < 0.05, "formula must match simulation");
-    println!("  counters: a 64-bit counter never collides but needs durable state; random 96-bit is fine below ~2^32 msgs/key; XChaCha's 192-bit is safe at any rate");
+    println!(
+        "monte carlo ({bits}-bit nonce, n={n}, {trials} trials): predicted {predicted:.4}, observed {observed:.4}"
+    );
+    assert!(
+        (observed - predicted).abs() < 0.05,
+        "formula must match simulation"
+    );
+    println!(
+        "  counters: a 64-bit counter never collides but needs durable state; random 96-bit is fine below ~2^32 msgs/key; XChaCha's 192-bit is safe at any rate"
+    );
 }
 
 // ---------------------------------------------------------------- UUIDs
 
 fn uuid_format(b: &[u8; 16]) -> String {
     let h = hex(b);
-    format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
+    format!(
+        "{}-{}-{}-{}-{}",
+        &h[..8],
+        &h[8..12],
+        &h[12..16],
+        &h[16..20],
+        &h[20..]
+    )
 }
 fn uuid_v4_from(mut b: [u8; 16]) -> [u8; 16] {
     b[6] = (b[6] & 0x0f) | 0x40; // version 4
@@ -299,48 +369,75 @@ fn test_uuid() {
     assert_eq!(s.as_bytes()[14], b'4');
     assert!(matches!(s.as_bytes()[19], b'8' | b'9' | b'a' | b'b'));
     // fixed input: all-0xff random bits -> known layout
-    assert_eq!(uuid_format(&uuid_v4_from([0xff; 16])), "ffffffff-ffff-4fff-bfff-ffffffffffff");
+    assert_eq!(
+        uuid_format(&uuid_v4_from([0xff; 16])),
+        "ffffffff-ffff-4fff-bfff-ffffffffffff"
+    );
     println!("uuid v4: {s}");
 
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
-    let ids: Vec<[u8; 16]> = (0..50u64).map(|i| uuid_v7_from(now + i * 3, random_bytes())).collect();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let ids: Vec<[u8; 16]> = (0..50u64)
+        .map(|i| uuid_v7_from(now + i * 3, random_bytes()))
+        .collect();
     for u in &ids {
         assert_eq!(uuid_version(u), 7);
         assert!(uuid_variant_ok(u));
     }
-    assert!(ids.windows(2).all(|w| w[0] < w[1]), "v7 ids created at increasing ms sort lexicographically");
+    assert!(
+        ids.windows(2).all(|w| w[0] < w[1]),
+        "v7 ids created at increasing ms sort lexicographically"
+    );
     assert_eq!(uuid_v7_ms(&ids[10]), now + 30);
     // RFC 9562 appendix-style fixed check: timestamp 0x017F22E279B0 (1645557742000 ms) -> first 12 hex digits
     let fixed = uuid_v7_from(0x017F_22E2_79B0, [0; 10]);
     assert_eq!(&uuid_format(&fixed)[..13], "017f22e2-79b0");
     assert_eq!(uuid_format(&fixed), "017f22e2-79b0-7000-8000-000000000000");
-    println!("uuid v7: {} (timestamp {} ms, sortable)", uuid_format(&ids[0]), uuid_v7_ms(&ids[0]));
+    println!(
+        "uuid v7: {} (timestamp {} ms, sortable)",
+        uuid_format(&ids[0]),
+        uuid_v7_ms(&ids[0])
+    );
 }
 
 // ---------------------------------------------------------------- password storage
 
 /// Stored form: pbkdf2-sha256$iters$salt_hex$hash_hex
 fn hash_password(pw: &str, salt: &[u8], iters: u32) -> String {
-    format!("pbkdf2-sha256${iters}${}${}", hex(salt), hex(&pbkdf2_sha256(pw.as_bytes(), salt, iters, 32)))
+    format!(
+        "pbkdf2-sha256${iters}${}${}",
+        hex(salt),
+        hex(&pbkdf2_sha256(pw.as_bytes(), salt, iters, 32))
+    )
 }
 fn unhex(s: &str) -> Option<Vec<u8>> {
     if s.len() % 2 != 0 {
         return None;
     }
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok())
+        .collect()
 }
 fn verify_password(pw: &str, stored: &str) -> bool {
     let parts: Vec<&str> = stored.split('$').collect();
     if parts.len() != 4 || parts[0] != "pbkdf2-sha256" {
         return false;
     }
-    let (Ok(iters), Some(salt), Some(want)) = (parts[1].parse::<u32>(), unhex(parts[2]), unhex(parts[3])) else {
+    let (Ok(iters), Some(salt), Some(want)) =
+        (parts[1].parse::<u32>(), unhex(parts[2]), unhex(parts[3]))
+    else {
         return false;
     };
     if iters == 0 {
         return false;
     }
-    ct_eq(&pbkdf2_sha256(pw.as_bytes(), &salt, iters, want.len()), &want) // constant-time compare of the derived keys
+    ct_eq(
+        &pbkdf2_sha256(pw.as_bytes(), &salt, iters, want.len()),
+        &want,
+    ) // constant-time compare of the derived keys
 }
 
 fn bench_secs(f: impl FnOnce()) -> f64 {
@@ -352,14 +449,23 @@ fn bench_secs(f: impl FnOnce()) -> f64 {
 fn test_passwords() {
     let salt1: [u8; 16] = random_bytes();
     let salt2: [u8; 16] = random_bytes();
-    let (s1, s2) = (hash_password("correct horse", &salt1, 2000), hash_password("correct horse", &salt2, 2000));
-    assert_ne!(s1, s2, "per-user salts: identical passwords get different records (no rainbow tables, no equality leak)");
+    let (s1, s2) = (
+        hash_password("correct horse", &salt1, 2000),
+        hash_password("correct horse", &salt2, 2000),
+    );
+    assert_ne!(
+        s1, s2,
+        "per-user salts: identical passwords get different records (no rainbow tables, no equality leak)"
+    );
     assert!(verify_password("correct horse", &s1));
     assert!(verify_password("correct horse", &s2));
     assert!(!verify_password("correct horsf", &s1));
     assert!(!verify_password("correct horse", "pbkdf2-sha256$0$00$00"));
     assert!(!verify_password("correct horse", "garbage"));
-    assert!(!verify_password("correct horse", &s1.replace("2000", "2001")), "iteration count is part of the derivation");
+    assert!(
+        !verify_password("correct horse", &s1.replace("2000", "2001")),
+        "iteration count is part of the derivation"
+    );
     println!("stored record: {s1}");
 
     // Why fast hashes are wrong: measure our own plain SHA-256 guess rate (a GPU is ~10^5 times faster).
@@ -373,9 +479,15 @@ fn test_passwords() {
     });
     let rate = n as f64 / t;
     let space = 26f64.powi(8); // 8 random lowercase letters
-    println!("plain SHA-256 here: {:.2e} guesses/s -> all 8-letter lowercase passwords in {:.1} hours on ONE core of this machine", rate, space / rate / 3600.0);
+    println!(
+        "plain SHA-256 here: {:.2e} guesses/s -> all 8-letter lowercase passwords in {:.1} hours on ONE core of this machine",
+        rate,
+        space / rate / 3600.0
+    );
 
-    println!("\nPBKDF2-HMAC-SHA256 cost grows linearly with iterations (printed; machine dependent):");
+    println!(
+        "\nPBKDF2-HMAC-SHA256 cost grows linearly with iterations (printed; machine dependent):"
+    );
     for iters in [1_000u32, 10_000, 100_000] {
         let t = bench_secs(|| {
             std::hint::black_box(pbkdf2_sha256(b"pw", b"salt", iters, 32));
@@ -387,7 +499,11 @@ fn test_passwords() {
         let t = bench_secs(|| {
             std::hint::black_box(memhard(b"pw", b"salt", n));
         });
-        println!("  N={n:>7}: {:>8.2} ms, table = {:>6} KiB", t * 1e3, n as usize * 128 / 1024);
+        println!(
+            "  N={n:>7}: {:>8.2} ms, table = {:>6} KiB",
+            t * 1e3,
+            n as usize * 128 / 1024
+        );
     }
 }
 
@@ -433,7 +549,11 @@ fn memhard(pw: &[u8], salt: &[u8], n: u32) -> Vec<u8> {
 fn test_memhard() {
     let a = memhard(b"pw", b"salt", 256);
     assert_eq!(a, memhard(b"pw", b"salt", 256), "deterministic");
-    assert_ne!(a, memhard(b"pw", b"salt", 512), "N is part of the derivation");
+    assert_ne!(
+        a,
+        memhard(b"pw", b"salt", 512),
+        "N is part of the derivation"
+    );
     assert_ne!(a, memhard(b"pw", b"salt2", 256));
     assert_ne!(a, memhard(b"pw2", b"salt", 256));
     println!("memhard: deterministic; depends on password, salt and N");
@@ -441,7 +561,10 @@ fn test_memhard() {
 
 // ---------------------------------------------------------------- entropy estimator
 
-const COMMON: [&str; 10] = ["password", "123456", "qwerty", "letmein", "admin", "welcome", "iloveyou", "monkey", "dragon", "football"];
+const COMMON: [&str; 10] = [
+    "password", "123456", "qwerty", "letmein", "admin", "welcome", "iloveyou", "monkey", "dragon",
+    "football",
+];
 
 fn pool_size(pw: &str) -> u32 {
     let mut pool = 0;
@@ -466,19 +589,40 @@ fn pool_size(pw: &str) -> u32 {
 /// Naive upper bound: len * log2(pool). Valid ONLY if each character was chosen uniformly at random from the pool.
 fn naive_bits(pw: &str) -> f64 {
     let pool = pool_size(pw);
-    if pool == 0 { 0.0 } else { pw.chars().count() as f64 * (pool as f64).log2() }
+    if pool == 0 {
+        0.0
+    } else {
+        pw.chars().count() as f64 * (pool as f64).log2()
+    }
 }
 
 /// Crude adjustment: undo leetspeak and check a tiny list; penalise repeats and runs. Real tools (zxcvbn) are far more thorough.
 fn estimate_bits(pw: &str) -> f64 {
-    let norm: String = pw.to_lowercase().chars().map(|c| match c { '@' => 'a', '0' => 'o', '1' => 'l', '3' => 'e', '$' => 's', '5' => 's', c => c }).collect();
-    let stripped = norm.trim_end_matches(|c: char| c.is_ascii_digit() || c.is_ascii_punctuation()).to_string();
+    let norm: String = pw
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            '@' => 'a',
+            '0' => 'o',
+            '1' => 'l',
+            '3' => 'e',
+            '$' => 's',
+            '5' => 's',
+            c => c,
+        })
+        .collect();
+    let stripped = norm
+        .trim_end_matches(|c: char| c.is_ascii_digit() || c.is_ascii_punctuation())
+        .to_string();
     if COMMON.iter().any(|w| norm == *w || stripped == *w) {
         return (COMMON.len() as f64).log2() + 4.0; // pick from the list + a little for the suffix
     }
     let chars: Vec<char> = pw.chars().collect();
     let distinct: HashSet<char> = chars.iter().copied().collect();
-    let run = chars.windows(2).filter(|w| (w[1] as i64 - w[0] as i64).abs() <= 1).count();
+    let run = chars
+        .windows(2)
+        .filter(|w| (w[1] as i64 - w[0] as i64).abs() <= 1)
+        .count();
     let mut bits = naive_bits(pw);
     if distinct.len() == 1 {
         bits = bits.min(8.0);
@@ -487,26 +631,52 @@ fn estimate_bits(pw: &str) -> f64 {
 }
 
 fn test_entropy() {
-    let cases = ["password", "P@ssw0rd!", "aaaaaaaa", "abcdefgh", "Tr0ub4dor&3", "correct horse battery staple", "k7#Qv9!zR2$mWx5p"];
-    println!("\n{:<32} {:>6} {:>10} {:>10}", "password", "pool", "naive bits", "adjusted");
+    let cases = [
+        "password",
+        "P@ssw0rd!",
+        "aaaaaaaa",
+        "abcdefgh",
+        "Tr0ub4dor&3",
+        "correct horse battery staple",
+        "k7#Qv9!zR2$mWx5p",
+    ];
+    println!(
+        "\n{:<32} {:>6} {:>10} {:>10}",
+        "password", "pool", "naive bits", "adjusted"
+    );
     for p in cases {
-        println!("{p:<32} {:>6} {:>10.1} {:>10.1}", pool_size(p), naive_bits(p), estimate_bits(p));
+        println!(
+            "{p:<32} {:>6} {:>10.1} {:>10.1}",
+            pool_size(p),
+            naive_bits(p),
+            estimate_bits(p)
+        );
     }
     assert_eq!(pool_size("abc"), 26);
     assert_eq!(pool_size("aB3!"), 26 + 26 + 10 + 33);
     assert!((naive_bits("abcd") - 4.0 * 26f64.log2()).abs() < 1e-9);
-    assert!(naive_bits("password") > 30.0 && estimate_bits("password") < 10.0, "naive estimate is badly wrong for dictionary words");
-    assert!(estimate_bits("P@ssw0rd!") < naive_bits("P@ssw0rd!") / 3.0, "leetspeak does not add real entropy");
+    assert!(
+        naive_bits("password") > 30.0 && estimate_bits("password") < 10.0,
+        "naive estimate is badly wrong for dictionary words"
+    );
+    assert!(
+        estimate_bits("P@ssw0rd!") < naive_bits("P@ssw0rd!") / 3.0,
+        "leetspeak does not add real entropy"
+    );
     assert!(estimate_bits("aaaaaaaa") <= 8.0);
     assert!(estimate_bits("abcdefgh") < naive_bits("abcdefgh") / 2.0);
     assert!(estimate_bits("k7#Qv9!zR2$mWx5p") > 90.0);
     // Diceware: 6 words from a 7776-word list = 6*log2(7776) ~ 77.5 bits, regardless of how "simple" the words look.
     assert!((6.0 * 7776f64.log2() - 77.5).abs() < 0.1);
-    println!("(caveat: these numbers are guesses about an ATTACKER's model; use zxcvbn or a breached-password check in real systems)");
+    println!(
+        "(caveat: these numbers are guesses about an ATTACKER's model; use zxcvbn or a breached-password check in real systems)"
+    );
 }
 
 fn main() {
-    println!("EDUCATIONAL ONLY: not audited, not for production. Use RustCrypto (argon2/scrypt/pbkdf2/uuid), ring, getrandom.\n");
+    println!(
+        "EDUCATIONAL ONLY: not audited, not for production. Use RustCrypto (argon2/scrypt/pbkdf2/uuid), ring, getrandom.\n"
+    );
     test_vectors();
     test_random_and_nonces();
     test_uuid();

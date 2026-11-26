@@ -4,11 +4,11 @@
 //! error; 3 the program ran and failed at run time.
 
 use pebble::diag::{self, RenderOptions};
-use pebble::sema::CheckOptions;
-use pebble::source::SourceFile;
 use pebble::driver::{self, Backend};
 use pebble::interp::RunOptions;
 use pebble::opt::OptOptions;
+use pebble::sema::CheckOptions;
+use pebble::source::SourceFile;
 use std::io::Write;
 use std::process::ExitCode;
 
@@ -37,7 +37,9 @@ options:
 
 fn main() -> ExitCode {
     // Deeply nested programs recurse deeply in the checker; give it room.
-    let h = std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(real_main);
+    let h = std::thread::Builder::new()
+        .stack_size(256 * 1024 * 1024)
+        .spawn(real_main);
     match h.map(|h| h.join()) {
         Ok(Ok(code)) => ExitCode::from(code),
         _ => {
@@ -78,7 +80,10 @@ fn real_main() -> u8 {
             s if s.starts_with("--dump-after=") => {
                 let name = &s["--dump-after=".len()..];
                 if name != "all" && !pebble::opt::PASS_NAMES.contains(&name) {
-                    eprintln!("pebblec: unknown pass `{name}`; passes: {}", pebble::opt::PASS_NAMES.join(", "));
+                    eprintln!(
+                        "pebblec: unknown pass `{name}`; passes: {}",
+                        pebble::opt::PASS_NAMES.join(", ")
+                    );
                     return 2;
                 }
                 dump_after.push(name.to_string());
@@ -102,7 +107,18 @@ fn real_main() -> u8 {
         eprintln!("{USAGE}");
         return 2;
     };
-    if !matches!(cmd.as_str(), "check" | "run" | "dump-tokens" | "dump-ast" | "dump-hir" | "dump-mir" | "dump-cfg" | "dump-bc" | "bench") {
+    if !matches!(
+        cmd.as_str(),
+        "check"
+            | "run"
+            | "dump-tokens"
+            | "dump-ast"
+            | "dump-hir"
+            | "dump-mir"
+            | "dump-cfg"
+            | "dump-bc"
+            | "bench"
+    ) {
         eprintln!("pebblec: unknown command `{cmd}`\n{USAGE}");
         return 2;
     }
@@ -121,19 +137,33 @@ fn real_main() -> u8 {
         let (toks, _, _) = pebble::syntax::lex(&file.text);
         for t in toks {
             let lc = file.line_col_chars(t.span.start as usize);
-            println!("{}:{}  {:?}  {:?}", lc.line + 1, lc.col + 1, t.kind, file.slice(t.span));
+            println!(
+                "{}:{}  {:?}  {:?}",
+                lc.line + 1,
+                lc.col + 1,
+                t.kind,
+                file.slice(t.span)
+            );
         }
         return 0;
     }
     let t_front = std::time::Instant::now();
-    let an = pebble::analyze(&file.text, &CheckOptions { warn_shadow: shadow });
+    let an = pebble::analyze(
+        &file.text,
+        &CheckOptions {
+            warn_shadow: shadow,
+        },
+    );
     let front = t_front.elapsed();
     if json {
         for d in &an.diagnostics {
             eprintln!("{}", diag::to_json(d, &file));
         }
     } else if !an.diagnostics.is_empty() {
-        eprint!("{}", diag::render_all(&an.diagnostics, &file, &RenderOptions { color }));
+        eprint!(
+            "{}",
+            diag::render_all(&an.diagnostics, &file, &RenderOptions { color })
+        );
     }
     if an.has_errors() {
         return 1;
@@ -148,8 +178,19 @@ fn real_main() -> u8 {
                 println!("{:#?}", c);
             }
         }
-        "dump-mir" | "dump-cfg" | "dump-bc" => return dump_backend(cmd, &an.hir, opt_level, dump_after),
-        "run" if backend == Backend::Vm => return run_vm(&an.hir, &file, opt_level.unwrap_or(2), dump_after, time, front),
+        "dump-mir" | "dump-cfg" | "dump-bc" => {
+            return dump_backend(cmd, &an.hir, opt_level, dump_after);
+        }
+        "run" if backend == Backend::Vm => {
+            return run_vm(
+                &an.hir,
+                &file,
+                opt_level.unwrap_or(2),
+                dump_after,
+                time,
+                front,
+            );
+        }
         "run" => {
             let stdout = std::io::stdout();
             let mut lock = stdout.lock();
@@ -165,10 +206,20 @@ fn real_main() -> u8 {
     0
 }
 
-fn dump_backend(cmd: &str, hir: &pebble::sema::Program, level: Option<u8>, dump_after: Vec<String>) -> u8 {
+fn dump_backend(
+    cmd: &str,
+    hir: &pebble::sema::Program,
+    level: Option<u8>,
+    dump_after: Vec<String>,
+) -> u8 {
     let default = if cmd == "dump-bc" { 2 } else { 0 };
-    let opts = OptOptions { level: level.unwrap_or(default), dump_after, verify: true };
-    let mut dump = |pass: &str, p: &pebble::mir::MirProgram| eprintln!("=== MIR after `{pass}` ===\n{p}");
+    let opts = OptOptions {
+        level: level.unwrap_or(default),
+        dump_after,
+        verify: true,
+    };
+    let mut dump =
+        |pass: &str, p: &pebble::mir::MirProgram| eprintln!("=== MIR after `{pass}` ===\n{p}");
     match driver::compile(hir, &opts, &mut dump) {
         Ok(c) => {
             match cmd {
@@ -185,9 +236,21 @@ fn dump_backend(cmd: &str, hir: &pebble::sema::Program, level: Option<u8>, dump_
     }
 }
 
-fn run_vm(hir: &pebble::sema::Program, file: &SourceFile, level: u8, dump_after: Vec<String>, time: bool, front: std::time::Duration) -> u8 {
-    let opts = OptOptions { level, dump_after, verify: cfg!(debug_assertions) };
-    let mut dump = |pass: &str, p: &pebble::mir::MirProgram| eprintln!("=== MIR after `{pass}` ===\n{p}");
+fn run_vm(
+    hir: &pebble::sema::Program,
+    file: &SourceFile,
+    level: u8,
+    dump_after: Vec<String>,
+    time: bool,
+    front: std::time::Duration,
+) -> u8 {
+    let opts = OptOptions {
+        level,
+        dump_after,
+        verify: cfg!(debug_assertions),
+    };
+    let mut dump =
+        |pass: &str, p: &pebble::mir::MirProgram| eprintln!("=== MIR after `{pass}` ===\n{p}");
     let c = match driver::compile(hir, &opts, &mut dump) {
         Ok(c) => c,
         Err(e) => {
@@ -202,8 +265,14 @@ fn run_vm(hir: &pebble::sema::Program, file: &SourceFile, level: u8, dump_after:
     let run = t.elapsed();
     let _ = lock.flush();
     if time {
-        eprintln!("phase timings: parse+check {front:?}, lower {:?}, optimise {:?}, codegen {:?}, run {run:?} ({} instructions)", c.timings.lower, c.timings.optimize, c.timings.codegen, stats.instructions);
-        eprintln!("monomorphisation: {} instances", c.mir.stats.total_instances);
+        eprintln!(
+            "phase timings: parse+check {front:?}, lower {:?}, optimise {:?}, codegen {:?}, run {run:?} ({} instructions)",
+            c.timings.lower, c.timings.optimize, c.timings.codegen, stats.instructions
+        );
+        eprintln!(
+            "monomorphisation: {} instances",
+            c.mir.stats.total_instances
+        );
     }
     if let Err(e) = res {
         eprintln!("{}", e.render(file));
@@ -215,7 +284,13 @@ fn run_vm(hir: &pebble::sema::Program, file: &SourceFile, level: u8, dump_after:
 fn bench(path: &str) -> u8 {
     let p = std::path::Path::new(path);
     let mut files: Vec<std::path::PathBuf> = if p.is_dir() {
-        std::fs::read_dir(p).map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).filter(|f| f.extension().is_some_and(|x| x == "peb")).collect()).unwrap_or_default()
+        std::fs::read_dir(p)
+            .map(|d| {
+                d.filter_map(|e| e.ok().map(|e| e.path()))
+                    .filter(|f| f.extension().is_some_and(|x| x == "peb"))
+                    .collect()
+            })
+            .unwrap_or_default()
     } else {
         vec![p.to_path_buf()]
     };
@@ -231,7 +306,10 @@ fn bench(path: &str) -> u8 {
             eprintln!("pebblec: `{}` has compile errors", f.display());
             return 1;
         }
-        let name = f.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let name = f
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
         match driver::bench_program(&name, &an.hir) {
             Ok(r) => rows.push(r),
             Err(e) => {

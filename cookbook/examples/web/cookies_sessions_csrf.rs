@@ -34,12 +34,15 @@ use axum::{
 use serde::Deserialize;
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 // ---------------------------------------------------------------- loopback server + transcript helpers
-use bytes::Bytes;
 use axum::http::{HeaderMap, StatusCode};
+use bytes::Bytes;
 use reqwest::{Client, RequestBuilder};
 use std::{net::SocketAddr, time::Duration};
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
@@ -64,7 +67,11 @@ impl Server {
                 .await
                 .unwrap();
         });
-        Server { addr, stop: Some(tx), task }
+        Server {
+            addr,
+            stop: Some(tx),
+            task,
+        }
     }
     fn url(&self, path: &str) -> String {
         format!("http://{}{}", self.addr, path)
@@ -90,7 +97,12 @@ struct Exch {
 impl Exch {
     /// All values of a header joined with ", " ("" when absent).
     fn h(&self, name: &str) -> String {
-        self.headers.get_all(name).iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(", ")
+        self.headers
+            .get_all(name)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .collect::<Vec<_>>()
+            .join(", ")
     }
     fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
@@ -106,7 +118,13 @@ fn mask(name: &str, value: &str) -> String {
             format!("{scheme} <redacted>")
         }
         "cookie" | "set-cookie" | "x-csrf-token" => redact_tokens(value),
-        _ => value.replace(&format!("127.0.0.1:{}", PORT.load(std::sync::atomic::Ordering::Relaxed)), "127.0.0.1:PORT"),
+        _ => value.replace(
+            &format!(
+                "127.0.0.1:{}",
+                PORT.load(std::sync::atomic::Ordering::Relaxed)
+            ),
+            "127.0.0.1:PORT",
+        ),
     }
 }
 
@@ -116,7 +134,11 @@ fn redact_tokens(v: &str) -> String {
     let mut out = String::new();
     let mut run = String::new();
     let flush = |run: &mut String, out: &mut String| {
-        out.push_str(&if run.len() >= 24 { "<TOKEN>".to_string() } else { run.clone() });
+        out.push_str(&if run.len() >= 24 {
+            "<TOKEN>".to_string()
+        } else {
+            run.clone()
+        });
         run.clear();
     };
     for ch in v.chars() {
@@ -139,9 +161,21 @@ fn preview(b: &[u8]) -> String {
     match std::str::from_utf8(b) {
         Ok(s) => {
             let one = s.replace('\r', "\\r").replace('\n', "\\n");
-            if one.chars().count() > 110 { format!("{}... ({} bytes)", one.chars().take(110).collect::<String>(), b.len()) } else { one }
+            if one.chars().count() > 110 {
+                format!(
+                    "{}... ({} bytes)",
+                    one.chars().take(110).collect::<String>(),
+                    b.len()
+                )
+            } else {
+                one
+            }
         }
-        Err(_) => format!("<{} binary bytes, starts {:02x?}>", b.len(), &b[..b.len().min(4)]),
+        Err(_) => format!(
+            "<{} binary bytes, starts {:02x?}>",
+            b.len(),
+            &b[..b.len().min(4)]
+        ),
     }
 }
 
@@ -151,7 +185,10 @@ async fn try_send(c: &Client, rb: RequestBuilder) -> Result<Exch, reqwest::Error
 }
 
 async fn try_send_req(c: &Client, req: reqwest::Request) -> Result<Exch, reqwest::Error> {
-    PORT.store(req.url().port().unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+    PORT.store(
+        req.url().port().unwrap_or(0),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let pq = match req.url().query() {
         Some(q) => format!("{}?{}", req.url().path(), q),
         None => req.url().path().to_string(),
@@ -159,12 +196,23 @@ async fn try_send_req(c: &Client, req: reqwest::Request) -> Result<Exch, reqwest
     println!("> {} {} HTTP/1.1", req.method(), pq);
     println!("> host: 127.0.0.1:PORT");
     for (k, v) in req.headers() {
-        println!("> {}: {}", k, mask(k.as_str(), v.to_str().unwrap_or("<bin>")));
+        println!(
+            "> {}: {}",
+            k,
+            mask(k.as_str(), v.to_str().unwrap_or("<bin>"))
+        );
     }
     if let Some(b) = req.body().and_then(|b| b.as_bytes()) {
         println!(">");
         let p = preview(b);
-        println!("> {}", if REDACT_BODY.load(std::sync::atomic::Ordering::Relaxed) { redact_tokens(&p) } else { p });
+        println!(
+            "> {}",
+            if REDACT_BODY.load(std::sync::atomic::Ordering::Relaxed) {
+                redact_tokens(&p)
+            } else {
+                p
+            }
+        );
     }
     let resp = c.execute(req).await?;
     let status = resp.status();
@@ -173,16 +221,31 @@ async fn try_send_req(c: &Client, req: reqwest::Request) -> Result<Exch, reqwest
     let mut names: Vec<_> = headers.iter().collect();
     names.sort_by_key(|(k, _)| k.as_str().to_string());
     for (k, v) in names {
-        println!("< {}: {}", k, mask(k.as_str(), v.to_str().unwrap_or("<bin>")));
+        println!(
+            "< {}: {}",
+            k,
+            mask(k.as_str(), v.to_str().unwrap_or("<bin>"))
+        );
     }
     let body = resp.bytes().await?;
     if !body.is_empty() {
         println!("<");
         let p = preview(&body);
-        println!("< {}", if REDACT_BODY.load(std::sync::atomic::Ordering::Relaxed) { redact_tokens(&p) } else { p });
+        println!(
+            "< {}",
+            if REDACT_BODY.load(std::sync::atomic::Ordering::Relaxed) {
+                redact_tokens(&p)
+            } else {
+                p
+            }
+        );
     }
     println!();
-    Ok(Exch { status, headers, body })
+    Ok(Exch {
+        status,
+        headers,
+        body,
+    })
 }
 
 async fn send(c: &Client, rb: RequestBuilder) -> Exch {
@@ -190,7 +253,11 @@ async fn send(c: &Client, rb: RequestBuilder) -> Exch {
 }
 
 fn client() -> Client {
-    Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap()
+    Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap()
 }
 
 fn title(s: &str) {
@@ -210,7 +277,10 @@ const K: [u32; 64] = [
 ];
 
 fn sha256(data: &[u8]) -> [u8; 32] {
-    let mut st: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    let mut st: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
     let mut msg = data.to_vec();
     msg.push(0x80);
     while msg.len() % 64 != 56 {
@@ -225,7 +295,10 @@ fn sha256(data: &[u8]) -> [u8; 32] {
             } else {
                 let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
                 let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-                w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1)
+                w[i - 16]
+                    .wrapping_add(s0)
+                    .wrapping_add(w[i - 7])
+                    .wrapping_add(s1)
             };
         }
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = st;
@@ -235,7 +308,8 @@ fn sha256(data: &[u8]) -> [u8; 32] {
                 .wrapping_add((e & f) ^ (!e & g))
                 .wrapping_add(K[i])
                 .wrapping_add(w[i]);
-            let t2 = (a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22)).wrapping_add((a & b) ^ (a & c) ^ (b & c));
+            let t2 = (a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22))
+                .wrapping_add((a & b) ^ (a & c) ^ (b & c));
             (h, g, f, e, d, c, b, a) = (g, f, e, d.wrapping_add(t1), c, b, a, t1.wrapping_add(t2));
         }
         for (s, v) in st.iter_mut().zip([a, b, c, d, e, f, g, h]) {
@@ -282,7 +356,9 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 fn b64u_encode(data: &[u8]) -> String {
     let mut out = String::new();
     for ch in data.chunks(3) {
-        let n = (ch[0] as u32) << 16 | (*ch.get(1).unwrap_or(&0) as u32) << 8 | *ch.get(2).unwrap_or(&0) as u32;
+        let n = (ch[0] as u32) << 16
+            | (*ch.get(1).unwrap_or(&0) as u32) << 8
+            | *ch.get(2).unwrap_or(&0) as u32;
         for i in 0..=ch.len() {
             out.push(B64[((n >> (18 - 6 * i)) & 63) as usize] as char);
         }
@@ -310,10 +386,12 @@ fn b64u_decode(s: &str) -> Option<Vec<u8>> {
 fn random_bytes(n: usize) -> Vec<u8> {
     use std::io::Read;
     let mut v = vec![0u8; n];
-    std::fs::File::open("/dev/urandom").unwrap().read_exact(&mut v).unwrap();
+    std::fs::File::open("/dev/urandom")
+        .unwrap()
+        .read_exact(&mut v)
+        .unwrap();
     v
 }
-
 
 // ---------------------------------------------------------------- dates
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -336,14 +414,23 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + (m <= 2) as i64, m, d)
 }
 
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /// Epoch seconds -> "Sun, 06 Nov 1994 08:49:37 GMT".
 fn fmt_http_date(t: i64) -> String {
     let (days, secs) = (t.div_euclid(86400), t.rem_euclid(86400));
     let (y, m, d) = civil_from_days(days);
-    format!("{}, {d:02} {} {y} {:02}:{:02}:{:02} GMT", DAYS[(days + 4).rem_euclid(7) as usize], MONTHS[m as usize - 1], secs / 3600, secs % 3600 / 60, secs % 60)
+    format!(
+        "{}, {d:02} {} {y} {:02}:{:02}:{:02} GMT",
+        DAYS[(days + 4).rem_euclid(7) as usize],
+        MONTHS[m as usize - 1],
+        secs / 3600,
+        secs % 3600 / 60,
+        secs % 60
+    )
 }
 
 fn parse_http_date(s: &str) -> Option<i64> {
@@ -353,7 +440,16 @@ fn parse_http_date(s: &str) -> Option<i64> {
     }
     let mon = MONTHS.iter().position(|m| *m == p[2])? as i64 + 1;
     let hms: Vec<i64> = p[4].split(':').filter_map(|x| x.parse().ok()).collect();
-    (hms.len() == 3).then(|| days_from_civil(p[3].parse().ok().unwrap_or(0), mon, p[1].parse().unwrap_or(1)) * 86400 + hms[0] * 3600 + hms[1] * 60 + hms[2])
+    (hms.len() == 3).then(|| {
+        days_from_civil(
+            p[3].parse().ok().unwrap_or(0),
+            mon,
+            p[1].parse().unwrap_or(1),
+        ) * 86400
+            + hms[0] * 3600
+            + hms[1] * 60
+            + hms[2]
+    })
 }
 
 // ---------------------------------------------------------------- Set-Cookie
@@ -379,7 +475,11 @@ struct Cookie {
 
 impl Cookie {
     fn new(name: &str, value: &str) -> Cookie {
-        Cookie { name: name.into(), value: value.into(), ..Default::default() }
+        Cookie {
+            name: name.into(),
+            value: value.into(),
+            ..Default::default()
+        }
     }
     fn serialize(&self) -> String {
         let mut s = format!("{}={}", self.name, self.value);
@@ -416,7 +516,10 @@ fn parse_set_cookie(s: &str) -> Option<Cookie> {
     }
     let mut c = Cookie::new(name.trim(), value.trim());
     for attr in parts {
-        let (k, v) = attr.split_once('=').map(|(k, v)| (k.trim(), v.trim())).unwrap_or((attr.trim(), ""));
+        let (k, v) = attr
+            .split_once('=')
+            .map(|(k, v)| (k.trim(), v.trim()))
+            .unwrap_or((attr.trim(), ""));
         match k.to_ascii_lowercase().as_str() {
             "domain" => c.domain = Some(v.trim_start_matches('.').to_ascii_lowercase()),
             "path" => c.path = Some(v.to_string()),
@@ -440,11 +543,18 @@ fn parse_set_cookie(s: &str) -> Option<Cookie> {
 
 /// Parse a request `Cookie: a=1; b=2` header into pairs.
 fn parse_cookie_header(h: &str) -> Vec<(String, String)> {
-    h.split(';').filter_map(|p| p.trim().split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    h.split(';')
+        .filter_map(|p| p.trim().split_once('='))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
 }
 
 fn cookies_of(h: &HeaderMap) -> HashMap<String, String> {
-    h.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(parse_cookie_header).collect()
+    h.get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(parse_cookie_header)
+        .collect()
 }
 
 // ---------------------------------------------------------------- the jar
@@ -469,7 +579,9 @@ fn domain_match(host: &str, d: &str) -> bool {
 }
 
 fn path_match(req: &str, cookie: &str) -> bool {
-    req == cookie || (req.starts_with(cookie) && (cookie.ends_with('/') || req[cookie.len()..].starts_with('/')))
+    req == cookie
+        || (req.starts_with(cookie)
+            && (cookie.ends_with('/') || req[cookie.len()..].starts_with('/')))
 }
 
 /// RFC 6265 5.1.4: directory of the request path.
@@ -497,17 +609,31 @@ struct Jar {
 
 impl Jar {
     fn new(now: Arc<AtomicU64>) -> Jar {
-        Jar { items: vec![], now, seq: 0 }
+        Jar {
+            items: vec![],
+            now,
+            seq: 0,
+        }
     }
     fn now(&self) -> i64 {
         self.now.load(Ordering::SeqCst) as i64
     }
     /// Apply a Set-Cookie received from `host` for a request to `req_path`. Returns what happened.
-    fn store(&mut self, host: &str, req_path: &str, https: bool, set_cookie: &str) -> Result<&'static str, &'static str> {
+    fn store(
+        &mut self,
+        host: &str,
+        req_path: &str,
+        https: bool,
+        set_cookie: &str,
+    ) -> Result<&'static str, &'static str> {
         let c = parse_set_cookie(set_cookie).ok_or("unparseable")?;
         let (domain, host_only) = match &c.domain {
-            Some(d) if !d.contains('.') => return Err("rejected: domain looks like a public suffix"),
-            Some(d) if !domain_match(host, d) => return Err("rejected: Domain does not match the request host"),
+            Some(d) if !d.contains('.') => {
+                return Err("rejected: domain looks like a public suffix");
+            }
+            Some(d) if !domain_match(host, d) => {
+                return Err("rejected: Domain does not match the request host");
+            }
             Some(d) => (d.clone(), false),
             None => (host.to_string(), true),
         };
@@ -517,7 +643,11 @@ impl Jar {
         if c.same_site == Some(SameSite::None) && !c.secure {
             return Err("rejected: SameSite=None requires Secure");
         }
-        let path = c.path.clone().filter(|p| p.starts_with('/')).unwrap_or_else(|| default_path(req_path));
+        let path = c
+            .path
+            .clone()
+            .filter(|p| p.starts_with('/'))
+            .unwrap_or_else(|| default_path(req_path));
         let now = self.now();
         // Max-Age beats Expires (RFC 6265 5.3 step 3)
         let expires_at = match (c.max_age, c.expires) {
@@ -525,12 +655,20 @@ impl Jar {
             (None, Some(e)) => Some(e),
             _ => None,
         };
-        self.items.retain(|s| !(s.c.name == c.name && s.domain == domain && s.path == path));
+        self.items
+            .retain(|s| !(s.c.name == c.name && s.domain == domain && s.path == path));
         if expires_at.is_some_and(|e| e <= now) {
             return Ok("deleted (already expired)");
         }
         self.seq += 1;
-        self.items.push(Stored { c, domain, host_only, path, expires_at, seq: self.seq });
+        self.items.push(Stored {
+            c,
+            domain,
+            host_only,
+            path,
+            expires_at,
+            seq: self.seq,
+        });
         Ok("stored")
     }
     /// The `Cookie` header value to send, if any.
@@ -540,16 +678,30 @@ impl Jar {
             .items
             .iter()
             .filter(|s| s.expires_at.is_none_or(|e| e > now))
-            .filter(|s| if s.host_only { host == s.domain } else { domain_match(host, &s.domain) })
+            .filter(|s| {
+                if s.host_only {
+                    host == s.domain
+                } else {
+                    domain_match(host, &s.domain)
+                }
+            })
             .filter(|s| path_match(path, &s.path))
             .filter(|s| !s.c.secure || https)
             .filter(|s| samesite_allows(s.c.same_site, ctx))
             .collect();
         hits.sort_by(|a, b| b.path.len().cmp(&a.path.len()).then(a.seq.cmp(&b.seq))); // longer paths first
-        (!hits.is_empty()).then(|| hits.iter().map(|s| format!("{}={}", s.c.name, s.c.value)).collect::<Vec<_>>().join("; "))
+        (!hits.is_empty()).then(|| {
+            hits.iter()
+                .map(|s| format!("{}={}", s.c.name, s.c.value))
+                .collect::<Vec<_>>()
+                .join("; ")
+        })
     }
     fn get(&self, name: &str) -> Option<String> {
-        self.items.iter().find(|s| s.c.name == name).map(|s| s.c.value.clone())
+        self.items
+            .iter()
+            .find(|s| s.c.name == name)
+            .map(|s| s.c.value.clone())
     }
 }
 
@@ -591,7 +743,14 @@ struct Sessions {
 impl Sessions {
     fn create(&mut self, user: Option<String>, now: u64) -> String {
         let id = hex(&random_bytes(32));
-        self.map.insert(id.clone(), Session { user, created: now, last_seen: now });
+        self.map.insert(
+            id.clone(),
+            Session {
+                user,
+                created: now,
+                last_seen: now,
+            },
+        );
         id
     }
     /// Look up and touch a session, enforcing both timeouts.
@@ -635,12 +794,21 @@ fn set_cookie_hdr(c: &Cookie) -> (header::HeaderName, String) {
 }
 
 fn session_cookie(id: &str) -> Cookie {
-    Cookie { path: Some("/".into()), http_only: true, same_site: Some(SameSite::Lax), ..Cookie::new("sid", id) }
+    Cookie {
+        path: Some("/".into()),
+        http_only: true,
+        same_site: Some(SameSite::Lax),
+        ..Cookie::new("sid", id)
+    }
 }
 
 fn csrf_cookie(app: &App, sid: &str) -> Cookie {
     // Readable by page scripts on purpose (no HttpOnly): JS copies it into the X-CSRF-Token header.
-    Cookie { path: Some("/".into()), same_site: Some(SameSite::Lax), ..Cookie::new("csrf", &csrf_token(&app.secret, sid)) }
+    Cookie {
+        path: Some("/".into()),
+        same_site: Some(SameSite::Lax),
+        ..Cookie::new("csrf", &csrf_token(&app.secret, sid))
+    }
 }
 
 fn deny(code: StatusCode, state: &'static str, msg: &'static str) -> Response {
@@ -650,34 +818,71 @@ fn deny(code: StatusCode, state: &'static str, msg: &'static str) -> Response {
 /// Resolve the logged-in (sid, user) or produce the 401 response.
 fn authenticate(app: &App, h: &HeaderMap) -> Result<(String, String), Response> {
     let jar = cookies_of(h);
-    let sid = jar.get("sid").ok_or_else(|| deny(StatusCode::UNAUTHORIZED, "no-cookie", "login required"))?;
+    let sid = jar
+        .get("sid")
+        .ok_or_else(|| deny(StatusCode::UNAUTHORIZED, "no-cookie", "login required"))?;
     let now = app.now.load(Ordering::SeqCst);
     let mut ss = app.sessions.lock().unwrap();
     match ss.get(sid, now) {
         Ok(Session { user: Some(u), .. }) => Ok((sid.clone(), u.clone())),
-        Ok(_) => Err(deny(StatusCode::UNAUTHORIZED, "anonymous", "login required")),
-        Err(Why::Missing) => Err(deny(StatusCode::UNAUTHORIZED, "unknown-session", "login required")),
-        Err(Why::IdleExpired) => Err(deny(StatusCode::UNAUTHORIZED, "idle-expired", "session expired")),
-        Err(Why::AbsoluteExpired) => Err(deny(StatusCode::UNAUTHORIZED, "absolute-expired", "session expired")),
+        Ok(_) => Err(deny(
+            StatusCode::UNAUTHORIZED,
+            "anonymous",
+            "login required",
+        )),
+        Err(Why::Missing) => Err(deny(
+            StatusCode::UNAUTHORIZED,
+            "unknown-session",
+            "login required",
+        )),
+        Err(Why::IdleExpired) => Err(deny(
+            StatusCode::UNAUTHORIZED,
+            "idle-expired",
+            "session expired",
+        )),
+        Err(Why::AbsoluteExpired) => Err(deny(
+            StatusCode::UNAUTHORIZED,
+            "absolute-expired",
+            "session expired",
+        )),
     }
 }
 
 /// Double-submit: header token == cookie token AND the token is the HMAC bound to this session.
 fn csrf_ok(app: &App, h: &HeaderMap, sid: &str) -> bool {
-    let (Some(hdr), Some(cookie)) = (h.get("x-csrf-token").and_then(|v| v.to_str().ok()), cookies_of(h).get("csrf").cloned()) else { return false };
-    ct_eq(hdr.as_bytes(), cookie.as_bytes()) && ct_eq(hdr.as_bytes(), csrf_token(&app.secret, sid).as_bytes())
+    let (Some(hdr), Some(cookie)) = (
+        h.get("x-csrf-token").and_then(|v| v.to_str().ok()),
+        cookies_of(h).get("csrf").cloned(),
+    ) else {
+        return false;
+    };
+    ct_eq(hdr.as_bytes(), cookie.as_bytes())
+        && ct_eq(hdr.as_bytes(), csrf_token(&app.secret, sid).as_bytes())
 }
 
 async fn index(State(app): St, h: HeaderMap) -> Response {
     let now = app.now.load(Ordering::SeqCst);
     let mut ss = app.sessions.lock().unwrap();
-    let have = cookies_of(&h).get("sid").is_some_and(|s| ss.get(s, now).is_ok());
-    let prefs = Cookie { path: Some("/".into()), max_age: Some(86_400 * 365), ..Cookie::new("prefs", &sign_value(&app.secret, "theme:dark")) };
+    let have = cookies_of(&h)
+        .get("sid")
+        .is_some_and(|s| ss.get(s, now).is_ok());
+    let prefs = Cookie {
+        path: Some("/".into()),
+        max_age: Some(86_400 * 365),
+        ..Cookie::new("prefs", &sign_value(&app.secret, "theme:dark"))
+    };
     if have {
         return ([set_cookie_hdr(&prefs)], "welcome back").into_response();
     }
     let sid = ss.create(None, now); // anonymous session (e.g. a shopping cart)
-    (AppendHeaders([set_cookie_hdr(&session_cookie(&sid)), set_cookie_hdr(&prefs)]), "welcome, anonymous").into_response()
+    (
+        AppendHeaders([
+            set_cookie_hdr(&session_cookie(&sid)),
+            set_cookie_hdr(&prefs),
+        ]),
+        "welcome, anonymous",
+    )
+        .into_response()
 }
 
 #[derive(Deserialize)]
@@ -688,12 +893,27 @@ struct Login {
 
 async fn login(State(app): St, h: HeaderMap, Form(f): Form<Login>) -> Response {
     if !(f.user == "ann" && f.pw == "s3cret") {
-        return deny(StatusCode::UNAUTHORIZED, "bad-credentials", "invalid credentials"); // no rotation, no new cookie
+        return deny(
+            StatusCode::UNAUTHORIZED,
+            "bad-credentials",
+            "invalid credentials",
+        ); // no rotation, no new cookie
     }
     let now = app.now.load(Ordering::SeqCst);
     let old = cookies_of(&h).get("sid").cloned();
-    let sid = app.sessions.lock().unwrap().rotate(old.as_deref(), &f.user, now);
-    (AppendHeaders([set_cookie_hdr(&session_cookie(&sid)), set_cookie_hdr(&csrf_cookie(&app, &sid))]), "logged in").into_response()
+    let sid = app
+        .sessions
+        .lock()
+        .unwrap()
+        .rotate(old.as_deref(), &f.user, now);
+    (
+        AppendHeaders([
+            set_cookie_hdr(&session_cookie(&sid)),
+            set_cookie_hdr(&csrf_cookie(&app, &sid)),
+        ]),
+        "logged in",
+    )
+        .into_response()
 }
 
 async fn me(State(app): St, h: HeaderMap) -> Response {
@@ -723,12 +943,24 @@ async fn logout(State(app): St, h: HeaderMap) -> Response {
         return (StatusCode::FORBIDDEN, "CSRF token missing or invalid").into_response();
     }
     app.sessions.lock().unwrap().map.remove(&sid);
-    let gone = |n: &str| Cookie { path: Some("/".into()), max_age: Some(0), expires: Some(0), ..Cookie::new(n, "") };
-    (AppendHeaders([set_cookie_hdr(&gone("sid")), set_cookie_hdr(&gone("csrf"))]), "logged out").into_response()
+    let gone = |n: &str| Cookie {
+        path: Some("/".into()),
+        max_age: Some(0),
+        expires: Some(0),
+        ..Cookie::new(n, "")
+    };
+    (
+        AppendHeaders([set_cookie_hdr(&gone("sid")), set_cookie_hdr(&gone("csrf"))]),
+        "logged out",
+    )
+        .into_response()
 }
 
 async fn prefs(State(app): St, h: HeaderMap) -> Response {
-    match cookies_of(&h).get("prefs").and_then(|p| verify_value(&app.secret, p).map(String::from)) {
+    match cookies_of(&h)
+        .get("prefs")
+        .and_then(|p| verify_value(&app.secret, p).map(String::from))
+    {
         Some(v) => format!("prefs ok: {v}").into_response(),
         None => (StatusCode::BAD_REQUEST, "prefs cookie missing or tampered").into_response(),
     }
@@ -762,7 +994,9 @@ impl Browser {
         }
         let ex = try_send_req(&self.c, req).await.unwrap();
         for sc in ex.headers.get_all(header::SET_COOKIE) {
-            let r = self.jar.store("127.0.0.1", &path, false, sc.to_str().unwrap());
+            let r = self
+                .jar
+                .store("127.0.0.1", &path, false, sc.to_str().unwrap());
             println!("  jar: {}", r.unwrap_or_else(|e| e));
         }
         ex
@@ -778,19 +1012,35 @@ fn jar_rules_demo() {
     let mut jar = Jar::new(now.clone());
     let sets = [
         ("api.example.com", "/v1/items", "a=1"),
-        ("api.example.com", "/v1/items", "b=2; Domain=example.com; Path=/"),
+        (
+            "api.example.com",
+            "/v1/items",
+            "b=2; Domain=example.com; Path=/",
+        ),
         ("api.example.com", "/v1/items", "c=3; Domain=other.com"),
         ("api.example.com", "/", "d=4; Path=/admin; HttpOnly"),
         ("api.example.com", "/", "e=5; Secure"),
         ("api.example.com", "/", "f=6; Max-Age=60; Path=/"),
-        ("api.example.com", "/", "g=7; Expires=Sun, 06 Nov 1994 08:49:37 GMT"),
+        (
+            "api.example.com",
+            "/",
+            "g=7; Expires=Sun, 06 Nov 1994 08:49:37 GMT",
+        ),
         ("api.example.com", "/", "h=8; Domain=com"),
         ("api.example.com", "/", "i=9; SameSite=None"),
     ];
     for (host, path, sc) in sets {
-        println!("{host}{path:<10} Set-Cookie: {sc:<45} => {}", jar.store(host, path, false, sc).unwrap_or_else(|e| e));
+        println!(
+            "{host}{path:<10} Set-Cookie: {sc:<45} => {}",
+            jar.store(host, path, false, sc).unwrap_or_else(|e| e)
+        );
     }
-    let secure = jar.store("api.example.com", "/", true, "s=10; Secure; Path=/; SameSite=None");
+    let secure = jar.store(
+        "api.example.com",
+        "/",
+        true,
+        "s=10; Secure; Path=/; SameSite=None",
+    );
     println!("(https) Set-Cookie: s=10; Secure; SameSite=None => {secure:?}");
     let at = |host, path, https| jar.header(host, path, https, Ctx::SameSite);
     let rows = [
@@ -798,7 +1048,7 @@ fn jar_rules_demo() {
         ("api.example.com", "/v1/items/9", false, "a=1; b=2; f=6"), // a: default-path /v1 matches
         ("api.example.com", "/v2", false, "b=2; f=6"),
         ("api.example.com", "/admin/users", false, "d=4; b=2; f=6"), // longer path first
-        ("www.example.com", "/", false, "b=2"),                     // only the Domain cookie crosses hosts
+        ("www.example.com", "/", false, "b=2"), // only the Domain cookie crosses hosts
         ("example.com", "/", false, "b=2"),
         ("evil.com", "/", false, ""),
         ("badexample.com", "/", false, ""), // suffix match needs a dot boundary
@@ -807,37 +1057,94 @@ fn jar_rules_demo() {
     ];
     for (host, path, https, want) in rows {
         let got = at(host, path, https).unwrap_or_default();
-        println!("  GET {:<34} Cookie: {got}", format!("{}://{host}{path}", if https { "https" } else { "http" }));
+        println!(
+            "  GET {:<34} Cookie: {got}",
+            format!("{}://{host}{path}", if https { "https" } else { "http" })
+        );
         assert_eq!(got, want, "{host}{path}");
     }
     now.fetch_add(61, Ordering::SeqCst);
-    assert_eq!(jar.header("api.example.com", "/v2", false, Ctx::SameSite).unwrap(), "b=2", "Max-Age=60 cookie expired after 61s");
-    jar.store("api.example.com", "/", false, "b=; Domain=example.com; Path=/; Max-Age=0").unwrap();
-    assert_eq!(jar.header("api.example.com", "/v2", false, Ctx::SameSite), None, "Max-Age=0 deletes");
+    assert_eq!(
+        jar.header("api.example.com", "/v2", false, Ctx::SameSite)
+            .unwrap(),
+        "b=2",
+        "Max-Age=60 cookie expired after 61s"
+    );
+    jar.store(
+        "api.example.com",
+        "/",
+        false,
+        "b=; Domain=example.com; Path=/; Max-Age=0",
+    )
+    .unwrap();
+    assert_eq!(
+        jar.header("api.example.com", "/v2", false, Ctx::SameSite),
+        None,
+        "Max-Age=0 deletes"
+    );
 
     // round trip
-    let c = Cookie { domain: Some("example.com".into()), path: Some("/".into()), max_age: Some(3600), expires: Some(784111777), secure: true, http_only: true, same_site: Some(SameSite::Strict), ..Cookie::new("k", "v") };
+    let c = Cookie {
+        domain: Some("example.com".into()),
+        path: Some("/".into()),
+        max_age: Some(3600),
+        expires: Some(784111777),
+        secure: true,
+        http_only: true,
+        same_site: Some(SameSite::Strict),
+        ..Cookie::new("k", "v")
+    };
     let s = c.serialize();
     println!("\nserialized: {s}");
-    assert_eq!(s, "k=v; Domain=example.com; Path=/; Max-Age=3600; Expires=Sun, 06 Nov 1994 08:49:37 GMT; Secure; HttpOnly; SameSite=Strict");
+    assert_eq!(
+        s,
+        "k=v; Domain=example.com; Path=/; Max-Age=3600; Expires=Sun, 06 Nov 1994 08:49:37 GMT; Secure; HttpOnly; SameSite=Strict"
+    );
     assert_eq!(parse_set_cookie(&s).unwrap(), c);
-    assert_eq!(fmt_http_date(parse_http_date("Sun, 06 Nov 1994 08:49:37 GMT").unwrap()), "Sun, 06 Nov 1994 08:49:37 GMT");
+    assert_eq!(
+        fmt_http_date(parse_http_date("Sun, 06 Nov 1994 08:49:37 GMT").unwrap()),
+        "Sun, 06 Nov 1994 08:49:37 GMT"
+    );
     println!();
 
     title("SameSite: which cookies does the browser attach? (y = sent)");
-    let cols = [Ctx::SameSite, Ctx::CrossSiteNavGet, Ctx::CrossSiteNavPost, Ctx::CrossSiteSubrequest];
-    println!("{:<14}{:>12}{:>12}{:>12}{:>12}", "cookie", "same-site", "xsite-GET", "xsite-POST", "xsite-fetch");
+    let cols = [
+        Ctx::SameSite,
+        Ctx::CrossSiteNavGet,
+        Ctx::CrossSiteNavPost,
+        Ctx::CrossSiteSubrequest,
+    ];
+    println!(
+        "{:<14}{:>12}{:>12}{:>12}{:>12}",
+        "cookie", "same-site", "xsite-GET", "xsite-POST", "xsite-fetch"
+    );
     for (label, ss, expect) in [
-        ("Strict", Some(SameSite::Strict), [true, false, false, false]),
+        (
+            "Strict",
+            Some(SameSite::Strict),
+            [true, false, false, false],
+        ),
         ("Lax", Some(SameSite::Lax), [true, true, false, false]),
         ("(unset=Lax)", None, [true, true, false, false]),
-        ("None;Secure", Some(SameSite::None), [true, true, true, true]),
+        (
+            "None;Secure",
+            Some(SameSite::None),
+            [true, true, true, true],
+        ),
     ] {
         let cells: Vec<bool> = cols.iter().map(|c| samesite_allows(ss, *c)).collect();
-        println!("{label:<14}{:>12}{:>12}{:>12}{:>12}", yn(cells[0]), yn(cells[1]), yn(cells[2]), yn(cells[3]));
+        println!(
+            "{label:<14}{:>12}{:>12}{:>12}{:>12}",
+            yn(cells[0]),
+            yn(cells[1]),
+            yn(cells[2]),
+            yn(cells[3])
+        );
         assert_eq!(cells, expect);
     }
-    println!("=> Lax blocks the classic cross-site auto-submitted POST form; it does NOT stop a same-site attacker (XSS, sibling subdomain), so keep the token.\n");
+    println!(
+        "=> Lax blocks the classic cross-site auto-submitted POST form; it does NOT stop a same-site attacker (XSS, sibling subdomain), so keep the token.\n"
+    );
 }
 
 fn yn(b: bool) -> &'static str {
@@ -846,32 +1153,57 @@ fn yn(b: bool) -> &'static str {
 
 fn session_and_signing_demo() {
     title("sessions (injectable clock) and signed cookies (pure)");
-    let mut ss = Sessions { map: HashMap::new(), idle: 1800, absolute: 3600 };
+    let mut ss = Sessions {
+        map: HashMap::new(),
+        idle: 1800,
+        absolute: 3600,
+    };
     let a = ss.create(None, 0);
     assert_eq!(a.len(), 64, "256 random bits as hex");
     assert_ne!(a, ss.create(None, 0), "ids never repeat");
     let b = ss.rotate(Some(&a), "ann", 10);
     assert_ne!(a, b);
-    assert_eq!(ss.get(&a, 10).err(), Some(Why::Missing), "fixation: the pre-login id is dead after rotation");
+    assert_eq!(
+        ss.get(&a, 10).err(),
+        Some(Why::Missing),
+        "fixation: the pre-login id is dead after rotation"
+    );
     assert!(ss.get(&b, 1000).is_ok());
-    assert!(ss.get(&b, 2800).is_ok(), "activity at 1000 resets the idle timer");
+    assert!(
+        ss.get(&b, 2800).is_ok(),
+        "activity at 1000 resets the idle timer"
+    );
     assert_eq!(ss.get(&b, 4700).err(), Some(Why::IdleExpired));
     let c = ss.rotate(None, "ann", 5000);
     for t in [5000 + 1500, 5000 + 3000] {
         assert!(ss.get(&c, t).is_ok());
     }
-    assert_eq!(ss.get(&c, 5000 + 3700).err(), Some(Why::AbsoluteExpired), "kept alive by activity, still dies at the absolute limit");
-    println!("idle (30 min) and absolute (60 min) timeouts enforced; rotation kills the pre-login id");
+    assert_eq!(
+        ss.get(&c, 5000 + 3700).err(),
+        Some(Why::AbsoluteExpired),
+        "kept alive by activity, still dies at the absolute limit"
+    );
+    println!(
+        "idle (30 min) and absolute (60 min) timeouts enforced; rotation kills the pre-login id"
+    );
 
     let key = b"demo-signing-key";
     let signed = sign_value(key, "theme:dark");
     println!("signed cookie value: {signed}");
     assert_eq!(verify_value(key, &signed), Some("theme:dark"));
-    assert_eq!(verify_value(key, &signed.replace("dark", "lite")), None, "tampered value");
+    assert_eq!(
+        verify_value(key, &signed.replace("dark", "lite")),
+        None,
+        "tampered value"
+    );
     let mut flipped = signed.clone().into_bytes();
     let last = flipped.len() - 1;
     flipped[last] = if flipped[last] == b'A' { b'B' } else { b'A' };
-    assert_eq!(verify_value(key, std::str::from_utf8(&flipped).unwrap()), None, "tampered signature");
+    assert_eq!(
+        verify_value(key, std::str::from_utf8(&flipped).unwrap()),
+        None,
+        "tampered signature"
+    );
     assert_eq!(verify_value(b"other-key", &signed), None, "wrong key");
     assert_eq!(verify_value(key, "no-signature-at-all"), None);
     assert!(ct_eq(b"abc", b"abc") && !ct_eq(b"abc", b"abd") && !ct_eq(b"abc", b"ab"));
@@ -886,12 +1218,23 @@ async fn main() {
     let clock = Arc::new(AtomicU64::new(1_000_000));
     let app = Arc::new(App {
         secret: b"cookbook-demo-secret-key-32bytes!".to_vec(),
-        sessions: Mutex::new(Sessions { map: HashMap::new(), idle: 1800, absolute: 3600 }),
+        sessions: Mutex::new(Sessions {
+            map: HashMap::new(),
+            idle: 1800,
+            absolute: 3600,
+        }),
         now: clock.clone(),
     });
     let srv = Server::start(router(app.clone())).await;
-    let mut b = Browser { c: client(), jar: Jar::new(clock.clone()), srv_url: srv.url("") };
-    let login_form = |b: &Browser, pw: &str| b.c.post(b.url("/login")).form(&[("user", "ann"), ("pw", pw)]);
+    let mut b = Browser {
+        c: client(),
+        jar: Jar::new(clock.clone()),
+        srv_url: srv.url(""),
+    };
+    let login_form = |b: &Browser, pw: &str| {
+        b.c.post(b.url("/login"))
+            .form(&[("user", "ann"), ("pw", pw)])
+    };
 
     title("flow 1: first visit sets an anonymous session + signed prefs cookie");
     let r = b.call(b.c.get(b.url("/")), Ctx::SameSite).await;
@@ -900,60 +1243,145 @@ async fn main() {
     let anon = b.jar.get("sid").unwrap();
     let r = b.call(b.c.get(b.url("/prefs")), Ctx::SameSite).await;
     assert_eq!(r.text(), "prefs ok: theme:dark");
-    let r = b.c.get(b.url("/prefs")).header("cookie", "prefs=theme:lite.AAAA").send().await.unwrap();
+    let r =
+        b.c.get(b.url("/prefs"))
+            .header("cookie", "prefs=theme:lite.AAAA")
+            .send()
+            .await
+            .unwrap();
     assert_eq!(r.status(), 400, "forged prefs cookie is rejected");
     let r = b.call(b.c.get(b.url("/me")), Ctx::SameSite).await;
-    assert_eq!((r.status.as_u16(), r.h("x-session-state")), (401, "anonymous".to_string()));
+    assert_eq!(
+        (r.status.as_u16(), r.h("x-session-state")),
+        (401, "anonymous".to_string())
+    );
 
     title("flow 2: login rotates the session id (fixation defence)");
     let r = b.call(login_form(&b, "wrong"), Ctx::SameSite).await;
     assert_eq!(r.status.as_u16(), 401);
-    assert_eq!(b.jar.get("sid").unwrap(), anon, "failed login must not change the session");
+    assert_eq!(
+        b.jar.get("sid").unwrap(),
+        anon,
+        "failed login must not change the session"
+    );
     let r = b.call(login_form(&b, "s3cret"), Ctx::SameSite).await;
     assert_eq!(r.status.as_u16(), 200);
     let authed = b.jar.get("sid").unwrap();
     assert_ne!(authed, anon, "id rotated on privilege change");
-    let attacker = b.c.get(b.url("/me")).header("cookie", format!("sid={anon}")).send().await.unwrap();
-    assert_eq!(attacker.status(), 401, "an attacker who planted the old id gains nothing");
+    let attacker =
+        b.c.get(b.url("/me"))
+            .header("cookie", format!("sid={anon}"))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(
+        attacker.status(),
+        401,
+        "an attacker who planted the old id gains nothing"
+    );
 
     title("flow 3: authenticated request, CSRF-protected request");
     let r = b.call(b.c.get(b.url("/me")), Ctx::SameSite).await;
     assert_eq!(r.text(), "hello ann");
     let token = b.jar.get("csrf").unwrap();
     let r = b.call(b.c.post(b.url("/transfer")), Ctx::SameSite).await;
-    assert_eq!(r.status.as_u16(), 403, "cookie alone is not enough: no X-CSRF-Token header");
-    let r = b.call(b.c.post(b.url("/transfer")).header("x-csrf-token", "forged-token-value"), Ctx::SameSite).await;
-    assert_eq!(r.status.as_u16(), 403, "attacker cannot read the token, so cannot echo it");
-    let r = b.call(b.c.post(b.url("/transfer")).header("x-csrf-token", &token), Ctx::SameSite).await;
+    assert_eq!(
+        r.status.as_u16(),
+        403,
+        "cookie alone is not enough: no X-CSRF-Token header"
+    );
+    let r = b
+        .call(
+            b.c.post(b.url("/transfer"))
+                .header("x-csrf-token", "forged-token-value"),
+            Ctx::SameSite,
+        )
+        .await;
+    assert_eq!(
+        r.status.as_u16(),
+        403,
+        "attacker cannot read the token, so cannot echo it"
+    );
+    let r = b
+        .call(
+            b.c.post(b.url("/transfer")).header("x-csrf-token", &token),
+            Ctx::SameSite,
+        )
+        .await;
     assert_eq!(r.text(), "ann transferred 100");
     // forged cross-site POST: browser applies SameSite=Lax and withholds the cookies entirely
-    assert_eq!(b.jar.header("127.0.0.1", "/transfer", false, Ctx::CrossSiteNavPost), None);
-    let r = b.call(b.c.post(b.url("/transfer")), Ctx::CrossSiteNavPost).await;
-    assert_eq!(r.status.as_u16(), 401, "no cookie sent cross-site: unauthenticated");
+    assert_eq!(
+        b.jar
+            .header("127.0.0.1", "/transfer", false, Ctx::CrossSiteNavPost),
+        None
+    );
+    let r = b
+        .call(b.c.post(b.url("/transfer")), Ctx::CrossSiteNavPost)
+        .await;
+    assert_eq!(
+        r.status.as_u16(),
+        401,
+        "no cookie sent cross-site: unauthenticated"
+    );
 
     title("flow 4: idle and absolute timeouts (server-side, injectable clock)");
     clock.fetch_add(1801, Ordering::SeqCst);
     let r = b.call(b.c.get(b.url("/me")), Ctx::SameSite).await;
-    assert_eq!((r.status.as_u16(), r.h("x-session-state")), (401, "idle-expired".to_string()));
+    assert_eq!(
+        (r.status.as_u16(), r.h("x-session-state")),
+        (401, "idle-expired".to_string())
+    );
     b.call(login_form(&b, "s3cret"), Ctx::SameSite).await;
     for _ in 0..2 {
         clock.fetch_add(1500, Ordering::SeqCst);
-        assert_eq!(b.call(b.c.get(b.url("/me")), Ctx::SameSite).await.status.as_u16(), 200);
+        assert_eq!(
+            b.call(b.c.get(b.url("/me")), Ctx::SameSite)
+                .await
+                .status
+                .as_u16(),
+            200
+        );
     }
     clock.fetch_add(700, Ordering::SeqCst);
     let r = b.call(b.c.get(b.url("/me")), Ctx::SameSite).await;
-    assert_eq!((r.status.as_u16(), r.h("x-session-state")), (401, "absolute-expired".to_string()));
+    assert_eq!(
+        (r.status.as_u16(), r.h("x-session-state")),
+        (401, "absolute-expired".to_string())
+    );
 
     title("flow 5: logout destroys the session and clears the cookies");
     b.call(login_form(&b, "s3cret"), Ctx::SameSite).await;
     let live = b.jar.get("sid").unwrap();
     let token = b.jar.get("csrf").unwrap();
-    let r = b.call(b.c.post(b.url("/logout")).header("x-csrf-token", &token), Ctx::SameSite).await;
+    let r = b
+        .call(
+            b.c.post(b.url("/logout")).header("x-csrf-token", &token),
+            Ctx::SameSite,
+        )
+        .await;
     assert!(r.h("set-cookie").contains("Max-Age=0"));
-    assert!(b.jar.get("sid").is_none() && b.jar.get("csrf").is_none(), "jar dropped both cookies");
-    assert_eq!(b.call(b.c.get(b.url("/me")), Ctx::SameSite).await.status.as_u16(), 401);
-    let replay = b.c.get(b.url("/me")).header("cookie", format!("sid={live}")).send().await.unwrap();
-    assert_eq!(replay.status(), 401, "a stolen copy of the old cookie is dead server-side too");
+    assert!(
+        b.jar.get("sid").is_none() && b.jar.get("csrf").is_none(),
+        "jar dropped both cookies"
+    );
+    assert_eq!(
+        b.call(b.c.get(b.url("/me")), Ctx::SameSite)
+            .await
+            .status
+            .as_u16(),
+        401
+    );
+    let replay =
+        b.c.get(b.url("/me"))
+            .header("cookie", format!("sid={live}"))
+            .send()
+            .await
+            .unwrap();
+    assert_eq!(
+        replay.status(),
+        401,
+        "a stolen copy of the old cookie is dead server-side too"
+    );
 
     drop(b);
     srv.shutdown().await;

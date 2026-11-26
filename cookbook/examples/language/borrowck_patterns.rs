@@ -42,7 +42,11 @@ impl Engine {
 }
 
 fn main() {
-    let mut e = Engine { queue: vec![1, 2, 3], current: Some("a".into()), ..Default::default() };
+    let mut e = Engine {
+        queue: vec![1, 2, 3],
+        current: Some("a".into()),
+        ..Default::default()
+    };
     e.drain_into_total();
     println!("{:?}", e.finish_current());
     println!("{:?} {}", e.swap_log(), e.total);

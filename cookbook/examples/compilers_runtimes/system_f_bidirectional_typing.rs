@@ -129,7 +129,11 @@ fn subst_ty(t: &Ty, a: &str, s: &Ty) -> Ty {
     match t {
         Ty::Var(x) if x == a => s.clone(),
         Ty::Fun(p, q) => fun(subst_ty(p, a, s), subst_ty(q, a, s)),
-        Ty::Rec(m) => Ty::Rec(m.iter().map(|(l, t)| (l.clone(), subst_ty(t, a, s))).collect()),
+        Ty::Rec(m) => Ty::Rec(
+            m.iter()
+                .map(|(l, t)| (l.clone(), subst_ty(t, a, s)))
+                .collect(),
+        ),
         Ty::Forall(x, b) => {
             if x == a {
                 return t.clone();
@@ -151,7 +155,10 @@ fn subst_ty(t: &Ty, a: &str, s: &Ty) -> Ty {
 fn ty_eq(a: &Ty, b: &Ty) -> bool {
     fn go<'a>(a: &'a Ty, b: &'a Ty, ea: &mut Vec<&'a str>, eb: &mut Vec<&'a str>) -> bool {
         match (a, b) {
-            (Ty::Var(x), Ty::Var(y)) => match (ea.iter().rposition(|n| n == x), eb.iter().rposition(|n| n == y)) {
+            (Ty::Var(x), Ty::Var(y)) => match (
+                ea.iter().rposition(|n| n == x),
+                eb.iter().rposition(|n| n == y),
+            ) {
                 (Some(i), Some(j)) => i == j,
                 (None, None) => x == y,
                 _ => false,
@@ -165,7 +172,11 @@ fn ty_eq(a: &Ty, b: &Ty) -> bool {
                 eb.pop();
                 r
             }
-            (Ty::Rec(m), Ty::Rec(n)) => m.len() == n.len() && m.iter().all(|(l, t)| n.get(l).is_some_and(|u| go(t, u, ea, eb))),
+            (Ty::Rec(m), Ty::Rec(n)) => {
+                m.len() == n.len()
+                    && m.iter()
+                        .all(|(l, t)| n.get(l).is_some_and(|u| go(t, u, ea, eb)))
+            }
             _ => a == b,
         }
     }
@@ -187,7 +198,13 @@ fn show_ty(t: &Ty) -> String {
                 let s = format!("forall {}. {}", x.split('$').next().unwrap(), go(b, 0));
                 if prec > 0 { format!("({s})") } else { s }
             }
-            Ty::Rec(m) => format!("{{{}}}", m.iter().map(|(l, t)| format!("{l}: {}", go(t, 0))).collect::<Vec<_>>().join(", ")),
+            Ty::Rec(m) => format!(
+                "{{{}}}",
+                m.iter()
+                    .map(|(l, t)| format!("{l}: {}", go(t, 0)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
         }
     }
     go(t, 0)
@@ -205,7 +222,12 @@ fn show_norm(t: &Ty) -> String {
     let mut t2 = t.clone();
     fn rename(t: &mut Ty, seen: &[usize]) {
         match t {
-            Ty::Ex(n) => *t = Ty::Var(format!("^{}", (b'a' + seen.iter().position(|s| s == n).unwrap() as u8) as char)),
+            Ty::Ex(n) => {
+                *t = Ty::Var(format!(
+                    "^{}",
+                    (b'a' + seen.iter().position(|s| s == n).unwrap() as u8) as char
+                ))
+            }
             Ty::Fun(a, b) => {
                 rename(a, seen);
                 rename(b, seen);
@@ -265,10 +287,20 @@ fn subst_ty_e(e: &E, a: &str, s: &Ty) -> E {
     match e {
         E::Lam(x, t, b) => E::Lam(x.clone(), t.as_ref().map(st), go(b)),
         E::App(f, x) => E::App(go(f), go(x)),
-        E::TLam(x, b) => if x == a { e.clone() } else { E::TLam(x.clone(), go(b)) },
+        E::TLam(x, b) => {
+            if x == a {
+                e.clone()
+            } else {
+                E::TLam(x.clone(), go(b))
+            }
+        }
         E::TApp(f, t) => E::TApp(go(f), st(t)),
         E::Ann(x, t) => E::Ann(go(x), st(t)),
-        E::Rec(fs) => E::Rec(fs.iter().map(|(l, x)| (l.clone(), subst_ty_e(x, a, s))).collect()),
+        E::Rec(fs) => E::Rec(
+            fs.iter()
+                .map(|(l, x)| (l.clone(), subst_ty_e(x, a, s)))
+                .collect(),
+        ),
         E::Proj(x, l) => E::Proj(go(x), l.clone()),
         E::If(c, t, f) => E::If(go(c), go(t), go(f)),
         E::Inc(x) => E::Inc(go(x)),
@@ -278,13 +310,29 @@ fn subst_ty_e(e: &E, a: &str, s: &Ty) -> E {
 fn subst_e(e: &E, x: &str, v: &E) -> E {
     let go = |e: &E| bx(subst_e(e, x, v));
     match e {
-        E::Var(y) => if y == x { v.clone() } else { e.clone() },
-        E::Lam(y, t, b) => if y == x { e.clone() } else { E::Lam(y.clone(), t.clone(), go(b)) },
+        E::Var(y) => {
+            if y == x {
+                v.clone()
+            } else {
+                e.clone()
+            }
+        }
+        E::Lam(y, t, b) => {
+            if y == x {
+                e.clone()
+            } else {
+                E::Lam(y.clone(), t.clone(), go(b))
+            }
+        }
         E::App(f, a) => E::App(go(f), go(a)),
         E::TLam(a, b) => E::TLam(a.clone(), go(b)),
         E::TApp(f, t) => E::TApp(go(f), t.clone()),
         E::Ann(a, t) => E::Ann(go(a), t.clone()),
-        E::Rec(fs) => E::Rec(fs.iter().map(|(l, a)| (l.clone(), subst_e(a, x, v))).collect()),
+        E::Rec(fs) => E::Rec(
+            fs.iter()
+                .map(|(l, a)| (l.clone(), subst_e(a, x, v)))
+                .collect(),
+        ),
         E::Proj(a, l) => E::Proj(go(a), l.clone()),
         E::If(c, t, f) => E::If(go(c), go(t), go(f)),
         E::Inc(a) => E::Inc(go(a)),
@@ -305,9 +353,18 @@ fn show_e(e: &E) -> String {
             E::TLam(a, b) => paren(format!("/\\{a}. {}", go(b, 0)), prec > 0),
             E::TApp(f, t) => format!("{}[{}]", go(f, 2), show_ty(t)),
             E::Ann(x, t) => format!("({} : {})", go(x, 0), show_ty(t)),
-            E::Rec(fs) => format!("{{{}}}", fs.iter().map(|(l, x)| format!("{l} = {}", go(x, 0))).collect::<Vec<_>>().join(", ")),
+            E::Rec(fs) => format!(
+                "{{{}}}",
+                fs.iter()
+                    .map(|(l, x)| format!("{l} = {}", go(x, 0)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
             E::Proj(x, l) => format!("{}.{l}", go(x, 2)),
-            E::If(c, t, f) => paren(format!("if {} then {} else {}", go(c, 0), go(t, 0), go(f, 0)), prec > 0),
+            E::If(c, t, f) => paren(
+                format!("if {} then {} else {}", go(c, 0), go(t, 0), go(f, 0)),
+                prec > 0,
+            ),
             E::Inc(x) => format!("<inc {}>", go(x, 2)),
         }
     }
@@ -333,7 +390,13 @@ fn lex(s: &str) -> R<Vec<Tk>> {
             while i < cs.len() && cs[i].is_ascii_digit() {
                 i += 1;
             }
-            out.push(Tk::Num(cs[st..i].iter().collect::<String>().parse().map_err(|_| "bad number")?));
+            out.push(Tk::Num(
+                cs[st..i]
+                    .iter()
+                    .collect::<String>()
+                    .parse()
+                    .map_err(|_| "bad number")?,
+            ));
         } else if c.is_alphabetic() || c == '_' {
             let st = i;
             while i < cs.len() && (cs[i].is_alphanumeric() || cs[i] == '_' || cs[i] == '\'') {
@@ -393,7 +456,11 @@ impl Parser {
         }
     }
     fn expect(&mut self, s: &str) -> R<()> {
-        if self.eat(s) { Ok(()) } else { Err(format!("expected `{s}`, found {:?}", self.peek())) }
+        if self.eat(s) {
+            Ok(())
+        } else {
+            Err(format!("expected `{s}`, found {:?}", self.peek()))
+        }
     }
     fn ident(&mut self) -> R<String> {
         match self.peek().cloned() {
@@ -418,7 +485,11 @@ impl Parser {
             return Ok(b);
         }
         let a = self.ty_atom()?;
-        Ok(if self.eat("->") { fun(a, self.ty()?) } else { a })
+        Ok(if self.eat("->") {
+            fun(a, self.ty()?)
+        } else {
+            a
+        })
     }
     fn ty_atom(&mut self) -> R<Ty> {
         if self.eat("(") {
@@ -448,7 +519,11 @@ impl Parser {
     fn term(&mut self) -> R<E> {
         if self.eat("\\") {
             let x = self.ident()?;
-            let t = if self.eat(":") { Some(self.ty()?) } else { None };
+            let t = if self.eat(":") {
+                Some(self.ty()?)
+            } else {
+                None
+            };
             self.expect(".")?;
             return Ok(E::Lam(x, t, bx(self.term()?)));
         }
@@ -512,7 +587,11 @@ impl Parser {
             Some(Tk::S("(")) => {
                 self.i += 1;
                 let e = self.term()?;
-                let e = if self.eat(":") { E::Ann(bx(e), self.ty()?) } else { e };
+                let e = if self.eat(":") {
+                    E::Ann(bx(e), self.ty()?)
+                } else {
+                    e
+                };
                 self.expect(")")?;
                 Ok(e)
             }
@@ -565,7 +644,9 @@ fn sub_core(a: &Ty, b: &Ty) -> bool {
         // contravariant argument, covariant result
         (Ty::Fun(a1, a2), Ty::Fun(b1, b2)) => sub_core(b1, a1) && sub_core(a2, b2),
         // width: every field of the supertype exists; depth: and is a subtype
-        (Ty::Rec(fa), Ty::Rec(fb)) => fb.iter().all(|(l, tb)| fa.get(l).is_some_and(|ta| sub_core(ta, tb))),
+        (Ty::Rec(fa), Ty::Rec(fb)) => fb
+            .iter()
+            .all(|(l, tb)| fa.get(l).is_some_and(|ta| sub_core(ta, tb))),
         (Ty::Forall(x, p), Ty::Forall(y, q)) => {
             let z = Ty::Var(fresh_name("sk"));
             sub_core(&subst_ty(p, x, &z), &subst_ty(q, y, &z))
@@ -577,7 +658,12 @@ fn core_ty(env: &[(String, Ty)], e: &E) -> R<Ty> {
     match e {
         E::Int(_) => Ok(Ty::Int),
         E::Bool(_) => Ok(Ty::Bool),
-        E::Var(x) => env.iter().rev().find(|(n, _)| n == x).map(|(_, t)| t.clone()).ok_or(format!("unbound variable `{x}`")),
+        E::Var(x) => env
+            .iter()
+            .rev()
+            .find(|(n, _)| n == x)
+            .map(|(_, t)| t.clone())
+            .ok_or(format!("unbound variable `{x}`")),
         E::Lam(x, Some(a), b) => {
             let mut env2 = env.to_vec();
             env2.push((x.clone(), a.clone()));
@@ -587,7 +673,15 @@ fn core_ty(env: &[(String, Ty)], e: &E) -> R<Ty> {
         E::App(f, a) => match core_ty(env, f)? {
             Ty::Fun(p, r) => {
                 let ta = core_ty(env, a)?;
-                if sub_core(&ta, &p) { Ok(*r) } else { Err(format!("argument {} is not a subtype of {}", show_ty(&ta), show_ty(&p))) }
+                if sub_core(&ta, &p) {
+                    Ok(*r)
+                } else {
+                    Err(format!(
+                        "argument {} is not a subtype of {}",
+                        show_ty(&ta),
+                        show_ty(&p)
+                    ))
+                }
             }
             t => Err(format!("not a function: {}", show_ty(&t))),
         },
@@ -598,9 +692,17 @@ fn core_ty(env: &[(String, Ty)], e: &E) -> R<Ty> {
         },
         E::Ann(x, t) => {
             let tx = core_ty(env, x)?;
-            if sub_core(&tx, t) { Ok(t.clone()) } else { Err("annotation mismatch".into()) }
+            if sub_core(&tx, t) {
+                Ok(t.clone())
+            } else {
+                Err("annotation mismatch".into())
+            }
         }
-        E::Rec(fs) => Ok(Ty::Rec(fs.iter().map(|(l, x)| Ok((l.clone(), core_ty(env, x)?))).collect::<R<_>>()?)),
+        E::Rec(fs) => Ok(Ty::Rec(
+            fs.iter()
+                .map(|(l, x)| Ok((l.clone(), core_ty(env, x)?)))
+                .collect::<R<_>>()?,
+        )),
         E::Proj(x, l) => match core_ty(env, x)? {
             Ty::Rec(m) => m.get(l).cloned().ok_or(format!("no field `{l}`")),
             t => Err(format!("not a record: {}", show_ty(&t))),
@@ -618,7 +720,13 @@ fn core_ty(env: &[(String, Ty)], e: &E) -> R<Ty> {
                 Err("branches have unrelated types".into())
             }
         }
-        E::Inc(x) => if core_ty(env, x)? == Ty::Int { Ok(Ty::Int) } else { Err("inc needs Int".into()) },
+        E::Inc(x) => {
+            if core_ty(env, x)? == Ty::Int {
+                Ok(Ty::Int)
+            } else {
+                Err("inc needs Int".into())
+            }
+        }
     }
 }
 fn is_val(e: &E) -> bool {
@@ -647,7 +755,13 @@ fn step(e: &E) -> Option<E> {
             E::TLam(a, b) => Some(subst_ty_e(b, a, t)),
             _ => step(f).map(|f2| E::TApp(bx(f2), t.clone())),
         },
-        E::Ann(x, t) => if is_val(x) { Some((**x).clone()) } else { step(x).map(|x2| E::Ann(bx(x2), t.clone())) },
+        E::Ann(x, t) => {
+            if is_val(x) {
+                Some((**x).clone())
+            } else {
+                step(x).map(|x2| E::Ann(bx(x2), t.clone()))
+            }
+        }
         E::Rec(fs) => {
             let i = fs.iter().position(|(_, x)| !is_val(x))?;
             let mut fs2 = fs.clone();
@@ -695,7 +809,10 @@ struct Dk {
 }
 impl Dk {
     fn new() -> Self {
-        Dk { ctx: vec![], next: 0 }
+        Dk {
+            ctx: vec![],
+            next: 0,
+        }
     }
     /// Open a scope. Positions in the context shift whenever an existential is split in place, so scopes are closed by
     /// FINDING their marker again, never by remembering a length.
@@ -705,7 +822,10 @@ impl Dk {
         id
     }
     fn marker_pos(&self, id: usize) -> usize {
-        self.ctx.iter().position(|i| matches!(i, Item::Marker(m) if *m == id)).expect("scope marker present")
+        self.ctx
+            .iter()
+            .position(|i| matches!(i, Item::Marker(m) if *m == id))
+            .expect("scope marker present")
     }
     fn leave(&mut self, id: usize) {
         let p = self.marker_pos(id);
@@ -716,7 +836,9 @@ impl Dk {
         self.next
     }
     fn ex_pos(&self, n: usize) -> Option<usize> {
-        self.ctx.iter().position(|i| matches!(i, Item::Ex(m) | Item::Solved(m, _) if *m == n))
+        self.ctx
+            .iter()
+            .position(|i| matches!(i, Item::Ex(m) | Item::Solved(m, _) if *m == n))
     }
     /// `[Gamma]A`: replace solved existentials by their solutions.
     fn apply(&self, t: &Ty) -> Ty {
@@ -738,7 +860,11 @@ impl Dk {
         let mut fs = BTreeSet::new();
         fv_ty(t, &mut fs);
         for x in fs {
-            if !self.ctx.iter().any(|i| matches!(i, Item::Uni(u) if *u == x)) {
+            if !self
+                .ctx
+                .iter()
+                .any(|i| matches!(i, Item::Uni(u) if *u == x))
+            {
                 return Err(format!("unbound type variable `{x}`"));
             }
         }
@@ -746,13 +872,20 @@ impl Dk {
     }
     /// Every existential and rigid variable of `t` must be declared before `^n`: this is what stops scope escape.
     fn wf_before(&self, n: usize, t: &Ty) -> bool {
-        let Some(idx) = self.ex_pos(n) else { return false };
+        let Some(idx) = self.ex_pos(n) else {
+            return false;
+        };
         let mut ids = vec![];
         ex_ids(t, &mut ids);
         let mut fs = BTreeSet::new();
         fv_ty(t, &mut fs);
         ids.iter().all(|m| self.ex_pos(*m).is_some_and(|p| p < idx))
-            && fs.iter().all(|x| self.ctx.iter().position(|i| matches!(i, Item::Uni(u) if u == x)).is_some_and(|p| p < idx))
+            && fs.iter().all(|x| {
+                self.ctx
+                    .iter()
+                    .position(|i| matches!(i, Item::Uni(u) if u == x))
+                    .is_some_and(|p| p < idx)
+            })
     }
     fn solve(&mut self, n: usize, t: &Ty) -> R<()> {
         let idx = self.ex_pos(n).ok_or("unknown existential")?;
@@ -760,10 +893,16 @@ impl Dk {
             return Err("existential already solved".into());
         }
         if !mono(t) {
-            return Err(format!("cannot instantiate ^{n} with the polymorphic type {} (inference is predicative)", show_ty(t)));
+            return Err(format!(
+                "cannot instantiate ^{n} with the polymorphic type {} (inference is predicative)",
+                show_ty(t)
+            ));
         }
         if !self.wf_before(n, t) {
-            return Err(format!("cannot solve ^{n} := {}: it mentions a variable that is out of scope at ^{n} (escape)", show_norm(t)));
+            return Err(format!(
+                "cannot solve ^{n} := {}: it mentions a variable that is out of scope at ^{n} (escape)",
+                show_norm(t)
+            ));
         }
         self.ctx[idx] = Item::Solved(n, t.clone());
         Ok(())
@@ -775,7 +914,14 @@ impl Dk {
             return Err("existential already solved".into());
         }
         let (n1, n2) = (self.fresh(), self.fresh());
-        self.ctx.splice(idx..=idx, [Item::Ex(n2), Item::Ex(n1), Item::Solved(n, fun(Ty::Ex(n1), Ty::Ex(n2)))]);
+        self.ctx.splice(
+            idx..=idx,
+            [
+                Item::Ex(n2),
+                Item::Ex(n1),
+                Item::Solved(n, fun(Ty::Ex(n1), Ty::Ex(n2))),
+            ],
+        );
         Ok((n1, n2))
     }
     fn occurs(&self, n: usize, t: &Ty) -> bool {
@@ -786,7 +932,10 @@ impl Dk {
     fn escape_check(&self, pos: usize, t: &Ty) -> R<()> {
         let mut ids = vec![];
         ex_ids(&self.apply(t), &mut ids);
-        if ids.iter().any(|m| self.ex_pos(*m).is_some_and(|p| p >= pos)) {
+        if ids
+            .iter()
+            .any(|m| self.ex_pos(*m).is_some_and(|p| p >= pos))
+        {
             return Err("the result type mentions an unknown created inside its scope; add a type annotation".into());
         }
         Ok(())
@@ -821,7 +970,13 @@ impl Dk {
             (Ty::Rec(fa), Ty::Rec(fb)) => {
                 for (l, tb) in fb {
                     match fa.get(l) {
-                        None => return Err(format!("missing field `{l}`: {} is not a subtype of {}", show_norm(&a), show_norm(&b))),
+                        None => {
+                            return Err(format!(
+                                "missing field `{l}`: {} is not a subtype of {}",
+                                show_norm(&a),
+                                show_norm(&b)
+                            ));
+                        }
                         Some(ta) => self.sub(ta, tb)?,
                     }
                 }
@@ -839,7 +994,11 @@ impl Dk {
                 }
                 self.inst(*y, &a, false)
             }
-            _ => Err(format!("type mismatch: {} is not a subtype of {}", show_norm(&a), show_norm(&b))),
+            _ => Err(format!(
+                "type mismatch: {} is not a subtype of {}",
+                show_norm(&a),
+                show_norm(&b)
+            )),
         }
     }
     /// `^n :=< t` (left = true, meaning ^n <: t) or `t :=< ^n` (left = false, meaning t <: ^n).
@@ -850,8 +1009,15 @@ impl Dk {
                 return Ok(());
             }
             // reach: solve whichever of the two is declared later in terms of the earlier one
-            let (pn, pm) = (self.ex_pos(n).ok_or("unknown")?, self.ex_pos(*m).ok_or("unknown")?);
-            return if pm > pn { self.solve(*m, &Ty::Ex(n)) } else { self.solve(n, &t) };
+            let (pn, pm) = (
+                self.ex_pos(n).ok_or("unknown")?,
+                self.ex_pos(*m).ok_or("unknown")?,
+            );
+            return if pm > pn {
+                self.solve(*m, &Ty::Ex(n))
+            } else {
+                self.solve(n, &t)
+            };
         }
         if mono(&t) && self.wf_before(n, &t) {
             return self.solve(n, &t);
@@ -880,8 +1046,14 @@ impl Dk {
                 self.leave(pos);
                 Ok(())
             }
-            Ty::Rec(_) => Err(format!("cannot instantiate ^{n} with a record containing polymorphic fields: {}", show_norm(&t))),
-            _ => Err(format!("cannot instantiate ^{n} with {}: a variable would escape its scope", show_norm(&t))),
+            Ty::Rec(_) => Err(format!(
+                "cannot instantiate ^{n} with a record containing polymorphic fields: {}",
+                show_norm(&t)
+            )),
+            _ => Err(format!(
+                "cannot instantiate ^{n} with {}: a variable would escape its scope",
+                show_norm(&t)
+            )),
         }
     }
     fn check(&mut self, e: &E, a: &Ty) -> R<()> {
@@ -919,7 +1091,9 @@ impl Dk {
                 self.check(t, &a)?;
                 self.check(f, &a)
             }
-            (E::Rec(fs), Ty::Rec(ft)) if fs.len() == ft.len() && fs.iter().all(|(l, _)| ft.contains_key(l)) => {
+            (E::Rec(fs), Ty::Rec(ft))
+                if fs.len() == ft.len() && fs.iter().all(|(l, _)| ft.contains_key(l)) =>
+            {
                 for (l, x) in fs {
                     self.check(x, &ft[l])?;
                 }
@@ -990,7 +1164,10 @@ impl Dk {
                 let tf = self.synth(f)?;
                 match self.apply(&tf) {
                     Ty::Forall(x, b) => Ok(subst_ty(&b, &x, t)),
-                    other => Err(format!("cannot apply a type argument to {}", show_norm(&other))),
+                    other => Err(format!(
+                        "cannot apply a type argument to {}",
+                        show_norm(&other)
+                    )),
                 }
             }
             E::Rec(fs) => {
@@ -1004,8 +1181,13 @@ impl Dk {
             E::Proj(x, l) => {
                 let t = self.synth(x)?;
                 match self.apply(&t) {
-                    Ty::Rec(m) => m.get(l).cloned().ok_or(format!("no field `{l}` in {}", show_norm(&Ty::Rec(m)))),
-                    Ty::Ex(_) => Err(format!("cannot project `.{l}` from a value of unknown type; annotate the parameter")),
+                    Ty::Rec(m) => m
+                        .get(l)
+                        .cloned()
+                        .ok_or(format!("no field `{l}` in {}", show_norm(&Ty::Rec(m)))),
+                    Ty::Ex(_) => Err(format!(
+                        "cannot project `.{l}` from a value of unknown type; annotate the parameter"
+                    )),
                     other => Err(format!("cannot project `.{l}` from {}", show_norm(&other))),
                 }
             }
@@ -1039,7 +1221,10 @@ impl Dk {
                 self.check(e, &p)?;
                 Ok(*r)
             }
-            other => Err(format!("not a function: this has type {}", show_norm(&other))),
+            other => Err(format!(
+                "not a function: this has type {}",
+                show_norm(&other)
+            )),
         }
     }
 }
@@ -1069,12 +1254,28 @@ impl<'a> Gen<'a> {
         format!("{p}{}", self.n)
     }
     fn gen_ty(&mut self, d: usize, tvs: &mut Vec<String>, poly: bool) -> Ty {
-        let k = if d == 0 { self.r.below(4) } else { self.r.below(10) };
+        let k = if d == 0 {
+            self.r.below(4)
+        } else {
+            self.r.below(10)
+        };
         match k {
             0 => Ty::Int,
             1 => Ty::Bool,
-            2 => if tvs.is_empty() { Ty::Int } else { tvar(&tvs[self.r.below(tvs.len())].clone()) },
-            3 => if self.r.below(3) == 0 { Ty::Top } else { Ty::Int },
+            2 => {
+                if tvs.is_empty() {
+                    Ty::Int
+                } else {
+                    tvar(&tvs[self.r.below(tvs.len())].clone())
+                }
+            }
+            3 => {
+                if self.r.below(3) == 0 {
+                    Ty::Top
+                } else {
+                    Ty::Int
+                }
+            }
             4..=6 => fun(self.gen_ty(d - 1, tvs, poly), self.gen_ty(d - 1, tvs, poly)),
             7 | 8 => {
                 let mut m = BTreeMap::new();
@@ -1121,25 +1322,48 @@ impl<'a> Gen<'a> {
                 let mut env2 = env.to_vec();
                 env2.push((x.clone(), pt.clone()));
                 let body = self.gen_term(t, &env2, d - 1)?;
-                Some(eapp(elam(&x, Some(pt.clone()), body), self.gen_term(&pt, env, d - 1)?))
+                Some(eapp(
+                    elam(&x, Some(pt.clone()), body),
+                    self.gen_term(&pt, env, d - 1)?,
+                ))
             }
             2 => {
                 // polymorphic identity instantiated at the target type
                 let a = self.name("a");
                 let id = E::TLam(a.clone(), bx(elam("i", Some(tvar(&a)), evar("i"))));
-                Some(eapp(E::TApp(bx(id), t.clone()), self.gen_term(t, env, d - 1)?))
+                Some(eapp(
+                    E::TApp(bx(id), t.clone()),
+                    self.gen_term(t, env, d - 1)?,
+                ))
             }
             3 => {
                 let (a, b) = (self.name("a"), self.name("b"));
-                let k = E::TLam(a.clone(), bx(E::TLam(b.clone(), bx(elam("u", Some(tvar(&a)), elam("v", Some(tvar(&b)), evar("u")))))));
+                let k = E::TLam(
+                    a.clone(),
+                    bx(E::TLam(
+                        b.clone(),
+                        bx(elam(
+                            "u",
+                            Some(tvar(&a)),
+                            elam("v", Some(tvar(&b)), evar("u")),
+                        )),
+                    )),
+                );
                 let other = self.closed_ty(1, false);
                 let ke = E::TApp(bx(E::TApp(bx(k), t.clone())), other.clone());
-                Some(eapp(eapp(ke, self.gen_term(t, env, d - 1)?), self.gen_term(&other, env, d - 1)?))
+                Some(eapp(
+                    eapp(ke, self.gen_term(t, env, d - 1)?),
+                    self.gen_term(&other, env, d - 1)?,
+                ))
             }
             4 => {
                 // branches are annotated with the target so they are comparable even if their exact types differ (extra fields)
                 let ann = |e: E| E::Ann(bx(e), t.clone());
-                Some(E::If(bx(self.gen_term(&Ty::Bool, env, d - 1)?), bx(ann(self.gen_term(t, env, d - 1)?)), bx(ann(self.gen_term(t, env, d - 1)?))))
+                Some(E::If(
+                    bx(self.gen_term(&Ty::Bool, env, d - 1)?),
+                    bx(ann(self.gen_term(t, env, d - 1)?)),
+                    bx(ann(self.gen_term(t, env, d - 1)?)),
+                ))
             }
             5 => {
                 let l = LABELS[self.r.below(4)];
@@ -1147,7 +1371,10 @@ impl<'a> Gen<'a> {
                 Some(E::Proj(bx(self.gen_term(&rt, env, d - 1)?), l.to_string()))
             }
             6 => {
-                let c: Vec<&(String, Ty)> = env.iter().filter(|(_, ty)| matches!(ty, Ty::Fun(_, r) if sub_core(r, t))).collect();
+                let c: Vec<&(String, Ty)> = env
+                    .iter()
+                    .filter(|(_, ty)| matches!(ty, Ty::Fun(_, r) if sub_core(r, t)))
+                    .collect();
                 if c.is_empty() {
                     return None;
                 }
@@ -1167,9 +1394,16 @@ impl<'a> Gen<'a> {
                 let x = self.name("x");
                 let mut env2 = env.to_vec();
                 env2.push((x.clone(), (**a).clone()));
-                Some(elam(&x, Some((**a).clone()), self.gen_term(b, &env2, d.saturating_sub(1))?))
+                Some(elam(
+                    &x,
+                    Some((**a).clone()),
+                    self.gen_term(b, &env2, d.saturating_sub(1))?,
+                ))
             }
-            Ty::Forall(a, b) => Some(E::TLam(a.clone(), bx(self.gen_term(b, env, d.saturating_sub(1))?))),
+            Ty::Forall(a, b) => Some(E::TLam(
+                a.clone(),
+                bx(self.gen_term(b, env, d.saturating_sub(1))?),
+            )),
             Ty::Rec(m) => {
                 let mut fs = vec![];
                 for (l, ft) in m {
@@ -1205,8 +1439,20 @@ impl<'a> Gen<'a> {
     }
     fn super_of(&mut self, t: &Ty) -> Ty {
         match t {
-            Ty::Int | Ty::Bool => if self.r.below(3) == 0 { Ty::Top } else { t.clone() },
-            Ty::Fun(a, b) => if self.r.below(6) == 0 { Ty::Top } else { fun(self.sub_of(a), self.super_of(b)) },
+            Ty::Int | Ty::Bool => {
+                if self.r.below(3) == 0 {
+                    Ty::Top
+                } else {
+                    t.clone()
+                }
+            }
+            Ty::Fun(a, b) => {
+                if self.r.below(6) == 0 {
+                    Ty::Top
+                } else {
+                    fun(self.sub_of(a), self.super_of(b))
+                }
+            }
             Ty::Rec(m) => {
                 if self.r.below(8) == 0 {
                     return Ty::Top;
@@ -1227,7 +1473,10 @@ impl<'a> Gen<'a> {
             Ty::Top => self.closed_ty(2, false),
             Ty::Fun(a, b) => fun(self.super_of(a), self.sub_of(b)),
             Ty::Rec(m) => {
-                let mut out: BTreeMap<String, Ty> = m.iter().map(|(l, ft)| (l.clone(), self.sub_of(ft))).collect();
+                let mut out: BTreeMap<String, Ty> = m
+                    .iter()
+                    .map(|(l, ft)| (l.clone(), self.sub_of(ft)))
+                    .collect();
                 for l in ["p", "q", "r"] {
                     if !out.contains_key(l) && self.r.below(3) == 0 {
                         out.insert(l.into(), self.closed_ty(1, false));
@@ -1259,7 +1508,12 @@ fn erase(env: &[(String, Ty)], e: &E) -> E {
         E::TLam(a, b) => E::TLam(a.clone(), bx(erase(env, b))),
         E::Ann(x, t) => E::Ann(bx(erase(env, x)), t.clone()),
         E::TApp(f, t) => E::TApp(bx(ann(f)), t.clone()),
-        E::Rec(fs) => E::Ann(bx(E::Rec(fs.iter().map(|(l, x)| (l.clone(), erase(env, x))).collect())), core_ty(env, e).unwrap()),
+        E::Rec(fs) => E::Ann(
+            bx(E::Rec(
+                fs.iter().map(|(l, x)| (l.clone(), erase(env, x))).collect(),
+            )),
+            core_ty(env, e).unwrap(),
+        ),
         E::Proj(x, l) => E::Proj(bx(ann(x)), l.clone()),
         E::If(c, t, f) => E::If(bx(erase(env, c)), bx(erase(env, t)), bx(erase(env, f))),
         _ => e.clone(),
@@ -1279,7 +1533,10 @@ fn demo_and_suites() {
         (r"({a = 1, b = true}).a", "Int"),
         (r"(\r:{a:Int}. r.a) {a = 1, b = true}", "Int"),
         (r"((\f. f 1) : (forall a. a -> a) -> Int) (\x. x)", "Int"),
-        (r"((\f. if f true then f 1 else 2) : (forall a. a -> a) -> Int) (\x. x)", "Int"),
+        (
+            r"((\f. if f true then f 1 else 2) : (forall a. a -> a) -> Int) (\x. x)",
+            "Int",
+        ),
         (r"(\f. f 1) inc", "Int"),
         (r"if true then {a = 1} else {a = 2}", "{a: Int}"),
     ];
@@ -1300,7 +1557,8 @@ fn demo_and_suites() {
         (r"\x. {a = x, b = 1}", "Int -> {a: Int}"),
         (r"inc", "Int -> Top"),
     ] {
-        dk_check(&pe(src), &pty(ty)).unwrap_or_else(|e| panic!("should check `{src}` against {ty}: {e}"));
+        dk_check(&pe(src), &pty(ty))
+            .unwrap_or_else(|e| panic!("should check `{src}` against {ty}: {e}"));
     }
     println!("-- rejected programs (with the expected message fragment)");
     let reject: &[(&str, &str)] = &[
@@ -1311,13 +1569,19 @@ fn demo_and_suites() {
         (r"{a = 1}.b", "no field `b`"),
         (r"(/\a. \x:a. x)[Int] true", "Bool is not a subtype of Int"),
         (r"(\x. x : forall a. a -> Int)", "not a subtype"),
-        (r"((\x:Int. x) : Int -> Bool)", "Int is not a subtype of Bool"),
+        (
+            r"((\x:Int. x) : Int -> Bool)",
+            "Int is not a subtype of Bool",
+        ),
         (r"y", "unbound variable `y`"),
         (r"(1 : b)", "unbound type variable `b`"),
         (r"if 1 then 2 else 3", "Int is not a subtype of Bool"),
         (r"if true then 1 else false", "Bool is not a subtype of Int"),
         (r"({a = 1} : {a: Int, b: Int})", "missing field `b`"),
-        (r"\x. x.a", "cannot project `.a` from a value of unknown type"),
+        (
+            r"\x. x.a",
+            "cannot project `.a` from a value of unknown type",
+        ),
         (r"((\x:Int. x) : forall a. a -> a)", "not a subtype"),
         (r"(\f. if f true then f 1 else 2) (\x. x)", "not a subtype"),
         (r"((\x:Int. x) : Int -> Int -> Int)", "not a subtype"),
@@ -1331,9 +1595,16 @@ fn demo_and_suites() {
             Err(e) => e,
         };
         println!("  {src:<48} => {err}");
-        assert!(err.contains(frag), "`{src}`: expected message containing `{frag}`, got `{err}`");
+        assert!(
+            err.contains(frag),
+            "`{src}`: expected message containing `{frag}`, got `{err}`"
+        );
     }
-    println!("  ({} accepted, {} rejected with the expected message)", accept.len(), reject.len());
+    println!(
+        "  ({} accepted, {} rejected with the expected message)",
+        accept.len(),
+        reject.len()
+    );
     // the scope-escape rule: a rigid variable can never leak into an outer existential
     let e = dk_check(&pe(r"\f. \x. f x"), &pty("forall a. (a -> a) -> a -> a"));
     assert!(e.is_ok());
@@ -1345,10 +1616,25 @@ fn test_parse_roundtrip(r: &mut Rng) {
     let mut g = Gen { r, n: 0 };
     for _ in 0..400 {
         let (t, e) = g.typed_term(3, true, 3);
-        assert_eq!(parse_ty(&show_ty(&t)).unwrap(), t, "type round trip {}", show_ty(&t));
-        assert_eq!(parse(&show_e(&e)).unwrap(), e, "term round trip {}", show_e(&e));
+        assert_eq!(
+            parse_ty(&show_ty(&t)).unwrap(),
+            t,
+            "type round trip {}",
+            show_ty(&t)
+        );
+        assert_eq!(
+            parse(&show_e(&e)).unwrap(),
+            e,
+            "term round trip {}",
+            show_e(&e)
+        );
         let s = erase(&[], &e);
-        assert_eq!(parse(&show_e(&s)).unwrap(), s, "erased term round trip {}", show_e(&s));
+        assert_eq!(
+            parse(&show_e(&s)).unwrap(),
+            s,
+            "erased term round trip {}",
+            show_e(&s)
+        );
     }
     println!("-- parser and printer round trip: 400 random types, terms, erased terms");
 }
@@ -1363,7 +1649,10 @@ fn test_subtyping(r: &mut Rng) {
         ("Int -> {a: Int, b: Int}", "Int -> {a: Int}"),
         ("{a: Int} -> Int", "{a: Int, b: Int} -> Top"),
         ("forall a. a -> a", "forall b. b -> b"),
-        ("({a: Int, b: Int} -> Int) -> Int", "({a: Int} -> Int) -> Int"),
+        (
+            "({a: Int, b: Int} -> Int) -> Int",
+            "({a: Int} -> Int) -> Int",
+        ),
     ];
     let no = [
         ("{a: Int}", "{a: Int, b: Bool}"),
@@ -1371,41 +1660,78 @@ fn test_subtyping(r: &mut Rng) {
         ("Int -> Int", "Int -> Bool"),
         ("{a: Int}", "{a: Bool}"),
         ("Top", "Int"),
-        ("({a: Int} -> Int) -> Int", "({a: Int, b: Int} -> Int) -> Int"),
+        (
+            "({a: Int} -> Int) -> Int",
+            "({a: Int, b: Int} -> Int) -> Int",
+        ),
         ("forall a. a -> a", "forall a. a -> Int"),
     ];
     for (a, b) in yes {
-        assert!(sub_core(&pty(a), &pty(b)) && dk_sub(&pty(a), &pty(b)), "{a} <: {b}");
+        assert!(
+            sub_core(&pty(a), &pty(b)) && dk_sub(&pty(a), &pty(b)),
+            "{a} <: {b}"
+        );
     }
     for (a, b) in no {
-        assert!(!sub_core(&pty(a), &pty(b)) && !dk_sub(&pty(a), &pty(b)), "{a} must NOT be <: {b}");
+        assert!(
+            !sub_core(&pty(a), &pty(b)) && !dk_sub(&pty(a), &pty(b)),
+            "{a} must NOT be <: {b}"
+        );
     }
     // the bidirectional checker is strictly more powerful on quantifiers: it can instantiate on the left
-    assert!(dk_sub(&pty("forall a. a -> a"), &pty("Int -> Int")) && !sub_core(&pty("forall a. a -> a"), &pty("Int -> Int")));
-    assert!(dk_sub(&pty("Int -> Int"), &pty("Int -> Int")) && !dk_sub(&pty("Int -> Int"), &pty("forall a. a -> a")));
+    assert!(
+        dk_sub(&pty("forall a. a -> a"), &pty("Int -> Int"))
+            && !sub_core(&pty("forall a. a -> a"), &pty("Int -> Int"))
+    );
+    assert!(
+        dk_sub(&pty("Int -> Int"), &pty("Int -> Int"))
+            && !dk_sub(&pty("Int -> Int"), &pty("forall a. a -> a"))
+    );
     // random properties
     let mut g = Gen { r, n: 0 };
     let (mut refl, mut trans, mut chains) = (0, 0, 0);
     for _ in 0..3000 {
         let a = g.closed_ty(3, false);
-        assert!(sub_core(&a, &a) && dk_sub(&a, &a), "reflexivity: {}", show_ty(&a));
+        assert!(
+            sub_core(&a, &a) && dk_sub(&a, &a),
+            "reflexivity: {}",
+            show_ty(&a)
+        );
         refl += 1;
         let up = g.super_of(&a);
         let down = g.sub_of(&a);
-        assert!(sub_core(&a, &up) && dk_sub(&a, &up), "{} <: {}", show_ty(&a), show_ty(&up));
-        assert!(sub_core(&down, &a) && dk_sub(&down, &a), "{} <: {}", show_ty(&down), show_ty(&a));
+        assert!(
+            sub_core(&a, &up) && dk_sub(&a, &up),
+            "{} <: {}",
+            show_ty(&a),
+            show_ty(&up)
+        );
+        assert!(
+            sub_core(&down, &a) && dk_sub(&down, &a),
+            "{} <: {}",
+            show_ty(&down),
+            show_ty(&a)
+        );
         // transitivity along a chain down <: a <: up, and the two checkers agree on random unrelated pairs
         assert!(sub_core(&down, &up));
         chains += 1;
         let other = g.closed_ty(2, false);
         let (x, y) = (sub_core(&a, &other), dk_sub(&a, &other));
-        assert_eq!(x, y, "core and bidirectional subtyping disagree on {} <: {}", show_ty(&a), show_ty(&other));
+        assert_eq!(
+            x,
+            y,
+            "core and bidirectional subtyping disagree on {} <: {}",
+            show_ty(&a),
+            show_ty(&other)
+        );
         if sub_core(&other, &a) && x {
             trans += 1;
             assert!(sub_core(&other, &other)); // antisymmetry up to equivalence would be checked here
         }
     }
-    println!("-- subtyping: {refl} reflexive, {chains} generated chains sub <: t <: super, both checkers agree; mutual-subtype pairs: {trans}");
+    println!(
+        "-- subtyping: {refl} reflexive, {chains} generated chains sub <: t <: super, both checkers agree; mutual-subtype pairs: {trans}"
+    );
 }
 
 fn test_preservation(r: &mut Rng) {
@@ -1413,14 +1739,33 @@ fn test_preservation(r: &mut Rng) {
     let (mut terms, mut steps, mut shrunk) = (0, 0, 0);
     for i in 0..3000 {
         let (t, e) = g.typed_term(2 + i % 3, true, 4);
-        let mut ty = core_ty(&[], &e).unwrap_or_else(|er| panic!("generator produced an ill-typed term {}: {er}", show_e(&e)));
-        assert!(sub_core(&ty, &t), "{} should have type <: {}", show_e(&e), show_ty(&t));
+        let mut ty = core_ty(&[], &e).unwrap_or_else(|er| {
+            panic!("generator produced an ill-typed term {}: {er}", show_e(&e))
+        });
+        assert!(
+            sub_core(&ty, &t),
+            "{} should have type <: {}",
+            show_e(&e),
+            show_ty(&t)
+        );
         let mut cur = e.clone();
         let mut n = 0;
         while !is_val(&cur) {
-            let next = step(&cur).unwrap_or_else(|| panic!("PROGRESS violated: stuck at {}", show_e(&cur)));
-            let t2 = core_ty(&[], &next).unwrap_or_else(|er| panic!("PRESERVATION violated: {} -> {}: {er}", show_e(&cur), show_e(&next)));
-            assert!(sub_core(&t2, &ty), "type must not grow: {} -> {}", show_ty(&ty), show_ty(&t2));
+            let next = step(&cur)
+                .unwrap_or_else(|| panic!("PROGRESS violated: stuck at {}", show_e(&cur)));
+            let t2 = core_ty(&[], &next).unwrap_or_else(|er| {
+                panic!(
+                    "PRESERVATION violated: {} -> {}: {er}",
+                    show_e(&cur),
+                    show_e(&next)
+                )
+            });
+            assert!(
+                sub_core(&t2, &ty),
+                "type must not grow: {} -> {}",
+                show_ty(&ty),
+                show_ty(&t2)
+            );
             shrunk += usize::from(!ty_eq(&t2, &ty));
             ty = t2;
             cur = next;
@@ -1430,7 +1775,9 @@ fn test_preservation(r: &mut Rng) {
         steps += n;
         terms += 1;
     }
-    println!("-- progress + preservation: {terms} generated terms, {steps} reduction steps, type got strictly smaller (subsumption) {shrunk} times");
+    println!(
+        "-- progress + preservation: {terms} generated terms, {steps} reduction steps, type got strictly smaller (subsumption) {shrunk} times"
+    );
     assert!(steps > 3000);
 }
 
@@ -1442,15 +1789,28 @@ fn test_differential(r: &mut Rng) {
         let core = core_ty(&[], &e).unwrap();
         let surface = erase(&[], &e);
         if let Err(msg) = dk_check(&surface, &core) {
-            panic!("bidirectional checker rejected an erased well-typed term\n  core:    {}\n  surface: {}\n  type:    {}\n  error:   {msg}", show_e(&e), show_e(&surface), show_ty(&core));
+            panic!(
+                "bidirectional checker rejected an erased well-typed term\n  core:    {}\n  surface: {}\n  type:    {}\n  error:   {msg}",
+                show_e(&e),
+                show_e(&surface),
+                show_ty(&core)
+            );
         }
         ok += 1;
         // fully annotated terms also synthesise, to something equivalent
-        let syn = dk_synth(&e).unwrap_or_else(|m| panic!("synthesis failed on annotated {}: {m}", show_e(&e)));
-        assert!(sub_core(&syn, &core) && sub_core(&core, &syn) || dk_sub(&syn, &core), "{} vs {}", show_ty(&syn), show_ty(&core));
+        let syn = dk_synth(&e)
+            .unwrap_or_else(|m| panic!("synthesis failed on annotated {}: {m}", show_e(&e)));
+        assert!(
+            sub_core(&syn, &core) && sub_core(&core, &syn) || dk_sub(&syn, &core),
+            "{} vs {}",
+            show_ty(&syn),
+            show_ty(&core)
+        );
         annotated += 1;
     }
-    println!("-- differential: {ok} erased terms accepted at their core type, {annotated} annotated terms synthesise an equivalent type");
+    println!(
+        "-- differential: {ok} erased terms accepted at their core type, {annotated} annotated terms synthesise an equivalent type"
+    );
 }
 
 /// Apply an expression of type `forall a. a -> a` etc. and evaluate to a value (the closed program is well-typed, so it terminates).
@@ -1466,14 +1826,24 @@ fn run_app(f: &E, targs: &[Ty], args: &[E]) -> E {
 }
 fn test_free_theorems(r: &mut Rng) {
     let mut g = Gen { r, n: 0 };
-    let samples = [E::Int(5), E::Bool(true), pe("{l = 3}"), pe(r"\x:Int. inc x")];
+    let samples = [
+        E::Int(5),
+        E::Bool(true),
+        pe("{l = 3}"),
+        pe(r"\x:Int. inc x"),
+    ];
     let sample_tys = [Ty::Int, Ty::Bool, pty("{l: Int}"), pty("Int -> Int")];
     let (mut ids, mut consts, mut pick, mut church) = (0, 0, 0, 0);
     for _ in 0..300 {
         // forall a. a -> a : every inhabitant is the identity
         let e = g.closed(&pty("forall a. a -> a"), 4);
         for (t, v) in sample_tys.iter().zip(&samples) {
-            assert_eq!(&run_app(&e, &[t.clone()], &[v.clone()]), v, "{} is not the identity", show_e(&e));
+            assert_eq!(
+                &run_app(&e, &[t.clone()], &[v.clone()]),
+                v,
+                "{} is not the identity",
+                show_e(&e)
+            );
         }
         ids += 1;
         // forall a b. a -> b -> a : const
@@ -1484,19 +1854,28 @@ fn test_free_theorems(r: &mut Rng) {
         // forall a. a -> a -> a : returns one of its arguments, and for Int it is one of the two given numbers
         let e = g.closed(&pty("forall a. a -> a -> a"), 4);
         let out = run_app(&e, &[Ty::Int], &[E::Int(10), E::Int(20)]);
-        assert!(out == E::Int(10) || out == E::Int(20), "{} invented a value: {}", show_e(&e), show_e(&out));
+        assert!(
+            out == E::Int(10) || out == E::Int(20),
+            "{} invented a value: {}",
+            show_e(&e),
+            show_e(&out)
+        );
         pick += 1;
         // forall a. (a -> a) -> a -> a : naturality. f^n x computed with inc (from 0) and with a function that does inc twice
         let e = g.closed(&pty("forall a. (a -> a) -> a -> a"), 5);
         let once = run_app(&e, &[Ty::Int], &[prim_inc(), E::Int(0)]);
         let twice = run_app(&e, &[Ty::Int], &[pe(r"\y:Int. inc (inc y)"), E::Int(0)]);
-        let (E::Int(a), E::Int(b)) = (&once, &twice) else { panic!("not numbers") };
+        let (E::Int(a), E::Int(b)) = (&once, &twice) else {
+            panic!("not numbers")
+        };
         assert_eq!(*b, 2 * *a, "{} breaks parametricity", show_e(&e));
         let at_bool = run_app(&e, &[Ty::Bool], &[pe(r"\b:Bool. b"), E::Bool(true)]);
         assert_eq!(at_bool, E::Bool(true));
         church += 1;
     }
-    println!("-- free theorems: {ids} identities, {consts} consts, {pick} pickers, {church} Church numerals behave parametrically");
+    println!(
+        "-- free theorems: {ids} identities, {consts} consts, {pick} pickers, {church} Church numerals behave parametrically"
+    );
 }
 
 fn liskov_use(g: &mut Gen, v: &E, ty: &Ty, depth: usize) -> usize {
@@ -1508,17 +1887,33 @@ fn liskov_use(g: &mut Gen, v: &E, ty: &Ty, depth: usize) -> usize {
         Ty::Rec(m) => {
             for (l, ft) in m {
                 let p = E::Proj(bx(v.clone()), l.clone());
-                let out = eval(&p, 10_000).unwrap_or_else(|e| panic!("projection `{l}` from a value used at {} got stuck: {e}", show_ty(ty)));
+                let out = eval(&p, 10_000).unwrap_or_else(|e| {
+                    panic!(
+                        "projection `{l}` from a value used at {} got stuck: {e}",
+                        show_ty(ty)
+                    )
+                });
                 let got = core_ty(&[], &out).unwrap();
-                assert!(sub_core(&got, ft), "field `{l}` promised {} but is {}", show_ty(ft), show_ty(&got));
+                assert!(
+                    sub_core(&got, ft),
+                    "field `{l}` promised {} but is {}",
+                    show_ty(ft),
+                    show_ty(&got)
+                );
                 uses += 1 + liskov_use(g, &out, ft, depth - 1);
             }
         }
         Ty::Fun(a, b) => {
             let arg = g.closed(a, 3);
-            let out = eval(&eapp(v.clone(), arg), 100_000).unwrap_or_else(|e| panic!("call through {} got stuck: {e}", show_ty(ty)));
+            let out = eval(&eapp(v.clone(), arg), 100_000)
+                .unwrap_or_else(|e| panic!("call through {} got stuck: {e}", show_ty(ty)));
             let got = core_ty(&[], &out).unwrap();
-            assert!(sub_core(&got, b), "result promised {} but is {}", show_ty(b), show_ty(&got));
+            assert!(
+                sub_core(&got, b),
+                "result promised {} but is {}",
+                show_ty(b),
+                show_ty(&got)
+            );
             uses += 1 + liskov_use(g, &out, b, depth - 1);
         }
         _ => {}
@@ -1537,13 +1932,19 @@ fn test_liskov(r: &mut Rng) {
         uses += liskov_use(&mut g, &v, &sup, 3);
         cases += 1;
     }
-    println!("-- Liskov substitutability: {cases} (subtype value, supertype use) pairs, {uses} field reads/calls, none stuck, all results at the promised type");
+    println!(
+        "-- Liskov substitutability: {cases} (subtype value, supertype use) pairs, {uses} field reads/calls, none stuck, all results at the promised type"
+    );
     // and why contravariance matters: a function that needs a field cannot stand in for one that is offered less
     let f = pe(r"\r:{a:Int, b:Int}. r.b");
     let bad = fun(rec_ty(vec![("a", Ty::Int)]), Ty::Int);
     assert!(!sub_core(&core_ty(&[], &f).unwrap(), &bad));
     let stuck = eval(&eapp(f, pe("{a = 1}")), 100);
-    assert!(core_ty(&[], &eapp(pe(r"\r:{a:Int, b:Int}. r.b"), pe("{a = 1}"))).is_err() && stuck.is_err(), "the unsound call is rejected statically and gets stuck dynamically");
+    assert!(
+        core_ty(&[], &eapp(pe(r"\r:{a:Int, b:Int}. r.b"), pe("{a = 1}"))).is_err()
+            && stuck.is_err(),
+        "the unsound call is rejected statically and gets stuck dynamically"
+    );
 }
 
 fn main() {

@@ -95,7 +95,10 @@ struct LeaseService {
 
 impl LeaseService {
     fn new() -> Self {
-        LeaseService { next_token: 1, holder: None }
+        LeaseService {
+            next_token: 1,
+            holder: None,
+        }
     }
 
     fn acquire(&mut self, now: Time, client: usize) -> Option<(u64, Time)> {
@@ -105,7 +108,11 @@ impl LeaseService {
         let token = self.next_token;
         self.next_token += 1; // the token is the ONLY thing storage can trust, so it must never repeat or go back
         let expiry = now + TTL;
-        self.holder = Some(Holder { client, token, expiry });
+        self.holder = Some(Holder {
+            client,
+            token,
+            expiry,
+        });
         Some((token, expiry))
     }
 
@@ -142,7 +149,14 @@ struct Storage {
 
 impl Storage {
     fn new(fencing: bool) -> Self {
-        Storage { fencing, value: 0, max_token: 0, accepted: vec![], arrived: vec![], rejected: 0 }
+        Storage {
+            fencing,
+            value: 0,
+            max_token: 0,
+            accepted: vec![],
+            arrived: vec![],
+            rejected: 0,
+        }
     }
 
     fn write(&mut self, w: Write) -> bool {
@@ -170,9 +184,10 @@ fn check_safety(s: &Storage) -> Result<(), String> {
     }
     // Value ids grow with send order, and one token's writes are serialized by acks, so (token, value) orders them.
     match s.arrived.iter().max_by_key(|w| (w.token, w.value)) {
-        Some(best) if best.value != s.value => {
-            Err(format!("final value {} != newest holder's write {} (token {})", s.value, best.value, best.token))
-        }
+        Some(best) if best.value != s.value => Err(format!(
+            "final value {} != newest holder's write {} (token {})",
+            s.value, best.value, best.token
+        )),
         _ => Ok(()),
     }
 }
@@ -210,7 +225,11 @@ struct Sim {
 impl Sim {
     fn new(seed: u64, cfg: Config, fencing: bool, trace: bool) -> Self {
         let clients = (0..cfg.clients)
-            .map(|_| Client { token: None, leases_left: cfg.leases_per_client, writes_left: 0 })
+            .map(|_| Client {
+                token: None,
+                leases_left: cfg.leases_per_client,
+                writes_left: 0,
+            })
             .collect();
         Sim {
             now: 0,
@@ -250,7 +269,9 @@ impl Sim {
             return work;
         }
         let pause = self.rng.range(TTL / 2, 3 * TTL);
-        self.log(format!("        client {c} PAUSES for {pause}ms (GC / VM stall); it cannot know that"));
+        self.log(format!(
+            "        client {c} PAUSES for {pause}ms (GC / VM stall); it cannot know that"
+        ));
         work + pause
     }
 
@@ -279,7 +300,9 @@ impl Sim {
                 let d = self.net();
                 match self.svc.acquire(self.now, c) {
                     Some((token, expiry)) => {
-                        self.log(format!("        service: grant token {token} to client {c}, expires {expiry}ms"));
+                        self.log(format!(
+                            "        service: grant token {token} to client {c}, expires {expiry}ms"
+                        ));
                         self.schedule(d, Event::GrantAtClient { c, token, expiry });
                     }
                     None => self.schedule(d, Event::DeniedAtClient { c }),
@@ -308,10 +331,21 @@ impl Sim {
                 self.schedule(d, Event::WriteAtStorage { c, token, value });
             }
             Event::WriteAtStorage { c, token, value } => {
-                let w = Write { time: self.now, client: c, token, value };
+                let w = Write {
+                    time: self.now,
+                    client: c,
+                    token,
+                    value,
+                };
                 let accepted = self.storage.write(w);
-                let verdict = if accepted { "accepted" } else { "REJECTED (token below highest seen)" };
-                self.log(format!("        storage: value {value} token {token} from client {c} {verdict}"));
+                let verdict = if accepted {
+                    "accepted"
+                } else {
+                    "REJECTED (token below highest seen)"
+                };
+                self.log(format!(
+                    "        storage: value {value} token {token} from client {c} {verdict}"
+                ));
                 let d = self.net();
                 self.schedule(d, Event::WriteAck { c, accepted });
             }
@@ -329,9 +363,18 @@ impl Sim {
             }
             Event::RenewAtSvc { c, token } => {
                 let renewed = self.svc.renew(self.now, c, token);
-                self.log(format!("        service: heartbeat from client {c} token {token}: {}", renewed.map_or("too late".into(), |e| format!("extended to {e}ms"))));
+                self.log(format!(
+                    "        service: heartbeat from client {c} token {token}: {}",
+                    renewed.map_or("too late".into(), |e| format!("extended to {e}ms"))
+                ));
                 let d = self.net();
-                self.schedule(d, Event::RenewAck { c, ok: renewed.is_some() });
+                self.schedule(
+                    d,
+                    Event::RenewAck {
+                        c,
+                        ok: renewed.is_some(),
+                    },
+                );
             }
             Event::RenewAck { c, ok: true } => {
                 let d = self.work_delay(c);
@@ -369,12 +412,27 @@ fn print_trace(title: &str, sim: &Sim, only_storage: bool) {
 fn check_lease_service() {
     let mut svc = LeaseService::new();
     let (t1, exp1) = svc.acquire(0, 0).expect("free lease is granted");
-    assert!(svc.acquire(exp1 - 1, 1).is_none(), "live lease must not be granted twice");
-    assert_eq!(svc.renew(50, 0, t1), Some(50 + TTL), "heartbeat extends the lease");
-    assert!(svc.renew(50 + TTL, 0, t1).is_none(), "an expired lease cannot be renewed");
-    let (t2, _) = svc.acquire(50 + TTL, 1).expect("expired lease is re-granted");
+    assert!(
+        svc.acquire(exp1 - 1, 1).is_none(),
+        "live lease must not be granted twice"
+    );
+    assert_eq!(
+        svc.renew(50, 0, t1),
+        Some(50 + TTL),
+        "heartbeat extends the lease"
+    );
+    assert!(
+        svc.renew(50 + TTL, 0, t1).is_none(),
+        "an expired lease cannot be renewed"
+    );
+    let (t2, _) = svc
+        .acquire(50 + TTL, 1)
+        .expect("expired lease is re-granted");
     assert!(t2 > t1, "tokens strictly increase");
-    assert!(svc.renew(50 + TTL + 1, 0, t1).is_none(), "the old holder's heartbeat is refused");
+    assert!(
+        svc.renew(50 + TTL + 1, 0, t1).is_none(),
+        "the old holder's heartbeat is refused"
+    );
 }
 
 /// Find the first seed whose schedule corrupts unfenced storage: a concrete, reproducible bad interleaving.
@@ -387,7 +445,12 @@ fn find_corrupting_seed(cfg: Config) -> u64 {
 fn main() {
     check_lease_service();
 
-    let demo = Config { clients: 2, leases_per_client: 1, writes_per_lease: 2, pause_percent: 50 };
+    let demo = Config {
+        clients: 2,
+        leases_per_client: 1,
+        writes_per_lease: 2,
+        pause_percent: 50,
+    };
     let seed = find_corrupting_seed(demo);
     println!("demo schedule: seed {seed}, TTL {TTL}ms, 2 clients\n");
 
@@ -400,14 +463,30 @@ fn main() {
 
     // Scenario B: identical schedule, fencing storage. The stale write is rejected.
     let b = simulate(seed, demo, true, true);
-    print_trace("scenario B: same schedule WITH fencing (storage events only)", &b, true);
+    print_trace(
+        "scenario B: same schedule WITH fencing (storage events only)",
+        &b,
+        true,
+    );
     assert!(b.storage.rejected >= 1, "the stale write must be rejected");
     check_safety(&b.storage).expect("fencing keeps storage safe");
-    assert_eq!(b.storage.arrived.len(), a.storage.arrived.len(), "same schedule, same writes");
-    println!("\nSAFE: {} stale write(s) rejected, final value = {}\n", b.storage.rejected, b.storage.value);
+    assert_eq!(
+        b.storage.arrived.len(),
+        a.storage.arrived.len(),
+        "same schedule, same writes"
+    );
+    println!(
+        "\nSAFE: {} stale write(s) rejected, final value = {}\n",
+        b.storage.rejected, b.storage.value
+    );
 
     // Randomized campaign: same seeds, both storages.
-    let cfg = Config { clients: 3, leases_per_client: 3, writes_per_lease: 3, pause_percent: 30 };
+    let cfg = Config {
+        clients: 3,
+        leases_per_client: 3,
+        writes_per_lease: 3,
+        pause_percent: 30,
+    };
     let (mut unfenced_bad, mut fenced_bad, mut stale_rejected, mut writes) = (0, 0, 0, 0);
     for seed in 0..2000 {
         let unfenced = simulate(seed, cfg, false, false);
@@ -416,13 +495,21 @@ fn main() {
         fenced_bad += u32::from(check_safety(&fenced.storage).is_err());
         stale_rejected += fenced.storage.rejected;
         writes += fenced.storage.arrived.len();
-        assert!(fenced.clients.iter().all(|c| c.leases_left == 0), "every client finished its leases");
+        assert!(
+            fenced.clients.iter().all(|c| c.leases_left == 0),
+            "every client finished its leases"
+        );
     }
     println!("2000 random schedules ({writes} writes):");
     println!("  without fencing: {unfenced_bad} safety violations");
-    println!("  with fencing:    {fenced_bad} safety violations ({stale_rejected} stale writes rejected)");
+    println!(
+        "  with fencing:    {fenced_bad} safety violations ({stale_rejected} stale writes rejected)"
+    );
     assert_eq!(fenced_bad, 0, "fencing must make every schedule safe");
-    assert!(unfenced_bad > 0, "without fencing some schedules must violate safety");
+    assert!(
+        unfenced_bad > 0,
+        "without fencing some schedules must violate safety"
+    );
     assert!(stale_rejected > 0);
 
     // Determinism: the same seed replays to the identical outcome.

@@ -3,11 +3,19 @@ use cb_macros_demo::*;
 use std::cell::Cell;
 
 #[derive(Describe)]
-struct Point { x: i32, y: Vec<u8> }
+struct Point {
+    x: i32,
+    y: Vec<u8>,
+}
 #[derive(Describe)]
-struct Wrap<T: Clone>(T) where T: Send;
+struct Wrap<T: Clone>(T)
+where
+    T: Send;
 #[derive(Describe)]
-enum Shape { Circle, Square(u8) }
+enum Shape {
+    Circle,
+    Square(u8),
+}
 
 #[test]
 fn describe_struct_enum_generics() {
@@ -17,16 +25,37 @@ fn describe_struct_enum_generics() {
 }
 
 #[derive(Builder, Debug, PartialEq)]
-struct Server { host: String, port: u16, tls: Option<bool> }
+struct Server {
+    host: String,
+    port: u16,
+    tls: Option<bool>,
+}
 
 #[derive(Builder, Debug)]
-struct G<T: Clone> where T: Send { v: T }
+struct G<T: Clone>
+where
+    T: Send,
+{
+    v: T,
+}
 
 #[test]
 fn builder_required_and_optional() {
     let s = Server::builder().host("h".into()).port(80).build().unwrap();
-    assert_eq!(s, Server { host: "h".into(), port: 80, tls: None });
-    let s = Server::builder().host("h".into()).port(80).tls(true).build().unwrap();
+    assert_eq!(
+        s,
+        Server {
+            host: "h".into(),
+            port: 80,
+            tls: None
+        }
+    );
+    let s = Server::builder()
+        .host("h".into())
+        .port(80)
+        .tls(true)
+        .build()
+        .unwrap();
     assert_eq!(s.tls, Some(true));
     let e = Server::builder().host("h".into()).build().unwrap_err();
     assert_eq!(e, "missing required field `port`");
@@ -35,10 +64,17 @@ fn builder_required_and_optional() {
 
 /// Doc comments survive.
 #[timed]
-pub fn add(a: i32, b: i32) -> i32 { if a < 0 { return 0; } a + b }
+pub fn add(a: i32, b: i32) -> i32 {
+    if a < 0 {
+        return 0;
+    }
+    a + b
+}
 
 #[timed]
-async fn aadd(a: i32) -> i32 { a + 1 }
+async fn aadd(a: i32) -> i32 {
+    a + 1
+}
 
 #[test]
 fn timed_preserves_behaviour() {

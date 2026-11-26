@@ -61,7 +61,10 @@ fn lex(s: &str) -> Result<Vec<Tok>, VmError> {
                 i += 1;
             }
             let t: String = cs[st..i].iter().collect();
-            out.push(Tok::Num(t.parse().map_err(|_| VmError::Parse(format!("number too large: {t}")))?));
+            out.push(Tok::Num(
+                t.parse()
+                    .map_err(|_| VmError::Parse(format!("number too large: {t}")))?,
+            ));
         } else if c.is_ascii_alphabetic() || c == '_' {
             let st = i;
             while i < cs.len() && (cs[i].is_ascii_alphanumeric() || cs[i] == '_') {
@@ -83,7 +86,11 @@ struct Parser {
 }
 impl Parser {
     fn expr(&mut self, min_bp: u8) -> Result<Expr, VmError> {
-        let t = self.toks.get(self.pos).cloned().ok_or(VmError::Parse("unexpected end".into()))?;
+        let t = self
+            .toks
+            .get(self.pos)
+            .cloned()
+            .ok_or(VmError::Parse("unexpected end".into()))?;
         self.pos += 1;
         let mut lhs = match t {
             Tok::Num(n) => Expr::Num(n),
@@ -100,7 +107,11 @@ impl Parser {
             other => return Err(VmError::Parse(format!("unexpected {other:?}"))),
         };
         while let Some(Tok::Sym(op @ ('+' | '-' | '*' | '/'))) = self.toks.get(self.pos).cloned() {
-            let (l, r) = if op == '+' || op == '-' { (1, 2) } else { (3, 4) };
+            let (l, r) = if op == '+' || op == '-' {
+                (1, 2)
+            } else {
+                (3, 4)
+            };
             if l < min_bp {
                 break;
             }
@@ -111,7 +122,10 @@ impl Parser {
     }
 }
 fn parse(src: &str) -> Result<Expr, VmError> {
-    let mut p = Parser { toks: lex(src)?, pos: 0 };
+    let mut p = Parser {
+        toks: lex(src)?,
+        pos: 0,
+    };
     let e = p.expr(0)?;
     if p.pos != p.toks.len() {
         return Err(VmError::Parse("trailing tokens".into()));
@@ -123,7 +137,9 @@ fn parse(src: &str) -> Result<Expr, VmError> {
 fn fold(e: Expr) -> Expr {
     match e {
         Expr::Neg(inner) => match fold(*inner) {
-            Expr::Num(n) => n.checked_neg().map_or(Expr::Neg(Box::new(Expr::Num(n))), Expr::Num),
+            Expr::Num(n) => n
+                .checked_neg()
+                .map_or(Expr::Neg(Box::new(Expr::Num(n))), Expr::Num),
             other => Expr::Neg(Box::new(other)),
         },
         Expr::Bin(op, a, b) => {
@@ -182,7 +198,10 @@ fn run(p: &Program, env: &HashMap<String, i64>) -> Result<i64, VmError> {
     for op in &p.ops {
         match *op {
             Op::Push(n) => stack.push(n),
-            Op::Load(i) => stack.push(*env.get(&p.vars[i]).ok_or_else(|| VmError::UnknownVar(p.vars[i].clone()))?),
+            Op::Load(i) => stack.push(
+                *env.get(&p.vars[i])
+                    .ok_or_else(|| VmError::UnknownVar(p.vars[i].clone()))?,
+            ),
             Op::Neg => {
                 let a = stack.pop().ok_or(VmError::StackUnderflow)?;
                 stack.push(a.checked_neg().ok_or(VmError::Overflow)?);
@@ -190,19 +209,21 @@ fn run(p: &Program, env: &HashMap<String, i64>) -> Result<i64, VmError> {
             bin => {
                 let b = stack.pop().ok_or(VmError::StackUnderflow)?;
                 let a = stack.pop().ok_or(VmError::StackUnderflow)?;
-                stack.push(match bin {
-                    Op::Add => a.checked_add(b),
-                    Op::Sub => a.checked_sub(b),
-                    Op::Mul => a.checked_mul(b),
-                    Op::Div => {
-                        if b == 0 {
-                            return Err(VmError::DivByZero);
+                stack.push(
+                    match bin {
+                        Op::Add => a.checked_add(b),
+                        Op::Sub => a.checked_sub(b),
+                        Op::Mul => a.checked_mul(b),
+                        Op::Div => {
+                            if b == 0 {
+                                return Err(VmError::DivByZero);
+                            }
+                            a.checked_div(b)
                         }
-                        a.checked_div(b)
+                        _ => unreachable!(),
                     }
-                    _ => unreachable!(),
-                }
-                .ok_or(VmError::Overflow)?);
+                    .ok_or(VmError::Overflow)?,
+                );
             }
         }
     }
@@ -238,7 +259,10 @@ fn build(src: &str, optimise: bool) -> Result<Program, VmError> {
     if optimise {
         e = fold(e);
     }
-    let mut p = Program { ops: vec![], vars: vec![] };
+    let mut p = Program {
+        ops: vec![],
+        vars: vec![],
+    };
     compile(&e, &mut p);
     Ok(p)
 }
@@ -274,9 +298,19 @@ fn main() {
     let env: HashMap<String, i64> = [("x".to_string(), 20)].into();
     for optimise in [false, true] {
         let p = build(src, optimise).unwrap();
-        println!("optimise={optimise}: {} ops {:?} -> {:?}", p.ops.len(), p.ops, run(&p, &env));
+        println!(
+            "optimise={optimise}: {} ops {:?} -> {:?}",
+            p.ops.len(),
+            p.ops,
+            run(&p, &env)
+        );
     }
-    println!("{:?} {:?} {:?}", run(&build("1 / (x - x)", true).unwrap(), &env), run(&build("y + 1", false).unwrap(), &env), build("2 +", false).err());
+    println!(
+        "{:?} {:?} {:?}",
+        run(&build("1 / (x - x)", true).unwrap(), &env),
+        run(&build("y + 1", false).unwrap(), &env),
+        build("2 +", false).err()
+    );
 
     // differential test: tree interpreter == VM == optimised VM, including identical errors
     let mut rng = 0x1234_5678_9ABC_DEF1u64;
@@ -292,5 +326,7 @@ fn main() {
         shrunk += (opt.ops.len() < plain.ops.len()) as u32;
         if oracle.is_ok() { ok += 1 } else { errs += 1 }
     }
-    println!("5000 random programs agree: {ok} ok, {errs} runtime errors (all identical); optimiser shrank {shrunk} programs");
+    println!(
+        "5000 random programs agree: {ok} ok, {errs} runtime errors (all identical); optimiser shrank {shrunk} programs"
+    );
 }

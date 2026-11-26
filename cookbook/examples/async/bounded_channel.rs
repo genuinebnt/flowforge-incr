@@ -22,7 +22,10 @@ async fn main() {
         })
         .collect();
     println!("try_send x4 into capacity 2: {results:?}");
-    assert_eq!(results, ["queued", "queued", "FULL (rejected)", "FULL (rejected)"]);
+    assert_eq!(
+        results,
+        ["queued", "queued", "FULL (rejected)", "FULL (rejected)"]
+    );
 
     let consumer = tokio::spawn(async move {
         let mut got = vec![];
@@ -36,7 +39,10 @@ async fn main() {
     for i in 10..14 {
         tx.send(i).await.unwrap(); // waits when the queue is full: that is backpressure
     }
-    println!("producer was slowed to {:?} by the consumer", start.elapsed());
+    println!(
+        "producer was slowed to {:?} by the consumer",
+        start.elapsed()
+    );
     drop(tx);
     println!("consumer got {:?}", consumer.await.unwrap());
 }

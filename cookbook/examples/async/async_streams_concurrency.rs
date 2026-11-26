@@ -38,12 +38,29 @@ async fn main() {
     let jobs: Vec<(u32, u64)> = vec![(1, 60), (2, 10), (3, 40), (4, 10), (5, 30), (6, 10)];
 
     let g = Gauge::default();
-    let unordered: Vec<u32> = stream::iter(jobs.clone()).map(|(id, ms)| { let g = g.clone(); async move { g.job(id, ms).await } }).buffer_unordered(3).collect().await;
-    println!("buffer_unordered(3): {unordered:?}  max in flight = {}", g.max.load(SeqCst));
+    let unordered: Vec<u32> = stream::iter(jobs.clone())
+        .map(|(id, ms)| {
+            let g = g.clone();
+            async move { g.job(id, ms).await }
+        })
+        .buffer_unordered(3)
+        .collect()
+        .await;
+    println!(
+        "buffer_unordered(3): {unordered:?}  max in flight = {}",
+        g.max.load(SeqCst)
+    );
     assert!(g.max.load(SeqCst) <= 3);
 
     let g = Gauge::default();
-    let ordered: Vec<u32> = stream::iter(jobs.clone()).map(|(id, ms)| { let g = g.clone(); async move { g.job(id, ms).await } }).buffered(3).collect().await;
+    let ordered: Vec<u32> = stream::iter(jobs.clone())
+        .map(|(id, ms)| {
+            let g = g.clone();
+            async move { g.job(id, ms).await }
+        })
+        .buffered(3)
+        .collect()
+        .await;
     println!("buffered(3):         {ordered:?}  (input order kept)");
     assert_eq!(ordered, [10, 20, 30, 40, 50, 60]);
 
@@ -60,7 +77,11 @@ async fn main() {
             set.push(g.job(99, 5)); // a follow-up job discovered while running
         }
     }
-    println!("FuturesUnordered with a dynamically added job: {} results, 990 included: {}", seen.len(), seen.contains(&990));
+    println!(
+        "FuturesUnordered with a dynamically added job: {} results, 990 included: {}",
+        seen.len(),
+        seen.contains(&990)
+    );
     assert_eq!(seen.len(), 4);
 
     // for_each_concurrent: side effects, no collected results

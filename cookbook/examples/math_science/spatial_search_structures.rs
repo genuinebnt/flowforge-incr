@@ -75,7 +75,11 @@ struct KdTree<'a> {
 impl<'a> KdTree<'a> {
     fn build(pts: &'a [f64], dim: usize) -> Self {
         let n = pts.len() / dim;
-        let mut t = KdTree { pts, dim, idx: (0..n).collect() };
+        let mut t = KdTree {
+            pts,
+            dim,
+            idx: (0..n).collect(),
+        };
         t.split(0, n, 0);
         t
     }
@@ -87,7 +91,9 @@ impl<'a> KdTree<'a> {
             return;
         }
         let (axis, mid, pts, dim) = (depth % self.dim, (lo + hi) / 2, self.pts, self.dim);
-        self.idx[lo..hi].select_nth_unstable_by(mid - lo, |&a, &b| pts[a * dim + axis].total_cmp(&pts[b * dim + axis]));
+        self.idx[lo..hi].select_nth_unstable_by(mid - lo, |&a, &b| {
+            pts[a * dim + axis].total_cmp(&pts[b * dim + axis])
+        });
         self.split(lo, mid, depth + 1);
         self.split(mid + 1, hi, depth + 1);
     }
@@ -97,7 +103,15 @@ impl<'a> KdTree<'a> {
         self.nn(0, self.idx.len(), 0, q, &mut best, &mut visited);
         (best.0, best.1, visited)
     }
-    fn nn(&self, lo: usize, hi: usize, depth: usize, q: &[f64], best: &mut (f64, usize), visited: &mut u64) {
+    fn nn(
+        &self,
+        lo: usize,
+        hi: usize,
+        depth: usize,
+        q: &[f64],
+        best: &mut (f64, usize),
+        visited: &mut u64,
+    ) {
         if lo >= hi {
             return;
         }
@@ -109,7 +123,11 @@ impl<'a> KdTree<'a> {
             *best = (d, i);
         }
         let diff = q[axis] - self.p(i)[axis];
-        let ((nl, nh), (fl, fh)) = if diff < 0.0 { ((lo, mid), (mid + 1, hi)) } else { ((mid + 1, hi), (lo, mid)) };
+        let ((nl, nh), (fl, fh)) = if diff < 0.0 {
+            ((lo, mid), (mid + 1, hi))
+        } else {
+            ((mid + 1, hi), (lo, mid))
+        };
         self.nn(nl, nh, depth + 1, q, best, visited);
         if diff * diff < best.0 {
             self.nn(fl, fh, depth + 1, q, best, visited);
@@ -120,12 +138,24 @@ impl<'a> KdTree<'a> {
         let mut heap: BinaryHeap<(u64, usize)> = BinaryHeap::new(); // max-heap on dist2 bits (positive f64 sorts like u64)
         let mut visited = 0;
         self.knn_rec(0, self.idx.len(), 0, q, k, &mut heap, &mut visited);
-        let mut v: Vec<(f64, usize)> = heap.into_iter().map(|(b, i)| (f64::from_bits(b), i)).collect();
+        let mut v: Vec<(f64, usize)> = heap
+            .into_iter()
+            .map(|(b, i)| (f64::from_bits(b), i))
+            .collect();
         v.sort_by(|a, b| a.0.total_cmp(&b.0));
         (v, visited)
     }
     #[allow(clippy::too_many_arguments)]
-    fn knn_rec(&self, lo: usize, hi: usize, depth: usize, q: &[f64], k: usize, heap: &mut BinaryHeap<(u64, usize)>, visited: &mut u64) {
+    fn knn_rec(
+        &self,
+        lo: usize,
+        hi: usize,
+        depth: usize,
+        q: &[f64],
+        k: usize,
+        heap: &mut BinaryHeap<(u64, usize)>,
+        visited: &mut u64,
+    ) {
         if lo >= hi {
             return;
         }
@@ -140,9 +170,17 @@ impl<'a> KdTree<'a> {
             heap.push((d.to_bits(), i));
         }
         let diff = q[axis] - self.p(i)[axis];
-        let ((nl, nh), (fl, fh)) = if diff < 0.0 { ((lo, mid), (mid + 1, hi)) } else { ((mid + 1, hi), (lo, mid)) };
+        let ((nl, nh), (fl, fh)) = if diff < 0.0 {
+            ((lo, mid), (mid + 1, hi))
+        } else {
+            ((mid + 1, hi), (lo, mid))
+        };
         self.knn_rec(nl, nh, depth + 1, q, k, heap, visited);
-        let bound = if heap.len() < k { f64::INFINITY } else { f64::from_bits(heap.peek().unwrap().0) };
+        let bound = if heap.len() < k {
+            f64::INFINITY
+        } else {
+            f64::from_bits(heap.peek().unwrap().0)
+        };
         if diff * diff < bound {
             self.knn_rec(fl, fh, depth + 1, q, k, heap, visited);
         }
@@ -154,7 +192,16 @@ impl<'a> KdTree<'a> {
         (out, visited)
     }
     #[allow(clippy::too_many_arguments)]
-    fn range_rec(&self, lo: usize, hi: usize, depth: usize, qlo: &[f64], qhi: &[f64], out: &mut Vec<usize>, visited: &mut u64) {
+    fn range_rec(
+        &self,
+        lo: usize,
+        hi: usize,
+        depth: usize,
+        qlo: &[f64],
+        qhi: &[f64],
+        out: &mut Vec<usize>,
+        visited: &mut u64,
+    ) {
         if lo >= hi {
             return;
         }
@@ -174,7 +221,9 @@ impl<'a> KdTree<'a> {
     }
 }
 fn brute_knn(pts: &[f64], dim: usize, q: &[f64], k: usize) -> Vec<(f64, usize)> {
-    let mut v: Vec<(f64, usize)> = (0..pts.len() / dim).map(|i| (dist2(&pts[i * dim..(i + 1) * dim], q), i)).collect();
+    let mut v: Vec<(f64, usize)> = (0..pts.len() / dim)
+        .map(|i| (dist2(&pts[i * dim..(i + 1) * dim], q), i))
+        .collect();
     v.sort_by(|a, b| a.0.total_cmp(&b.0));
     v.truncate(k);
     v
@@ -197,7 +246,17 @@ const Q_CAP: usize = 8;
 const Q_MAX_DEPTH: u32 = 24;
 impl<'a> Quadtree<'a> {
     fn new(pts: &'a [(f64, f64)]) -> Self {
-        let mut t = Quadtree { pts, nodes: vec![QNode { x: 0.0, y: 0.0, s: 1.0, kids: [0; 4], pts: vec![], depth: 0 }] };
+        let mut t = Quadtree {
+            pts,
+            nodes: vec![QNode {
+                x: 0.0,
+                y: 0.0,
+                s: 1.0,
+                kids: [0; 4],
+                pts: vec![],
+                depth: 0,
+            }],
+        };
         for i in 0..pts.len() {
             t.insert(i);
         }
@@ -217,10 +276,22 @@ impl<'a> Quadtree<'a> {
             }
             self.nodes[cur].pts.push(id);
             if self.nodes[cur].pts.len() > Q_CAP && self.nodes[cur].depth < Q_MAX_DEPTH {
-                let (x, y, h, d) = (self.nodes[cur].x, self.nodes[cur].y, self.nodes[cur].s / 2.0, self.nodes[cur].depth);
+                let (x, y, h, d) = (
+                    self.nodes[cur].x,
+                    self.nodes[cur].y,
+                    self.nodes[cur].s / 2.0,
+                    self.nodes[cur].depth,
+                );
                 for q in 0..4 {
                     let (cx, cy) = (x + h * (q % 2) as f64, y + h * (q / 2) as f64);
-                    self.nodes.push(QNode { x: cx, y: cy, s: h, kids: [0; 4], pts: vec![], depth: d + 1 });
+                    self.nodes.push(QNode {
+                        x: cx,
+                        y: cy,
+                        s: h,
+                        kids: [0; 4],
+                        pts: vec![],
+                        depth: d + 1,
+                    });
                     let nid = self.nodes.len() - 1;
                     self.nodes[cur].kids[q] = nid;
                 }
@@ -275,7 +346,11 @@ impl<'a> Quadtree<'a> {
             }
         }
         if n.kids[0] != 0 {
-            let mut order: Vec<(f64, usize)> = n.kids.iter().map(|&k| (Self::box_dist2(&self.nodes[k], q), k)).collect();
+            let mut order: Vec<(f64, usize)> = n
+                .kids
+                .iter()
+                .map(|&k| (Self::box_dist2(&self.nodes[k], q), k))
+                .collect();
             order.sort_by(|a, b| a.0.total_cmp(&b.0));
             for (bd, k) in order {
                 if bd < best.0 {
@@ -296,7 +371,12 @@ struct Rect {
 }
 impl Rect {
     fn union(a: Rect, b: Rect) -> Rect {
-        Rect { x0: a.x0.min(b.x0), y0: a.y0.min(b.y0), x1: a.x1.max(b.x1), y1: a.y1.max(b.y1) }
+        Rect {
+            x0: a.x0.min(b.x0),
+            y0: a.y0.min(b.y0),
+            x1: a.x1.max(b.x1),
+            y1: a.y1.max(b.y1),
+        }
     }
     fn intersects(&self, o: &Rect) -> bool {
         self.x0 <= o.x1 && o.x0 <= self.x1 && self.y0 <= o.y1 && o.y0 <= self.y1
@@ -321,8 +401,18 @@ struct RTree {
 impl RTree {
     /// Sort-Tile-Recursive packing, fan-out m.
     fn bulk_load(rects: Vec<Rect>, m: usize) -> Self {
-        let mut t = RTree { rects, nodes: vec![], root: 0 };
-        let mut level: Vec<(Rect, usize)> = t.rects.iter().copied().enumerate().map(|(i, r)| (r, i)).collect();
+        let mut t = RTree {
+            rects,
+            nodes: vec![],
+            root: 0,
+        };
+        let mut level: Vec<(Rect, usize)> = t
+            .rects
+            .iter()
+            .copied()
+            .enumerate()
+            .map(|(i, r)| (r, i))
+            .collect();
         let mut leaf = true;
         loop {
             let packed = t.pack(level, m, leaf);
@@ -342,8 +432,15 @@ impl RTree {
         for slice in items.chunks_mut(slices * m) {
             slice.sort_by(|a, b| a.0.cy().total_cmp(&b.0.cy()));
             for group in slice.chunks(m) {
-                let mbr = group.iter().skip(1).fold(group[0].0, |acc, g| Rect::union(acc, g.0));
-                self.nodes.push(RNode { mbr, kids: group.iter().map(|g| g.1).collect(), leaf });
+                let mbr = group
+                    .iter()
+                    .skip(1)
+                    .fold(group[0].0, |acc, g| Rect::union(acc, g.0));
+                self.nodes.push(RNode {
+                    mbr,
+                    kids: group.iter().map(|g| g.1).collect(),
+                    leaf,
+                });
                 out.push((mbr, self.nodes.len() - 1));
             }
         }
@@ -404,7 +501,9 @@ impl<'a> Grid<'a> {
         for dx in -1..=1 {
             for dy in -1..=1 {
                 if let Some(v) = self.cells.get(&(cx + dx, cy + dy)) {
-                    out.extend(v.iter().copied().filter(|&i| (self.pts[i].0 - q.0).powi(2) + (self.pts[i].1 - q.1).powi(2) <= r * r));
+                    out.extend(v.iter().copied().filter(|&i| {
+                        (self.pts[i].0 - q.0).powi(2) + (self.pts[i].1 - q.1).powi(2) <= r * r
+                    }));
                 }
             }
         }
@@ -419,7 +518,9 @@ fn levenshtein(a: &[u8], b: &[u8]) -> usize {
     for (i, &ca) in a.iter().enumerate() {
         cur[0] = i + 1;
         for (j, &cb) in b.iter().enumerate() {
-            cur[j + 1] = (prev[j] + (ca != cb) as usize).min(prev[j + 1] + 1).min(cur[j] + 1);
+            cur[j + 1] = (prev[j] + (ca != cb) as usize)
+                .min(prev[j + 1] + 1)
+                .min(cur[j] + 1);
         }
         std::mem::swap(&mut prev, &mut cur);
     }
@@ -431,7 +532,10 @@ struct BkTree {
 }
 impl BkTree {
     fn new() -> Self {
-        BkTree { words: vec![], kids: vec![] }
+        BkTree {
+            words: vec![],
+            kids: vec![],
+        }
     }
     fn insert(&mut self, w: &str) {
         self.words.push(w.to_string());
@@ -490,18 +594,31 @@ struct VpTree {
 }
 impl VpTree {
     fn build(items: Vec<usize>, dist: &impl Fn(usize, usize) -> f64, rng: &mut Rng) -> Self {
-        let mut t = VpTree { nodes: vec![], root: NONE };
+        let mut t = VpTree {
+            nodes: vec![],
+            root: NONE,
+        };
         t.root = t.rec(items, dist, rng);
         t
     }
-    fn rec(&mut self, mut items: Vec<usize>, dist: &impl Fn(usize, usize) -> f64, rng: &mut Rng) -> usize {
+    fn rec(
+        &mut self,
+        mut items: Vec<usize>,
+        dist: &impl Fn(usize, usize) -> f64,
+        rng: &mut Rng,
+    ) -> usize {
         if items.is_empty() {
             return NONE;
         }
         let pick = rng.below(items.len() as u64) as usize;
         let vp = items.swap_remove(pick);
         if items.is_empty() {
-            self.nodes.push(VpNode { item: vp, mu: 0.0, left: NONE, right: NONE });
+            self.nodes.push(VpNode {
+                item: vp,
+                mu: 0.0,
+                left: NONE,
+                right: NONE,
+            });
             return self.nodes.len() - 1;
         }
         let mut ds: Vec<(f64, usize)> = items.iter().map(|&i| (dist(vp, i), i)).collect();
@@ -511,7 +628,12 @@ impl VpTree {
         let right: Vec<usize> = ds[m..].iter().map(|x| x.1).collect();
         let left: Vec<usize> = ds[..m].iter().map(|x| x.1).collect();
         let (l, r) = (self.rec(left, dist, rng), self.rec(right, dist, rng));
-        self.nodes.push(VpNode { item: vp, mu, left: l, right: r });
+        self.nodes.push(VpNode {
+            item: vp,
+            mu,
+            left: l,
+            right: r,
+        });
         self.nodes.len() - 1
     }
     /// k nearest by the query-distance closure; returns (sorted (dist,item), distance evaluations).
@@ -519,11 +641,21 @@ impl VpTree {
         let mut heap: BinaryHeap<(u64, usize)> = BinaryHeap::new();
         let mut calls = 0;
         self.search(self.root, qd, k, &mut heap, &mut calls);
-        let mut v: Vec<(f64, usize)> = heap.into_iter().map(|(b, i)| (f64::from_bits(b), i)).collect();
+        let mut v: Vec<(f64, usize)> = heap
+            .into_iter()
+            .map(|(b, i)| (f64::from_bits(b), i))
+            .collect();
         v.sort_by(|a, b| a.0.total_cmp(&b.0));
         (v, calls)
     }
-    fn search(&self, n: usize, qd: &impl Fn(usize) -> f64, k: usize, heap: &mut BinaryHeap<(u64, usize)>, calls: &mut u64) {
+    fn search(
+        &self,
+        n: usize,
+        qd: &impl Fn(usize) -> f64,
+        k: usize,
+        heap: &mut BinaryHeap<(u64, usize)>,
+        calls: &mut u64,
+    ) {
         if n == NONE {
             return;
         }
@@ -536,7 +668,13 @@ impl VpTree {
             heap.pop();
             heap.push((d.to_bits(), node.item));
         }
-        let tau = |h: &BinaryHeap<(u64, usize)>| if h.len() < k { f64::INFINITY } else { f64::from_bits(h.peek().unwrap().0) };
+        let tau = |h: &BinaryHeap<(u64, usize)>| {
+            if h.len() < k {
+                f64::INFINITY
+            } else {
+                f64::from_bits(h.peek().unwrap().0)
+            }
+        };
         if d < node.mu {
             if d - tau(heap) <= node.mu {
                 self.search(node.left, qd, k, heap, calls);
@@ -576,28 +714,60 @@ fn main() {
             let (kn, v) = tree.knn(&q, 10);
             let wk = brute_knn(&pts, dim, &q, 10);
             assert_eq!(kn.len(), 10);
-            assert!(kn.iter().zip(&wk).all(|(a, b)| (a.0 - b.0).abs() < 1e-12), "knn dim {dim}");
+            assert!(
+                kn.iter().zip(&wk).all(|(a, b)| (a.0 - b.0).abs() < 1e-12),
+                "knn dim {dim}"
+            );
             vis_k += v;
             // a box with side 0.3 around the query clipped to the cube
-            let (lo, hi): (Vec<f64>, Vec<f64>) = q.iter().map(|&c| ((c - 0.15).max(0.0), (c + 0.15).min(1.0))).unzip();
+            let (lo, hi): (Vec<f64>, Vec<f64>) = q
+                .iter()
+                .map(|&c| ((c - 0.15).max(0.0), (c + 0.15).min(1.0)))
+                .unzip();
             let (mut got, v) = tree.range(&lo, &hi);
             got.sort();
-            let want: Vec<usize> = (0..n).filter(|&i| (0..dim).all(|a| lo[a] <= pts[i * dim + a] && pts[i * dim + a] <= hi[a])).collect();
+            let want: Vec<usize> = (0..n)
+                .filter(|&i| {
+                    (0..dim).all(|a| lo[a] <= pts[i * dim + a] && pts[i * dim + a] <= hi[a])
+                })
+                .collect();
             assert_eq!(got, want, "range dim {dim}");
             vis_r += v;
             hits += got.len();
         }
         let avg = vis_nn as f64 / 200.0;
         fractions.push(avg / n as f64);
-        println!("  {dim:>4} | {avg:>17.0} | {:>5.1}% | {:>12.0} | {:>6.0} / {:.1}", 100.0 * avg / n as f64, vis_k as f64 / 200.0, vis_r as f64 / 200.0, hits as f64 / 200.0);
+        println!(
+            "  {dim:>4} | {avg:>17.0} | {:>5.1}% | {:>12.0} | {:>6.0} / {:.1}",
+            100.0 * avg / n as f64,
+            vis_k as f64 / 200.0,
+            vis_r as f64 / 200.0,
+            hits as f64 / 200.0
+        );
     }
-    assert!(fractions[0] < 0.01, "2-D pruning must touch < 1% of the points, got {}", fractions[0]);
-    assert!(fractions.windows(2).all(|w| w[0] < w[1]), "work grows with dimension: {fractions:?}");
-    assert!(fractions[3] > 10.0 * fractions[0] && fractions[3] > 0.25, "20-D pruning should collapse: {fractions:?}");
+    assert!(
+        fractions[0] < 0.01,
+        "2-D pruning must touch < 1% of the points, got {}",
+        fractions[0]
+    );
+    assert!(
+        fractions.windows(2).all(|w| w[0] < w[1]),
+        "work grows with dimension: {fractions:?}"
+    );
+    assert!(
+        fractions[3] > 10.0 * fractions[0] && fractions[3] > 0.25,
+        "20-D pruning should collapse: {fractions:?}"
+    );
 
     // ---- 2. quadtree
     let pts2: Vec<(f64, f64)> = (0..50_000)
-        .map(|i| if i % 5 == 0 { (rng.unit() * 0.1 + 0.4, rng.unit() * 0.1 + 0.4) } else { (rng.unit(), rng.unit()) }) // a dense hot spot
+        .map(|i| {
+            if i % 5 == 0 {
+                (rng.unit() * 0.1 + 0.4, rng.unit() * 0.1 + 0.4)
+            } else {
+                (rng.unit(), rng.unit())
+            }
+        }) // a dense hot spot
         .collect();
     let qt = Quadtree::new(&pts2);
     let (mut vr, mut vn) = (0, 0);
@@ -605,38 +775,70 @@ fn main() {
         let (x, y) = (rng.unit() * 0.9, rng.unit() * 0.9);
         let (mut got, v) = qt.range(x, y, x + 0.05, y + 0.05);
         got.sort();
-        let want: Vec<usize> = (0..pts2.len()).filter(|&i| pts2[i].0 >= x && pts2[i].0 <= x + 0.05 && pts2[i].1 >= y && pts2[i].1 <= y + 0.05).collect();
+        let want: Vec<usize> = (0..pts2.len())
+            .filter(|&i| {
+                pts2[i].0 >= x && pts2[i].0 <= x + 0.05 && pts2[i].1 >= y && pts2[i].1 <= y + 0.05
+            })
+            .collect();
         assert_eq!(got, want);
         vr += v;
         let q = (rng.unit(), rng.unit());
         let (d, _, v) = qt.nearest(q);
-        let wd = pts2.iter().map(|p| (p.0 - q.0).powi(2) + (p.1 - q.1).powi(2)).fold(f64::INFINITY, f64::min);
+        let wd = pts2
+            .iter()
+            .map(|p| (p.0 - q.0).powi(2) + (p.1 - q.1).powi(2))
+            .fold(f64::INFINITY, f64::min);
         assert!((d - wd).abs() < 1e-15);
         vn += v;
     }
     let maxdepth = qt.nodes.iter().map(|n| n.depth).max().unwrap();
-    println!("== quadtree: {} points, {} nodes, max depth {maxdepth}; avg nodes visited: range {:.0}, nearest {:.0}", pts2.len(), qt.nodes.len(), vr as f64 / 200.0, vn as f64 / 200.0);
+    println!(
+        "== quadtree: {} points, {} nodes, max depth {maxdepth}; avg nodes visited: range {:.0}, nearest {:.0}",
+        pts2.len(),
+        qt.nodes.len(),
+        vr as f64 / 200.0,
+        vn as f64 / 200.0
+    );
     assert!(vn as f64 / 200.0 < 200.0);
 
     // ---- 3. STR R-tree
     let rects: Vec<Rect> = (0..40_000)
         .map(|_| {
             let (x, y) = (rng.unit(), rng.unit());
-            Rect { x0: x, y0: y, x1: x + rng.unit() * 0.01, y1: y + rng.unit() * 0.01 }
+            Rect {
+                x0: x,
+                y0: y,
+                x1: x + rng.unit() * 0.01,
+                y1: y + rng.unit() * 0.01,
+            }
         })
         .collect();
     let rt = RTree::bulk_load(rects.clone(), 16);
     let mut vis = 0;
     for _ in 0..300 {
         let (x, y) = (rng.unit(), rng.unit());
-        let w = Rect { x0: x, y0: y, x1: x + 0.03, y1: y + 0.03 };
+        let w = Rect {
+            x0: x,
+            y0: y,
+            x1: x + 0.03,
+            y1: y + 0.03,
+        };
         let (mut got, v) = rt.window(&w);
         got.sort();
-        let want: Vec<usize> = (0..rects.len()).filter(|&i| rects[i].intersects(&w)).collect();
+        let want: Vec<usize> = (0..rects.len())
+            .filter(|&i| rects[i].intersects(&w))
+            .collect();
         assert_eq!(got, want);
         vis += v;
     }
-    println!("== STR R-tree: {} rects, fan-out 16, {} nodes, height {}; window query visits {:.0} nodes (scan = {})", rects.len(), rt.nodes.len(), rt.height(), vis as f64 / 300.0, rects.len());
+    println!(
+        "== STR R-tree: {} rects, fan-out 16, {} nodes, height {}; window query visits {:.0} nodes (scan = {})",
+        rects.len(),
+        rt.nodes.len(),
+        rt.height(),
+        vis as f64 / 300.0,
+        rects.len()
+    );
     assert!((vis as f64 / 300.0) < 400.0);
 
     // ---- 4. grid
@@ -647,19 +849,28 @@ fn main() {
     for (i, &p) in gp.iter().enumerate().take(500) {
         let mut got = grid.within(p, r);
         got.sort();
-        let want: Vec<usize> = (0..gp.len()).filter(|&j| (gp[j].0 - p.0).powi(2) + (gp[j].1 - p.1).powi(2) <= r * r).collect();
+        let want: Vec<usize> = (0..gp.len())
+            .filter(|&j| (gp[j].0 - p.0).powi(2) + (gp[j].1 - p.1).powi(2) <= r * r)
+            .collect();
         assert_eq!(got, want);
         pairs += got.len() - 1; // minus itself
         assert!(got.contains(&i));
     }
-    println!("== grid hash: {} cells for {} points; 500 radius-{r} queries equal brute force ({:.1} neighbours each)", grid.cells.len(), gp.len(), pairs as f64 / 500.0);
+    println!(
+        "== grid hash: {} cells for {} points; 500 radius-{r} queries equal brute force ({:.1} neighbours each)",
+        grid.cells.len(),
+        gp.len(),
+        pairs as f64 / 500.0
+    );
 
     // ---- 5. BK-tree
     let alphabet = b"abcdefghij";
     let mut set = HashSet::new();
     while set.len() < 30_000 {
         let len = 5 + rng.below(4) as usize;
-        let w: String = (0..len).map(|_| alphabet[rng.below(10) as usize] as char).collect();
+        let w: String = (0..len)
+            .map(|_| alphabet[rng.below(10) as usize] as char)
+            .collect();
         set.insert(w);
     }
     let mut words: Vec<String> = set.into_iter().collect();
@@ -671,7 +882,9 @@ fn main() {
     assert_eq!(bk.words.len(), words.len());
     let (mut calls, mut matches) = (0u64, 0usize);
     for qn in 0..100 {
-        let mut q = words[rng.below(words.len() as u64) as usize].clone().into_bytes();
+        let mut q = words[rng.below(words.len() as u64) as usize]
+            .clone()
+            .into_bytes();
         if qn % 2 == 1 {
             let p = rng.below(q.len() as u64) as usize; // a typo: substitute one letter
             q[p] = alphabet[rng.below(10) as usize];
@@ -679,18 +892,30 @@ fn main() {
         let q = String::from_utf8(q).unwrap();
         let (mut got, c) = bk.query(&q, 2);
         got.sort();
-        let want: Vec<String> = words.iter().filter(|w| levenshtein(q.as_bytes(), w.as_bytes()) <= 2).cloned().collect();
+        let want: Vec<String> = words
+            .iter()
+            .filter(|w| levenshtein(q.as_bytes(), w.as_bytes()) <= 2)
+            .cloned()
+            .collect();
         assert_eq!(got, want, "query {q}");
         calls += c;
         matches += got.len();
     }
-    println!("== BK-tree: {} words, radius 2: {:.0} distance evals per query vs {} brute force ({:.1} matches avg)", words.len(), calls as f64 / 100.0, words.len(), matches as f64 / 100.0);
+    println!(
+        "== BK-tree: {} words, radius 2: {:.0} distance evals per query vs {} brute force ({:.1} matches avg)",
+        words.len(),
+        calls as f64 / 100.0,
+        words.len(),
+        matches as f64 / 100.0
+    );
     assert!((calls as f64 / 100.0) < words.len() as f64 * 0.8);
     assert_eq!(levenshtein(b"kitten", b"sitting"), 3);
 
     // ---- 6. VP-tree: Euclidean clusters in 8-D, and words under edit distance
     let dim = 8;
-    let centers: Vec<Vec<f64>> = (0..12).map(|_| (0..dim).map(|_| rng.unit() * 10.0).collect()).collect();
+    let centers: Vec<Vec<f64>> = (0..12)
+        .map(|_| (0..dim).map(|_| rng.unit() * 10.0).collect())
+        .collect();
     let mut vecs = vec![];
     for i in 0..15_000 {
         let c = &centers[i % 12];
@@ -699,11 +924,16 @@ fn main() {
         }
     }
     let vn_items = vecs.len() / dim;
-    let ed = |a: usize, b: usize| dist2(&vecs[a * dim..(a + 1) * dim], &vecs[b * dim..(b + 1) * dim]).sqrt();
+    let ed = |a: usize, b: usize| {
+        dist2(&vecs[a * dim..(a + 1) * dim], &vecs[b * dim..(b + 1) * dim]).sqrt()
+    };
     let vp = VpTree::build((0..vn_items).collect(), &ed, &mut rng);
     let mut calls = 0;
     for _ in 0..100 {
-        let q: Vec<f64> = centers[rng.below(12) as usize].iter().map(|&c| c + (rng.unit() - 0.5) * 2.0).collect();
+        let q: Vec<f64> = centers[rng.below(12) as usize]
+            .iter()
+            .map(|&c| c + (rng.unit() - 0.5) * 2.0)
+            .collect();
         let qd = |i: usize| dist2(&vecs[i * dim..(i + 1) * dim], &q).sqrt();
         let (got, c) = vp.knn(&qd, 5);
         let mut all: Vec<(f64, usize)> = (0..vn_items).map(|i| (qd(i), i)).collect();
@@ -711,7 +941,10 @@ fn main() {
         assert!(got.iter().zip(&all).all(|(a, b)| (a.0 - b.0).abs() < 1e-12));
         calls += c;
     }
-    println!("== VP-tree (8-D clustered vectors, n = {vn_items}): 5-NN uses {:.0} distance evals vs {vn_items} brute force", calls as f64 / 100.0);
+    println!(
+        "== VP-tree (8-D clustered vectors, n = {vn_items}): 5-NN uses {:.0} distance evals vs {vn_items} brute force",
+        calls as f64 / 100.0
+    );
     assert!((calls as f64 / 100.0) < vn_items as f64 * 0.5);
     let sub: Vec<&String> = words.iter().take(5000).collect();
     let wd = |a: usize, b: usize| levenshtein(sub[a].as_bytes(), sub[b].as_bytes()) as f64;
@@ -726,17 +959,29 @@ fn main() {
         assert!(got.iter().zip(&all).all(|(a, b)| a.0 == *b));
         wcalls += c;
     }
-    println!("   same VP-tree code over strings (edit distance, n = 5000): 3-NN {:.0} distance evals per query", wcalls as f64 / 50.0);
+    println!(
+        "   same VP-tree code over strings (edit distance, n = 5000): 3-NN {:.0} distance evals per query",
+        wcalls as f64 / 50.0
+    );
 
     println!("\n  workload                                    -> index");
     for (w, i) in [
         ("low-dim static points (<= ~10 dims)", "k-d tree"),
         ("2-D/3-D points inserted over time", "quadtree / octree"),
-        ("rectangles/polygons, disk-based GIS", "R-tree (STR bulk load if static)"),
-        ("moving objects with known radius (games)", "uniform grid / spatial hash"),
+        (
+            "rectangles/polygons, disk-based GIS",
+            "R-tree (STR bulk load if static)",
+        ),
+        (
+            "moving objects with known radius (games)",
+            "uniform grid / spatial hash",
+        ),
         ("spell check, edit-distance search", "BK-tree"),
         ("any metric, modest intrinsic dimension", "VP-tree"),
-        ("embeddings with 100+ dims", "approximate: r140-r143 (IVF, HNSW, DiskANN, PQ)"),
+        (
+            "embeddings with 100+ dims",
+            "approximate: r140-r143 (IVF, HNSW, DiskANN, PQ)",
+        ),
     ] {
         println!("  {w:<43} -> {i}");
     }

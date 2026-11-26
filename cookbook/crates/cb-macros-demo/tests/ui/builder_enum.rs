@@ -1,4 +1,6 @@
 use cb_macros::Builder;
 #[derive(Builder)]
-enum E { A }
+enum E {
+    A,
+}
 fn main() {}

@@ -65,17 +65,35 @@ impl Rng {
         self.0 = x;
         x
     }
-    fn below(&mut self, n: usize) -> usize { (self.next() % n as u64) as usize }
-    fn int(&mut self, lo: i32, hi: i32) -> i32 { lo + (self.next() % (hi - lo + 1) as u64) as i32 }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    fn int(&mut self, lo: i32, hi: i32) -> i32 {
+        lo + (self.next() % (hi - lo + 1) as u64) as i32
+    }
 }
 type Iv = (i32, i32);
 fn rand_ivs(r: &mut Rng, n: usize, max_start: i32, max_len: i32, min_len: i32) -> Vec<Iv> {
-    (0..n).map(|_| { let s = r.int(0, max_start); (s, s + r.int(min_len, max_len)) }).collect()
+    (0..n)
+        .map(|_| {
+            let s = r.int(0, max_start);
+            (s, s + r.int(min_len, max_len))
+        })
+        .collect()
 }
-fn overlap_open((a, b): Iv, (c, d): Iv) -> bool { a < d && c < b }
-fn overlap_closed((a, b): Iv, (c, d): Iv) -> bool { a <= d && c <= b }
+fn overlap_open((a, b): Iv, (c, d): Iv) -> bool {
+    a < d && c < b
+}
+fn overlap_closed((a, b): Iv, (c, d): Iv) -> bool {
+    a <= d && c <= b
+}
 /// Oracle shared by several questions: the most intervals alive at one integer point (half-open).
-fn depth_brute(v: &[Iv]) -> usize { v.iter().map(|p| v.iter().filter(|x| x.0 <= p.0 && p.0 < x.1).count()).max().unwrap_or(0) }
+fn depth_brute(v: &[Iv]) -> usize {
+    v.iter()
+        .map(|p| v.iter().filter(|x| x.0 <= p.0 && p.0 < x.1).count())
+        .max()
+        .unwrap_or(0)
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Q1. Merge intervals. Interviewer: "Given intervals [[1,3],[2,6],[8,10],[15,18]] return [[1,6],[8,10],[15,18]]. What if the input is unsorted? What about [1,4],[4,5]?"
@@ -113,7 +131,10 @@ fn merge_oracle(v: &[Iv]) -> Vec<Iv> {
     }
 }
 fn q1() {
-    assert_eq!(merge(vec![(1, 3), (2, 6), (8, 10), (15, 18)]), [(1, 6), (8, 10), (15, 18)]);
+    assert_eq!(
+        merge(vec![(1, 3), (2, 6), (8, 10), (15, 18)]),
+        [(1, 6), (8, 10), (15, 18)]
+    );
     assert_eq!(merge(vec![(1, 4), (4, 5)]), [(1, 5)]);
     assert_eq!(merge(vec![(1, 10), (2, 3)]), [(1, 10)]);
     assert_eq!(merge(vec![]), []);
@@ -180,10 +201,16 @@ fn erase_overlap(mut v: Vec<Iv>) -> usize {
 }
 fn erase_overlap_brute(v: &[Iv]) -> usize {
     let n = v.len();
-    let best = (0u32..1 << n).filter(|&m| {
-        let sel: Vec<Iv> = (0..n).filter(|&i| m >> i & 1 == 1).map(|i| v[i]).collect();
-        sel.iter().enumerate().all(|(i, &a)| sel[i + 1..].iter().all(|&b| !overlap_open(a, b)))
-    }).map(|m| m.count_ones() as usize).max().unwrap();
+    let best = (0u32..1 << n)
+        .filter(|&m| {
+            let sel: Vec<Iv> = (0..n).filter(|&i| m >> i & 1 == 1).map(|i| v[i]).collect();
+            sel.iter()
+                .enumerate()
+                .all(|(i, &a)| sel[i + 1..].iter().all(|&b| !overlap_open(a, b)))
+        })
+        .map(|m| m.count_ones() as usize)
+        .max()
+        .unwrap();
     n - best
 }
 fn q3() {
@@ -225,7 +252,9 @@ fn min_meeting_rooms(v: &[Iv]) -> usize {
     best
 }
 fn q4() {
-    assert!(can_attend_all(vec![(7, 10), (2, 4)]) && !can_attend_all(vec![(0, 30), (5, 10), (15, 20)]));
+    assert!(
+        can_attend_all(vec![(7, 10), (2, 4)]) && !can_attend_all(vec![(0, 30), (5, 10), (15, 20)])
+    );
     assert!(can_attend_all(vec![(1, 2), (2, 3)]), "back to back is fine");
     assert_eq!(min_meeting_rooms(&[(0, 30), (5, 10), (15, 20)]), 2);
     assert_eq!(min_meeting_rooms(&[(7, 10), (2, 4)]), 1);
@@ -235,7 +264,10 @@ fn q4() {
         let n = 1 + r.below(15);
         let v = rand_ivs(&mut r, n, 20, 7, 1);
         assert_eq!(min_meeting_rooms(&v), depth_brute(&v), "{v:?}");
-        let pairwise_ok = v.iter().enumerate().all(|(i, &a)| v[i + 1..].iter().all(|&b| !overlap_open(a, b)));
+        let pairwise_ok = v
+            .iter()
+            .enumerate()
+            .all(|(i, &a)| v[i + 1..].iter().all(|&b| !overlap_open(a, b)));
         assert_eq!(can_attend_all(v.clone()), pairwise_ok);
     }
 }
@@ -258,18 +290,40 @@ fn find_min_arrow_shots(mut pts: Vec<Iv>) -> usize {
     arrows
 }
 fn arrows_brute(pts: &[Iv]) -> usize {
-    (0u32..1 << 11).filter(|&m| pts.iter().all(|&(s, e)| (s..=e).any(|x| m >> x & 1 == 1))).map(|m| m.count_ones() as usize).min().unwrap()
+    (0u32..1 << 11)
+        .filter(|&m| pts.iter().all(|&(s, e)| (s..=e).any(|x| m >> x & 1 == 1)))
+        .map(|m| m.count_ones() as usize)
+        .min()
+        .unwrap()
 }
 fn q5() {
-    assert_eq!(find_min_arrow_shots(vec![(10, 16), (2, 8), (1, 6), (7, 12)]), 2);
-    assert_eq!(find_min_arrow_shots(vec![(1, 2), (3, 4), (5, 6), (7, 8)]), 4);
-    assert_eq!(find_min_arrow_shots(vec![(1, 2), (2, 3), (3, 4), (4, 5)]), 2);
-    assert_eq!(find_min_arrow_shots(vec![(i32::MIN, i32::MAX), (0, 6)]), 1, "extreme coordinates: no subtraction in the comparator");
+    assert_eq!(
+        find_min_arrow_shots(vec![(10, 16), (2, 8), (1, 6), (7, 12)]),
+        2
+    );
+    assert_eq!(
+        find_min_arrow_shots(vec![(1, 2), (3, 4), (5, 6), (7, 8)]),
+        4
+    );
+    assert_eq!(
+        find_min_arrow_shots(vec![(1, 2), (2, 3), (3, 4), (4, 5)]),
+        2
+    );
+    assert_eq!(
+        find_min_arrow_shots(vec![(i32::MIN, i32::MAX), (0, 6)]),
+        1,
+        "extreme coordinates: no subtraction in the comparator"
+    );
     assert_eq!(find_min_arrow_shots(vec![]), 0);
     let mut r = Rng(0x6005);
     for _ in 0..1500 {
         let n = 1 + r.below(8);
-        let v: Vec<Iv> = (0..n).map(|_| { let s = r.int(0, 10); (s, (s + r.int(0, 4)).min(10)) }).collect();
+        let v: Vec<Iv> = (0..n)
+            .map(|_| {
+                let s = r.int(0, 10);
+                (s, (s + r.int(0, 4)).min(10))
+            })
+            .collect();
         assert_eq!(find_min_arrow_shots(v.clone()), arrows_brute(&v), "{v:?}");
     }
 }
@@ -299,7 +353,9 @@ fn employee_free_time(schedules: &[Vec<Iv>]) -> Vec<Iv> {
 }
 fn free_time_oracle(schedules: &[Vec<Iv>]) -> Vec<Iv> {
     // Unit cells 0..60 that are busy for someone; free runs strictly between the first and last busy cell.
-    let busy: Vec<bool> = (0..60).map(|t| schedules.iter().flatten().any(|&(s, e)| s <= t && t < e)).collect();
+    let busy: Vec<bool> = (0..60)
+        .map(|t| schedules.iter().flatten().any(|&(s, e)| s <= t && t < e))
+        .collect();
     let (first, last) = match (busy.iter().position(|&b| b), busy.iter().rposition(|&b| b)) {
         (Some(a), Some(b)) => (a, b),
         _ => return vec![],
@@ -325,7 +381,12 @@ fn q6() {
     let mut r = Rng(0x6006);
     for _ in 0..1500 {
         let people = 1 + r.below(4);
-        let sch: Vec<Vec<Iv>> = (0..people).map(|_| { let n = r.below(5); merge(rand_ivs(&mut r, n, 40, 6, 1)) }).collect();
+        let sch: Vec<Vec<Iv>> = (0..people)
+            .map(|_| {
+                let n = r.below(5);
+                merge(rand_ivs(&mut r, n, 40, 6, 1))
+            })
+            .collect();
         assert_eq!(employee_free_time(&sch), free_time_oracle(&sch), "{sch:?}");
     }
 }
@@ -373,7 +434,14 @@ fn q7() {
     let mut b = Booker::default();
     assert!(b.try_book(10, 20, 1) && !b.try_book(15, 25, 1) && b.try_book(20, 30, 1));
     let mut b2 = Booker::default();
-    assert!(b2.try_book(10, 20, 2) && b2.try_book(50, 60, 2) && b2.try_book(10, 40, 2) && !b2.try_book(5, 15, 2) && b2.try_book(5, 10, 2) && b2.try_book(25, 55, 2));
+    assert!(
+        b2.try_book(10, 20, 2)
+            && b2.try_book(50, 60, 2)
+            && b2.try_book(10, 40, 2)
+            && !b2.try_book(5, 15, 2)
+            && b2.try_book(5, 10, 2)
+            && b2.try_book(25, 55, 2)
+    );
     let mut r = Rng(0x6007);
     for limit in [1usize, 2, 3] {
         for _ in 0..300 {
@@ -390,7 +458,10 @@ fn q7() {
                 }
                 assert_eq!(b.max_overlap(), depth_brute(&booked));
             }
-            assert!(b.delta.values().all(|&d| d != 0), "no phantom zero entries after rollbacks");
+            assert!(
+                b.delta.values().all(|&d| d != 0),
+                "no phantom zero entries after rollbacks"
+            );
         }
     }
 }
@@ -402,22 +473,44 @@ fn q7() {
 // Follow-ups: same idea answers "minimum capacity needed", and the room problem Q4 is the p = 1 case.
 // ---------------------------------------------------------------------------------------------------------------------
 fn car_pooling(trips: &[(i32, i32, i32)], capacity: i32) -> bool {
-    let mut ev: Vec<(i32, i32)> = trips.iter().flat_map(|&(p, from, to)| [(from, p), (to, -p)]).collect();
+    let mut ev: Vec<(i32, i32)> = trips
+        .iter()
+        .flat_map(|&(p, from, to)| [(from, p), (to, -p)])
+        .collect();
     ev.sort();
     let mut load = 0i64;
-    ev.into_iter().all(|(_, d)| { load += d as i64; load <= capacity as i64 })
+    ev.into_iter().all(|(_, d)| {
+        load += d as i64;
+        load <= capacity as i64
+    })
 }
 fn car_pooling_brute(trips: &[(i32, i32, i32)], capacity: i32) -> bool {
-    (0..=60).all(|x| trips.iter().filter(|&&(_, f, t)| f <= x && x < t).map(|&(p, _, _)| p).sum::<i32>() <= capacity)
+    (0..=60).all(|x| {
+        trips
+            .iter()
+            .filter(|&&(_, f, t)| f <= x && x < t)
+            .map(|&(p, _, _)| p)
+            .sum::<i32>()
+            <= capacity
+    })
 }
 fn q8() {
     assert!(!car_pooling(&[(2, 1, 5), (3, 3, 7)], 4) && car_pooling(&[(2, 1, 5), (3, 3, 7)], 5));
     assert!(car_pooling(&[(3, 2, 7), (3, 7, 9), (8, 3, 9)], 11));
     let mut r = Rng(0x6008);
     for _ in 0..2000 {
-        let trips: Vec<(i32, i32, i32)> = (0..1 + r.below(6)).map(|_| { let f = r.int(0, 40); (r.int(1, 5), f, f + r.int(1, 15)) }).collect();
+        let trips: Vec<(i32, i32, i32)> = (0..1 + r.below(6))
+            .map(|_| {
+                let f = r.int(0, 40);
+                (r.int(1, 5), f, f + r.int(1, 15))
+            })
+            .collect();
         let cap = r.int(1, 12);
-        assert_eq!(car_pooling(&trips, cap), car_pooling_brute(&trips, cap), "{trips:?} cap {cap}");
+        assert_eq!(
+            car_pooling(&trips, cap),
+            car_pooling_brute(&trips, cap),
+            "{trips:?} cap {cap}"
+        );
     }
 }
 
@@ -439,7 +532,13 @@ fn interval_intersection(a: &[Iv], b: &[Iv]) -> Vec<Iv> {
     out
 }
 fn q9() {
-    assert_eq!(interval_intersection(&[(0, 2), (5, 10), (13, 23), (24, 25)], &[(1, 5), (8, 12), (15, 24), (25, 26)]), [(1, 2), (5, 5), (8, 10), (15, 23), (24, 24), (25, 25)]);
+    assert_eq!(
+        interval_intersection(
+            &[(0, 2), (5, 10), (13, 23), (24, 25)],
+            &[(1, 5), (8, 12), (15, 24), (25, 26)]
+        ),
+        [(1, 2), (5, 5), (8, 10), (15, 23), (24, 24), (25, 25)]
+    );
     assert_eq!(interval_intersection(&[], &[(1, 2)]), []);
     let mut r = Rng(0x6009);
     for _ in 0..2000 {
@@ -447,7 +546,15 @@ fn q9() {
         // Closed and strictly separated: merge treats touching as overlapping, so the result has gaps.
         let a = merge(rand_ivs(&mut r, na, 30, 5, 0));
         let b = merge(rand_ivs(&mut r, nb, 30, 5, 0));
-        let mut brute: Vec<Iv> = a.iter().flat_map(|&x| b.iter().filter_map(move |&y| { let (lo, hi) = (x.0.max(y.0), x.1.min(y.1)); (lo <= hi).then_some((lo, hi)) })).collect();
+        let mut brute: Vec<Iv> = a
+            .iter()
+            .flat_map(|&x| {
+                b.iter().filter_map(move |&y| {
+                    let (lo, hi) = (x.0.max(y.0), x.1.min(y.1));
+                    (lo <= hi).then_some((lo, hi))
+                })
+            })
+            .collect();
         brute.sort();
         assert_eq!(interval_intersection(&a, &b), brute);
     }
@@ -529,10 +636,22 @@ fn can_complete_circuit(gas: &[i32], cost: &[i32]) -> Option<usize> {
 }
 fn gas_valid_starts(gas: &[i32], cost: &[i32]) -> Vec<usize> {
     let n = gas.len();
-    (0..n).filter(|&s| { let mut t = 0i64; (0..n).all(|k| { let i = (s + k) % n; t += gas[i] as i64 - cost[i] as i64; t >= 0 }) }).collect()
+    (0..n)
+        .filter(|&s| {
+            let mut t = 0i64;
+            (0..n).all(|k| {
+                let i = (s + k) % n;
+                t += gas[i] as i64 - cost[i] as i64;
+                t >= 0
+            })
+        })
+        .collect()
 }
 fn q11() {
-    assert_eq!(can_complete_circuit(&[1, 2, 3, 4, 5], &[3, 4, 5, 1, 2]), Some(3));
+    assert_eq!(
+        can_complete_circuit(&[1, 2, 3, 4, 5], &[3, 4, 5, 1, 2]),
+        Some(3)
+    );
     assert_eq!(can_complete_circuit(&[2, 3, 4], &[3, 4, 3]), None);
     let mut r = Rng(0x600B);
     for _ in 0..3000 {
@@ -597,9 +716,15 @@ fn q12() {
     let mut r = Rng(0x600C);
     for _ in 0..400 {
         let len = 1 + r.below(7);
-        let s: String = (0..len).map(|_| (b'A' + r.below(3) as u8) as char).collect();
+        let s: String = (0..len)
+            .map(|_| (b'A' + r.below(3) as u8) as char)
+            .collect();
         let n = r.below(4) as u32;
-        assert_eq!(least_interval(&s, n), least_interval_bfs(&s, n), "{s} n={n}");
+        assert_eq!(
+            least_interval(&s, n),
+            least_interval_bfs(&s, n),
+            "{s} n={n}"
+        );
     }
 }
 
@@ -627,16 +752,20 @@ fn partition_labels(s: &str) -> Vec<usize> {
 fn partition_brute(s: &str) -> usize {
     let b = s.as_bytes();
     let n = b.len();
-    (0u32..1 << (n - 1)).filter(|&cuts| {
-        let mut part_of = HashMap::new();
-        let mut part = 0;
-        b.iter().enumerate().all(|(i, &c)| {
-            if i > 0 && cuts >> (i - 1) & 1 == 1 {
-                part += 1;
-            }
-            *part_of.entry(c).or_insert(part) == part
+    (0u32..1 << (n - 1))
+        .filter(|&cuts| {
+            let mut part_of = HashMap::new();
+            let mut part = 0;
+            b.iter().enumerate().all(|(i, &c)| {
+                if i > 0 && cuts >> (i - 1) & 1 == 1 {
+                    part += 1;
+                }
+                *part_of.entry(c).or_insert(part) == part
+            })
         })
-    }).map(|c| c.count_ones() as usize + 1).max().unwrap()
+        .map(|c| c.count_ones() as usize + 1)
+        .max()
+        .unwrap()
 }
 fn q13() {
     assert_eq!(partition_labels("ababcbacadefegdehijhklij"), [9, 7, 8]);
@@ -706,7 +835,9 @@ fn q14() {
 // associative, so pairs cancel in any order. Rust wrinkle: `fold(0, |a, &x| a ^ x)`; works for negative i32 unchanged (XOR is bitwise, no overflow possible).
 // Interviewer looks for: the algebraic reason (not "magic"), why a HashSet is O(n) space, and the follow-up that breaks it. Follow-ups: Q16, Q17; missing number (Q22).
 // ---------------------------------------------------------------------------------------------------------------------
-fn single_number(a: &[i32]) -> i32 { a.iter().fold(0, |x, &y| x ^ y) }
+fn single_number(a: &[i32]) -> i32 {
+    a.iter().fold(0, |x, &y| x ^ y)
+}
 fn q15() {
     assert_eq!(single_number(&[4, 1, 2, 1, 2]), 4);
     assert_eq!(single_number(&[-1]), -1);
@@ -755,7 +886,10 @@ fn single_number_ii_state(a: &[i32]) -> i32 {
 fn q16() {
     assert_eq!(single_number_ii_bits(&[2, 2, 3, 2]), 3);
     assert_eq!(single_number_ii_state(&[0, 1, 0, 1, 0, 1, 99]), 99);
-    assert_eq!(single_number_ii_state(&[-2, -2, 1, 1, -3, 1, -3, -3, -4, -2]), -4);
+    assert_eq!(
+        single_number_ii_state(&[-2, -2, 1, 1, -3, 1, -3, -3, -4, -2]),
+        -4
+    );
     let mut r = Rng(0x6010);
     for _ in 0..2000 {
         let base: Vec<i32> = (0..r.below(6)).map(|_| r.next() as i32).collect();
@@ -790,7 +924,11 @@ fn single_number_iii(a: &[i32]) -> (i32, i32) {
 }
 fn q17() {
     assert_eq!(single_number_iii(&[1, 2, 1, 3, 2, 5]), (3, 5));
-    assert_eq!(single_number_iii(&[i32::MIN, 0]), (i32::MIN, 0), "d = i32::MIN: -d would overflow");
+    assert_eq!(
+        single_number_iii(&[i32::MIN, 0]),
+        (i32::MIN, 0),
+        "d = i32::MIN: -d would overflow"
+    );
     let mut r = Rng(0x6011);
     for _ in 0..2000 {
         let base: Vec<i32> = (0..r.below(8)).map(|_| r.next() as i32).collect();
@@ -866,7 +1004,11 @@ fn q19() {
     let n = 1 << 16;
     let (a, b) = (count_bits(n), count_bits_lowbit(n));
     assert_eq!(a, b);
-    assert!(a.iter().enumerate().all(|(i, &c)| c == (i as u32).count_ones()));
+    assert!(
+        a.iter()
+            .enumerate()
+            .all(|(i, &c)| c == (i as u32).count_ones())
+    );
     assert_eq!(count_bits(0), [0]);
 }
 
@@ -892,18 +1034,27 @@ fn reverse_bits_ladder(mut n: u32) -> u32 {
     ((n & 0xAAAA_AAAA) >> 1) | ((n & 0x5555_5555) << 1)
 }
 fn q20() {
-    let table: Vec<u8> = (0..=255u8).map(|b| reverse_bits_loop(b as u32).to_be_bytes()[0]).collect(); // byte reversal derived from the loop
+    let table: Vec<u8> = (0..=255u8)
+        .map(|b| reverse_bits_loop(b as u32).to_be_bytes()[0])
+        .collect(); // byte reversal derived from the loop
     let by_table = |n: u32| u32::from_be_bytes(n.to_le_bytes().map(|b| table[b as usize]));
     for n in (0..=u16::MAX as u32).chain([u32::MAX, 1, 1 << 31, 0xDEAD_BEEF]) {
         assert_eq!(reverse_bits_loop(n), n.reverse_bits());
         assert_eq!(reverse_bits_ladder(n), n.reverse_bits());
         assert_eq!(by_table(n), n.reverse_bits());
     }
-    assert_eq!(reverse_bits_loop(0b0000_0010_1001_0100_0001_1110_1001_1100), 0b0011_1001_0111_1000_0010_1001_0100_0000);
+    assert_eq!(
+        reverse_bits_loop(0b0000_0010_1001_0100_0001_1110_1001_1100),
+        0b0011_1001_0111_1000_0010_1001_0100_0000
+    );
     let mut r = Rng(0x6014);
     for _ in 0..20_000 {
         let n = r.next() as u32;
-        assert_eq!(reverse_bits_ladder(reverse_bits_ladder(n)), n, "reversal is an involution");
+        assert_eq!(
+            reverse_bits_ladder(reverse_bits_ladder(n)),
+            n,
+            "reversal is an involution"
+        );
     }
 }
 
@@ -913,15 +1064,30 @@ fn q20() {
 // Rust wrinkle: the `n > 0 &&` must come FIRST: for n = i32::MIN, `n - 1` overflows and panics in debug (short-circuit avoids evaluating it); negatives and zero are not powers of two.
 // Follow-ups: round up to the next power of two (`next_power_of_two`, panics/wraps on overflow: `checked_next_power_of_two`), the log2 via `trailing_zeros`.
 // ---------------------------------------------------------------------------------------------------------------------
-fn is_power_of_two(n: i32) -> bool { n > 0 && n & (n - 1) == 0 }
-fn is_power_of_four(n: i32) -> bool { is_power_of_two(n) && n & 0x5555_5555 != 0 }
-fn is_power_of_three(n: i32) -> bool { n > 0 && 1_162_261_467 % n == 0 } // 3^19, the largest power of three that fits in i32
+fn is_power_of_two(n: i32) -> bool {
+    n > 0 && n & (n - 1) == 0
+}
+fn is_power_of_four(n: i32) -> bool {
+    is_power_of_two(n) && n & 0x5555_5555 != 0
+}
+fn is_power_of_three(n: i32) -> bool {
+    n > 0 && 1_162_261_467 % n == 0
+} // 3^19, the largest power of three that fits in i32
 fn q21() {
     let pow2: HashSet<i64> = (0..31).map(|i| 1i64 << i).collect();
     let pow4: HashSet<i64> = (0..16).map(|i| 1i64 << (2 * i)).collect();
     let pow3: HashSet<i64> = (0..20).map(|i| 3i64.pow(i)).collect();
     let mut probes: Vec<i32> = (-70_000..70_000).collect();
-    probes.extend([i32::MIN, i32::MIN + 1, i32::MAX, 1 << 30, (1 << 30) + 1, (1 << 30) - 1, 1_162_261_467, 1_162_261_466]);
+    probes.extend([
+        i32::MIN,
+        i32::MIN + 1,
+        i32::MAX,
+        1 << 30,
+        (1 << 30) + 1,
+        (1 << 30) - 1,
+        1_162_261_467,
+        1_162_261_466,
+    ]);
     for n in probes {
         assert_eq!(is_power_of_two(n), pow2.contains(&(n as i64)), "{n}");
         assert_eq!(is_power_of_four(n), pow4.contains(&(n as i64)), "{n}");
@@ -935,7 +1101,11 @@ fn q21() {
 // sort + scan; binary search on a sorted array; HashSet (O(n) space). Rust wrinkle: n(n+1)/2 overflows i32 near n = 65_536 (use u64/i64 or the XOR); XOR is overflow-immune. Walk indices with `zip`.
 // Follow-ups: two missing numbers (sum and sum of squares, or XOR + partition as in Q17), the first missing positive (cyclic placement).
 // ---------------------------------------------------------------------------------------------------------------------
-fn missing_number_xor(a: &[u32]) -> u32 { a.iter().enumerate().fold(a.len() as u32, |x, (i, &v)| x ^ i as u32 ^ v) }
+fn missing_number_xor(a: &[u32]) -> u32 {
+    a.iter()
+        .enumerate()
+        .fold(a.len() as u32, |x, (i, &v)| x ^ i as u32 ^ v)
+}
 fn missing_number_sum(a: &[u32]) -> u32 {
     let n = a.len() as u64;
     (n * (n + 1) / 2 - a.iter().map(|&x| x as u64).sum::<u64>()) as u32
@@ -956,7 +1126,11 @@ fn q22() {
         assert_eq!(missing_number_sum(&v), hole);
     }
     let big: Vec<u32> = (0..=200_000u32).filter(|&x| x != 123_456).collect();
-    assert_eq!(missing_number_sum(&big), 123_456, "the u64 accumulator avoids i32 overflow of n(n+1)/2");
+    assert_eq!(
+        missing_number_sum(&big),
+        123_456,
+        "the u64 accumulator avoids i32 overflow of n(n+1)/2"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -995,23 +1169,43 @@ fn q23() {
 // ---------------------------------------------------------------------------------------------------------------------
 fn subsets_mask(nums: &[i32]) -> Vec<Vec<i32>> {
     assert!(nums.len() < 32, "mask would not fit in u32");
-    (0u32..1 << nums.len()).map(|m| (0..nums.len()).filter(|&i| m >> i & 1 == 1).map(|i| nums[i]).collect()).collect()
+    (0u32..1 << nums.len())
+        .map(|m| {
+            (0..nums.len())
+                .filter(|&i| m >> i & 1 == 1)
+                .map(|i| nums[i])
+                .collect()
+        })
+        .collect()
 }
 fn subsets_doubling(nums: &[i32]) -> Vec<Vec<i32>> {
     let mut out = vec![vec![]];
     for &x in nums {
-        let more: Vec<Vec<i32>> = out.iter().map(|s| { let mut t = s.clone(); t.push(x); t }).collect();
+        let more: Vec<Vec<i32>> = out
+            .iter()
+            .map(|s| {
+                let mut t = s.clone();
+                t.push(x);
+                t
+            })
+            .collect();
         out.extend(more);
     }
     out
 }
 fn q24() {
-    assert_eq!(subsets_mask(&[1, 2]), [vec![], vec![1], vec![2], vec![1, 2]]);
+    assert_eq!(
+        subsets_mask(&[1, 2]),
+        [vec![], vec![1], vec![2], vec![1, 2]]
+    );
     for n in 0..=10 {
         let nums: Vec<i32> = (0..n).collect();
         let (a, b) = (subsets_mask(&nums), subsets_doubling(&nums));
         assert_eq!(a.len(), 1 << n);
-        assert_eq!(a, b, "both enumerations agree and share the same order for distinct inputs");
+        assert_eq!(
+            a, b,
+            "both enumerations agree and share the same order for distinct inputs"
+        );
         let uniq: HashSet<Vec<i32>> = a.into_iter().collect();
         assert_eq!(uniq.len(), 1 << n);
     }
@@ -1022,7 +1216,9 @@ fn q24() {
 // Rust wrinkle: use unsigned or `as u32` before shifting if you hand-roll the loop (arithmetic shift of a negative i32 never reaches 0 and loops forever); `count_ones` exists on signed types too and
 // counts the two's complement bits. Follow-ups: Q26, the nearest codeword (error-correcting codes), Hamming distance of byte strings.
 // ---------------------------------------------------------------------------------------------------------------------
-fn hamming_distance(x: i32, y: i32) -> u32 { (x ^ y).count_ones() }
+fn hamming_distance(x: i32, y: i32) -> u32 {
+    (x ^ y).count_ones()
+}
 fn q25() {
     assert_eq!(hamming_distance(1, 4), 2);
     assert_eq!(hamming_distance(3, 1), 1);
@@ -1030,7 +1226,9 @@ fn q25() {
     let mut r = Rng(0x6019);
     for _ in 0..5000 {
         let (x, y) = (r.next() as i32, r.next() as i32);
-        let loop_oracle = (0..32).filter(|&i| (x as u32 >> i & 1) != (y as u32 >> i & 1)).count() as u32;
+        let loop_oracle = (0..32)
+            .filter(|&i| (x as u32 >> i & 1) != (y as u32 >> i & 1))
+            .count() as u32;
         assert_eq!(hamming_distance(x, y), loop_oracle);
     }
 }
@@ -1042,17 +1240,24 @@ fn q25() {
 // ---------------------------------------------------------------------------------------------------------------------
 fn total_hamming_distance(a: &[u32]) -> u64 {
     let n = a.len() as u64;
-    (0..32).map(|bit| {
-        let ones = a.iter().filter(|&&x| x >> bit & 1 == 1).count() as u64;
-        ones * (n - ones)
-    }).sum()
+    (0..32)
+        .map(|bit| {
+            let ones = a.iter().filter(|&&x| x >> bit & 1 == 1).count() as u64;
+            ones * (n - ones)
+        })
+        .sum()
 }
 fn q26() {
     assert_eq!(total_hamming_distance(&[4, 14, 2]), 6);
     let mut r = Rng(0x601A);
     for _ in 0..500 {
-        let a: Vec<u32> = (0..r.below(30)).map(|_| r.next() as u32 >> r.below(32)).collect();
-        let brute: u64 = (0..a.len()).flat_map(|i| (i + 1..a.len()).map(move |j| (i, j))).map(|(i, j)| (a[i] ^ a[j]).count_ones() as u64).sum();
+        let a: Vec<u32> = (0..r.below(30))
+            .map(|_| r.next() as u32 >> r.below(32))
+            .collect();
+        let brute: u64 = (0..a.len())
+            .flat_map(|i| (i + 1..a.len()).map(move |j| (i, j)))
+            .map(|(i, j)| (a[i] ^ a[j]).count_ones() as u64)
+            .sum();
         assert_eq!(total_hamming_distance(&a), brute);
     }
 }
@@ -1089,7 +1294,10 @@ fn q27() {
             assert_eq!(range_bitwise_and_clear(m, n), brute);
         }
     }
-    assert_eq!(range_bitwise_and(i32::MAX as u32 - 3, i32::MAX as u32), i32::MAX as u32 - 3);
+    assert_eq!(
+        range_bitwise_and(i32::MAX as u32 - 3, i32::MAX as u32),
+        i32::MAX as u32 - 3
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1125,30 +1333,55 @@ fn utf8_loose_oracle(b: &[u8]) -> bool {
     match b.split_first() {
         None => true,
         Some((0x00..=0x7F, rest)) => utf8_loose_oracle(rest),
-        Some((0xC0..=0xDF, rest)) => rest.len() >= 1 && cont(&rest[0]) && utf8_loose_oracle(&rest[1..]),
-        Some((0xE0..=0xEF, rest)) => rest.len() >= 2 && rest[..2].iter().all(cont) && utf8_loose_oracle(&rest[2..]),
-        Some((0xF0..=0xF7, rest)) => rest.len() >= 3 && rest[..3].iter().all(cont) && utf8_loose_oracle(&rest[3..]),
+        Some((0xC0..=0xDF, rest)) => {
+            rest.len() >= 1 && cont(&rest[0]) && utf8_loose_oracle(&rest[1..])
+        }
+        Some((0xE0..=0xEF, rest)) => {
+            rest.len() >= 2 && rest[..2].iter().all(cont) && utf8_loose_oracle(&rest[2..])
+        }
+        Some((0xF0..=0xF7, rest)) => {
+            rest.len() >= 3 && rest[..3].iter().all(cont) && utf8_loose_oracle(&rest[3..])
+        }
         _ => false,
     }
 }
 fn q28() {
-    assert!(valid_utf8(&[197, 130, 1]) && !valid_utf8(&[235, 140, 4]) && valid_utf8(&[]) && !valid_utf8(&[0xC3]));
+    assert!(
+        valid_utf8(&[197, 130, 1])
+            && !valid_utf8(&[235, 140, 4])
+            && valid_utf8(&[])
+            && !valid_utf8(&[0xC3])
+    );
     assert!(valid_utf8(&[0x1_00 | 0x41]), "only the low 8 bits matter");
     let mut r = Rng(0x601C);
     for _ in 0..20_000 {
         let bytes: Vec<u8> = if r.below(2) == 0 {
-            let s: String = (0..r.below(6)).map(|_| char::from_u32([0x41, 0xE9, 0x20AC, 0x1F600][r.below(4)]).unwrap()).collect();
+            let s: String = (0..r.below(6))
+                .map(|_| char::from_u32([0x41, 0xE9, 0x20AC, 0x1F600][r.below(4)]).unwrap())
+                .collect();
             s.into_bytes() // valid by construction
         } else {
-            (0..r.below(5)).map(|_| [0x41u8, 0x80, 0xBF, 0xC3, 0xE2, 0xF0, 0xF8, 0xC0][r.below(8)]).collect()
+            (0..r.below(5))
+                .map(|_| [0x41u8, 0x80, 0xBF, 0xC3, 0xE2, 0xF0, 0xF8, 0xC0][r.below(8)])
+                .collect()
         };
-        let data: Vec<i32> = bytes.iter().map(|&b| b as i32 | (r.below(3) as i32) << 8).collect(); // junk above bit 7
+        let data: Vec<i32> = bytes
+            .iter()
+            .map(|&b| b as i32 | (r.below(3) as i32) << 8)
+            .collect(); // junk above bit 7
         assert_eq!(valid_utf8(&data), utf8_loose_oracle(&bytes), "{bytes:02x?}");
         if std::str::from_utf8(&bytes).is_ok() {
-            assert!(valid_utf8(&data), "real UTF-8 must always pass the looser check");
+            assert!(
+                valid_utf8(&data),
+                "real UTF-8 must always pass the looser check"
+            );
         }
     }
-    assert!(valid_utf8(&[0xC0, 0x80]) && std::str::from_utf8(std::hint::black_box(&[0xC0u8, 0x80])).is_err(), "overlong NUL: accepted by LC 393, rejected by Rust");
+    assert!(
+        valid_utf8(&[0xC0, 0x80])
+            && std::str::from_utf8(std::hint::black_box(&[0xC0u8, 0x80])).is_err(),
+        "overlong NUL: accepted by LC 393, rejected by Rust"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1160,7 +1393,11 @@ fn q28() {
 // ---------------------------------------------------------------------------------------------------------------------
 fn q29() {
     let bad_cmp = |a: &i32, b: &i32| a.wrapping_sub(*b).cmp(&0); // what `a - b` computes in release builds (debug would panic)
-    assert_eq!(bad_cmp(&i32::MIN, &1), std::cmp::Ordering::Greater, "i32::MIN - 1 wraps to MAX: the broken comparator says MIN > 1");
+    assert_eq!(
+        bad_cmp(&i32::MIN, &1),
+        std::cmp::Ordering::Greater,
+        "i32::MIN - 1 wraps to MAX: the broken comparator says MIN > 1"
+    );
     assert!(i32::MIN.cmp(&1).is_lt());
     let mut v = vec![(3, 5), (1, 2), (3, 9), (1, 7), (2, 2)];
     v.sort_by_key(|x| (x.0, Reverse(x.1)));
@@ -1192,33 +1429,57 @@ fn q29() {
 // (3) `<<` never checks the VALUE overflowing, only the count: `0xFFu8 << 4` is 0xF0. (4) `>>` is arithmetic on signed, logical on unsigned. (5) `rotate_left` keeps bits; counts are taken modulo the width.
 // Interviewer looks for: knowing debug-vs-release differences, picking checked_/wrapping_ deliberately. Follow-ups: `overflowing_shl`, `u128`, `NonZeroU32::ilog2` (no zero case by type).
 // ---------------------------------------------------------------------------------------------------------------------
-fn highest_set_bit(n: u32) -> Option<u32> { n.checked_ilog2() }
-fn mask_below(k: u32) -> u32 { 1u32.checked_shl(k).map_or(u32::MAX, |m| m - 1) } // k >= 32 means "all bits"
+fn highest_set_bit(n: u32) -> Option<u32> {
+    n.checked_ilog2()
+}
+fn mask_below(k: u32) -> u32 {
+    1u32.checked_shl(k).map_or(u32::MAX, |m| m - 1)
+} // k >= 32 means "all bits"
 fn q30() {
     assert_eq!(0u32.leading_zeros(), 32);
-    assert_eq!(0u32.checked_sub(1), None, "what 31 - 32 would be on a u32 zero case: no value, a panic in debug");
+    assert_eq!(
+        0u32.checked_sub(1),
+        None,
+        "what 31 - 32 would be on a u32 zero case: no value, a panic in debug"
+    );
     assert_eq!(highest_set_bit(0), None);
     assert_eq!(highest_set_bit(1), Some(0));
     assert_eq!(highest_set_bit(u32::MAX), Some(31));
     for n in (1..=u16::MAX as u32).chain([u32::MAX, 1 << 31]) {
         assert_eq!(highest_set_bit(n), Some(31 - n.leading_zeros()));
         assert_eq!(n.ilog2(), 31 - n.leading_zeros());
-        assert_eq!(32 - n.leading_zeros(), (0..32).filter(|&i| n >> i != 0).count() as u32, "bit length");
+        assert_eq!(
+            32 - n.leading_zeros(),
+            (0..32).filter(|&i| n >> i != 0).count() as u32,
+            "bit length"
+        );
     }
     assert_eq!(1u32.checked_shl(32), None);
-    assert_eq!(1u32.wrapping_shl(33), 2, "wrapping_shl masks the COUNT: 33 acts as 1");
+    assert_eq!(
+        1u32.wrapping_shl(33),
+        2,
+        "wrapping_shl masks the COUNT: 33 acts as 1"
+    );
     assert_eq!(1u32.overflowing_shl(32), (1, true));
     assert_eq!(mask_below(0), 0);
     assert_eq!(mask_below(5), 0b11111);
     assert_eq!(mask_below(31), 0x7FFF_FFFF);
     assert_eq!(mask_below(32), u32::MAX);
     assert_eq!(mask_below(1000), u32::MAX);
-    assert_eq!(0xFFu8 << std::hint::black_box(4), 0xF0, "bits shifted out are lost without any panic");
+    assert_eq!(
+        0xFFu8 << std::hint::black_box(4),
+        0xF0,
+        "bits shifted out are lost without any panic"
+    );
     assert_eq!((-16i32) >> 2, -4);
     assert_eq!(((-16i32) as u32) >> 2, 0x3FFF_FFFC);
     assert_eq!(0x8000_0001u32.rotate_left(1), 3);
     assert_eq!(0x1234_5678u32.swap_bytes(), 0x7856_3412);
-    assert_eq!(0x1234_5678u32.rotate_left(32 + 4), 0x1234_5678u32.rotate_left(4), "rotate counts wrap modulo the width");
+    assert_eq!(
+        0x1234_5678u32.rotate_left(32 + 4),
+        0x1234_5678u32.rotate_left(4),
+        "rotate counts wrap modulo the width"
+    );
 }
 
 fn main() {

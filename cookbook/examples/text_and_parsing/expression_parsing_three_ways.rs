@@ -128,10 +128,18 @@ const ATOM_EXPECTED: &[&str] = &["number", "identifier", "`(`", "`-`", "`!`"];
 const TRAILING_EXPECTED: &[&str] = &["operator", "`;`", "end of input"];
 
 fn unexpected(t: &Token, expected: &[&'static str]) -> Diag {
-    Diag { span: t.span, message: format!("unexpected {}", t.kind.text()), expected: expected.to_vec() }
+    Diag {
+        span: t.span,
+        message: format!("unexpected {}", t.kind.text()),
+        expected: expected.to_vec(),
+    }
 }
 fn too_deep(t: &Token) -> Diag {
-    Diag { span: t.span, message: format!("expression nested more than {MAX_DEPTH} levels deep"), expected: vec![] }
+    Diag {
+        span: t.span,
+        message: format!("expression nested more than {MAX_DEPTH} levels deep"),
+        expected: vec![],
+    }
 }
 fn chain_err(t: &Token) -> Diag {
     Diag {
@@ -144,13 +152,19 @@ fn chain_err(t: &Token) -> Diag {
 /// Render compiler-style: `error: msg`, location, the source line and a caret line under the span.
 fn render(src: &str, d: &Diag) -> String {
     let ls = src[..d.span.start].rfind('\n').map_or(0, |i| i + 1);
-    let le = src[d.span.start..].find('\n').map_or(src.len(), |i| d.span.start + i);
+    let le = src[d.span.start..]
+        .find('\n')
+        .map_or(src.len(), |i| d.span.start + i);
     let line_no = src[..d.span.start].matches('\n').count() + 1;
     let col = src[ls..d.span.start].chars().count() + 1; // columns count chars, spans count bytes
     let width = src[d.span.start..d.span.end.min(le)].chars().count().max(1);
     let gutter = line_no.to_string();
     let pad = " ".repeat(gutter.len());
-    let mut s = format!("error: {}\n{pad}--> {line_no}:{col}\n{pad} |\n{gutter} | {}\n{pad} | ", d.message, &src[ls..le]);
+    let mut s = format!(
+        "error: {}\n{pad}--> {line_no}:{col}\n{pad} |\n{gutter} | {}\n{pad} | ",
+        d.message,
+        &src[ls..le]
+    );
     s += &" ".repeat(col - 1);
     s += &"^".repeat(width);
     if !d.expected.is_empty() {
@@ -206,17 +220,30 @@ fn lex(src: &str) -> (Vec<Token>, Vec<Diag>) {
             }
             let span = Span { start, end: i };
             match src[start..i].parse::<i64>() {
-                Ok(n) => toks.push(Token { kind: K::Num(n), span }),
-                Err(_) => diags.push(Diag { span, message: "integer literal too large for i64".into(), expected: vec![] }),
+                Ok(n) => toks.push(Token {
+                    kind: K::Num(n),
+                    span,
+                }),
+                Err(_) => diags.push(Diag {
+                    span,
+                    message: "integer literal too large for i64".into(),
+                    expected: vec![],
+                }),
             }
         } else if c.is_ascii_alphabetic() || c == b'_' {
             while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
                 i += 1;
             }
-            toks.push(Token { kind: K::Id(src[start..i].to_string()), span: Span { start, end: i } });
+            toks.push(Token {
+                kind: K::Id(src[start..i].to_string()),
+                span: Span { start, end: i },
+            });
         } else if let Some((kind, n)) = punct(b, i) {
             i += n;
-            toks.push(Token { kind, span: Span { start, end: i } });
+            toks.push(Token {
+                kind,
+                span: Span { start, end: i },
+            });
         } else {
             // `i` is always on a char boundary here, so decode the whole (possibly multi-byte) char.
             let ch = src[i..].chars().next().unwrap_or('?');
@@ -226,10 +253,20 @@ fn lex(src: &str) -> (Vec<Token>, Vec<Diag>) {
                 '=' => " (did you mean `==`?)".to_string(),
                 _ => String::new(),
             };
-            diags.push(Diag { span: Span { start, end: i }, message: format!("unexpected character `{ch}`{hint}"), expected: vec![] });
+            diags.push(Diag {
+                span: Span { start, end: i },
+                message: format!("unexpected character `{ch}`{hint}"),
+                expected: vec![],
+            });
         }
     }
-    toks.push(Token { kind: K::Eof, span: Span { start: b.len(), end: b.len() } });
+    toks.push(Token {
+        kind: K::Eof,
+        span: Span {
+            start: b.len(),
+            end: b.len(),
+        },
+    });
     (toks, diags)
 }
 
@@ -257,8 +294,20 @@ enum BinOp {
     Pow,
 }
 const BIN_OPS: [BinOp; 14] = [
-    BinOp::Or, BinOp::And, BinOp::Eq, BinOp::Ne, BinOp::Lt, BinOp::Le, BinOp::Gt,
-    BinOp::Ge, BinOp::Add, BinOp::Sub, BinOp::Mul, BinOp::Div, BinOp::Rem, BinOp::Pow,
+    BinOp::Or,
+    BinOp::And,
+    BinOp::Eq,
+    BinOp::Ne,
+    BinOp::Lt,
+    BinOp::Le,
+    BinOp::Gt,
+    BinOp::Ge,
+    BinOp::Add,
+    BinOp::Sub,
+    BinOp::Mul,
+    BinOp::Div,
+    BinOp::Rem,
+    BinOp::Pow,
 ];
 
 impl UnOp {
@@ -269,9 +318,20 @@ impl UnOp {
 impl BinOp {
     fn sym(self) -> &'static str {
         match self {
-            BinOp::Or => "||", BinOp::And => "&&", BinOp::Eq => "==", BinOp::Ne => "!=", BinOp::Lt => "<",
-            BinOp::Le => "<=", BinOp::Gt => ">", BinOp::Ge => ">=", BinOp::Add => "+", BinOp::Sub => "-",
-            BinOp::Mul => "*", BinOp::Div => "/", BinOp::Rem => "%", BinOp::Pow => "**",
+            BinOp::Or => "||",
+            BinOp::And => "&&",
+            BinOp::Eq => "==",
+            BinOp::Ne => "!=",
+            BinOp::Lt => "<",
+            BinOp::Le => "<=",
+            BinOp::Gt => ">",
+            BinOp::Ge => ">=",
+            BinOp::Add => "+",
+            BinOp::Sub => "-",
+            BinOp::Mul => "*",
+            BinOp::Div => "/",
+            BinOp::Rem => "%",
+            BinOp::Pow => "**",
         }
     }
     /// Precedence levels: 1 ternary, 2 `||`, 3 `&&`, 4 comparison, 5 additive, 6 multiplicative, 7 unary, 8 `**`, 9 postfix/atoms.
@@ -291,9 +351,20 @@ impl BinOp {
 }
 fn bin_of(k: &K) -> Option<BinOp> {
     Some(match k {
-        K::OrOr => BinOp::Or, K::AndAnd => BinOp::And, K::EqEq => BinOp::Eq, K::Ne => BinOp::Ne, K::Lt => BinOp::Lt,
-        K::Le => BinOp::Le, K::Gt => BinOp::Gt, K::Ge => BinOp::Ge, K::Plus => BinOp::Add, K::Minus => BinOp::Sub,
-        K::Star => BinOp::Mul, K::Slash => BinOp::Div, K::Percent => BinOp::Rem, K::StarStar => BinOp::Pow,
+        K::OrOr => BinOp::Or,
+        K::AndAnd => BinOp::And,
+        K::EqEq => BinOp::Eq,
+        K::Ne => BinOp::Ne,
+        K::Lt => BinOp::Lt,
+        K::Le => BinOp::Le,
+        K::Gt => BinOp::Gt,
+        K::Ge => BinOp::Ge,
+        K::Plus => BinOp::Add,
+        K::Minus => BinOp::Sub,
+        K::Star => BinOp::Mul,
+        K::Slash => BinOp::Div,
+        K::Percent => BinOp::Rem,
+        K::StarStar => BinOp::Pow,
         _ => return None,
     })
 }
@@ -332,7 +403,11 @@ fn full(e: &Expr) -> String {
         Expr::Un(op, x) => format!("({}{})", op.sym(), full(x)),
         Expr::Bin(op, l, r) => format!("({} {} {})", full(l), op.sym(), full(r)),
         Expr::Tern(c, t, f) => format!("({} ? {} : {})", full(c), full(t), full(f)),
-        Expr::Call(c, a) => format!("{}({})", full(c), a.iter().map(full).collect::<Vec<_>>().join(", ")),
+        Expr::Call(c, a) => format!(
+            "{}({})",
+            full(c),
+            a.iter().map(full).collect::<Vec<_>>().join(", ")
+        ),
         Expr::Index(b, i) => format!("{}[{}]", full(b), full(i)),
         Expr::Member(b, n) => format!("{}.{n}", full(b)),
     }
@@ -353,9 +428,20 @@ fn source_of(e: &Expr, min: u8) -> String {
                 o if o.is_cmp() => (p + 1, p + 1), // non-associative: a comparison operand needs parens
                 _ => (p, p + 1),                   // left associative
             };
-            (format!("{} {} {}", source_of(l, lm), op.sym(), source_of(r, rm)), p)
+            (
+                format!("{} {} {}", source_of(l, lm), op.sym(), source_of(r, rm)),
+                p,
+            )
         }
-        Expr::Tern(c, t, f) => (format!("{} ? {} : {}", source_of(c, 2), source_of(t, 1), source_of(f, 1)), 1),
+        Expr::Tern(c, t, f) => (
+            format!(
+                "{} ? {} : {}",
+                source_of(c, 2),
+                source_of(t, 1),
+                source_of(f, 1)
+            ),
+            1,
+        ),
         Expr::Call(c, a) => {
             let args: Vec<String> = a.iter().map(|x| source_of(x, 1)).collect();
             (format!("{}({})", source_of(c, 9), args.join(", ")), 9)
@@ -414,7 +500,11 @@ impl<'a> P<'a> {
         hit
     }
     fn expect(&mut self, k: K, expected: &[&'static str]) -> Result<(), Diag> {
-        if self.eat(&k) { Ok(()) } else { Err(unexpected(self.peek(), expected)) }
+        if self.eat(&k) {
+            Ok(())
+        } else {
+            Err(unexpected(self.peek(), expected))
+        }
     }
     /// Depth guard: every recursive entry goes through here, so hostile nesting is an error, not a stack overflow.
     fn guarded(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
@@ -513,7 +603,9 @@ impl<'a> P<'a> {
     }
     fn rd_cmp(&mut self) -> R {
         let l = self.rd_add()?;
-        let Some(op) = bin_of(self.kind()).filter(|o| o.is_cmp()) else { return Ok(l) };
+        let Some(op) = bin_of(self.kind()).filter(|o| o.is_cmp()) else {
+            return Ok(l);
+        };
         self.pos += 1;
         let r = self.rd_add()?;
         if bin_of(self.kind()).is_some_and(|o| o.is_cmp()) {
@@ -531,7 +623,9 @@ impl<'a> P<'a> {
     }
     fn rd_mul(&mut self) -> R {
         let mut l = self.rd_unary()?;
-        while let Some(op) = bin_of(self.kind()).filter(|o| matches!(o, BinOp::Mul | BinOp::Div | BinOp::Rem)) {
+        while let Some(op) =
+            bin_of(self.kind()).filter(|o| matches!(o, BinOp::Mul | BinOp::Div | BinOp::Rem))
+        {
             self.pos += 1;
             l = bin(op, l, self.rd_unary()?);
         }
@@ -886,7 +980,9 @@ fn shunt(toks: &[Token], start: usize) -> Result<(Vec<Rpn>, usize), Diag> {
             K::RParen => match unwind(&mut st, &mut out, t)? {
                 None => return Ok((out, i)),
                 Some(Fr::Paren) => {}
-                Some(Fr::Call { commas, open }) => out.push(Rpn::Call(if i == open + 1 { 0 } else { commas + 1 })),
+                Some(Fr::Call { commas, open }) => {
+                    out.push(Rpn::Call(if i == open + 1 { 0 } else { commas + 1 }))
+                }
                 Some(b) => return Err(unexpected(t, closer_expected(&b))),
             },
             K::RBracket => match unwind(&mut st, &mut out, t)? {
@@ -897,7 +993,10 @@ fn shunt(toks: &[Token], start: usize) -> Result<(Vec<Rpn>, usize), Diag> {
             K::Comma => match unwind(&mut st, &mut out, t)? {
                 None => return Ok((out, i)),
                 Some(Fr::Call { commas, open }) => {
-                    st.push(Fr::Call { commas: commas + 1, open });
+                    st.push(Fr::Call {
+                        commas: commas + 1,
+                        open,
+                    });
                     want_operand = true;
                 }
                 Some(b) => return Err(unexpected(t, closer_expected(&b))),
@@ -946,7 +1045,11 @@ fn rpn_to_expr(rpn: &[Rpn]) -> Option<Expr> {
 }
 fn m_shunt(t: &[Token], pos: usize) -> Result<(Expr, usize), Diag> {
     let (rpn, end) = shunt(t, pos)?;
-    let e = rpn_to_expr(&rpn).ok_or_else(|| Diag { span: t[pos].span, message: "internal: malformed RPN".into(), expected: vec![] })?;
+    let e = rpn_to_expr(&rpn).ok_or_else(|| Diag {
+        span: t[pos].span,
+        message: "internal: malformed RPN".into(),
+        expected: vec![],
+    })?;
     Ok((e, end))
 }
 fn rpn_string(rpn: &[Rpn]) -> String {
@@ -955,7 +1058,13 @@ fn rpn_string(rpn: &[Rpn]) -> String {
         .map(|r| match r {
             Rpn::Num(n) => n.to_string(),
             Rpn::Var(v) => v.clone(),
-            Rpn::Un(o) => if *o == UnOp::Neg { "neg".into() } else { "not".into() },
+            Rpn::Un(o) => {
+                if *o == UnOp::Neg {
+                    "neg".into()
+                } else {
+                    "not".into()
+                }
+            }
             Rpn::Bin(o) => o.sym().into(),
             Rpn::Tern => "?:".into(),
             Rpn::Call(n) => format!("call/{n}"),
@@ -967,8 +1076,12 @@ fn rpn_string(rpn: &[Rpn]) -> String {
 }
 // SECTION-END shunting yard
 
-const METHODS: [(&str, Method); 4] =
-    [("recursive descent", m_rd), ("precedence climbing", m_pc), ("pratt", m_pratt), ("shunting-yard", m_shunt)];
+const METHODS: [(&str, Method); 4] = [
+    ("recursive descent", m_rd),
+    ("precedence climbing", m_pc),
+    ("pratt", m_pratt),
+    ("shunting-yard", m_shunt),
+];
 
 // ---------- drivers: single expression, and a `;`-separated program with error recovery ----------
 fn parse_tokens(toks: &[Token], m: Method) -> R {
@@ -991,7 +1104,11 @@ fn sync(toks: &[Token], mut pos: usize) -> usize {
     while !matches!(toks[pos].kind, K::Semi | K::Eof) {
         pos += 1; // stray `)` / `]` are skipped here too
     }
-    if toks[pos].kind == K::Semi { pos + 1 } else { pos }
+    if toks[pos].kind == K::Semi {
+        pos + 1
+    } else {
+        pos
+    }
 }
 fn parse_program(src: &str, m: Method) -> (Vec<Expr>, Vec<Diag>) {
     let (toks, lex_diags) = lex(src);
@@ -1012,13 +1129,20 @@ fn parse_program(src: &str, m: Method) -> (Vec<Expr>, Vec<Diag>) {
                 // A lexer error inside this statement already explained the damage: drop the cascading parse error.
                 let lo = if pos == 0 { 0 } else { toks[pos - 1].span.end };
                 let hi = toks[end.min(toks.len() - 1)].span.start;
-                if !lex_diags.iter().any(|l| l.span.start >= lo && l.span.start < hi.max(lo + 1)) {
+                if !lex_diags
+                    .iter()
+                    .any(|l| l.span.start >= lo && l.span.start < hi.max(lo + 1))
+                {
                     diags.push(d);
                 }
                 end
             }
         };
-        pos = if toks[stmt_end].kind == K::Semi { stmt_end + 1 } else { stmt_end };
+        pos = if toks[stmt_end].kind == K::Semi {
+            stmt_end + 1
+        } else {
+            stmt_end
+        };
     }
     diags.sort_by_key(|d| d.span.start);
     (out, diags)
@@ -1077,7 +1201,11 @@ fn do_bin(op: BinOp, l: Val, r: Val) -> Res {
 }
 fn do_un(op: UnOp, v: Val) -> Res {
     let n = int(v)?;
-    Ok(Val::Int(if op == UnOp::Neg { n.wrapping_neg() } else { (n == 0) as i64 }))
+    Ok(Val::Int(if op == UnOp::Neg {
+        n.wrapping_neg()
+    } else {
+        (n == 0) as i64
+    }))
 }
 fn do_member(v: Val, name: &str) -> Res {
     let x = int(v)?;
@@ -1094,14 +1222,21 @@ fn do_index(v: Val, i: Val) -> Res {
     Ok(Val::Int((x >> i.rem_euclid(63)) & 1)) // bit `i` of x (indices wrap mod 63 so it is total)
 }
 fn do_call(callee: Val, args: Vec<Val>) -> Res {
-    let Val::Func(name) = callee else { return Err("value is not callable".into()) };
+    let Val::Func(name) = callee else {
+        return Err("value is not callable".into());
+    };
     let ns = args.into_iter().map(int).collect::<Result<Vec<_>, _>>()?;
     let r = match (name, ns.as_slice()) {
         ("abs", [x]) => x.wrapping_abs(),
         ("min", [first, rest @ ..]) => rest.iter().fold(*first, |m, x| m.min(*x)),
         ("max", [first, rest @ ..]) => rest.iter().fold(*first, |m, x| m.max(*x)),
         ("sum", xs) => xs.iter().fold(0i64, |s, x| s.wrapping_add(*x)),
-        _ => return Err(format!("wrong number of arguments ({}) for `{name}`", ns.len())),
+        _ => {
+            return Err(format!(
+                "wrong number of arguments ({}) for `{name}`",
+                ns.len()
+            ));
+        }
     };
     Ok(Val::Int(r))
 }
@@ -1179,7 +1314,11 @@ impl Rng {
 }
 
 fn gen_leaf(r: &mut Rng) -> Expr {
-    if r.below(2) == 0 { Expr::Num(r.below(10) as i64) } else { Expr::Var(VARS[r.below(VARS.len())].to_string()) }
+    if r.below(2) == 0 {
+        Expr::Num(r.below(10) as i64)
+    } else {
+        Expr::Var(VARS[r.below(VARS.len())].to_string())
+    }
 }
 fn gen_box(r: &mut Rng, d: u32) -> Box<Expr> {
     Box::new(gen_expr(r, d))
@@ -1190,8 +1329,19 @@ fn gen_expr(r: &mut Rng, d: u32) -> Expr {
     }
     let d = d - 1;
     match r.below(100) {
-        0..=49 => Expr::Bin(BIN_OPS[r.below(BIN_OPS.len())], gen_box(r, d), gen_box(r, d)),
-        50..=62 => Expr::Un(if r.below(2) == 0 { UnOp::Neg } else { UnOp::Not }, gen_box(r, d)),
+        0..=49 => Expr::Bin(
+            BIN_OPS[r.below(BIN_OPS.len())],
+            gen_box(r, d),
+            gen_box(r, d),
+        ),
+        50..=62 => Expr::Un(
+            if r.below(2) == 0 {
+                UnOp::Neg
+            } else {
+                UnOp::Not
+            },
+            gen_box(r, d),
+        ),
         63..=72 => Expr::Tern(gen_box(r, d), gen_box(r, d), gen_box(r, d)),
         73..=80 => {
             let f = FUNCS[r.below(FUNCS.len())];
@@ -1200,7 +1350,10 @@ fn gen_expr(r: &mut Rng, d: u32) -> Expr {
                 "sum" => r.below(4),
                 _ => 1 + r.below(3),
             };
-            Expr::Call(Box::new(Expr::Var(f.into())), (0..n).map(|_| gen_expr(r, d)).collect())
+            Expr::Call(
+                Box::new(Expr::Var(f.into())),
+                (0..n).map(|_| gen_expr(r, d)).collect(),
+            )
         }
         81..=88 => Expr::Index(gen_box(r, d), gen_box(r, d)),
         _ => Expr::Member(gen_box(r, d), MEMBERS[r.below(MEMBERS.len())].into()),
@@ -1209,7 +1362,36 @@ fn gen_expr(r: &mut Rng, d: u32) -> Expr {
 
 /// Mutate a valid source into (usually) invalid input: delete, insert, replace, swap or duplicate a slice.
 fn mutate(r: &mut Rng, src: &str) -> String {
-    const ALPHABET: &[&str] = &["(", ")", "[", "]", "+", "-", "*", "**", "/", "%", "&", "|", "!", "=", "<", ">", "?", ":", ",", ".", ";", "a", "1", " ", "$", "\u{e9}", "\u{20ac}", "99999999999999999999"];
+    const ALPHABET: &[&str] = &[
+        "(",
+        ")",
+        "[",
+        "]",
+        "+",
+        "-",
+        "*",
+        "**",
+        "/",
+        "%",
+        "&",
+        "|",
+        "!",
+        "=",
+        "<",
+        ">",
+        "?",
+        ":",
+        ",",
+        ".",
+        ";",
+        "a",
+        "1",
+        " ",
+        "$",
+        "\u{e9}",
+        "\u{20ac}",
+        "99999999999999999999",
+    ];
     let mut cs: Vec<char> = src.chars().collect();
     for _ in 0..1 + r.below(3) {
         if cs.is_empty() {
@@ -1274,7 +1456,10 @@ fn check_tables() {
         for (name, m) in METHODS {
             let got = ok_str(src, m);
             if *want == "ERR" {
-                assert!(got.starts_with("ERR"), "{name}: `{src}` should be rejected, got {got}");
+                assert!(
+                    got.starts_with("ERR"),
+                    "{name}: `{src}` should be rejected, got {got}"
+                );
             } else {
                 assert_eq!(&got, want, "{name}: `{src}`");
             }
@@ -1327,13 +1512,24 @@ fn check_error_spans() {
     for (src, (s, e), frag) in cases {
         for (name, m) in METHODS {
             let d = parse_one(src, m).expect_err(&format!("{name}: `{src}` must fail"));
-            assert_eq!((d.span.start, d.span.end), (*s, *e), "{name}: span for `{src}`");
-            assert!(d.message.contains(frag), "{name}: `{src}` message `{}` lacks `{frag}`", d.message);
+            assert_eq!(
+                (d.span.start, d.span.end),
+                (*s, *e),
+                "{name}: span for `{src}`"
+            );
+            assert!(
+                d.message.contains(frag),
+                "{name}: `{src}` message `{}` lacks `{frag}`",
+                d.message
+            );
         }
     }
     let d = parse_one("1 + * 2", m_pratt).unwrap_err();
     let shown = render("1 + * 2", &d);
-    assert_eq!(shown, "error: unexpected `*`\n --> 1:5\n  |\n1 | 1 + * 2\n  |     ^ expected number, identifier, `(`, `-`, `!`");
+    assert_eq!(
+        shown,
+        "error: unexpected `*`\n --> 1:5\n  |\n1 | 1 + * 2\n  |     ^ expected number, identifier, `(`, `-`, `!`"
+    );
     println!("{shown}");
 }
 
@@ -1347,7 +1543,11 @@ fn check_recovery() {
     let shown: Vec<String> = good.iter().map(full).collect();
     println!("recovered statements: {shown:?}");
     assert_eq!(shown, ["(1 + 2)", "(6 ** 7)"]);
-    assert_eq!(diags.len(), 4, "one per bad statement: (3 * ; / lexer `$` / f(1, 2; / chained <");
+    assert_eq!(
+        diags.len(),
+        4,
+        "one per bad statement: (3 * ; / lexer `$` / f(1, 2; / chained <"
+    );
     assert!(diags[1].message.contains("unexpected character `$`"));
     for (name, m) in METHODS {
         let (g2, d2) = parse_program(src, m);
@@ -1365,20 +1565,26 @@ fn check_random(n: usize) -> (usize, usize) {
         let text = source_of(&tree, 0);
         // 1. every method reproduces the generated tree from minimal-paren source
         for (name, m) in METHODS {
-            let got = parse_one(&text, m).unwrap_or_else(|d| panic!("{name} failed on `{text}`: {}", d.message));
+            let got = parse_one(&text, m)
+                .unwrap_or_else(|d| panic!("{name} failed on `{text}`: {}", d.message));
             assert_eq!(got, tree, "{name}: AST differs for `{text}`");
         }
         // 2. pretty-print (fully parenthesised) -> parse round trip, even though `full` is a different surface syntax
         let fp = full(&tree);
         for (name, m) in METHODS {
-            let again = parse_one(&fp, m).unwrap_or_else(|d| panic!("{name} failed on full `{fp}`: {}", d.message));
+            let again = parse_one(&fp, m)
+                .unwrap_or_else(|d| panic!("{name} failed on full `{fp}`: {}", d.message));
             assert_eq!(full(&again), fp, "{name}: round trip");
         }
         // 3. evaluation: tree walk == RPN machine (and both see the same first error)
         let (rpn, _) = shunt(&lex(&text).0, 0).expect("shunt");
         let (a, b) = (eval(&tree), eval_rpn(&rpn));
         assert_eq!(a, b, "eval mismatch for `{text}` rpn={}", rpn_string(&rpn));
-        if a.is_ok() { ok_evals += 1 } else { err_evals += 1 }
+        if a.is_ok() {
+            ok_evals += 1
+        } else {
+            err_evals += 1
+        }
     }
     (ok_evals, err_evals)
 }
@@ -1398,8 +1604,14 @@ fn check_fuzz(n_src: usize) -> (usize, usize, usize) {
                 // Program mode must also never panic and must report in-bounds, char-aligned spans.
                 let (_, diags) = parse_program(&m, f);
                 for d in &diags {
-                    assert!(d.span.start <= d.span.end && d.span.end <= m.len(), "span out of range for `{m}`");
-                    assert!(m.is_char_boundary(d.span.start) && m.is_char_boundary(d.span.end), "span splits a char in `{m}`");
+                    assert!(
+                        d.span.start <= d.span.end && d.span.end <= m.len(),
+                        "span out of range for `{m}`"
+                    );
+                    assert!(
+                        m.is_char_boundary(d.span.start) && m.is_char_boundary(d.span.end),
+                        "span splits a char in `{m}`"
+                    );
                     let _ = render(&m, d);
                 }
             }
@@ -1415,8 +1627,15 @@ fn check_fuzz(n_src: usize) -> (usize, usize, usize) {
                     Err(d0) => {
                         rejected += 1;
                         for (r, (name, _)) in results.iter().zip(METHODS) {
-                            let d = r.as_ref().err().unwrap_or_else(|| panic!("{name} accepted `{m}`"));
-                            assert_eq!(d.span, d0.span, "{name} error span differs on `{m}`: {} vs {}", d.message, d0.message);
+                            let d = r
+                                .as_ref()
+                                .err()
+                                .unwrap_or_else(|| panic!("{name} accepted `{m}`"));
+                            assert_eq!(
+                                d.span, d0.span,
+                                "{name} error span differs on `{m}`: {} vs {}",
+                                d.message, d0.message
+                            );
                         }
                     }
                 }
@@ -1436,23 +1655,42 @@ fn check_depth_and_size() {
             let r = parse_one(&src, m);
             match (name, &r) {
                 ("shunting-yard", Ok(e)) => assert_eq!(*e, Expr::Num(1)),
-                ("shunting-yard", Err(d)) => panic!("shunting-yard should have no depth limit: {}", d.message),
-                (_, Err(d)) => assert!(d.message.contains("nested more than"), "{name}: {}", d.message),
+                ("shunting-yard", Err(d)) => {
+                    panic!("shunting-yard should have no depth limit: {}", d.message)
+                }
+                (_, Err(d)) => assert!(
+                    d.message.contains("nested more than"),
+                    "{name}: {}",
+                    d.message
+                ),
                 (_, Ok(_)) => panic!("{name} accepted {depth} nested parens"),
             }
         }
     }
     let ok_src = format!("{}1{}", "(".repeat(100), ")".repeat(100));
     for (name, m) in METHODS {
-        assert_eq!(parse_one(&ok_src, m), Ok(Expr::Num(1)), "{name}: 100 nested parens is fine");
+        assert_eq!(
+            parse_one(&ok_src, m),
+            Ok(Expr::Num(1)),
+            "{name}: 100 nested parens is fine"
+        );
     }
     let unary = format!("{}1", "-".repeat(100_000));
     for (name, m) in [METHODS[0], METHODS[1], METHODS[2]] {
-        assert!(parse_one(&unary, m).unwrap_err().message.contains("nested more than"), "{name}");
+        assert!(
+            parse_one(&unary, m)
+                .unwrap_err()
+                .message
+                .contains("nested more than"),
+            "{name}"
+        );
     }
     // (2) 100k-token flat expressions on a deliberately tiny stack: proves left-assoc chains are loops, not recursion.
     let n = 50_000u64;
-    let flat: String = (1..=n).map(|i| i.to_string()).collect::<Vec<_>>().join(" + "); // 99 999 tokens
+    let flat: String = (1..=n)
+        .map(|i| i.to_string())
+        .collect::<Vec<_>>()
+        .join(" + "); // 99 999 tokens
     let handle = std::thread::Builder::new()
         .stack_size(512 * 1024)
         .spawn(move || {
@@ -1471,17 +1709,29 @@ fn check_depth_and_size() {
         .expect("spawn");
     let (ntoks, nodes) = handle.join().expect("no stack overflow");
     assert!(ntoks > 99_000 && nodes.iter().all(|(_, c)| *c == 2 * n as usize - 1));
-    println!("flat 1+2+...+{n}: {ntoks} tokens, {} AST nodes in each method, parsed on a 512 KiB stack, sum = {}", nodes[0].1, n * (n + 1) / 2);
+    println!(
+        "flat 1+2+...+{n}: {ntoks} tokens, {} AST nodes in each method, parsed on a 512 KiB stack, sum = {}",
+        nodes[0].1,
+        n * (n + 1) / 2
+    );
     // (3) a right-assoc `**` chain 100k long: recursive parsers refuse politely, shunting-yard builds it.
     let pows = vec!["1"; 100_000].join(" ** ");
-    assert!(parse_one(&pows, m_pratt).unwrap_err().message.contains("nested more than"));
+    assert!(
+        parse_one(&pows, m_pratt)
+            .unwrap_err()
+            .message
+            .contains("nested more than")
+    );
     let e = parse_one(&pows, m_shunt).expect("shunt handles any depth");
     assert_eq!(dismantle(e), 199_999);
 }
 
 fn loc(tag: &str) -> usize {
     let me = include_str!("expression_parsing_three_ways.rs");
-    let (begin, end) = (format!("// SECTION-BEGIN {tag}"), format!("// SECTION-END {tag}"));
+    let (begin, end) = (
+        format!("// SECTION-BEGIN {tag}"),
+        format!("// SECTION-END {tag}"),
+    );
     let mut on = false;
     let mut n = 0;
     for l in me.lines() {
@@ -1500,16 +1750,44 @@ fn loc(tag: &str) -> usize {
 
 fn bench() {
     let mut rng = Rng(42);
-    let sources: Vec<String> = (0..2000).map(|k| source_of(&gen_expr(&mut rng, 2 + (k % 5) as u32), 0)).collect();
+    let sources: Vec<String> = (0..2000)
+        .map(|k| source_of(&gen_expr(&mut rng, 2 + (k % 5) as u32), 0))
+        .collect();
     let toks: Vec<Vec<Token>> = sources.iter().map(|s| lex(s).0).collect();
     let total_tokens: usize = toks.iter().map(Vec::len).sum();
-    println!("\n-- comparison ({} expressions, {total_tokens} tokens, 20 rounds each) --", sources.len());
-    println!("{:<20} {:>5} {:>10} {:>13}  {:<34} {}", "method", "LOC", "ns/token", "recursion", "extensibility", "error-message quality");
+    println!(
+        "\n-- comparison ({} expressions, {total_tokens} tokens, 20 rounds each) --",
+        sources.len()
+    );
+    println!(
+        "{:<20} {:>5} {:>10} {:>13}  {:<34} {}",
+        "method", "LOC", "ns/token", "recursion", "extensibility", "error-message quality"
+    );
     let notes = [
-        ("recursive descent", "recursive descent", "new operator = new function", "best: each rule knows what it expects"),
-        ("precedence climbing", "precedence climbing", "new operator = new table row", "good; expected sets are generic"),
-        ("pratt", "pratt", "rows + prefix/postfix/mixfix", "good; same hooks as recursive descent"),
-        ("shunting-yard", "shunting yard", "ops need stack-rule thought", "weakest: errors found via stack state"),
+        (
+            "recursive descent",
+            "recursive descent",
+            "new operator = new function",
+            "best: each rule knows what it expects",
+        ),
+        (
+            "precedence climbing",
+            "precedence climbing",
+            "new operator = new table row",
+            "good; expected sets are generic",
+        ),
+        (
+            "pratt",
+            "pratt",
+            "rows + prefix/postfix/mixfix",
+            "good; same hooks as recursive descent",
+        ),
+        (
+            "shunting-yard",
+            "shunting yard",
+            "ops need stack-rule thought",
+            "weakest: errors found via stack state",
+        ),
     ];
     for ((name, m), (_, tag, ext, err)) in METHODS.iter().zip(notes) {
         let t0 = Instant::now();
@@ -1520,16 +1798,30 @@ fn bench() {
             }
         }
         let ns = t0.elapsed().as_nanos() as f64 / (20 * total_tokens) as f64;
-        let rec = if *name == "shunting-yard" { "none" } else { "depth-guarded" };
-        println!("{name:<20} {:>5} {ns:>10.1} {rec:>13}  {ext:<34} {err}", loc(tag));
+        let rec = if *name == "shunting-yard" {
+            "none"
+        } else {
+            "depth-guarded"
+        };
+        println!(
+            "{name:<20} {:>5} {ns:>10.1} {rec:>13}  {ext:<34} {err}",
+            loc(tag)
+        );
         assert!(sink > 0);
     }
-    println!("(LOC counts code lines between SECTION markers in this file; timings are indicative, not a benchmark)");
+    println!(
+        "(LOC counts code lines between SECTION markers in this file; timings are indicative, not a benchmark)"
+    );
 }
 
 fn demo() {
     println!("-- the same input through all four parsers --");
-    for src in ["-2 ** 2 + f(a, b)[1].sq", "a ? b : c ? d : e", "a - b - c", "a ** b ** c"] {
+    for src in [
+        "-2 ** 2 + f(a, b)[1].sq",
+        "a ? b : c ? d : e",
+        "a - b - c",
+        "a ** b ** c",
+    ] {
         let e = parse_one(src, m_pratt).expect("demo parses");
         let (rpn, _) = shunt(&lex(src).0, 0).expect("demo shunts");
         println!("{src:<26} => {:<40} RPN: {}", full(&e), rpn_string(&rpn));

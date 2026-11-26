@@ -52,7 +52,14 @@ struct CuckooMap<K, V> {
 
 impl<K: Hash + Eq, V> CuckooMap<K, V> {
     fn new() -> Self {
-        let mut m = CuckooMap { tables: [vec![], vec![]], cap: 0, len: 0, seeds: [0; 2], rng: Rng(0x1234_5678_9abc_def1), rehashes: 0 };
+        let mut m = CuckooMap {
+            tables: [vec![], vec![]],
+            cap: 0,
+            len: 0,
+            seeds: [0; 2],
+            rng: Rng(0x1234_5678_9abc_def1),
+            rehashes: 0,
+        };
         m.rebuild(8, None);
         m.rehashes = 0;
         m
@@ -67,7 +74,9 @@ impl<K: Hash + Eq, V> CuckooMap<K, V> {
         mix(s.finish() ^ self.seeds[t]) as usize & (self.cap - 1)
     }
     fn locate(&self, k: &K) -> Option<(usize, usize)> {
-        (0..2).map(|t| (t, self.pos(k, t))).find(|&(t, p)| matches!(&self.tables[t][p], Some((kk, _)) if kk == k))
+        (0..2)
+            .map(|t| (t, self.pos(k, t)))
+            .find(|&(t, p)| matches!(&self.tables[t][p], Some((kk, _)) if kk == k))
     }
     fn get(&self, k: &K) -> Option<&V> {
         let (t, p) = self.locate(k)?; // at most two probes, always
@@ -104,7 +113,10 @@ impl<K: Hash + Eq, V> CuckooMap<K, V> {
         Err(cur)
     }
     fn drain_all(&mut self) -> Vec<(K, V)> {
-        self.tables.iter_mut().flat_map(|t| t.iter_mut().filter_map(Option::take)).collect()
+        self.tables
+            .iter_mut()
+            .flat_map(|t| t.iter_mut().filter_map(Option::take))
+            .collect()
     }
     /// Reinsert everything with fresh seeds (and possibly bigger tables); retry until a layout works.
     fn rebuild(&mut self, new_cap: usize, extra: Option<(K, V)>) {
@@ -114,7 +126,10 @@ impl<K: Hash + Eq, V> CuckooMap<K, V> {
             self.rehashes += 1;
             self.cap = new_cap;
             self.seeds = [self.rng.next(), self.rng.next()];
-            self.tables = [(0..new_cap).map(|_| None).collect(), (0..new_cap).map(|_| None).collect()];
+            self.tables = [
+                (0..new_cap).map(|_| None).collect(),
+                (0..new_cap).map(|_| None).collect(),
+            ];
             let mut pending = std::mem::take(&mut items);
             let mut failed = false;
             while let Some((k, v)) = pending.pop() {
@@ -148,7 +163,13 @@ struct CuckooFilter {
 impl CuckooFilter {
     fn new(buckets_pow2: usize, fp_bits: u32) -> Self {
         assert!(buckets_pow2.is_power_of_two() && (1..=16).contains(&fp_bits));
-        CuckooFilter { buckets: vec![[0; SLOTS]; buckets_pow2], mask: buckets_pow2 - 1, fp_bits, count: 0, rng: Rng(42) }
+        CuckooFilter {
+            buckets: vec![[0; SLOTS]; buckets_pow2],
+            mask: buckets_pow2 - 1,
+            fp_bits,
+            count: 0,
+            rng: Rng(42),
+        }
     }
     fn capacity(&self) -> usize {
         self.buckets.len() * SLOTS
@@ -181,7 +202,8 @@ impl CuckooFilter {
             self.count += 1;
             return true;
         }
-        let (mut i, mut fp, mut undo) = (if self.rng.next() & 1 == 0 { i1 } else { i2 }, fp, vec![]);
+        let (mut i, mut fp, mut undo) =
+            (if self.rng.next() & 1 == 0 { i1 } else { i2 }, fp, vec![]);
         for _ in 0..500 {
             let slot = (self.rng.next() % SLOTS as u64) as usize;
             undo.push((i, slot, fp));
@@ -230,13 +252,22 @@ fn table_differential() {
         assert_eq!(mine.len(), oracle.len());
     }
     assert!((0..4_000).all(|k| mine.get(&k) == oracle.get(&k)));
-    println!("table: 20k random ops agree with HashMap ({} live keys, {} rehashes)", oracle.len(), mine.rehashes);
+    println!(
+        "table: 20k random ops agree with HashMap ({} live keys, {} rehashes)",
+        oracle.len(),
+        mine.rehashes
+    );
 
     let mut big: CuckooMap<u64, u64> = CuckooMap::new();
     (0..100_000u64).for_each(|k| assert!(big.insert(k, k * 2).is_none()));
     assert!((0..100_000u64).all(|k| big.get(&k) == Some(&(k * 2))));
     assert!(big.get(&100_000).is_none());
-    println!("table: 100k sequential keys, load {:.2} of 2x{} slots, {} rehashes/grows", big.len() as f64 / (2 * big.cap) as f64, big.cap, big.rehashes);
+    println!(
+        "table: 100k sequential keys, load {:.2} of 2x{} slots, {} rehashes/grows",
+        big.len() as f64 / (2 * big.cap) as f64,
+        big.cap,
+        big.rehashes
+    );
     assert!(big.len() as f64 / (2 * big.cap) as f64 <= 0.41);
 }
 
@@ -245,11 +276,19 @@ fn filter_run(fp_bits: u32) -> (f64, f64) {
     let mut f = CuckooFilter::new(1 << 14, fp_bits);
     let target = f.capacity() * 92 / 100;
     let inserted: Vec<u64> = (0..target as u64).filter(|&x| f.insert(x)).collect();
-    assert!(inserted.len() as f64 > 0.9 * target as f64, "filter should reach 90%+ of the 92% target");
-    assert!(inserted.iter().all(|&x| f.contains(x)), "no false negatives");
+    assert!(
+        inserted.len() as f64 > 0.9 * target as f64,
+        "filter should reach 90%+ of the 92% target"
+    );
+    assert!(
+        inserted.iter().all(|&x| f.contains(x)),
+        "no false negatives"
+    );
     let load = f.load();
     let probes = 400_000u64;
-    let fps = (0..probes).filter(|i| f.contains(1_000_000_000 + i)).count();
+    let fps = (0..probes)
+        .filter(|i| f.contains(1_000_000_000 + i))
+        .count();
     let fpr = fps as f64 / probes as f64;
     // Derived bound: a probe inspects 2 buckets x 4 slots = 8 fingerprints, each equal with prob 2^-f => fpr <= 8 * 2^-f (we allow 2x slack + noise).
     let bound = 2.0 * (2 * SLOTS) as f64 / (1u64 << fp_bits) as f64 * load + 1e-4;
@@ -257,26 +296,45 @@ fn filter_run(fp_bits: u32) -> (f64, f64) {
     // Delete the first half: the rest must still be present, and most deleted ones gone.
     let (gone, kept) = inserted.split_at(inserted.len() / 2);
     assert!(gone.iter().all(|&x| f.delete(x)));
-    assert!(kept.iter().all(|&x| f.contains(x)), "delete must not cause false negatives");
+    assert!(
+        kept.iter().all(|&x| f.contains(x)),
+        "delete must not cause false negatives"
+    );
     let still = gone.iter().filter(|&&x| f.contains(x)).count() as f64 / gone.len() as f64;
-    assert!(still < 0.5 + 8.0 / (1u64 << fp_bits) as f64 + 0.05 || fp_bits < 6, "deleted items mostly gone: {still}");
+    assert!(
+        still < 0.5 + 8.0 / (1u64 << fp_bits) as f64 + 0.05 || fp_bits < 6,
+        "deleted items mostly gone: {still}"
+    );
     (load, fpr) // load measured before the deletes
 }
 
 fn main() {
     table_differential();
 
-    println!("\ncuckoo filter (4 slots/bucket, 92% target load) vs an optimally tuned Bloom filter at the SAME measured FPR");
-    println!("{:>8}{:>10}{:>15}{:>18}{:>18}", "fp bits", "load", "measured FPR", "cuckoo bits/item", "bloom bits/item");
+    println!(
+        "\ncuckoo filter (4 slots/bucket, 92% target load) vs an optimally tuned Bloom filter at the SAME measured FPR"
+    );
+    println!(
+        "{:>8}{:>10}{:>15}{:>18}{:>18}",
+        "fp bits", "load", "measured FPR", "cuckoo bits/item", "bloom bits/item"
+    );
     for f in [8u32, 12, 16] {
         let (load, fpr) = filter_run(f);
         let cuckoo_bits = f as f64 / load; // bits actually allocated per stored item
         let bloom_bits = (1.0 / fpr).log2() * std::f64::consts::LOG2_E; // m/n = ln(1/p)/ln(2)^2 = 1.44 log2(1/p)
-        println!("{f:>8}{load:>10.2}{fpr:>15.5}{cuckoo_bits:>18.1}{:>18.1}", bloom_bits);
+        println!(
+            "{f:>8}{load:>10.2}{fpr:>15.5}{cuckoo_bits:>18.1}{:>18.1}",
+            bloom_bits
+        );
         if f == 16 {
-            assert!(cuckoo_bits < bloom_bits, "at low FPR the cuckoo filter is smaller than Bloom");
+            assert!(
+                cuckoo_bits < bloom_bits,
+                "at low FPR the cuckoo filter is smaller than Bloom"
+            );
         }
     }
-    println!("(cuckoo filters win below roughly 3% FPR and also support delete; Bloom filters need no delete support and have simpler code, see r24)");
+    println!(
+        "(cuckoo filters win below roughly 3% FPR and also support delete; Bloom filters need no delete support and have simpler code, see r24)"
+    );
     println!("OK");
 }

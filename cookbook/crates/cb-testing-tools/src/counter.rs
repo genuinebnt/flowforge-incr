@@ -24,7 +24,10 @@ pub struct Bounded {
 
 impl Bounded {
     pub fn new(limit: usize) -> Self {
-        Bounded { used: AtomicUsize::new(0), limit }
+        Bounded {
+            used: AtomicUsize::new(0),
+            limit,
+        }
     }
     /// Takes one slot; `false` once `limit` slots are gone.
     pub fn try_take(&self) -> bool {
@@ -33,7 +36,10 @@ impl Bounded {
             if cur >= self.limit {
                 return false;
             }
-            match self.used.compare_exchange_weak(cur, cur + 1, Ordering::AcqRel, Ordering::Relaxed) {
+            match self
+                .used
+                .compare_exchange_weak(cur, cur + 1, Ordering::AcqRel, Ordering::Relaxed)
+            {
                 Ok(_) => return true,
                 Err(seen) => cur = seen,
             }
@@ -50,7 +56,10 @@ mod tests {
     #[test]
     fn bounded_stops_at_limit() {
         let b = Bounded::new(2);
-        assert_eq!((b.try_take(), b.try_take(), b.try_take()), (true, true, false));
+        assert_eq!(
+            (b.try_take(), b.try_take(), b.try_take()),
+            (true, true, false)
+        );
         assert_eq!(b.used(), 2);
         assert_eq!(IdGen::new().next_id(), 0);
     }

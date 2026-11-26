@@ -96,7 +96,10 @@ fn q1_box() {
     assert_eq!(sum_list(&l), 6);
     assert_eq!(size_of::<Box<List>>(), size_of::<usize>());
     assert_eq!(size_of::<Box<i32>>(), size_of::<usize>());
-    assert_eq!(size_of::<Box<dyn std::fmt::Debug>>(), 2 * size_of::<usize>()); // data + vtable
+    assert_eq!(
+        size_of::<Box<dyn std::fmt::Debug>>(),
+        2 * size_of::<usize>()
+    ); // data + vtable
     assert_eq!(size_of::<Box<[u8]>>(), 2 * size_of::<usize>()); // ptr + len
     assert_eq!(size_of::<Option<Box<List>>>(), size_of::<Box<List>>()); // niche
     let b = Box::new([0u8; 1024]);
@@ -129,7 +132,10 @@ fn q2_rc_vs_arc() {
     }
     assert_eq!(Rc::strong_count(&a), 2);
     assert!(Rc::ptr_eq(&a, &b));
-    assert!(Rc::get_mut(&mut Rc::clone(&a)).is_none(), "shared: no unique access");
+    assert!(
+        Rc::get_mut(&mut Rc::clone(&a)).is_none(),
+        "shared: no unique access"
+    );
     drop(b);
     assert_eq!(Rc::strong_count(&a), 1);
 
@@ -170,7 +176,10 @@ fn q3_interior_mutability() {
     {
         let _a = r.borrow();
         let _b = r.borrow(); // many shared: fine
-        assert!(r.try_borrow_mut().is_err(), "writer refused while readers exist");
+        assert!(
+            r.try_borrow_mut().is_err(),
+            "writer refused while readers exist"
+        );
     }
     // Runtime violation panics: both borrows are live at the same time.
     let caught = quiet(|| {
@@ -180,7 +189,10 @@ fn q3_interior_mutability() {
         }))
     });
     assert!(caught.is_err());
-    assert!(r.try_borrow_mut().is_ok(), "guards were dropped during unwinding");
+    assert!(
+        r.try_borrow_mut().is_ok(),
+        "guards were dropped during unwinding"
+    );
 
     let m = Mutex::new(0);
     *m.lock().unwrap() += 5;
@@ -222,8 +234,16 @@ fn q4_cycles_and_weak() {
     // 1. Leaking cycle.
     let drops = Rc::new(Cell::new(0));
     {
-        let a = Rc::new(Cyclic { id: 1, other: RefCell::new(None), drops: drops.clone() });
-        let b = Rc::new(Cyclic { id: 2, other: RefCell::new(None), drops: drops.clone() });
+        let a = Rc::new(Cyclic {
+            id: 1,
+            other: RefCell::new(None),
+            drops: drops.clone(),
+        });
+        let b = Rc::new(Cyclic {
+            id: 2,
+            other: RefCell::new(None),
+            drops: drops.clone(),
+        });
         *a.other.borrow_mut() = Some(b.clone());
         *b.other.borrow_mut() = Some(a.clone());
         assert_eq!(Rc::strong_count(&a), 2); // `a` + b.other
@@ -234,8 +254,14 @@ fn q4_cycles_and_weak() {
     // 2. Fixed with Weak on the back edge.
     let drops2 = Rc::new(Cell::new(0));
     {
-        let a = Rc::new(Fixed { other: RefCell::new(None), drops: drops2.clone() });
-        let b = Rc::new(Fixed { other: RefCell::new(None), drops: drops2.clone() });
+        let a = Rc::new(Fixed {
+            other: RefCell::new(None),
+            drops: drops2.clone(),
+        });
+        let b = Rc::new(Fixed {
+            other: RefCell::new(None),
+            drops: drops2.clone(),
+        });
         *a.other.borrow_mut() = Some(Rc::downgrade(&b)); // weak edge a -> b
         *b.other.borrow_mut() = Some(Rc::downgrade(&a)); // weak edge b -> a
         assert_eq!((Rc::strong_count(&a), Rc::weak_count(&a)), (1, 1));
@@ -253,7 +279,10 @@ fn q4_cycles_and_weak() {
 
     // mem::forget leaks on purpose and is safe.
     let d3 = Rc::new(Cell::new(0));
-    std::mem::forget(Fixed { other: RefCell::new(None), drops: d3.clone() });
+    std::mem::forget(Fixed {
+        other: RefCell::new(None),
+        drops: d3.clone(),
+    });
     assert_eq!(d3.get(), 0);
 }
 
@@ -341,8 +370,14 @@ fn q6_rc_not_send() {
     //   // note: required because it's used within this closure ... required by `thread::spawn`
     assert!(!W::<Rc<i32>>::SEND && !W::<Rc<i32>>::SYNC);
     assert!(W::<Arc<i32>>::SEND && W::<Arc<i32>>::SYNC);
-    assert!(!W::<Arc<RefCell<i32>>>::SEND, "Arc<T> is Send only if T: Send + Sync");
-    assert!(W::<Arc<Mutex<RefCell<i32>>>>::SEND, "Mutex adds Sync for Send payloads");
+    assert!(
+        !W::<Arc<RefCell<i32>>>::SEND,
+        "Arc<T> is Send only if T: Send + Sync"
+    );
+    assert!(
+        W::<Arc<Mutex<RefCell<i32>>>>::SEND,
+        "Mutex adds Sync for Send payloads"
+    );
     // FIXED: Arc, shared counter correct under contention.
     let counter = Arc::new(AtomicU64::new(0));
     let hs: Vec<_> = (0..8)
@@ -360,7 +395,11 @@ fn q6_rc_not_send() {
         h.join().unwrap();
     }
     assert_eq!(counter.load(Ordering::SeqCst), 8000);
-    assert_eq!(Arc::strong_count(&counter), 1, "no lost updates to the refcount");
+    assert_eq!(
+        Arc::strong_count(&counter),
+        1,
+        "no lost updates to the refcount"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -390,8 +429,14 @@ fn q7_send_sync() {
     assert!(W::<Cell<i32>>::SEND && !W::<Cell<i32>>::SYNC);
     assert!(W::<RefCell<i32>>::SEND && !W::<RefCell<i32>>::SYNC);
     assert!(!W::<*const i32>::SEND && !W::<*const i32>::SYNC);
-    assert!(!W::<std::sync::MutexGuard<'static, i32>>::SEND, "guards stay on their thread");
-    assert!(W::<Mutex<Cell<i32>>>::SYNC, "Mutex<T>: Sync when T: Send, even if T is !Sync");
+    assert!(
+        !W::<std::sync::MutexGuard<'static, i32>>::SEND,
+        "guards stay on their thread"
+    );
+    assert!(
+        W::<Mutex<Cell<i32>>>::SYNC,
+        "Mutex<T>: Sync when T: Send, even if T is !Sync"
+    );
     assert!(!W::<NotThreadSafe>::SEND && !W::<NotThreadSafe>::SYNC);
     assert!(W::<RawHandle>::SEND && !W::<RawHandle>::SYNC);
     // The relation: &T: Send  <=>  T: Sync
@@ -399,7 +444,10 @@ fn q7_send_sync() {
     assert_eq!(W::<&Cell<i32>>::SEND, W::<Cell<i32>>::SYNC);
     assert_eq!(W::<&RefCell<i32>>::SEND, false);
     assert!(W::<&mut Cell<i32>>::SEND, "&mut T: Send iff T: Send");
-    let _ = NotThreadSafe { v: 1, _opt_out: PhantomData };
+    let _ = NotThreadSafe {
+        v: 1,
+        _opt_out: PhantomData,
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -469,7 +517,9 @@ fn q9_mutex_condvar_channel() {
     });
     {
         let (lock, cv) = &*pair;
-        let guard = cv.wait_while(lock.lock().unwrap(), |ready| !*ready).unwrap();
+        let guard = cv
+            .wait_while(lock.lock().unwrap(), |ready| !*ready)
+            .unwrap();
         assert!(*guard);
     }
     t.join().unwrap();
@@ -580,7 +630,10 @@ fn q11_rwlock() {
         let r1 = l.read().unwrap();
         let r2 = l.read().unwrap(); // many readers
         assert_eq!(*r1 + *r2, 10);
-        assert!(l.try_write().is_err(), "writer must wait for all readers to leave");
+        assert!(
+            l.try_write().is_err(),
+            "writer must wait for all readers to leave"
+        );
     }
     *l.write().unwrap() += 1;
     {
@@ -588,7 +641,10 @@ fn q11_rwlock() {
         assert!(l.try_read().is_err(), "readers wait for the writer");
     }
     assert_eq!(*l.read().unwrap(), 6);
-    assert!(W::<RwLock<Cell<i32>>>::SYNC == false, "RwLock<T>: Sync needs T: Send + Sync (readers share &T)");
+    assert!(
+        W::<RwLock<Cell<i32>>>::SYNC == false,
+        "RwLock<T>: Sync needs T: Send + Sync (readers share &T)"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -635,7 +691,11 @@ fn q12_make_mut_try_unwrap() {
 /// WRONG: "Cow is a smart pointer like Rc" (it is an enum, not shared ownership).
 /// FOLLOW-UP: Cow in struct fields to accept both `&'static str` and `String` (`Cow<'static, str>`).
 fn normalise(s: &str) -> Cow<'_, str> {
-    if s.contains(' ') { Cow::Owned(s.replace(' ', "_")) } else { Cow::Borrowed(s) }
+    if s.contains(' ') {
+        Cow::Owned(s.replace(' ', "_"))
+    } else {
+        Cow::Borrowed(s)
+    }
 }
 fn q13_cow() {
     let clean = normalise("already_clean");
@@ -648,7 +708,10 @@ fn q13_cow() {
     assert!(matches!(c, Cow::Owned(_)));
     assert_eq!(c.into_owned(), "abcd");
     assert!(matches!(String::from_utf8_lossy(b"ok"), Cow::Borrowed(_)));
-    assert!(matches!(String::from_utf8_lossy(&[0xff, b'a']), Cow::Owned(_)));
+    assert!(matches!(
+        String::from_utf8_lossy(&[0xff, b'a']),
+        Cow::Owned(_)
+    ));
 }
 
 // ---------------------------------------------------------------------------
@@ -680,7 +743,10 @@ impl Greeter for Fr {
 }
 fn q14_trait_object_pointers() {
     let boxed: Vec<Box<dyn Greeter>> = vec![Box::new(En), Box::new(Fr("a".into()))];
-    assert_eq!(boxed.iter().map(|g| g.greet()).collect::<Vec<_>>(), ["hello", "bonjour a"]);
+    assert_eq!(
+        boxed.iter().map(|g| g.greet()).collect::<Vec<_>>(),
+        ["hello", "bonjour a"]
+    );
 
     let rc: Rc<dyn Greeter> = Rc::new(En);
     let rc2 = rc.clone();
@@ -693,7 +759,10 @@ fn q14_trait_object_pointers() {
     // FAILING (E0277): let plain: Arc<dyn Greeter> = Arc::new(En);
     //                  thread::spawn(move || plain.greet());   // `dyn Greeter` cannot be shared between threads safely
     assert!(!W::<Arc<dyn Greeter>>::SEND && W::<Arc<dyn Greeter + Send + Sync>>::SEND);
-    assert_eq!(size_of::<Arc<dyn Greeter + Send + Sync>>(), 2 * size_of::<usize>());
+    assert_eq!(
+        size_of::<Arc<dyn Greeter + Send + Sync>>(),
+        2 * size_of::<usize>()
+    );
     assert_eq!(size_of::<Box<dyn Greeter>>(), 2 * size_of::<usize>());
 
     let mut registry: HashMap<&str, Arc<dyn Greeter + Send + Sync>> = HashMap::new();

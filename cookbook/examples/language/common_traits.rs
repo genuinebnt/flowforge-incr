@@ -61,7 +61,11 @@ struct Options {
 }
 impl Default for Options {
     fn default() -> Self {
-        Options { retries: 3, timeout_ms: 30_000, verbose: false }
+        Options {
+            retries: 3,
+            timeout_ms: 30_000,
+            verbose: false,
+        }
     }
 }
 
@@ -81,14 +85,38 @@ fn main() {
     *counts.entry(id).or_default() += 1;
     println!("{counts:?} default={:?}", JobId::default());
 
-    let jobs: BTreeSet<Job> = [Job { id: JobId(2), priority: 1 }, Job { id: JobId(1), priority: 9 }, Job { id: JobId(3), priority: 9 }]
-        .into_iter()
-        .collect();
+    let jobs: BTreeSet<Job> = [
+        Job {
+            id: JobId(2),
+            priority: 1,
+        },
+        Job {
+            id: JobId(1),
+            priority: 9,
+        },
+        Job {
+            id: JobId(3),
+            priority: 9,
+        },
+    ]
+    .into_iter()
+    .collect();
     println!("{:?}", jobs.iter().map(|j| j.id.0).collect::<Vec<_>>()); // [1, 3, 2]
 
-    let o = Options { retries: 5, ..Default::default() };
+    let o = Options {
+        retries: 5,
+        ..Default::default()
+    };
     println!("{o:?}");
     let n = Name("flowforge".into());
     println!("{} {}", n.len(), n.to_uppercase()); // str methods via Deref
-    println!("{:>8}|{:<8}|{:^8}|{:08.3}|{:#x}|{:#?}", "right", "left", "mid", 3.14159, 255, (1, "a"));
+    println!(
+        "{:>8}|{:<8}|{:^8}|{:08.3}|{:#x}|{:#?}",
+        "right",
+        "left",
+        "mid",
+        3.14159,
+        255,
+        (1, "a")
+    );
 }

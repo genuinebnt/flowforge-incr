@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -134,10 +135,23 @@ impl LocalDiskStore {
     }
 }
 
+/// Distinguishes concurrent writers. Two keys differing only by extension (`a.png`, `a.jpg`) or two
+/// uploads of one key must never share a temp file.
+static PART_SEQ: AtomicU64 = AtomicU64::new(0);
+
 struct DiskWriter {
     file: tokio::fs::File,
     part: PathBuf,
     dest: PathBuf,
+}
+
+/// A request can be cancelled (timeout, disconnect) between `write` and `finish`: the future is just
+/// dropped, so `abort` never runs. `Drop` is the only hook that always does.
+impl Drop for DiskWriter {
+    fn drop(&mut self) {
+        // After a successful rename the path no longer exists, so this is a no-op.
+        let _ = std::fs::remove_file(&self.part);
+    }
 }
 
 #[async_trait]
@@ -152,7 +166,7 @@ impl ObjectWriter for DiskWriter {
         Ok(tokio::fs::rename(&self.part, &self.dest).await?)
     }
     async fn abort(self: Box<Self>) {
-        let _ = tokio::fs::remove_file(&self.part).await;
+        // Dropping the box removes the temp file.
     }
 }
 
@@ -163,7 +177,10 @@ impl ObjectStore for LocalDiskStore {
         if let Some(parent) = dest.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
-        let part = dest.with_extension("part");
+        // `~` is rejected by `validate_key`, so a half-written file is unreachable through `get`.
+        let mut name = dest.file_name().ok_or(StoreError::BadKey)?.to_os_string();
+        name.push(format!("~{}", PART_SEQ.fetch_add(1, Ordering::Relaxed)));
+        let part = dest.with_file_name(name);
         let file = tokio::fs::File::create(&part).await?;
         Ok(Box::new(DiskWriter { file, part, dest }))
     }
@@ -291,6 +308,30 @@ mod tests {
         w.write(Bytes::from_static(b"partial")).await.unwrap();
         w.abort().await;
         assert!(s.get("o/k2").await.is_err());
+        assert_eq!(std::fs::read_dir(dir.path().join("o")).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn concurrent_writers_do_not_share_temp_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = LocalDiskStore::new(dir.path());
+        let mut png = s.begin_put("o/a.png").await.unwrap();
+        let mut jpg = s.begin_put("o/a.jpg").await.unwrap();
+        png.write(Bytes::from_static(b"PNG")).await.unwrap();
+        jpg.write(Bytes::from_static(b"JPEG")).await.unwrap();
+        png.finish().await.unwrap();
+        jpg.finish().await.unwrap();
+        assert_eq!(&s.get("o/a.png").await.unwrap()[..], b"PNG");
+        assert_eq!(&s.get("o/a.jpg").await.unwrap()[..], b"JPEG");
+    }
+
+    #[tokio::test]
+    async fn dropped_upload_leaves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = LocalDiskStore::new(dir.path());
+        let mut w = s.begin_put("o/k3").await.unwrap();
+        w.write(Bytes::from_static(b"partial")).await.unwrap();
+        drop(w); // what a cancelled request does
         assert_eq!(std::fs::read_dir(dir.path().join("o")).unwrap().count(), 0);
     }
 

@@ -71,7 +71,11 @@ struct Store {
 
 impl Store {
     fn create(path: &Path, capacity: u64) -> io::Result<Store> {
-        let file = OpenOptions::new().read(true).write(true).create_new(true).open(path)?;
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(path)?;
         file.set_len(HDR as u64 + capacity * REC as u64)?;
         // SAFETY: we just created this file and hold the only handle; nobody else truncates or resizes it.
         let mut map = unsafe { MmapMut::map_mut(&file)? };
@@ -87,17 +91,26 @@ impl Store {
         let file = OpenOptions::new().read(true).write(true).open(path)?;
         let len = file.metadata()?.len();
         if len < HDR as u64 {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "file shorter than header"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "file shorter than header",
+            ));
         }
         // SAFETY: the caller owns the file for the store's lifetime (documented contract of this type).
         let map = unsafe { MmapMut::map_mut(&file)? };
         let s = Store { file, map };
         if s.u64_at(0) != MAGIC || s.map[8..12] != VERSION.to_le_bytes() {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "bad magic/version"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "bad magic/version",
+            ));
         }
         // validate before trusting: a corrupt header must not make us index out of the map
         if s.count() > s.capacity() || len < HDR as u64 + s.capacity() * REC as u64 {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "inconsistent header"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "inconsistent header",
+            ));
         }
         Ok(s)
     }
@@ -150,7 +163,10 @@ impl Store {
 
     /// Zero-copy view of all records in place. Only valid for the host's byte order (we assert LE).
     fn records(&self) -> &[Record] {
-        assert!(cfg!(target_endian = "little"), "on-disk format is little-endian");
+        assert!(
+            cfg!(target_endian = "little"),
+            "on-disk format is little-endian"
+        );
         let bytes = &self.map[HDR..HDR + self.count() as usize * REC];
         // SAFETY: `Record` is repr(C) with two u64 (no padding, every bit pattern valid). `align_to` returns
         // the correctly aligned middle part; we assert prefix/suffix are empty so nothing is dropped.
@@ -162,7 +178,9 @@ impl Store {
 
 fn main() -> io::Result<()> {
     let ps = page_size();
-    println!("page size = {ps} bytes (mappings are page-granular; offsets must be multiples of it)");
+    println!(
+        "page size = {ps} bytes (mappings are page-granular; offsets must be multiples of it)"
+    );
     assert!(ps.is_power_of_two() && ps >= 4096);
 
     // --- 1. read-only map + zero-copy fixed record parsing ---
@@ -200,7 +218,12 @@ fn main() -> io::Result<()> {
 
     // --- 2. MmapMut writes + flush ---
     let path = tmp_path("rw.bin");
-    let f = OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path)?;
+    let f = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&path)?;
     f.set_len(ps as u64)?;
     // SAFETY: exclusive private file.
     let mut m = unsafe { MmapMut::map_mut(&f)? };
@@ -239,7 +262,13 @@ fn main() -> io::Result<()> {
     {
         let mut s = Store::create(&path, 2)?; // tiny capacity forces growth
         for i in 0..100u64 {
-            assert_eq!(s.append(Record { id: i, value: i * 3 })?, i);
+            assert_eq!(
+                s.append(Record {
+                    id: i,
+                    value: i * 3
+                })?,
+                i
+            );
         }
         assert_eq!(s.count(), 100);
         assert!(s.capacity() >= 100);
@@ -250,8 +279,15 @@ fn main() -> io::Result<()> {
     assert_eq!(s.count(), 100);
     let all = s.records();
     assert_eq!(all.len(), 100);
-    assert!(all.iter().enumerate().all(|(i, r)| r.id == i as u64 && r.value == 3 * i as u64));
-    println!("5. store reopened: {} records, zero-copy slice verified", all.len());
+    assert!(
+        all.iter()
+            .enumerate()
+            .all(|(i, r)| r.id == i as u64 && r.value == 3 * i as u64)
+    );
+    println!(
+        "5. store reopened: {} records, zero-copy slice verified",
+        all.len()
+    );
     drop(s);
     // corrupt header is rejected, not trusted
     {

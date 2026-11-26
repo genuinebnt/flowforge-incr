@@ -120,15 +120,33 @@ fn best() -> &'static Kernels {
 
 // ------------------------------------------------------------------------------------------------ scalar reference
 mod scalar {
-    pub fn sum_u8(a: &[u8]) -> u64 { a.iter().map(|&b| b as u64).sum() }
-    pub fn sum_u32(a: &[u32]) -> u64 { a.iter().map(|&b| b as u64).sum() }
-    pub fn sum_f32(a: &[f32]) -> f32 { a.iter().fold(0.0, |s, &x| s + x) }
-    pub fn dot_f32(a: &[f32], b: &[f32]) -> f32 { a.iter().zip(b).fold(0.0, |s, (&x, &y)| s + x * y) }
-    pub fn max_u8(a: &[u8]) -> u8 { a.iter().copied().max().unwrap_or(0) }
-    pub fn find_byte(h: &[u8], n: u8) -> Option<usize> { h.iter().position(|&b| b == n) }
-    pub fn count_byte(h: &[u8], n: u8) -> usize { h.iter().filter(|&&b| b == n).count() }
-    pub fn ascii_prefix(a: &[u8]) -> usize { a.iter().position(|&b| b >= 0x80).unwrap_or(a.len()) }
-    pub fn popcount(a: &[u8]) -> u64 { a.iter().map(|b| b.count_ones() as u64).sum() }
+    pub fn sum_u8(a: &[u8]) -> u64 {
+        a.iter().map(|&b| b as u64).sum()
+    }
+    pub fn sum_u32(a: &[u32]) -> u64 {
+        a.iter().map(|&b| b as u64).sum()
+    }
+    pub fn sum_f32(a: &[f32]) -> f32 {
+        a.iter().fold(0.0, |s, &x| s + x)
+    }
+    pub fn dot_f32(a: &[f32], b: &[f32]) -> f32 {
+        a.iter().zip(b).fold(0.0, |s, (&x, &y)| s + x * y)
+    }
+    pub fn max_u8(a: &[u8]) -> u8 {
+        a.iter().copied().max().unwrap_or(0)
+    }
+    pub fn find_byte(h: &[u8], n: u8) -> Option<usize> {
+        h.iter().position(|&b| b == n)
+    }
+    pub fn count_byte(h: &[u8], n: u8) -> usize {
+        h.iter().filter(|&&b| b == n).count()
+    }
+    pub fn ascii_prefix(a: &[u8]) -> usize {
+        a.iter().position(|&b| b >= 0x80).unwrap_or(a.len())
+    }
+    pub fn popcount(a: &[u8]) -> u64 {
+        a.iter().map(|b| b.count_ones() as u64).sum()
+    }
     pub fn sat_add(a: &[u8], b: &[u8], out: &mut [u8]) {
         assert!(a.len() == b.len() && a.len() == out.len());
         for i in 0..a.len() {
@@ -191,7 +209,11 @@ mod portable {
                 acc[k] = acc[k].max(c[k]);
             }
         }
-        acc.iter().copied().max().unwrap().max(super::scalar::max_u8(tail))
+        acc.iter()
+            .copied()
+            .max()
+            .unwrap()
+            .max(super::scalar::max_u8(tail))
     }
     pub fn find_byte(h: &[u8], n: u8) -> Option<usize> {
         let (ch, tail) = h.as_chunks::<32>();
@@ -235,7 +257,10 @@ mod portable {
     }
     pub fn popcount(a: &[u8]) -> u64 {
         let (ch, tail) = a.as_chunks::<8>();
-        ch.iter().map(|c| u64::from_le_bytes(*c).count_ones() as u64).sum::<u64>() + super::scalar::popcount(tail)
+        ch.iter()
+            .map(|c| u64::from_le_bytes(*c).count_ones() as u64)
+            .sum::<u64>()
+            + super::scalar::popcount(tail)
     }
     pub fn sat_add(a: &[u8], b: &[u8], out: &mut [u8]) {
         assert!(a.len() == b.len() && a.len() == out.len());
@@ -269,7 +294,9 @@ mod neon {
     #[inline]
     #[target_feature(enable = "neon")]
     pub fn nibble_mask(m: uint8x16_t) -> u64 {
-        vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(vreinterpretq_u16_u8(m))))
+        vget_lane_u64::<0>(vreinterpret_u64_u8(vshrn_n_u16::<4>(vreinterpretq_u16_u8(
+            m,
+        ))))
     }
 
     #[target_feature(enable = "neon")]
@@ -435,7 +462,8 @@ mod sse2 {
     #[inline]
     #[target_feature(enable = "sse2")]
     fn hsum_u64x2(v: __m128i) -> u64 {
-        (_mm_cvtsi128_si64(v) as u64).wrapping_add(_mm_cvtsi128_si64(_mm_unpackhi_epi64(v, v)) as u64)
+        (_mm_cvtsi128_si64(v) as u64)
+            .wrapping_add(_mm_cvtsi128_si64(_mm_unpackhi_epi64(v, v)) as u64)
     }
     #[target_feature(enable = "sse2")]
     pub fn sum_u8(a: &[u8]) -> u64 {
@@ -466,7 +494,11 @@ mod sse2 {
         let (blocks, rest) = h.as_chunks::<64>();
         for (bi, b) in blocks.iter().enumerate() {
             let m = [0, 16, 32, 48].map(|o| _mm_cmpeq_epi8(ld(b, o), nv));
-            if _mm_movemask_epi8(_mm_or_si128(_mm_or_si128(m[0], m[1]), _mm_or_si128(m[2], m[3]))) != 0 {
+            if _mm_movemask_epi8(_mm_or_si128(
+                _mm_or_si128(m[0], m[1]),
+                _mm_or_si128(m[2], m[3]),
+            )) != 0
+            {
                 for (j, mj) in m.iter().enumerate() {
                     let mask = _mm_movemask_epi8(*mj) as u32;
                     if mask != 0 {
@@ -543,7 +575,8 @@ mod avx2 {
     #[target_feature(enable = "avx2")]
     fn hsum_u64x4(v: __m256i) -> u64 {
         let s = _mm_add_epi64(_mm256_castsi256_si128(v), _mm256_extracti128_si256::<1>(v));
-        (_mm_cvtsi128_si64(s) as u64).wrapping_add(_mm_cvtsi128_si64(_mm_unpackhi_epi64(s, s)) as u64)
+        (_mm_cvtsi128_si64(s) as u64)
+            .wrapping_add(_mm_cvtsi128_si64(_mm_unpackhi_epi64(s, s)) as u64)
     }
     #[inline]
     #[target_feature(enable = "avx")]
@@ -635,7 +668,9 @@ mod avx2 {
                 if a != 0 {
                     return Some(bi * 64 + a.trailing_zeros() as usize);
                 }
-                return Some(bi * 64 + 32 + (_mm256_movemask_epi8(m1) as u32).trailing_zeros() as usize);
+                return Some(
+                    bi * 64 + 32 + (_mm256_movemask_epi8(m1) as u32).trailing_zeros() as usize,
+                );
             }
         }
         let base = blocks.len() * 64;
@@ -677,7 +712,10 @@ mod avx2 {
     pub fn popcount(a: &[u8]) -> u64 {
         let (ch, tail) = a.as_chunks::<32>();
         // nibble lookup table: popcount of 0..15, replicated in both 128-bit lanes because vpshufb works per lane
-        let lut = _mm256_setr_epi8(0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4);
+        let lut = _mm256_setr_epi8(
+            0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4, 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2,
+            3, 3, 4,
+        );
         let low = _mm256_set1_epi8(0x0f);
         let z = _mm256_setzero_si256();
         let mut acc = z;
@@ -774,7 +812,9 @@ fn multibyte_len(s: &[u8]) -> Option<usize> {
         0xE1..=0xEC | 0xEE..=0xEF => (cont(1, 0x80, 0xBF) && cont(2, 0x80, 0xBF)).then_some(3),
         0xED => (cont(1, 0x80, 0x9F) && cont(2, 0x80, 0xBF)).then_some(3),
         0xF0 => (cont(1, 0x90, 0xBF) && cont(2, 0x80, 0xBF) && cont(3, 0x80, 0xBF)).then_some(4),
-        0xF1..=0xF3 => (cont(1, 0x80, 0xBF) && cont(2, 0x80, 0xBF) && cont(3, 0x80, 0xBF)).then_some(4),
+        0xF1..=0xF3 => {
+            (cont(1, 0x80, 0xBF) && cont(2, 0x80, 0xBF) && cont(3, 0x80, 0xBF)).then_some(4)
+        }
         0xF4 => (cont(1, 0x80, 0x8F) && cont(2, 0x80, 0xBF) && cont(3, 0x80, 0xBF)).then_some(4),
         _ => None,
     }
@@ -803,19 +843,45 @@ impl Rng {
         self.0 ^= self.0 << 17;
         self.0
     }
-    fn below(&mut self, n: u64) -> u64 { self.next() % n }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
 }
 
-fn rel_close(got: f32, want: f32, scale: f32) -> bool { (got - want).abs() <= 1e-4 * scale + 1e-6 }
+fn rel_close(got: f32, want: f32, scale: f32) -> bool {
+    (got - want).abs() <= 1e-4 * scale + 1e-6
+}
 
 /// Compare every kernel of `k` with the scalar reference `r` on one byte input pair.
 fn check_bytes(k: &Kernels, r: &Kernels, d: &[u8], e: &[u8], needle: u8) {
-    let ctx = || format!("{} len={} ptr%64={}", k.name, d.len(), d.as_ptr() as usize % 64);
+    let ctx = || {
+        format!(
+            "{} len={} ptr%64={}",
+            k.name,
+            d.len(),
+            d.as_ptr() as usize % 64
+        )
+    };
     assert_eq!((k.sum_u8)(d), (r.sum_u8)(d), "sum_u8 {}", ctx());
     assert_eq!((k.max_u8)(d), (r.max_u8)(d), "max_u8 {}", ctx());
-    assert_eq!((k.find_byte)(d, needle), (r.find_byte)(d, needle), "find_byte {}", ctx());
-    assert_eq!((k.count_byte)(d, needle), (r.count_byte)(d, needle), "count_byte {}", ctx());
-    assert_eq!((k.ascii_prefix)(d), (r.ascii_prefix)(d), "ascii_prefix {}", ctx());
+    assert_eq!(
+        (k.find_byte)(d, needle),
+        (r.find_byte)(d, needle),
+        "find_byte {}",
+        ctx()
+    );
+    assert_eq!(
+        (k.count_byte)(d, needle),
+        (r.count_byte)(d, needle),
+        "count_byte {}",
+        ctx()
+    );
+    assert_eq!(
+        (k.ascii_prefix)(d),
+        (r.ascii_prefix)(d),
+        "ascii_prefix {}",
+        ctx()
+    );
     assert_eq!((k.popcount)(d), (r.popcount)(d), "popcount {}", ctx());
     let (mut o1, mut o2) = (vec![0u8; d.len()], vec![0u8; d.len()]);
     (k.sat_add)(d, &e[..d.len()], &mut o1);
@@ -846,8 +912,12 @@ fn run_tests(vars: &[Kernels]) {
     let u32s: Vec<u32> = (0..400).map(|_| rng.next() as u32).collect();
     let fi: Vec<f32> = (0..400).map(|_| rng.below(16) as f32).collect(); // integer-valued: every association order is exact
     let fj: Vec<f32> = (0..400).map(|_| rng.below(16) as f32).collect();
-    let fr: Vec<f32> = (0..400).map(|_| (rng.below(2_000_001) as f32 - 1e6) / 1e6).collect();
-    let fq: Vec<f32> = (0..400).map(|_| (rng.below(2_000_001) as f32 - 1e6) / 1e6).collect();
+    let fr: Vec<f32> = (0..400)
+        .map(|_| (rng.below(2_000_001) as f32 - 1e6) / 1e6)
+        .collect();
+    let fq: Vec<f32> = (0..400)
+        .map(|_| (rng.below(2_000_001) as f32 - 1e6) / 1e6)
+        .collect();
     let mut checks = 0usize;
     for it in 0..ITERS {
         let len = rng.below(300) as usize;
@@ -857,12 +927,12 @@ fn run_tests(vars: &[Kernels]) {
             let rnd = rng.next() as u8;
             base[i] = match mode {
                 0 => rnd,
-                1 => rnd & 0x7F,           // all ASCII
-                2 => rnd & 0x7F,           // ASCII with one high byte planted below
-                3 => 0x41,                 // all equal
-                4 => 0,                    // all zero
-                5 => 0xFF,                 // all ones: saturation everywhere
-                _ => rnd | 0x80,           // all non-ASCII
+                1 => rnd & 0x7F, // all ASCII
+                2 => rnd & 0x7F, // ASCII with one high byte planted below
+                3 => 0x41,       // all equal
+                4 => 0,          // all zero
+                5 => 0xFF,       // all ones: saturation everywhere
+                _ => rnd | 0x80, // all non-ASCII
             };
             base2[i] = if mode == 5 { 0xFF } else { rng.next() as u8 };
         }
@@ -870,19 +940,40 @@ fn run_tests(vars: &[Kernels]) {
             base[off + rng.below(len as u64) as usize] = 0x80 | rng.next() as u8;
         }
         let d = &base[off..off + len];
-        let needle = if len > 0 && rng.below(2) == 0 { d[rng.below(len as u64) as usize] } else { rng.next() as u8 };
+        let needle = if len > 0 && rng.below(2) == 0 {
+            d[rng.below(len as u64) as usize]
+        } else {
+            rng.next() as u8
+        };
         for k in vars {
             check_bytes(k, r, d, &base2[off..], needle);
-            let (s32, fa, fb) = (&u32s[off..off + len], &fi[off..off + len], &fj[off..off + len]);
+            let (s32, fa, fb) = (
+                &u32s[off..off + len],
+                &fi[off..off + len],
+                &fj[off..off + len],
+            );
             assert_eq!((k.sum_u32)(s32), (r.sum_u32)(s32), "sum_u32 {}", k.name);
             assert_eq!((k.sum_f32)(fa), (r.sum_f32)(fa), "sum_f32 exact {}", k.name);
-            assert_eq!((k.dot_f32)(fa, fb), (r.dot_f32)(fa, fb), "dot_f32 exact {}", k.name);
+            assert_eq!(
+                (k.dot_f32)(fa, fb),
+                (r.dot_f32)(fa, fb),
+                "dot_f32 exact {}",
+                k.name
+            );
             // random floats: only close, because the order of additions differs
             let (xa, xb) = (&fr[off..off + len], &fq[off..off + len]);
             let sabs: f32 = xa.iter().map(|x| x.abs()).sum();
-            assert!(rel_close((k.sum_f32)(xa), (r.sum_f32)(xa), sabs), "sum_f32 rand {}", k.name);
+            assert!(
+                rel_close((k.sum_f32)(xa), (r.sum_f32)(xa), sabs),
+                "sum_f32 rand {}",
+                k.name
+            );
             let dabs: f32 = xa.iter().zip(xb).map(|(x, y)| (x * y).abs()).sum();
-            assert!(rel_close((k.dot_f32)(xa, xb), (r.dot_f32)(xa, xb), dabs), "dot_f32 rand {}", k.name);
+            assert!(
+                rel_close((k.dot_f32)(xa, xb), (r.dot_f32)(xa, xb), dabs),
+                "dot_f32 rand {}",
+                k.name
+            );
             checks += 1;
         }
     }
@@ -908,8 +999,18 @@ fn run_tests(vars: &[Kernels]) {
                 base[off + pos] = 0xC3;
                 let d = &base[off..off + len];
                 for k in vars {
-                    assert_eq!((k.find_byte)(d, 0xC3), Some(pos), "{} find pos {pos} len {len}", k.name);
-                    assert_eq!((k.ascii_prefix)(d), pos, "{} ascii pos {pos} len {len}", k.name);
+                    assert_eq!(
+                        (k.find_byte)(d, 0xC3),
+                        Some(pos),
+                        "{} find pos {pos} len {len}",
+                        k.name
+                    );
+                    assert_eq!(
+                        (k.ascii_prefix)(d),
+                        pos,
+                        "{} ascii pos {pos} len {len}",
+                        k.name
+                    );
                     assert_eq!((k.count_byte)(d, 0xC3), 1);
                     assert_eq!((k.max_u8)(d), 0xC3);
                     assert_eq!((k.find_byte)(d, 0x62), None);
@@ -926,7 +1027,10 @@ fn run_tests(vars: &[Kernels]) {
         assert_eq!((k.popcount)(&big), 3 * 70_000);
         assert_eq!((k.ascii_prefix)(&big), 70_000);
     }
-    println!("byte/float/int kernels: {checks} random+boundary checks across {} variants, all equal to scalar", vars.len());
+    println!(
+        "byte/float/int kernels: {checks} random+boundary checks across {} variants, all equal to scalar",
+        vars.len()
+    );
 
     // ---- UTF-8: every variant vs std::str::from_utf8
     let mut n_utf = 0usize;
@@ -960,7 +1064,16 @@ fn run_tests(vars: &[Kernels]) {
             n_utf += 1;
         }
     }
-    for bad in [&[0xED, 0xA0, 0x80][..], &[0xF4, 0x90, 0x80, 0x80], &[0xC0, 0x80], &[0xE0, 0x80, 0x80], &[0xF0, 0x80, 0x80, 0x80], &[0xC2], &[0xF5, 0x80, 0x80, 0x80], &[0x80]] {
+    for bad in [
+        &[0xED, 0xA0, 0x80][..],
+        &[0xF4, 0x90, 0x80, 0x80],
+        &[0xC0, 0x80],
+        &[0xE0, 0x80, 0x80],
+        &[0xF0, 0x80, 0x80, 0x80],
+        &[0xC2],
+        &[0xF5, 0x80, 0x80, 0x80],
+        &[0x80],
+    ] {
         for k in vars {
             assert!(!validate_utf8(k, bad), "{} accepted {:02x?}", k.name, bad);
         }
@@ -977,14 +1090,22 @@ fn run_tests(vars: &[Kernels]) {
         for b1 in 0..=255u8 {
             v.truncate(31);
             v.extend([b0, b1]);
-            assert_eq!(validate_utf8(best, &v), std::str::from_utf8(&v).is_ok(), "{v:02x?}");
+            assert_eq!(
+                validate_utf8(best, &v),
+                std::str::from_utf8(&v).is_ok(),
+                "{v:02x?}"
+            );
             if (0xE0..=0xF4).contains(&b0) {
                 for b2 in [0x00, 0x7F, 0x80, 0x8F, 0x90, 0x9F, 0xA0, 0xBF, 0xC0] {
                     for tail in [&[][..], &[0x80, 0x80]] {
                         v.truncate(31);
                         v.extend([b0, b1, b2]);
                         v.extend(tail);
-                        assert_eq!(validate_utf8(best, &v), std::str::from_utf8(&v).is_ok(), "{v:02x?}");
+                        assert_eq!(
+                            validate_utf8(best, &v),
+                            std::str::from_utf8(&v).is_ok(),
+                            "{v:02x?}"
+                        );
                         n_utf += 1;
                     }
                 }
@@ -992,7 +1113,9 @@ fn run_tests(vars: &[Kernels]) {
             n_utf += 1;
         }
     }
-    println!("utf-8 validation: {n_utf} cases (random, mutated, truncated, exhaustive 2-byte, 3/4-byte structure) agree with std::str::from_utf8");
+    println!(
+        "utf-8 validation: {n_utf} cases (random, mutated, truncated, exhaustive 2-byte, 3/4-byte structure) agree with std::str::from_utf8"
+    );
 }
 
 // ------------------------------------------------------------------------------------------------ benchmark
@@ -1008,7 +1131,12 @@ fn best_of<R>(reps: usize, mut f: impl FnMut() -> R) -> (f64, R) {
     (best, out.unwrap())
 }
 
-fn bench_row<R: PartialEq + std::fmt::Debug>(name: &str, bytes: usize, vars: &[Kernels], mut f: impl FnMut(&Kernels) -> R) {
+fn bench_row<R: PartialEq + std::fmt::Debug>(
+    name: &str,
+    bytes: usize,
+    vars: &[Kernels],
+    mut f: impl FnMut(&Kernels) -> R,
+) {
     let mut line = format!("{name:<22}");
     let (mut first, mut scalar_gbs, mut top) = (None, 0.0, 0.0f64);
     for k in vars {
@@ -1044,9 +1172,13 @@ fn bench(vars: &[Kernels]) {
     bench_row("sum_u8", N, vars, |k| (k.sum_u8)(&ascii));
     bench_row("sum_u32", N, vars, |k| (k.sum_u32)(&u32s));
     bench_row("sum_f32", N, vars, |k| (k.sum_f32)(&fa).to_bits());
-    bench_row("dot_f32 (2 inputs)", 2 * N, vars, |k| (k.dot_f32)(&fa, &fb).to_bits());
+    bench_row("dot_f32 (2 inputs)", 2 * N, vars, |k| {
+        (k.dot_f32)(&fa, &fb).to_bits()
+    });
     bench_row("max_u8", N, vars, |k| (k.max_u8)(&other));
-    bench_row("find_byte (absent)", N, vars, |k| (k.find_byte)(&ascii, 0xC3));
+    bench_row("find_byte (absent)", N, vars, |k| {
+        (k.find_byte)(&ascii, 0xC3)
+    });
     bench_row("count_byte", N, vars, |k| (k.count_byte)(&ascii, 0x41));
     bench_row("ascii_prefix", N, vars, |k| (k.ascii_prefix)(&ascii));
     bench_row("popcount", N, vars, |k| (k.popcount)(&other));
@@ -1058,33 +1190,70 @@ fn bench(vars: &[Kernels]) {
     let unit = "The quick brown fox jumps over the lazy dog; caf\u{e9} cr\u{e8}me br\u{fb}l\u{e9}e costs \u{20ac}5 and 100 bytes of plain text follow here. ";
     let text: String = unit.repeat(N / unit.len());
     let ascii_text = "all plain ascii text, nothing fancy here at all. ".repeat(N / 49);
-    for (label, s) in [("utf8 mostly-ASCII", &text), ("utf8 pure ASCII", &ascii_text)] {
+    for (label, s) in [
+        ("utf8 mostly-ASCII", &text),
+        ("utf8 pure ASCII", &ascii_text),
+    ] {
         bench_row(label, s.len(), vars, |k| validate_utf8(k, s.as_bytes()));
         let (secs, ok) = best_of(5, || std::str::from_utf8(black_box(s.as_bytes())).is_ok());
         assert!(ok);
-        println!("{:<22}{:>10.1}   (std::str::from_utf8, for comparison)", "", s.len() as f64 / secs / 1e9);
+        println!(
+            "{:<22}{:>10.1}   (std::str::from_utf8, for comparison)",
+            "",
+            s.len() as f64 / secs / 1e9
+        );
     }
     let (secs, p) = best_of(5, || ascii.iter().position(|&b| b == 0xC3));
     assert_eq!(p, None);
-    println!("{:<22}{:>10.1}   (iter().position, the naive search, for comparison)", "find_byte", N as f64 / secs / 1e9);
+    println!(
+        "{:<22}{:>10.1}   (iter().position, the naive search, for comparison)",
+        "find_byte",
+        N as f64 / secs / 1e9
+    );
     let b = best();
     let (secs, v) = best_of(5, || (b.find_byte)(&ascii, 0xC3));
     assert_eq!(v, None);
-    println!("{:<22}{:>10.1}   (through the OnceLock dispatch table: '{}')", "find_byte dispatched", N as f64 / secs / 1e9, b.name);
+    println!(
+        "{:<22}{:>10.1}   (through the OnceLock dispatch table: '{}')",
+        "find_byte dispatched",
+        N as f64 / secs / 1e9,
+        b.name
+    );
 }
 
 fn main() {
     println!("arch = {}", std::env::consts::ARCH);
     #[cfg(target_arch = "x86_64")]
-    println!("avx2={} fma={} sse4.2={} popcnt={}", is_x86_feature_detected!("avx2"), is_x86_feature_detected!("fma"), is_x86_feature_detected!("sse4.2"), is_x86_feature_detected!("popcnt"));
+    println!(
+        "avx2={} fma={} sse4.2={} popcnt={}",
+        is_x86_feature_detected!("avx2"),
+        is_x86_feature_detected!("fma"),
+        is_x86_feature_detected!("sse4.2"),
+        is_x86_feature_detected!("popcnt")
+    );
     #[cfg(target_arch = "aarch64")]
-    println!("neon={} (baseline on AArch64) dotprod={}", std::arch::is_aarch64_feature_detected!("neon"), std::arch::is_aarch64_feature_detected!("dotprod"));
+    println!(
+        "neon={} (baseline on AArch64) dotprod={}",
+        std::arch::is_aarch64_feature_detected!("neon"),
+        std::arch::is_aarch64_feature_detected!("dotprod")
+    );
     let vars = variants();
-    println!("variants: {:?}; dispatch table picked: {}", vars.iter().map(|k| k.name).collect::<Vec<_>>(), best().name);
+    println!(
+        "variants: {:?}; dispatch table picked: {}",
+        vars.iter().map(|k| k.name).collect::<Vec<_>>(),
+        best().name
+    );
 
     // tiny demo of the horizontal-reduction / movemask ideas
     let demo = b"hello, simd world! find the X here";
-    println!("demo: find 'X' in {:?} -> {:?}; sum = {}; max = {}; popcount = {}", std::str::from_utf8(demo).unwrap(), (best().find_byte)(demo, b'X'), (best().sum_u8)(demo), (best().max_u8)(demo) as char, (best().popcount)(demo));
+    println!(
+        "demo: find 'X' in {:?} -> {:?}; sum = {}; max = {}; popcount = {}",
+        std::str::from_utf8(demo).unwrap(),
+        (best().find_byte)(demo, b'X'),
+        (best().sum_u8)(demo),
+        (best().max_u8)(demo) as char,
+        (best().popcount)(demo)
+    );
     #[cfg(target_arch = "aarch64")]
     {
         use std::arch::aarch64::*;
@@ -1095,11 +1264,16 @@ fn main() {
         let v = unsafe { vld1q_u8(bytes.as_ptr()) };
         // SAFETY: NEON is mandatory on AArch64.
         let mask = unsafe { neon::nibble_mask(vceqq_u8(v, vdupq_n_u8(9))) };
-        println!("NEON movemask emulation: matches at bytes 3 and 10 -> mask {mask:#018x}; first = tz/4 = {}", mask.trailing_zeros() / 4);
+        println!(
+            "NEON movemask emulation: matches at bytes 3 and 10 -> mask {mask:#018x}; first = tz/4 = {}",
+            mask.trailing_zeros() / 4
+        );
         assert_eq!(mask, 0x0000_0f00_0000_f000);
     }
 
     run_tests(&vars);
     bench(&vars);
-    println!("\nstd::simd is unstable on stable rustc 1.98 (E0658 portable_simd); use std::arch (above), `wide`, `pulp` or `memchr`.");
+    println!(
+        "\nstd::simd is unstable on stable rustc 1.98 (E0658 portable_simd); use std::arch (above), `wide`, `pulp` or `memchr`."
+    );
 }

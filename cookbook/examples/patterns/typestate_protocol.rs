@@ -61,27 +61,48 @@ impl<S: State> Session<S> {
 
 impl Session<Disconnected> {
     pub fn new() -> Self {
-        Session { state: Disconnected, log: vec![] }
+        Session {
+            state: Disconnected,
+            log: vec![],
+        }
     }
     pub fn connect(mut self, server: &str) -> Session<Connected> {
         self.note(format!("connecting to {server}"));
-        Session { state: Connected { server: server.into() }, log: self.log }
+        Session {
+            state: Connected {
+                server: server.into(),
+            },
+            log: self.log,
+        }
     }
 }
 
 impl Session<Connected> {
     /// On failure the SAME session comes back so the caller can try again (no state is lost).
-    pub fn login(mut self, user: &str, password: &str) -> Result<Session<LoggedIn>, (Session<Connected>, AuthError)> {
+    pub fn login(
+        mut self,
+        user: &str,
+        password: &str,
+    ) -> Result<Session<LoggedIn>, (Session<Connected>, AuthError)> {
         if password != "hunter2" {
             self.note(format!("login failed for {user}"));
             return Err((self, AuthError("bad password")));
         }
         self.note(format!("{user} logged in"));
-        Ok(Session { state: LoggedIn { server: self.state.server, user: user.into() }, log: self.log })
+        Ok(Session {
+            state: LoggedIn {
+                server: self.state.server,
+                user: user.into(),
+            },
+            log: self.log,
+        })
     }
     pub fn disconnect(mut self) -> Session<Disconnected> {
         self.note("bye".into());
-        Session { state: Disconnected, log: self.log }
+        Session {
+            state: Disconnected,
+            log: self.log,
+        }
     }
 }
 
@@ -93,7 +114,10 @@ impl Session<LoggedIn> {
     pub fn logout(mut self) -> Session<Connected> {
         self.note("logout".into());
         let LoggedIn { server, .. } = self.state;
-        Session { state: Connected { server }, log: self.log }
+        Session {
+            state: Connected { server },
+            log: self.log,
+        }
     }
 }
 
@@ -112,7 +136,11 @@ fn main() {
     for line in s.history() {
         println!("{line}");
     }
-    println!("final state: {} (state types are zero-cost: Disconnected is {} bytes)", s.state_name(), std::mem::size_of::<Disconnected>());
+    println!(
+        "final state: {} (state types are zero-cost: Disconnected is {} bytes)",
+        s.state_name(),
+        std::mem::size_of::<Disconnected>()
+    );
 
     // These do NOT compile (try them):
     // Session::new().send("x");                  // no method `send` on Session<Disconnected>

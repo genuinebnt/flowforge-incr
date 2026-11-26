@@ -59,9 +59,18 @@ struct Layout {
     ebits: u32,
     mbits: u32,
 }
-const F64: Layout = Layout { ebits: 11, mbits: 52 };
-const F32: Layout = Layout { ebits: 8, mbits: 23 };
-const F16: Layout = Layout { ebits: 5, mbits: 10 };
+const F64: Layout = Layout {
+    ebits: 11,
+    mbits: 52,
+};
+const F32: Layout = Layout {
+    ebits: 8,
+    mbits: 23,
+};
+const F16: Layout = Layout {
+    ebits: 5,
+    mbits: 10,
+};
 const MINI8: Layout = Layout { ebits: 4, mbits: 3 };
 
 impl Layout {
@@ -113,7 +122,12 @@ fn decode(l: Layout, bits: u64) -> Parts {
         (e, _) if e == l.exp_max_field() => Class::Nan,
         _ => Class::Normal,
     };
-    Parts { sign, exp_field, frac, class }
+    Parts {
+        sign,
+        exp_field,
+        frac,
+        class,
+    }
 }
 
 fn encode(l: Layout, p: &Parts) -> u64 {
@@ -141,7 +155,10 @@ fn value(l: Layout, bits: u64) -> f64 {
     let mag = match p.class {
         Class::Zero => 0.0,
         Class::Subnormal => ldexp(p.frac, l.emin() - l.mbits as i32),
-        Class::Normal => ldexp((1 << l.mbits) | p.frac, p.exp_field as i32 - l.bias() - l.mbits as i32),
+        Class::Normal => ldexp(
+            (1 << l.mbits) | p.frac,
+            p.exp_field as i32 - l.bias() - l.mbits as i32,
+        ),
         Class::Inf => f64::INFINITY,
         Class::Nan => return f64::NAN,
     };
@@ -155,13 +172,22 @@ fn check_layouts(rng: &mut Rng) {
         let p = decode(F64, bits);
         assert_eq!(encode(F64, &p), bits, "encode(decode(bits)) == bits");
         let v = value(F64, bits);
-        assert!(v.to_bits() == bits || (v.is_nan() && x.is_nan()), "hand decode == hardware for {bits:#x}");
-        assert_eq!(p.class == Class::Subnormal, x.classify() == std::num::FpCategory::Subnormal);
+        assert!(
+            v.to_bits() == bits || (v.is_nan() && x.is_nan()),
+            "hand decode == hardware for {bits:#x}"
+        );
+        assert_eq!(
+            p.class == Class::Subnormal,
+            x.classify() == std::num::FpCategory::Subnormal
+        );
         assert_eq!(p.class == Class::Nan, x.is_nan());
         let b32 = (bits >> 32) as u32;
         let y = f32::from_bits(b32);
         let v32 = value(F32, b32 as u64);
-        assert!(v32 == y as f64 || (v32.is_nan() && y.is_nan()), "f32 decode {b32:#x}");
+        assert!(
+            v32 == y as f64 || (v32.is_nan() && y.is_nan()),
+            "f32 decode {b32:#x}"
+        );
     }
     // special encodings
     assert_eq!(value(F64, 0x7FF0_0000_0000_0000), f64::INFINITY);
@@ -173,12 +199,22 @@ fn check_layouts(rng: &mut Rng) {
     for c in 1..F16.inf_code() {
         assert!(value(F16, c) > value(F16, c - 1));
     }
-    println!("layouts: hand decode/encode == hardware on 20000 random f64 and f32 patterns; f16 monotone; 1-4-3 max = 240");
+    println!(
+        "layouts: hand decode/encode == hardware on 20000 random f64 and f32 patterns; f16 monotone; 1-4-3 max = 240"
+    );
     // gradual underflow: x - y == 0 only when x == y, because subnormals fill the gap around zero
     for _ in 0..2000 {
-        let a = f64::from_bits(rng.next() & 0x000F_FFFF_FFFF_FFFF | 0x0010_0000_0000_0000 * (rng.next() % 3));
-        let b = f64::from_bits(rng.next() & 0x000F_FFFF_FFFF_FFFF | 0x0010_0000_0000_0000 * (rng.next() % 3));
-        assert_eq!(a - b == 0.0, a == b, "gradual underflow keeps x-y==0 <=> x==y");
+        let a = f64::from_bits(
+            rng.next() & 0x000F_FFFF_FFFF_FFFF | 0x0010_0000_0000_0000 * (rng.next() % 3),
+        );
+        let b = f64::from_bits(
+            rng.next() & 0x000F_FFFF_FFFF_FFFF | 0x0010_0000_0000_0000 * (rng.next() % 3),
+        );
+        assert_eq!(
+            a - b == 0.0,
+            a == b,
+            "gradual underflow keeps x-y==0 <=> x==y"
+        );
     }
 }
 
@@ -191,7 +227,13 @@ enum Mode {
     Up,
     Down,
 }
-const MODES: [Mode; 5] = [Mode::NearestEven, Mode::NearestAway, Mode::TowardZero, Mode::Up, Mode::Down];
+const MODES: [Mode; 5] = [
+    Mode::NearestEven,
+    Mode::NearestAway,
+    Mode::TowardZero,
+    Mode::Up,
+    Mode::Down,
+];
 
 fn make(l: Layout, sign: bool, code: u64) -> u64 {
     (sign as u64) << (l.ebits + l.mbits) | code
@@ -218,7 +260,9 @@ fn round_pack(l: Layout, sign: bool, mag: u128, q: i32, mode: Mode) -> u64 {
         (mag >> shift, rem != 0, rem.cmp(&half))
     };
     let round_up = match mode {
-        Mode::NearestEven => cmp_half == Ordering::Greater || (cmp_half == Ordering::Equal && sig & 1 == 1),
+        Mode::NearestEven => {
+            cmp_half == Ordering::Greater || (cmp_half == Ordering::Equal && sig & 1 == 1)
+        }
         Mode::NearestAway => cmp_half != Ordering::Less && inexact,
         Mode::TowardZero => false,
         Mode::Up => inexact && !sign,
@@ -245,9 +289,21 @@ fn round_pack(l: Layout, sign: bool, mag: u128, q: i32, mode: Mode) -> u64 {
             Mode::Up => !sign,
             Mode::Down => sign,
         };
-        return make(l, sign, if to_inf { l.inf_code() } else { l.inf_code() - 1 });
+        return make(
+            l,
+            sign,
+            if to_inf {
+                l.inf_code()
+            } else {
+                l.inf_code() - 1
+            },
+        );
     }
-    make(l, sign, (e_field as u64) << l.mbits | (sig as u64 & ((1 << m) - 1)))
+    make(
+        l,
+        sign,
+        (e_field as u64) << l.mbits | (sig as u64 & ((1 << m) - 1)),
+    )
 }
 
 /// finite operand as (signed significand, exponent) with value = sig * 2^exp
@@ -256,7 +312,10 @@ fn unpack(l: Layout, p: &Parts) -> (i128, i32) {
     let (sig, e) = match p.class {
         Class::Zero => (0, l.emin() - m),
         Class::Subnormal => (p.frac as i128, l.emin() - m),
-        _ => (((1u64 << m) | p.frac) as i128, p.exp_field as i32 - l.bias() - m),
+        _ => (
+            ((1u64 << m) | p.frac) as i128,
+            p.exp_field as i32 - l.bias() - m,
+        ),
     };
     (if p.sign { -sig } else { sig }, e)
 }
@@ -277,7 +336,11 @@ fn soft_add(l: Layout, a: u64, b: u64, mode: Mode) -> u64 {
     let total = (sa << (ea - q)) + (sb << (eb - q));
     if total == 0 {
         // exact zero: same signs keep the sign, opposite signs give +0 (or -0 when rounding down)
-        let sign = if pa.sign == pb.sign { pa.sign } else { mode == Mode::Down };
+        let sign = if pa.sign == pb.sign {
+            pa.sign
+        } else {
+            mode == Mode::Down
+        };
         return make(l, sign, 0);
     }
     round_pack(l, total < 0, total.unsigned_abs(), q, mode)
@@ -298,7 +361,13 @@ fn soft_mul(l: Layout, a: u64, b: u64, mode: Mode) -> u64 {
         return make(l, sign, l.inf_code());
     }
     let ((sa, ea), (sb, eb)) = (unpack(l, &pa), unpack(l, &pb));
-    round_pack(l, sign, (sa.unsigned_abs()) * (sb.unsigned_abs()), ea + eb, mode)
+    round_pack(
+        l,
+        sign,
+        (sa.unsigned_abs()) * (sb.unsigned_abs()),
+        ea + eb,
+        mode,
+    )
 }
 
 /// Reference rounding with no shared code: table of every finite magnitude (code order == value order),
@@ -354,20 +423,46 @@ fn exhaustive_minifloat() {
                 // reference: exact f64 op (exact for 4-bit significands), then table rounding
                 let mut sum = x + y;
                 if sum == 0.0 && sum.is_finite() && !x.is_nan() && !y.is_nan() {
-                    sum = if x.is_sign_negative() == y.is_sign_negative() { x } else if mode == Mode::Down { -0.0 } else { 0.0 };
+                    sum = if x.is_sign_negative() == y.is_sign_negative() {
+                        x
+                    } else if mode == Mode::Down {
+                        -0.0
+                    } else {
+                        0.0
+                    };
                 }
-                let want_add = if sum.is_nan() { l.nan_code() } else if sum.is_infinite() { make(l, sum < 0.0, l.inf_code()) } else { table.round(sum, mode) };
+                let want_add = if sum.is_nan() {
+                    l.nan_code()
+                } else if sum.is_infinite() {
+                    make(l, sum < 0.0, l.inf_code())
+                } else {
+                    table.round(sum, mode)
+                };
                 let got_add = soft_add(l, a, b, mode);
-                assert!(same_code(l, got_add, want_add), "add {a:#x}+{b:#x} mode {mode:?}: got {got_add:#x} want {want_add:#x}");
+                assert!(
+                    same_code(l, got_add, want_add),
+                    "add {a:#x}+{b:#x} mode {mode:?}: got {got_add:#x} want {want_add:#x}"
+                );
                 let prod = x * y;
-                let want_mul = if prod.is_nan() { l.nan_code() } else if prod.is_infinite() { make(l, prod < 0.0, l.inf_code()) } else { table.round(prod, mode) };
+                let want_mul = if prod.is_nan() {
+                    l.nan_code()
+                } else if prod.is_infinite() {
+                    make(l, prod < 0.0, l.inf_code())
+                } else {
+                    table.round(prod, mode)
+                };
                 let got_mul = soft_mul(l, a, b, mode);
-                assert!(same_code(l, got_mul, want_mul), "mul {a:#x}*{b:#x} mode {mode:?}: got {got_mul:#x} want {want_mul:#x}");
+                assert!(
+                    same_code(l, got_mul, want_mul),
+                    "mul {a:#x}*{b:#x} mode {mode:?}: got {got_mul:#x} want {want_mul:#x}"
+                );
                 checked += 2;
             }
         }
     }
-    println!("minifloat 1-4-3: {checked} soft add/mul results (65536 pairs x 5 modes x 2 ops) equal the table reference");
+    println!(
+        "minifloat 1-4-3: {checked} soft add/mul results (65536 pairs x 5 modes x 2 ops) equal the table reference"
+    );
     // tie-to-even in action: 1 + 2^-4 is a tie between 1.0 and 1.125 -> even mantissa (1.0); 1.125 + 2^-4 -> 1.25
     let one = 0x38; // exp field 7, frac 0
     let tiny = soft_mul(l, one, make(l, false, 0x18), Mode::NearestEven); // 2^-4 is code exp field 3
@@ -381,7 +476,11 @@ fn exhaustive_minifloat() {
         even = soft_add(l, even, tiny, Mode::NearestEven);
         away = soft_add(l, away, tiny, Mode::NearestAway);
     }
-    println!("  adding 2^-4 eight times to 1.0 (exact answer 1.5): nearest-even {} (stalls on ties), nearest-away {}", value(l, even), value(l, away));
+    println!(
+        "  adding 2^-4 eight times to 1.0 (exact answer 1.5): nearest-even {} (stalls on ties), nearest-away {}",
+        value(l, even),
+        value(l, away)
+    );
 }
 
 fn random_binary16(rng: &mut Rng) {
@@ -391,17 +490,33 @@ fn random_binary16(rng: &mut Rng) {
         let (a, b) = (rng.next() & 0xFFFF, rng.next() & 0xFFFF);
         let mode = MODES[(rng.next() % 5) as usize];
         let (x, y) = (value(l, a), value(l, b));
-        let want = |v: f64| if v.is_nan() { l.nan_code() } else if v.is_infinite() { make(l, v < 0.0, l.inf_code()) } else { table.round(v, mode) };
+        let want = |v: f64| {
+            if v.is_nan() {
+                l.nan_code()
+            } else if v.is_infinite() {
+                make(l, v < 0.0, l.inf_code())
+            } else {
+                table.round(v, mode)
+            }
+        };
         let s = x + y; // exact in f64: binary16 values span < 53 bits
         if s != 0.0 {
-            assert!(same_code(l, soft_add(l, a, b, mode), want(s)), "f16 add {a:#x} {b:#x} {mode:?}");
+            assert!(
+                same_code(l, soft_add(l, a, b, mode), want(s)),
+                "f16 add {a:#x} {b:#x} {mode:?}"
+            );
         }
         let p = x * y;
         if p != 0.0 {
-            assert!(same_code(l, soft_mul(l, a, b, mode), want(p)), "f16 mul {a:#x} {b:#x} {mode:?}");
+            assert!(
+                same_code(l, soft_mul(l, a, b, mode), want(p)),
+                "f16 mul {a:#x} {b:#x} {mode:?}"
+            );
         }
     }
-    println!("binary16: 30000 random pairs/modes soft add+mul == table reference (65504 max, 2^-24 smallest subnormal)");
+    println!(
+        "binary16: 30000 random pairs/modes soft add+mul == table reference (65504 max, 2^-24 smallest subnormal)"
+    );
 }
 
 // ============================================================ 3. ulp, nextafter
@@ -452,7 +567,12 @@ fn check_ulps(rng: &mut Rng) {
     assert_eq!(ulp(1.0), f64::EPSILON);
     assert_eq!(ulp(2.0), 2.0 * f64::EPSILON);
     let s = 0.1 + 0.2;
-    println!("0.1 + 0.2 = {s:?} = {:.20}; 0.3 = {:.20}; ulps apart: {}", s, 0.3, ulps_between(s, 0.3));
+    println!(
+        "0.1 + 0.2 = {s:?} = {:.20}; 0.3 = {:.20}; ulps apart: {}",
+        s,
+        0.3,
+        ulps_between(s, 0.3)
+    );
     println!("  exact value of the double nearest 0.1: {:.60}", 0.1f64);
     assert!(s != 0.3 && ulps_between(s, 0.3) == 1 && approx_eq(s, 0.3, 1e-12, 1e-15));
     // the same sum in f32 happens to round differently: do not generalise from one example
@@ -465,8 +585,13 @@ fn check_ulps(rng: &mut Rng) {
         cents += 10;
     }
     assert!(acc != 1.0 && cents == 100);
-    println!("  0.1 added ten times = {acc:?} ({} ulps from 1.0); ten times 10 cents = {cents}", ulps_between(acc, 1.0));
-    println!("ulp/nextafter: bit-twiddled next_up/next_down == std on 5000 random doubles; ulp(1) = 2^-52");
+    println!(
+        "  0.1 added ten times = {acc:?} ({} ulps from 1.0); ten times 10 cents = {cents}",
+        ulps_between(acc, 1.0)
+    );
+    println!(
+        "ulp/nextafter: bit-twiddled next_up/next_down == std on 5000 random doubles; ulp(1) = 2^-52"
+    );
 }
 
 // ============================================================ 4. cancellation
@@ -483,8 +608,13 @@ fn cancellation() {
     let q = -0.5 * (b + b.signum() * d);
     let stable_small = c / q;
     let truth = 1e-8 * (1.0 + 1e-16);
-    let (en, es) = ((naive_small - truth).abs() / truth, (stable_small - truth).abs() / truth);
-    println!("small root of x^2-1e8x+1: naive {naive_small:e} (rel err {en:.1e}), stable {stable_small:e} (rel err {es:.1e})");
+    let (en, es) = (
+        (naive_small - truth).abs() / truth,
+        (stable_small - truth).abs() / truth,
+    );
+    println!(
+        "small root of x^2-1e8x+1: naive {naive_small:e} (rel err {en:.1e}), stable {stable_small:e} (rel err {es:.1e})"
+    );
     assert!(en > 1e-9 && es < 1e-14);
     // (a+b)-a loses b entirely when b is below half an ulp of a
     assert_eq!((1e16 + 1.0) - 1e16, 0.0);
@@ -521,7 +651,11 @@ fn fma_study(rng: &mut Rng) {
     for _ in 0..2000 {
         let a = rng.unit() * 1e3;
         let b = rng.unit() * 1e3;
-        assert_eq!(two_prod_dekker(a, b), two_prod_fma(a, b), "Dekker == FMA error term");
+        assert_eq!(
+            two_prod_dekker(a, b),
+            two_prod_fma(a, b),
+            "Dekker == FMA error term"
+        );
         // ill-conditioned determinant: rows nearly parallel
         let (a1, b1) = (rng.unit(), rng.unit());
         let eps = 1e-9 * rng.unit();
@@ -533,7 +667,9 @@ fn fma_study(rng: &mut Rng) {
         naive_err += (naive_det(a1, b1, c1, d1) - exact).abs();
         kahan_err += (kahan_det(a1, b1, c1, d1) - exact).abs();
     }
-    println!("fma: Dekker two_prod == fma two_prod on 2000 pairs; 2x2 det abs error sum naive {naive_err:.3e} vs Kahan/fma {kahan_err:.3e}");
+    println!(
+        "fma: Dekker two_prod == fma two_prod on 2000 pairs; 2x2 det abs error sum naive {naive_err:.3e} vs Kahan/fma {kahan_err:.3e}"
+    );
     assert!(kahan_err < naive_err / 10.0);
 }
 
@@ -556,7 +692,11 @@ fn neumaier_sum(v: &[f64]) -> f64 {
     let (mut s, mut c) = (0.0f64, 0.0f64);
     for &x in v {
         let t = s + x;
-        c += if s.abs() >= x.abs() { (s - t) + x } else { (x - t) + s };
+        c += if s.abs() >= x.abs() {
+            (s - t) + x
+        } else {
+            (x - t) + s
+        };
         s = t;
     }
     s + c
@@ -619,8 +759,18 @@ fn fsum(v: &[f64]) -> f64 {
 fn summation_study(rng: &mut Rng) {
     // the classic: Kahan loses to Neumaier when a huge term arrives between small ones
     let v = [1.0, 1e100, 1.0, -1e100];
-    println!("sum of [1, 1e100, 1, -1e100] (true 2): naive {}, kahan {}, neumaier {}, pairwise {}, exact {}", naive_sum(&v), kahan_sum(&v), neumaier_sum(&v), pairwise_sum(&v), fsum(&v));
-    assert_eq!((naive_sum(&v), kahan_sum(&v), neumaier_sum(&v), fsum(&v)), (0.0, 0.0, 2.0, 2.0));
+    println!(
+        "sum of [1, 1e100, 1, -1e100] (true 2): naive {}, kahan {}, neumaier {}, pairwise {}, exact {}",
+        naive_sum(&v),
+        kahan_sum(&v),
+        neumaier_sum(&v),
+        pairwise_sum(&v),
+        fsum(&v)
+    );
+    assert_eq!(
+        (naive_sum(&v), kahan_sum(&v), neumaier_sum(&v), fsum(&v)),
+        (0.0, 0.0, 2.0, 2.0)
+    );
 
     // exact oracle: integers m * 2^s with 52-bit m are exact doubles; sum them in i128 and round once
     for case in 0..2000 {
@@ -633,7 +783,11 @@ fn summation_study(rng: &mut Rng) {
             ints += m << s;
             xs.push((m << s) as f64);
         }
-        assert_eq!(fsum(&xs), ints as f64, "fsum is the correctly rounded exact sum (case {case})");
+        assert_eq!(
+            fsum(&xs),
+            ints as f64,
+            "fsum is the correctly rounded exact sum (case {case})"
+        );
     }
     println!("fsum: 2000 random integer-valued sets equal the i128 oracle rounded once");
 
@@ -641,10 +795,15 @@ fn summation_study(rng: &mut Rng) {
     let sets = 300;
     let mut err = [0.0f64; 4];
     for _ in 0..sets {
-        let xs: Vec<f64> = (0..4000).map(|_| rng.unit() * 10f64.powi(rng.range(-3, 8) as i32)).collect();
+        let xs: Vec<f64> = (0..4000)
+            .map(|_| rng.unit() * 10f64.powi(rng.range(-3, 8) as i32))
+            .collect();
         let exact = fsum(&xs);
         let scale: f64 = xs.iter().map(|x| x.abs()).sum();
-        for (i, f) in [naive_sum, kahan_sum, neumaier_sum, pairwise_sum].iter().enumerate() {
+        for (i, f) in [naive_sum, kahan_sum, neumaier_sum, pairwise_sum]
+            .iter()
+            .enumerate()
+        {
             err[i] += (f(&xs) - exact).abs() / scale;
         }
     }
@@ -653,13 +812,25 @@ fn summation_study(rng: &mut Rng) {
     for i in 0..4 {
         println!("  {:<9} {:.3e}", names[i], err[i] / sets as f64);
     }
-    assert!(err[1] <= err[0] && err[2] <= err[0] && err[3] <= err[0], "every compensated/tree variant beats naive");
-    assert!(err[2] <= err[1] * 1.5, "Neumaier is at least as good as Kahan up to noise");
+    assert!(
+        err[1] <= err[0] && err[2] <= err[0] && err[3] <= err[0],
+        "every compensated/tree variant beats naive"
+    );
+    assert!(
+        err[2] <= err[1] * 1.5,
+        "Neumaier is at least as good as Kahan up to noise"
+    );
     // order dependence: reversing the data changes the naive result (floating addition is not associative)
-    let xs: Vec<f64> = (0..4000).map(|_| rng.unit() * 10f64.powi(rng.range(-3, 8) as i32)).collect();
+    let xs: Vec<f64> = (0..4000)
+        .map(|_| rng.unit() * 10f64.powi(rng.range(-3, 8) as i32))
+        .collect();
     let mut r = xs.clone();
     r.reverse();
-    println!("  naive forward vs reversed differ: {}; exact sums equal: {}", naive_sum(&xs) != naive_sum(&r), fsum(&xs) == fsum(&r));
+    println!(
+        "  naive forward vs reversed differ: {}; exact sums equal: {}",
+        naive_sum(&xs) != naive_sum(&r),
+        fsum(&xs) == fsum(&r)
+    );
     assert_eq!(fsum(&xs), fsum(&r));
 }
 
@@ -670,20 +841,47 @@ fn comparison_pitfalls() {
     assert_eq!(nan.partial_cmp(&1.0), None);
     assert_eq!(0.0f64, -0.0);
     assert!(0.0f64.to_bits() != (-0.0f64).to_bits());
-    assert!((1.0 / 0.0f64).is_infinite() && 1.0 / 0.0f64 > 0.0 && 1.0 / -0.0f64 < 0.0, "signed zero is visible through division");
+    assert!(
+        (1.0 / 0.0f64).is_infinite() && 1.0 / 0.0f64 > 0.0 && 1.0 / -0.0f64 < 0.0,
+        "signed zero is visible through division"
+    );
     assert_eq!(0.0f64.total_cmp(&-0.0), Ordering::Greater);
     // sorting needs a total order: total_cmp places -NaN < -inf < ... < -0 < +0 < ... < inf < +NaN
-    let mut v = vec![2.0, f64::NAN, -0.0, 0.0, f64::NEG_INFINITY, -1.5, f64::INFINITY];
+    let mut v = vec![
+        2.0,
+        f64::NAN,
+        -0.0,
+        0.0,
+        f64::NEG_INFINITY,
+        -1.5,
+        f64::INFINITY,
+    ];
     v.sort_by(|a, b| a.total_cmp(b));
     let s: Vec<String> = v.iter().map(|x| format!("{x:?}")).collect();
     println!("sorted with total_cmp: {}", s.join(" "));
-    assert!(v[0] == f64::NEG_INFINITY && v[2].to_bits() == (-0.0f64).to_bits() && v[3].to_bits() == 0.0f64.to_bits() && v[6].is_nan());
+    assert!(
+        v[0] == f64::NEG_INFINITY
+            && v[2].to_bits() == (-0.0f64).to_bits()
+            && v[3].to_bits() == 0.0f64.to_bits()
+            && v[6].is_nan()
+    );
     // min/max ignore NaN (return the other operand); `<` based hand-written max does not
     assert_eq!(f64::NAN.max(1.0), 1.0);
     let hand_max = |a: f64, b: f64| if a > b { a } else { b };
-    assert!(hand_max(1.0, f64::NAN).is_nan() && hand_max(f64::NAN, 1.0) == 1.0, "hand-written max is order dependent with NaN");
+    assert!(
+        hand_max(1.0, f64::NAN).is_nan() && hand_max(f64::NAN, 1.0) == 1.0,
+        "hand-written max is order dependent with NaN"
+    );
     // floats are not Hash/Eq in Rust: use to_bits (and normalise -0.0 and NaN first) when you need a key
-    let canon = |x: f64| if x == 0.0 { 0.0f64.to_bits() } else if x.is_nan() { f64::NAN.to_bits() } else { x.to_bits() };
+    let canon = |x: f64| {
+        if x == 0.0 {
+            0.0f64.to_bits()
+        } else if x.is_nan() {
+            f64::NAN.to_bits()
+        } else {
+            x.to_bits()
+        }
+    };
     let mut m: HashMap<u64, i32> = HashMap::new();
     *m.entry(canon(0.0)).or_default() += 1;
     *m.entry(canon(-0.0)).or_default() += 1;
@@ -696,14 +894,21 @@ fn comparison_pitfalls() {
     assert_eq!(-1e20f64 as i32, i32::MIN);
     // (x == y) does not imply 1/x == 1/y
     assert!(0.0 == -0.0 && 1.0 / 0.0 != 1.0 / -0.0);
-    println!("comparison pitfalls ok: NaN, signed zero, total_cmp order, min/max, hash keys, saturating casts");
+    println!(
+        "comparison pitfalls ok: NaN, signed zero, total_cmp order, min/max, hash keys, saturating casts"
+    );
 }
 
 // ============================================================ 8. round-trip formatting
 fn digits_of(x: f64) -> usize {
     // number of significant digits in the shortest `{:e}` form, e.g. "1.2345e-3" -> 5
     let s = format!("{x:e}");
-    s.split('e').next().unwrap().chars().filter(|c| c.is_ascii_digit()).count()
+    s.split('e')
+        .next()
+        .unwrap()
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .count()
 }
 
 fn roundtrip(rng: &mut Rng) {
@@ -721,15 +926,23 @@ fn roundtrip(rng: &mut Rng) {
         max_digits = max_digits.max(d);
         if d > 1 {
             let shorter = format!("{:.*e}", d - 2, x);
-            assert!(shorter.parse::<f64>().unwrap().to_bits() != x.to_bits(), "{s} is not shortest: {shorter}");
+            assert!(
+                shorter.parse::<f64>().unwrap().to_bits() != x.to_bits(),
+                "{s} is not shortest: {shorter}"
+            );
         }
         let f = f32::from_bits(rng.next() as u32);
         if f.is_finite() {
-            assert_eq!(format!("{f:?}").parse::<f32>().unwrap().to_bits(), f.to_bits());
+            assert_eq!(
+                format!("{f:?}").parse::<f32>().unwrap().to_bits(),
+                f.to_bits()
+            );
         }
         checked += 1;
     }
-    println!("round trip: {checked} random doubles print to the shortest string that parses back bit-exactly (max {max_digits} digits; 17 always suffice)");
+    println!(
+        "round trip: {checked} random doubles print to the shortest string that parses back bit-exactly (max {max_digits} digits; 17 always suffice)"
+    );
     assert!(max_digits <= 17);
     assert_eq!(format!("{}", 0.1 + 0.2), "0.30000000000000004");
     assert_eq!(format!("{}", 0.1f32 + 0.2f32), "0.3"); // f32 prints shorter: fewer bits to identify

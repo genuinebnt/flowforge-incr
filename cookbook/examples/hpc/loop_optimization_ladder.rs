@@ -66,7 +66,9 @@ fn dot_indexed(a: &[u32], b: &[u32], n: usize) -> u32 {
 
 /// zip: the iterator knows both lengths, so no checks remain. For integers LLVM then vectorises on its own.
 fn dot_zip(a: &[u32], b: &[u32]) -> u32 {
-    a.iter().zip(b).fold(0u32, |s, (&x, &y)| s.wrapping_add(x.wrapping_mul(y)))
+    a.iter()
+        .zip(b)
+        .fold(0u32, |s, (&x, &y)| s.wrapping_add(x.wrapping_mul(y)))
 }
 
 /// 8 independent accumulators: one per SIMD lane, so the add chain is 8 times shorter.
@@ -123,7 +125,9 @@ fn float_demo(rng: &mut Rng) {
         "\nfloat caveat: sequential f32 sum {seq}, 8-accumulator sum {par}, f64 reference {exact:.3}; identical bits? {}",
         seq.to_bits() == par.to_bits()
     );
-    assert!(((par as f64) - exact).abs() / exact < 1e-4 && ((seq as f64) - exact).abs() / exact < 1e-3);
+    assert!(
+        ((par as f64) - exact).abs() / exact < 1e-4 && ((seq as f64) - exact).abs() / exact < 1e-3
+    );
 }
 
 // ================================================================ ladder 2: prefix sum
@@ -163,7 +167,12 @@ fn prefix_blocked4(a: &[u32]) -> Vec<u32> {
         let l1 = l0.wrapping_add(c[1]);
         let l2 = l1.wrapping_add(c[2]);
         let l3 = l2.wrapping_add(c[3]);
-        out.extend_from_slice(&[acc.wrapping_add(l0), acc.wrapping_add(l1), acc.wrapping_add(l2), acc.wrapping_add(l3)]);
+        out.extend_from_slice(&[
+            acc.wrapping_add(l0),
+            acc.wrapping_add(l1),
+            acc.wrapping_add(l2),
+            acc.wrapping_add(l3),
+        ]);
         acc = acc.wrapping_add(l3);
     }
     for &x in rem {
@@ -241,13 +250,25 @@ fn conv_separable(img: &[u32], w: usize, h: usize, v: [u32; 3], u: [u32; 3]) -> 
     let mut tmp = Vec::with_capacity(ow * h);
     for row in img.chunks_exact(w) {
         for t in row.windows(3) {
-            tmp.push(u[0].wrapping_mul(t[0]).wrapping_add(u[1].wrapping_mul(t[1])).wrapping_add(u[2].wrapping_mul(t[2])));
+            tmp.push(
+                u[0].wrapping_mul(t[0])
+                    .wrapping_add(u[1].wrapping_mul(t[1]))
+                    .wrapping_add(u[2].wrapping_mul(t[2])),
+            );
         }
     }
     let mut out = Vec::with_capacity(ow * (h - 2));
     for y in 0..h - 2 {
-        let (a, b, c) = (&tmp[y * ow..(y + 1) * ow], &tmp[(y + 1) * ow..(y + 2) * ow], &tmp[(y + 2) * ow..(y + 3) * ow]);
-        out.extend((0..ow).map(|x| v[0].wrapping_mul(a[x]).wrapping_add(v[1].wrapping_mul(b[x])).wrapping_add(v[2].wrapping_mul(c[x]))));
+        let (a, b, c) = (
+            &tmp[y * ow..(y + 1) * ow],
+            &tmp[(y + 1) * ow..(y + 2) * ow],
+            &tmp[(y + 2) * ow..(y + 3) * ow],
+        );
+        out.extend((0..ow).map(|x| {
+            v[0].wrapping_mul(a[x])
+                .wrapping_add(v[1].wrapping_mul(b[x]))
+                .wrapping_add(v[2].wrapping_mul(c[x]))
+        }));
     }
     out
 }
@@ -275,12 +296,22 @@ fn hist_4(d: &[u8]) -> Vec<u32> {
     for &b in rem {
         h[0][b as usize] += 1;
     }
-    (0..256).map(|i| h[0][i] + h[1][i] + h[2][i] + h[3][i]).collect()
+    (0..256)
+        .map(|i| h[0][i] + h[1][i] + h[2][i] + h[3][i])
+        .collect()
 }
 
 fn make_hist_data(rng: &mut Rng, n: usize) -> Vec<u8> {
     // 90% zeros: the adversarial case for the naive histogram
-    (0..n).map(|_| if rng.below(10) == 0 { rng.next() as u8 } else { 0 }).collect()
+    (0..n)
+        .map(|_| {
+            if rng.below(10) == 0 {
+                rng.next() as u8
+            } else {
+                0
+            }
+        })
+        .collect()
 }
 
 // ================================================================ ladder 5: branch removal
@@ -313,12 +344,16 @@ fn sum_select(d: &[u32], t: u32) -> u64 {
 // ================================================================ ladder 6: strength reduction, fusion, layout, prefetch
 
 fn strided_mod(a: &[u32], t: &[u32], m: usize) -> u32 {
-    a.iter().enumerate().fold(0u32, |s, (i, &x)| s.wrapping_add(x.wrapping_mul(t[i % m]))) // runtime divisor: a real division
+    a.iter()
+        .enumerate()
+        .fold(0u32, |s, (i, &x)| s.wrapping_add(x.wrapping_mul(t[i % m]))) // runtime divisor: a real division
 }
 
 fn strided_mask(a: &[u32], t: &[u32], m: usize) -> u32 {
     debug_assert!(m.is_power_of_two());
-    a.iter().enumerate().fold(0u32, |s, (i, &x)| s.wrapping_add(x.wrapping_mul(t[i & (m - 1)])))
+    a.iter().enumerate().fold(0u32, |s, (i, &x)| {
+        s.wrapping_add(x.wrapping_mul(t[i & (m - 1)]))
+    })
 }
 
 fn strided_counter(a: &[u32], t: &[u32], m: usize) -> u32 {
@@ -494,8 +529,16 @@ struct Ladder {
 impl Ladder {
     fn new(name: &'static str, elems: usize) -> Self {
         println!("\n== {name} ({elems} elements) ==");
-        println!("  {:<30} {:>9} {:>9} {:>8}   why", "step", "ms", "ns/elem", "speedup");
-        Ladder { name, elems: elems as f64, expect: None, base_ns: None }
+        println!(
+            "  {:<30} {:>9} {:>9} {:>8}   why",
+            "step", "ms", "ns/elem", "speedup"
+        );
+        Ladder {
+            name,
+            elems: elems as f64,
+            expect: None,
+            base_ns: None,
+        }
     }
 
     /// `f` returns a checksum of its full output. Every rung must reproduce the baseline's checksum exactly.
@@ -514,12 +557,19 @@ impl Ladder {
         }
         let ns = best * 1e9;
         let base = *self.base_ns.get_or_insert(ns);
-        println!("  {label:<30} {:>9.3} {:>9.3} {:>7.2}x   {why}", best * 1e3, ns / self.elems, base / ns);
+        println!(
+            "  {label:<30} {:>9.3} {:>9.3} {:>7.2}x   {why}",
+            best * 1e3,
+            ns / self.elems,
+            base / ns
+        );
     }
 }
 
 fn digest(v: &[u32]) -> u64 {
-    v.iter().fold(0xCBF2_9CE4_8422_2325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x0100_0000_01B3))
+    v.iter().fold(0xCBF2_9CE4_8422_2325u64, |h, &x| {
+        (h ^ x as u64).wrapping_mul(0x0100_0000_01B3)
+    })
 }
 
 // ================================================================ verification
@@ -530,7 +580,11 @@ fn rand_vec(rng: &mut Rng, n: usize) -> Vec<u32> {
 
 fn verify(rng: &mut Rng) {
     for case in 0..2000 {
-        let n = if case % 10 == 0 { rng.below(5) } else { rng.below(300) };
+        let n = if case % 10 == 0 {
+            rng.below(5)
+        } else {
+            rng.below(300)
+        };
         let a = rand_vec(rng, n);
         let b = rand_vec(rng, n);
         let want = dot_indexed(&a, &b, n);
@@ -549,12 +603,22 @@ fn verify(rng: &mut Rng) {
 
         let (w, h) = (rng.below(24), rng.below(24)); // includes degenerate sizes < 3
         let img = rand_vec(rng, w * h);
-        let (v, u) = ([rng.u32(), rng.u32(), rng.u32()], [rng.u32(), rng.u32(), rng.u32()]);
+        let (v, u) = (
+            [rng.u32(), rng.u32(), rng.u32()],
+            [rng.u32(), rng.u32(), rng.u32()],
+        );
         let k = outer(v, u);
         let want = conv_naive(&img, w, h, &k);
-        assert_eq!(want.len(), if w < 3 || h < 3 { 0 } else { (w - 2) * (h - 2) });
+        assert_eq!(
+            want.len(),
+            if w < 3 || h < 3 { 0 } else { (w - 2) * (h - 2) }
+        );
         assert_eq!(conv_unrolled(&img, w, h, &k), want);
-        assert_eq!(conv_separable(&img, w, h, v, u), want, "separable == full 2-D kernel (exact in a ring)");
+        assert_eq!(
+            conv_separable(&img, w, h, v, u),
+            want,
+            "separable == full 2-D kernel (exact in a ring)"
+        );
 
         let bytes = make_hist_data(rng, n);
         let hn = hist_naive(&bytes);
@@ -573,12 +637,24 @@ fn verify(rng: &mut Rng) {
         assert_eq!(strided_counter(&a, &table, m), want);
         let m3 = 1 + rng.below(9); // counter version handles non powers of two
         let table3 = rand_vec(rng, m3);
-        assert_eq!(strided_counter(&a, &table3, m3), strided_mod(&a, &table3, m3));
+        assert_eq!(
+            strided_counter(&a, &table3, m3),
+            strided_mod(&a, &table3, m3)
+        );
 
         assert_eq!(minmaxsum_fused(&a), minmaxsum_three_passes(&a));
 
         let parts: Vec<Particle> = (0..n)
-            .map(|i| Particle { x: a[i], y: b[i], z: 1, vx: 2, vy: 3, vz: 4, id: i as u32, flags: 0 })
+            .map(|i| Particle {
+                x: a[i],
+                y: b[i],
+                z: 1,
+                vx: 2,
+                vy: 3,
+                vz: 4,
+                id: i as u32,
+                flags: 0,
+            })
             .collect();
         assert_eq!(sum_x_aos(&parts), sum_x_soa(&to_soa(&parts)));
 
@@ -600,7 +676,9 @@ fn verify(rng: &mut Rng) {
             assert_eq!(checked_sum_inline(&c), Err(e));
         }
     }
-    println!("2000 random cases (lengths 0..300, degenerate images, duplicates, sentinels): every rung equals its baseline exactly");
+    println!(
+        "2000 random cases (lengths 0..300, degenerate images, duplicates, sentinels): every rung equals its baseline exactly"
+    );
 }
 
 // ================================================================ main: the ladders
@@ -614,10 +692,26 @@ fn main() {
     let n = 1 << 20;
     let (a, b) = (rand_vec(&mut rng, n), rand_vec(&mut rng, n));
     let mut l = Ladder::new("dot product", n);
-    l.step("indexed, runtime n", "2 bounds checks per element block vectorisation", || dot_indexed(&a, &b, black_box(n)) as u64);
-    l.step("zip iterators", "iterator lengths are known: checks gone, LLVM vectorises", || dot_zip(black_box(&a), black_box(&b)) as u64);
-    l.step("chunks_exact(8), 8 accumulators", "one lane per accumulator, shorter add chain", || dot_acc8(black_box(&a), black_box(&b)) as u64);
-    l.step("chunks_exact(32), 4x8 accumulators", "hides multiply latency behind 4 independent registers", || dot_acc4x8(black_box(&a), black_box(&b)) as u64);
+    l.step(
+        "indexed, runtime n",
+        "2 bounds checks per element block vectorisation",
+        || dot_indexed(&a, &b, black_box(n)) as u64,
+    );
+    l.step(
+        "zip iterators",
+        "iterator lengths are known: checks gone, LLVM vectorises",
+        || dot_zip(black_box(&a), black_box(&b)) as u64,
+    );
+    l.step(
+        "chunks_exact(8), 8 accumulators",
+        "one lane per accumulator, shorter add chain",
+        || dot_acc8(black_box(&a), black_box(&b)) as u64,
+    );
+    l.step(
+        "chunks_exact(32), 4x8 accumulators",
+        "hides multiply latency behind 4 independent registers",
+        || dot_acc4x8(black_box(&a), black_box(&b)) as u64,
+    );
 
     // ---- alignment: same data, start address shifted by 4 bytes
     let mut buf = vec![0u32; n + 16];
@@ -626,16 +720,34 @@ fn main() {
         buf[off..off + n].copy_from_slice(&a);
         let s = &buf[off..off + n];
         let label = format!("slice offset {off} words");
-        al.step(&label, if off == 0 { "start on a 16-byte boundary (typical allocator)" } else { "unaligned vector loads: cache-line splits cost a little" }, || {
-            dot_acc4x8(black_box(s), black_box(&b)) as u64
-        });
+        al.step(
+            &label,
+            if off == 0 {
+                "start on a 16-byte boundary (typical allocator)"
+            } else {
+                "unaligned vector loads: cache-line splits cost a little"
+            },
+            || dot_acc4x8(black_box(s), black_box(&b)) as u64,
+        );
     }
 
     // ---- prefix sum
     let mut l = Ladder::new("prefix sum", n);
-    l.step("out[i] = out[i-1] + a[i]", "serial chain, load after store", || digest(&prefix_indexed(black_box(&a))));
-    l.step("scan with running accumulator", "chain kept in a register", || digest(&prefix_scan_iter(black_box(&a))));
-    l.step("blocked by 4", "chain through acc is 1 add per 4 outputs", || digest(&prefix_blocked4(black_box(&a))));
+    l.step(
+        "out[i] = out[i-1] + a[i]",
+        "serial chain, load after store",
+        || digest(&prefix_indexed(black_box(&a))),
+    );
+    l.step(
+        "scan with running accumulator",
+        "chain kept in a register",
+        || digest(&prefix_scan_iter(black_box(&a))),
+    );
+    l.step(
+        "blocked by 4",
+        "chain through acc is 1 add per 4 outputs",
+        || digest(&prefix_blocked4(black_box(&a))),
+    );
 
     // ---- convolution
     let (w, h) = (1024, 512);
@@ -643,70 +755,166 @@ fn main() {
     let (v, u) = ([1u32, 2, 1], [3u32, 0, 7]);
     let k = outer(v, u);
     let mut l = Ladder::new("3x3 convolution", (w - 2) * (h - 2));
-    l.step("4 nested loops", "index math + kernel loads in the hot loop", || digest(&conv_naive(&img, w, h, &k)));
-    l.step("unrolled taps, row slices", "taps in registers, windows() removes checks", || digest(&conv_unrolled(&img, w, h, &k)));
-    l.step("separable: 2 passes (fission)", "6 multiplies instead of 9, streaming loops", || digest(&conv_separable(&img, w, h, v, u)));
+    l.step(
+        "4 nested loops",
+        "index math + kernel loads in the hot loop",
+        || digest(&conv_naive(&img, w, h, &k)),
+    );
+    l.step(
+        "unrolled taps, row slices",
+        "taps in registers, windows() removes checks",
+        || digest(&conv_unrolled(&img, w, h, &k)),
+    );
+    l.step(
+        "separable: 2 passes (fission)",
+        "6 multiplies instead of 9, streaming loops",
+        || digest(&conv_separable(&img, w, h, v, u)),
+    );
 
     // ---- histogram
     let data = make_hist_data(&mut rng, 1 << 22);
     let hsum = |h: Vec<u32>| digest(&h);
     let mut l = Ladder::new("byte histogram (90% zeros)", data.len());
-    l.step("single table", "repeated byte => increments serialise on one counter", || hsum(hist_naive(&data)));
-    l.step("4 sub-histograms", "neighbouring bytes hit different tables", || hsum(hist_4(&data)));
+    l.step(
+        "single table",
+        "repeated byte => increments serialise on one counter",
+        || hsum(hist_naive(&data)),
+    );
+    l.step(
+        "4 sub-histograms",
+        "neighbouring bytes hit different tables",
+        || hsum(hist_4(&data)),
+    );
 
     // ---- branch removal, random then sorted
     let vals = rand_vec(&mut rng, 1 << 22);
     let thr = u32::MAX / 2;
     let mut l = Ladder::new("threshold sum, RANDOM data", vals.len());
-    l.step("if x >= t", "50% unpredictable branch: ~half mispredict", || sum_branchy(&vals, thr));
-    l.step("mask arithmetic", "no branch at all", || sum_branchless(&vals, thr));
-    l.step("select (cmov/csel)", "compiler-chosen select or vector blend", || sum_select(&vals, thr));
+    l.step(
+        "if x >= t",
+        "50% unpredictable branch: ~half mispredict",
+        || sum_branchy(&vals, thr),
+    );
+    l.step("mask arithmetic", "no branch at all", || {
+        sum_branchless(&vals, thr)
+    });
+    l.step(
+        "select (cmov/csel)",
+        "compiler-chosen select or vector blend",
+        || sum_select(&vals, thr),
+    );
     let mut sorted = vals.clone();
     sorted.sort_unstable();
     let mut l = Ladder::new("threshold sum, SORTED data", sorted.len());
-    l.step("if x >= t", "predictor learns the single transition: branch is free", || sum_branchy(&sorted, thr));
-    l.step("mask arithmetic", "same speed as before: it never depended on data", || sum_branchless(&sorted, thr));
+    l.step(
+        "if x >= t",
+        "predictor learns the single transition: branch is free",
+        || sum_branchy(&sorted, thr),
+    );
+    l.step(
+        "mask arithmetic",
+        "same speed as before: it never depended on data",
+        || sum_branchless(&sorted, thr),
+    );
     l.step("select (cmov/csel)", "same", || sum_select(&sorted, thr));
 
     // ---- strength reduction
     let m = 64;
     let table = rand_vec(&mut rng, m);
     let mut l = Ladder::new("strided table lookup", n);
-    l.step("i % m (runtime m)", "a hardware division per element", || strided_mod(&a, &table, black_box(m)) as u64);
-    l.step("i & (m-1)", "power-of-two modulo is one AND", || strided_mask(&a, &table, black_box(m)) as u64);
-    l.step("wrapping counter", "no division, works for any m", || strided_counter(&a, &table, black_box(m)) as u64);
+    l.step(
+        "i % m (runtime m)",
+        "a hardware division per element",
+        || strided_mod(&a, &table, black_box(m)) as u64,
+    );
+    l.step("i & (m-1)", "power-of-two modulo is one AND", || {
+        strided_mask(&a, &table, black_box(m)) as u64
+    });
+    l.step("wrapping counter", "no division, works for any m", || {
+        strided_counter(&a, &table, black_box(m)) as u64
+    });
 
     // ---- fusion
     let big = rand_vec(&mut rng, 1 << 23);
-    let pack = |(mn, mx, s): (u32, u32, u64)| mn as u64 ^ (mx as u64).rotate_left(21) ^ s.rotate_left(42);
+    let pack =
+        |(mn, mx, s): (u32, u32, u64)| mn as u64 ^ (mx as u64).rotate_left(21) ^ s.rotate_left(42);
     let mut l = Ladder::new("min + max + sum", big.len());
-    l.step("three passes", "reads 32 MB x 3 from memory", || pack(minmaxsum_three_passes(&big)));
-    l.step("fused single pass", "reads it once: bandwidth bound => about 3x less traffic", || pack(minmaxsum_fused(&big)));
+    l.step("three passes", "reads 32 MB x 3 from memory", || {
+        pack(minmaxsum_three_passes(&big))
+    });
+    l.step(
+        "fused single pass",
+        "reads it once: bandwidth bound => about 3x less traffic",
+        || pack(minmaxsum_fused(&big)),
+    );
 
     // ---- SoA vs AoS
     let parts: Vec<Particle> = (0..1 << 21)
-        .map(|i| Particle { x: rng.u32(), y: 0, z: 0, vx: 0, vy: 0, vz: 0, id: i, flags: 0 })
+        .map(|i| Particle {
+            x: rng.u32(),
+            y: 0,
+            z: 0,
+            vx: 0,
+            vy: 0,
+            vz: 0,
+            id: i,
+            flags: 0,
+        })
         .collect();
     let soa = to_soa(&parts);
     let mut l = Ladder::new("sum of one field of 32-byte particles", parts.len());
-    l.step("array of structs", "streams 32 B per 4 useful bytes", || sum_x_aos(&parts) as u64);
-    l.step("struct of arrays", "streams only the 4-byte column", || sum_x_soa(&soa) as u64);
+    l.step(
+        "array of structs",
+        "streams 32 B per 4 useful bytes",
+        || sum_x_aos(&parts) as u64,
+    );
+    l.step("struct of arrays", "streams only the 4-byte column", || {
+        sum_x_soa(&soa) as u64
+    });
 
     // ---- gather with prefetch
     let table = rand_vec(&mut rng, 1 << 22);
-    let idx: Vec<u32> = (0..1 << 20).map(|_| rng.below(table.len()) as u32).collect();
+    let idx: Vec<u32> = (0..1 << 20)
+        .map(|_| rng.below(table.len()) as u32)
+        .collect();
     let mut l = Ladder::new("random gather (16 MB table)", idx.len());
-    l.step("table[idx[i]]", "each load can miss all the way to DRAM", || gather_plain(&table, &idx));
-    l.step("prefetch idx[i+16]", "overlap misses with work (x86_64 only; no-op elsewhere)", || gather_prefetch(&table, &idx));
+    l.step(
+        "table[idx[i]]",
+        "each load can miss all the way to DRAM",
+        || gather_plain(&table, &idx),
+    );
+    l.step(
+        "prefetch idx[i+16]",
+        "overlap misses with work (x86_64 only; no-op elsewhere)",
+        || gather_prefetch(&table, &idx),
+    );
 
     // ---- inline / cold
     let mut l = Ladder::new("inlining control", n);
-    l.step("#[inline(always)] helper", "call disappears, loop vectorises", || sum_map(&a, mix_inline));
-    l.step("#[inline(never)] helper", "a real call per element: no vectorisation", || sum_map(&a, mix_call));
+    l.step(
+        "#[inline(always)] helper",
+        "call disappears, loop vectorises",
+        || sum_map(&a, mix_inline),
+    );
+    l.step(
+        "#[inline(never)] helper",
+        "a real call per element: no vectorisation",
+        || sum_map(&a, mix_call),
+    );
     let mut l = Ladder::new("error path placement", n);
-    l.step("format! inside the loop", "cold code mixed with hot code", || checked_sum_inline(&a).unwrap());
-    l.step("#[cold] #[inline(never)] fail()", "unlikely path moved out of line (effect is often small)", || checked_sum_cold(&a).unwrap());
+    l.step(
+        "format! inside the loop",
+        "cold code mixed with hot code",
+        || checked_sum_inline(&a).unwrap(),
+    );
+    l.step(
+        "#[cold] #[inline(never)] fail()",
+        "unlikely path moved out of line (effect is often small)",
+        || checked_sum_cold(&a).unwrap(),
+    );
 
-    println!("\nthe `why` column is the expectation; the numbers are what THIS machine did (modern LLVM already vectorises integer loops, and some rungs lose).");
+    println!(
+        "\nthe `why` column is the expectation; the numbers are what THIS machine did (modern LLVM already vectorises integer loops, and some rungs lose)."
+    );
     println!("all ladder checks passed (timings above are for reading, not asserting)");
 }

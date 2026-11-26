@@ -251,7 +251,11 @@ fn msd_partition(v: &mut [u64], tmp: &mut [u64], shift: u32) -> Vec<usize> {
 fn first_differing_shift(v: &[u64]) -> Option<u32> {
     let first = *v.first()?;
     let diff = v.iter().fold(0u64, |acc, &x| acc | (x ^ first));
-    if diff == 0 { None } else { Some((63 - diff.leading_zeros()) / 8 * 8) }
+    if diff == 0 {
+        None
+    } else {
+        Some((63 - diff.leading_zeros()) / 8 * 8)
+    }
 }
 
 fn msd_radix_serial(v: &mut [u64]) {
@@ -263,7 +267,9 @@ fn msd_radix_serial(v: &mut [u64]) {
 
 /// Top level partition is serial (one pass); the 256 buckets are independent, so they are handed to threads LPT-style.
 fn msd_radix_parallel(v: &mut [u64], t: usize) {
-    let Some(shift) = first_differing_shift(v) else { return };
+    let Some(shift) = first_differing_shift(v) else {
+        return;
+    };
     let mut tmp = vec![0u64; v.len()];
     let bounds = msd_partition(v, &mut tmp, shift);
     if shift == 0 {
@@ -306,7 +312,11 @@ struct SampleStats {
 /// Odd buckets are all-equal and are never sorted.
 fn bucket_of(splitters: &[u64], key: u64) -> usize {
     let i = splitters.partition_point(|&s| s < key);
-    if i < splitters.len() && splitters[i] == key { 2 * i + 1 } else { 2 * i }
+    if i < splitters.len() && splitters[i] == key {
+        2 * i + 1
+    } else {
+        2 * i
+    }
 }
 
 /// `cutoff`: below this many keys fall back to sort_unstable (tests pass a tiny cutoff to exercise the parallel path).
@@ -314,14 +324,20 @@ fn sample_sort(v: &mut [u64], t: usize, cutoff: usize, rng: &mut Rng) -> SampleS
     let n = v.len();
     if t <= 1 || n < cutoff.max(2 * t) {
         v.sort_unstable();
-        return SampleStats { buckets: 1, equal_buckets: 0, max_sorted_bucket: n };
+        return SampleStats {
+            buckets: 1,
+            equal_buckets: 0,
+            max_sorted_bucket: n,
+        };
     }
     // 1. splitters: oversample (16 per bucket) so bucket sizes concentrate around n/buckets
     let k = 4 * t - 1; // more buckets than threads so LPT can even out the load
     let oversample = 16;
     let mut sample: Vec<u64> = (0..(k + 1) * oversample).map(|_| v[rng.below(n)]).collect();
     sample.sort_unstable();
-    let mut splitters: Vec<u64> = (1..=k).map(|i| sample[i * sample.len() / (k + 1)]).collect();
+    let mut splitters: Vec<u64> = (1..=k)
+        .map(|i| sample[i * sample.len() / (k + 1)])
+        .collect();
     splitters.dedup();
     let nb = 2 * splitters.len() + 1;
 
@@ -345,7 +361,9 @@ fn sample_sort(v: &mut [u64], t: usize, cutoff: usize, rng: &mut Rng) -> SampleS
     });
 
     // 3. bucket sizes fix the output layout; split the output into one disjoint slice per bucket
-    let sizes: Vec<usize> = (0..nb).map(|b| locals.iter().map(|l| l[b].len()).sum()).collect();
+    let sizes: Vec<usize> = (0..nb)
+        .map(|b| locals.iter().map(|l| l[b].len()).sum())
+        .collect();
     debug_assert_eq!(sizes.iter().sum::<usize>(), n);
     let mut rest: &mut [u64] = v;
     let mut jobs = Vec::new();
@@ -377,7 +395,11 @@ fn sample_sort(v: &mut [u64], t: usize, cutoff: usize, rng: &mut Rng) -> SampleS
     SampleStats {
         buckets: nb,
         equal_buckets: splitters.len(),
-        max_sorted_bucket: (0..nb).filter(|b| b % 2 == 0).map(|b| sizes[b]).max().unwrap_or(0),
+        max_sorted_bucket: (0..nb)
+            .filter(|b| b % 2 == 0)
+            .map(|b| sizes[b])
+            .max()
+            .unwrap_or(0),
     }
 }
 
@@ -417,9 +439,13 @@ fn make_input(rng: &mut Rng, d: Dist, n: usize) -> Vec<u64> {
         Dist::AllEqual => vec![42; n],
         Dist::SmallRange => (0..n).map(|_| rng.next() % 65_536).collect(),
         // min of three uniforms: heavily piled towards 0 (a crude power law)
-        Dist::Skewed => (0..n).map(|_| rng.next().min(rng.next()).min(rng.next())).collect(),
+        Dist::Skewed => (0..n)
+            .map(|_| rng.next().min(rng.next()).min(rng.next()))
+            .collect(),
         Dist::NearlySorted => (0..n as u64).map(|x| x * 3).collect(),
-        Dist::OrganPipe => (0..n as u64).map(|x| if x < n as u64 / 2 { x } else { n as u64 - x }).collect(),
+        Dist::OrganPipe => (0..n as u64)
+            .map(|x| if x < n as u64 / 2 { x } else { n as u64 - x })
+            .collect(),
     };
     if let Dist::NearlySorted = d {
         for _ in 0..n / 100 {
@@ -434,7 +460,12 @@ fn make_input(rng: &mut Rng, d: Dist, n: usize) -> Vec<u64> {
 
 fn check(name: &str, got: &[u64], want: &[u64]) {
     // `want` is std's sorted copy: equality proves BOTH sortedness and that the output is a permutation of the input
-    assert!(got == want, "{name}: output differs from the sorted oracle (len {} vs {})", got.len(), want.len());
+    assert!(
+        got == want,
+        "{name}: output differs from the sorted oracle (len {} vs {})",
+        got.len(),
+        want.len()
+    );
 }
 
 fn verify_all(rng: &mut Rng) {
@@ -472,7 +503,9 @@ fn verify_all(rng: &mut Rng) {
             check(&format!("sample sort T={t} {dist:?}"), &v, &want);
         }
     }
-    println!("2000 random arrays x 9 distributions: LSD(8/11/16 bit), parallel LSD, MSD, parallel MSD, sample sort all match std sort");
+    println!(
+        "2000 random arrays x 9 distributions: LSD(8/11/16 bit), parallel LSD, MSD, parallel MSD, sample sort all match std sort"
+    );
 
     // key transforms
     for _ in 0..200 {
@@ -500,7 +533,9 @@ fn verify_all(rng: &mut Rng) {
         want_i.sort_unstable();
         assert_eq!(ik, want_i.iter().map(|&x| i64_key(x)).collect::<Vec<_>>());
     }
-    println!("f64 and i64 key transforms order like total_cmp / signed compare on 200 random arrays");
+    println!(
+        "f64 and i64 key transforms order like total_cmp / signed compare on 200 random arrays"
+    );
 }
 
 fn verify_skew_handling(rng: &mut Rng) {
@@ -509,13 +544,19 @@ fn verify_skew_handling(rng: &mut Rng) {
     let mut v = make_input(rng, Dist::AllEqual, n);
     let st = sample_sort(&mut v, t, 1 << 12, rng);
     println!("sample sort all-equal: {st:?}");
-    assert_eq!(st.max_sorted_bucket, 0, "equal keys must land in an equality bucket that is never sorted");
+    assert_eq!(
+        st.max_sorted_bucket, 0,
+        "equal keys must land in an equality bucket that is never sorted"
+    );
 
     let mut v = make_input(rng, Dist::Uniform, n);
     let st = sample_sort(&mut v, t, 1 << 12, rng);
     let avg = n / (st.buckets / 2 + 1);
     println!("sample sort uniform:   {st:?} (average even bucket ~{avg})");
-    assert!(st.max_sorted_bucket < 3 * avg, "oversampling keeps buckets within ~3x of the mean");
+    assert!(
+        st.max_sorted_bucket < 3 * avg,
+        "oversampling keeps buckets within ~3x of the mean"
+    );
 
     // trivial radix passes are skipped: keys < 2^16 need only 2 of 8 byte passes
     let mut v = make_input(rng, Dist::SmallRange, n);
@@ -523,7 +564,9 @@ fn verify_skew_handling(rng: &mut Rng) {
     assert_eq!(passes, 2);
     let mut v = make_input(rng, Dist::AllEqual, n);
     assert_eq!(lsd_radix_serial(&mut v, 8), 0);
-    println!("LSD radix skips trivial passes: small-range keys run {passes}/8 passes, all-equal 0/8");
+    println!(
+        "LSD radix skips trivial passes: small-range keys run {passes}/8 passes, all-equal 0/8"
+    );
 }
 
 // ---------------------------------------------------------------- timings
@@ -541,8 +584,14 @@ fn ms(d: Duration) -> f64 {
 fn bench_table(rng: &mut Rng) {
     let n = 1 << 21;
     let t = 4;
-    println!("\ntimings in ms, n = {n} u64 keys ({} MB), T = {t} threads (machine dependent, never asserted)", n * 8 >> 20);
-    println!("{:<13}{:>9}{:>9}{:>9}{:>9}{:>9}{:>9}{:>9}", "dist", "std", "rayon", "lsd8", "lsd11", "lsd8-par", "msd-par", "sample");
+    println!(
+        "\ntimings in ms, n = {n} u64 keys ({} MB), T = {t} threads (machine dependent, never asserted)",
+        n * 8 >> 20
+    );
+    println!(
+        "{:<13}{:>9}{:>9}{:>9}{:>9}{:>9}{:>9}{:>9}",
+        "dist", "std", "rayon", "lsd8", "lsd11", "lsd8-par", "msd-par", "sample"
+    );
     let base = {
         let src = make_input(rng, Dist::Uniform, n);
         time_it(|| {
@@ -574,7 +623,17 @@ fn bench_table(rng: &mut Rng) {
         let sm = run(&|v| {
             sample_sort(v, t, 1 << 12, &mut Rng::new(7));
         });
-        println!("{:<13}{:>9.1}{:>9.1}{:>9.1}{:>9.1}{:>9.1}{:>9.1}{:>9.1}", format!("{d:?}"), ms(t_std), r, l8, l11, lp, mp, sm);
+        println!(
+            "{:<13}{:>9.1}{:>9.1}{:>9.1}{:>9.1}{:>9.1}{:>9.1}{:>9.1}",
+            format!("{d:?}"),
+            ms(t_std),
+            r,
+            l8,
+            l11,
+            lp,
+            mp,
+            sm
+        );
     }
 
     // bandwidth model: bytes moved per key by LSD = passes * 16 (read + write 8 bytes) + 8 for the histogram read
@@ -590,7 +649,9 @@ fn bench_table(rng: &mut Rng) {
         ms(base),
         (2 * n * 8) as f64 / base.as_secs_f64() / 1e9
     );
-    println!("rule of thumb: if LSD GB/s is far below the memcpy figure the scatter is cache/TLB bound, not bandwidth bound (try 11-bit digits).");
+    println!(
+        "rule of thumb: if LSD GB/s is far below the memcpy figure the scatter is cache/TLB bound, not bandwidth bound (try 11-bit digits)."
+    );
 }
 
 fn main() {

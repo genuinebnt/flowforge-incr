@@ -3,16 +3,21 @@
 //! Tip: these run in debug mode. If one is slow, `cargo test --release --test stage_08_scale` and then
 //! learn to profile it (ask me about flamegraph/criterion).
 mod support;
+use std::time::{Duration, Instant};
 use support::checks::assert_valid_order;
 use support::cli::CliEngine;
 use support::contract::*;
 use support::workloads::*;
-use std::time::{Duration, Instant};
 
 fn timed<T>(limit: Duration, f: impl FnOnce() -> T) -> T {
     let s = Instant::now();
     let v = f();
-    assert!(s.elapsed() < limit, "took {:?}, limit {:?}", s.elapsed(), limit);
+    assert!(
+        s.elapsed() < limit,
+        "took {:?}, limit {:?}",
+        s.elapsed(),
+        limit
+    );
     v
 }
 
@@ -20,8 +25,12 @@ fn timed<T>(limit: Duration, f: impl FnOnce() -> T) -> T {
 fn s08_t1_deep_chain_no_stack_overflow() {
     let mut wf = chain(20_000);
     wf.tasks.reverse();
-    let order = timed(Duration::from_secs(5), || CliEngine.order(&wf))
-        .unwrap_or_else(|f| panic!("STAGE 8 HINT: a recursive DFS 20k deep overflows the stack. {}", f.message));
+    let order = timed(Duration::from_secs(5), || CliEngine.order(&wf)).unwrap_or_else(|f| {
+        panic!(
+            "STAGE 8 HINT: a recursive DFS 20k deep overflows the stack. {}",
+            f.message
+        )
+    });
     assert_eq!(order.first().unwrap(), "c0");
     assert_eq!(order.last().unwrap(), "c19999");
 }

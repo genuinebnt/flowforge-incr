@@ -36,22 +36,42 @@ fn main_fn(m: &mut MirProgram) -> &mut Func {
 #[test]
 fn corrupted_mir_is_rejected() {
     big_stack(|| {
-        rejects("jump out of range", |m| main_fn(m).blocks[0].term = Terminator::Goto(999));
-        rejects("branch on int", |m| main_fn(m).blocks[0].term = Terminator::Branch { cond: Operand::int(1), then_bb: 0, else_bb: 0 });
+        rejects("jump out of range", |m| {
+            main_fn(m).blocks[0].term = Terminator::Goto(999)
+        });
+        rejects("branch on int", |m| {
+            main_fn(m).blocks[0].term = Terminator::Branch {
+                cond: Operand::int(1),
+                then_bb: 0,
+                else_bb: 0,
+            }
+        });
         rejects("type mismatch", |m| {
             let f = main_fn(m);
             let l = f.new_local(Ty::Int);
-            f.blocks[0].stmts.insert(0, Stmt::new(StmtKind::Assign(l, Rvalue::Use(Operand::Const(Const::Bool(true)))), 0));
+            f.blocks[0].stmts.insert(
+                0,
+                Stmt::new(
+                    StmtKind::Assign(l, Rvalue::Use(Operand::Const(Const::Bool(true)))),
+                    0,
+                ),
+            );
         });
         rejects("use of uninitialised local", |m| {
             let f = main_fn(m);
             let a = f.new_local(Ty::Int);
             let b = f.new_local(Ty::Int);
-            f.blocks[0].stmts.insert(0, Stmt::new(StmtKind::Assign(b, Rvalue::Use(Operand::Local(a))), 0));
+            f.blocks[0].stmts.insert(
+                0,
+                Stmt::new(StmtKind::Assign(b, Rvalue::Use(Operand::Local(a))), 0),
+            );
         });
         rejects("local out of range", |m| {
             let f = main_fn(m);
-            f.blocks[0].stmts.insert(0, Stmt::new(StmtKind::Assign(0, Rvalue::Use(Operand::Local(9999))), 0));
+            f.blocks[0].stmts.insert(
+                0,
+                Stmt::new(StmtKind::Assign(0, Rvalue::Use(Operand::Local(9999))), 0),
+            );
         });
         rejects("wrong return type", |m| {
             let f = &mut m.funcs[1];
@@ -92,40 +112,99 @@ fn corrupted_mir_is_rejected() {
         rejects("main out of range", |m| m.main = 500);
         rejects("scope out of range", |m| {
             let f = main_fn(m);
-            f.blocks[0].stmts.insert(0, Stmt::new(StmtKind::Assign(0, Rvalue::Use(Operand::int(1))), 77));
+            f.blocks[0].stmts.insert(
+                0,
+                Stmt::new(StmtKind::Assign(0, Rvalue::Use(Operand::int(1))), 77),
+            );
         });
         rejects("switch value is a bool", |m| {
-            main_fn(m).blocks[0].term = Terminator::Switch { value: Operand::Const(Const::Bool(true)), cases: vec![], default: 0 };
+            main_fn(m).blocks[0].term = Terminator::Switch {
+                value: Operand::Const(Const::Bool(true)),
+                cases: vec![],
+                default: 0,
+            };
         });
     });
 }
 
 fn good_chunk() -> bc::Chunk {
     let an = analyze_ok(SRC);
-    let c = pebble::driver::compile(&an.hir, &pebble::opt::OptOptions { level: 2, dump_after: vec![], verify: true }, &mut |_, _| {}).unwrap();
+    let c = pebble::driver::compile(
+        &an.hir,
+        &pebble::opt::OptOptions {
+            level: 2,
+            dump_after: vec![],
+            verify: true,
+        },
+        &mut |_, _| {},
+    )
+    .unwrap();
     c.chunk
 }
 
 fn bc_rejects(name: &str, mutate: impl FnOnce(&mut bc::Chunk)) {
     let mut c = good_chunk();
     mutate(&mut c);
-    assert!(bc::verify::verify(&c).is_err(), "{name}: corrupted bytecode was accepted");
+    assert!(
+        bc::verify::verify(&c).is_err(),
+        "{name}: corrupted bytecode was accepted"
+    );
 }
 
 #[test]
 fn corrupted_bytecode_is_rejected() {
     use bc::*;
     big_stack(|| {
-        bc_rejects("register out of range", |c| c.funcs[0].code.insert(0, Instr::Move { d: Reg(60000), s: Reg(0) }));
+        bc_rejects("register out of range", |c| {
+            c.funcs[0].code.insert(
+                0,
+                Instr::Move {
+                    d: Reg(60000),
+                    s: Reg(0),
+                },
+            )
+        });
         bc_rejects("jump out of range", |c| {
             let f = &mut c.funcs[0];
             f.code.insert(0, Instr::Jmp { t: Tgt(9999) });
             f.pc_scope.insert(0, 0);
         });
-        bc_rejects("constant out of range", |c| c.funcs[0].code.insert(0, Instr::LoadK { d: Reg(0), k: Kst(9999) }));
-        bc_rejects("function out of range", |c| c.funcs[0].code.insert(0, Instr::LoadFn { d: Reg(0), f: Fid(99) }));
-        bc_rejects("list out of range", |c| c.funcs[0].code.insert(0, Instr::MkArray { d: Reg(0), list: Lst(99) }));
-        bc_rejects("switch out of range", |c| c.funcs[0].code.insert(0, Instr::Switch { r: Reg(0), s: Swt(99) }));
+        bc_rejects("constant out of range", |c| {
+            c.funcs[0].code.insert(
+                0,
+                Instr::LoadK {
+                    d: Reg(0),
+                    k: Kst(9999),
+                },
+            )
+        });
+        bc_rejects("function out of range", |c| {
+            c.funcs[0].code.insert(
+                0,
+                Instr::LoadFn {
+                    d: Reg(0),
+                    f: Fid(99),
+                },
+            )
+        });
+        bc_rejects("list out of range", |c| {
+            c.funcs[0].code.insert(
+                0,
+                Instr::MkArray {
+                    d: Reg(0),
+                    list: Lst(99),
+                },
+            )
+        });
+        bc_rejects("switch out of range", |c| {
+            c.funcs[0].code.insert(
+                0,
+                Instr::Switch {
+                    r: Reg(0),
+                    s: Swt(99),
+                },
+            )
+        });
         bc_rejects("falls off the end", |c| {
             let f = &mut c.funcs[0];
             f.code.push(Instr::LoadUnit { d: Reg(0) });
@@ -135,7 +214,14 @@ fn corrupted_bytecode_is_rejected() {
             let f = &mut c.funcs[0];
             f.lists.push(vec![].into_boxed_slice());
             let l = Lst((f.lists.len() - 1) as u32);
-            f.code.insert(0, Instr::Call { d: Reg(0), f: Fid(c.main), args: l });
+            f.code.insert(
+                0,
+                Instr::Call {
+                    d: Reg(0),
+                    f: Fid(c.main),
+                    args: l,
+                },
+            );
         });
         bc_rejects("empty function", |c| {
             c.funcs[0].code.clear();
@@ -145,18 +231,33 @@ fn corrupted_bytecode_is_rejected() {
         bc_rejects("pc_scope length", |c| {
             c.funcs[0].pc_scope.pop();
         });
-        bc_rejects("list names a register beyond the frame", |c| c.funcs[0].lists.push(vec![65000].into_boxed_slice()));
+        bc_rejects("list names a register beyond the frame", |c| {
+            c.funcs[0].lists.push(vec![65000].into_boxed_slice())
+        });
     });
 }
 
 #[test]
 fn assembler_rejects_garbage_text() {
-    for bad in ["", "func", "func f0 \"x\" regs=1 params=0 const=false\n  0: bogus r0\nend", "func f0 \"x\" regs=1 params=0 const=false\n  0: move r0\nend", "const k0 = float 1.0", "main f", "func f0 \"x\" regs=1 params=0 const=false\n  0: loadi r0, 1", "\u{0}\u{1}\u{2}", "func f5 \"x\" regs=1 params=0 const=false\nend"] {
+    for bad in [
+        "",
+        "func",
+        "func f0 \"x\" regs=1 params=0 const=false\n  0: bogus r0\nend",
+        "func f0 \"x\" regs=1 params=0 const=false\n  0: move r0\nend",
+        "const k0 = float 1.0",
+        "main f",
+        "func f0 \"x\" regs=1 params=0 const=false\n  0: loadi r0, 1",
+        "\u{0}\u{1}\u{2}",
+        "func f5 \"x\" regs=1 params=0 const=false\nend",
+    ] {
         let r = text::assemble(bad);
         if bad.is_empty() {
             assert!(r.is_ok());
         } else {
-            assert!(r.is_err() || bc::verify::verify(&r.unwrap()).is_err(), "accepted: {bad:?}");
+            assert!(
+                r.is_err() || bc::verify::verify(&r.unwrap()).is_err(),
+                "accepted: {bad:?}"
+            );
         }
     }
 }
@@ -164,20 +265,49 @@ fn assembler_rejects_garbage_text() {
 #[test]
 fn disassembly_round_trips_through_the_assembler() {
     big_stack(|| {
-        for f in files_with_ext(&manifest_dir().join("tests/run"), "peb").into_iter().chain(files_with_ext(&manifest_dir().join("examples"), "peb")) {
+        for f in files_with_ext(&manifest_dir().join("tests/run"), "peb")
+            .into_iter()
+            .chain(files_with_ext(&manifest_dir().join("examples"), "peb"))
+        {
             let src = std::fs::read_to_string(&f).unwrap();
             let an = analyze_ok(&src);
             for level in [0, 3] {
-                let c = pebble::driver::compile(&an.hir, &pebble::opt::OptOptions { level, dump_after: vec![], verify: true }, &mut |_, _| {}).unwrap();
+                let c = pebble::driver::compile(
+                    &an.hir,
+                    &pebble::opt::OptOptions {
+                        level,
+                        dump_after: vec![],
+                        verify: true,
+                    },
+                    &mut |_, _| {},
+                )
+                .unwrap();
                 let t1 = text::disassemble(&c.chunk);
-                let back = text::assemble(&t1).unwrap_or_else(|e| panic!("{}: {e}\n{t1}", f.display()));
-                assert_eq!(text::disassemble(&back), t1, "{}: text does not round-trip", f.display());
-                bc::verify::verify(&back).unwrap_or_else(|e| panic!("{}: reassembled chunk invalid: {e:?}", f.display()));
+                let back =
+                    text::assemble(&t1).unwrap_or_else(|e| panic!("{}: {e}\n{t1}", f.display()));
+                assert_eq!(
+                    text::disassemble(&back),
+                    t1,
+                    "{}: text does not round-trip",
+                    f.display()
+                );
+                bc::verify::verify(&back).unwrap_or_else(|e| {
+                    panic!("{}: reassembled chunk invalid: {e:?}", f.display())
+                });
                 // And the reassembled program behaves identically.
-                let ro = RunOptions { max_depth: 10_000, fuel: 5_000_000 };
+                let ro = RunOptions {
+                    max_depth: 10_000,
+                    fuel: 5_000_000,
+                };
                 let (mut a, mut b) = (Vec::new(), Vec::new());
-                let ra = pebble::vm::run(&c.chunk, &mut a, &ro).0.err().map(|e| e.to_string());
-                let rb = pebble::vm::run(&back, &mut b, &ro).0.err().map(|e| e.to_string());
+                let ra = pebble::vm::run(&c.chunk, &mut a, &ro)
+                    .0
+                    .err()
+                    .map(|e| e.to_string());
+                let rb = pebble::vm::run(&back, &mut b, &ro)
+                    .0
+                    .err()
+                    .map(|e| e.to_string());
                 assert_eq!((a, ra), (b, rb), "{}", f.display());
             }
         }
@@ -187,7 +317,10 @@ fn disassembly_round_trips_through_the_assembler() {
 // ------------------------------------------------------------------- fuzzing
 
 fn run_bounded(c: &bc::Chunk) -> bool {
-    let ro = RunOptions { max_depth: 40, fuel: 4_000 };
+    let ro = RunOptions {
+        max_depth: 40,
+        fuel: 4_000,
+    };
     let mut out = Vec::new();
     let _ = pebble::vm::run(c, &mut out, &ro);
     true
@@ -196,17 +329,34 @@ fn run_bounded(c: &bc::Chunk) -> bool {
 #[test]
 fn mutated_listings_never_panic_the_verifier_or_vm() {
     big_stack(|| {
-        let seeds: Vec<String> = ["fib", "sieve", "guards", "higher_order", "struct_variants", "generic_list"]
-            .iter()
-            .flat_map(|n| {
-                let src = std::fs::read_to_string(manifest_dir().join(format!("examples/{n}.peb"))).unwrap();
-                let an = analyze_ok(&src);
-                [0u8, 3].map(|level| {
-                    let c = pebble::driver::compile(&an.hir, &pebble::opt::OptOptions { level, dump_after: vec![], verify: false }, &mut |_, _| {}).unwrap();
-                    text::disassemble(&c.chunk)
-                })
+        let seeds: Vec<String> = [
+            "fib",
+            "sieve",
+            "guards",
+            "higher_order",
+            "struct_variants",
+            "generic_list",
+        ]
+        .iter()
+        .flat_map(|n| {
+            let src =
+                std::fs::read_to_string(manifest_dir().join(format!("examples/{n}.peb"))).unwrap();
+            let an = analyze_ok(&src);
+            [0u8, 3].map(|level| {
+                let c = pebble::driver::compile(
+                    &an.hir,
+                    &pebble::opt::OptOptions {
+                        level,
+                        dump_after: vec![],
+                        verify: false,
+                    },
+                    &mut |_, _| {},
+                )
+                .unwrap();
+                text::disassemble(&c.chunk)
             })
-            .collect();
+        })
+        .collect();
         let mut rng = Rng::new(2024);
         let (mut assembled, mut verified) = (0, 0);
         for round in 0..1500 {
@@ -230,20 +380,31 @@ fn mutated_listings_never_panic_the_verifier_or_vm() {
                         // Replace one number by a random one.
                         let l = &lines[i];
                         if let Some(p) = l.find(|c: char| c.is_ascii_digit()) {
-                            let end = l[p..].find(|c: char| !c.is_ascii_digit()).map_or(l.len(), |e| p + e);
+                            let end = l[p..]
+                                .find(|c: char| !c.is_ascii_digit())
+                                .map_or(l.len(), |e| p + e);
                             lines[i] = format!("{}{}{}", &l[..p], rng.below(40), &l[end..]);
                         }
                     }
                     _ => {
                         let l = &lines[i];
-                        let m = ["move", "add", "jmp", "call", "ret", "index", "setfield", "switch", "getfield", "div"][rng.below(10)];
+                        let m = [
+                            "move", "add", "jmp", "call", "ret", "index", "setfield", "switch",
+                            "getfield", "div",
+                        ][rng.below(10)];
                         if let Some((_, rest)) = l.split_once(": ") {
-                            lines[i] = format!("  {}: {m} {}", i, rest.split_once(' ').map_or("", |x| x.1));
+                            lines[i] = format!(
+                                "  {}: {m} {}",
+                                i,
+                                rest.split_once(' ').map_or("", |x| x.1)
+                            );
                         }
                     }
                 }
             }
-            let Ok(c) = text::assemble(&lines.join("\n")) else { continue };
+            let Ok(c) = text::assemble(&lines.join("\n")) else {
+                continue;
+            };
             assembled += 1;
             if bc::verify::verify(&c).is_ok() {
                 verified += 1;
@@ -257,20 +418,73 @@ fn mutated_listings_never_panic_the_verifier_or_vm() {
 
 /// (mnemonic, operand kinds): r = register, k = constant, i = small int, t = jump target, f = function, l = list.
 const TEMPLATES: &[(&str, &str)] = &[
-    ("move", "rr"), ("loadk", "rk"), ("loadi", "ri"), ("loadb", "rb"), ("loadunit", "r"), ("loadfn", "rf"),
-    ("add", "rrr"), ("sub", "rrr"), ("mul", "rrr"), ("div", "rrr"), ("rem", "rrr"), ("addi", "rri"), ("subi", "rri"), ("muli", "rri"), ("neg", "rr"),
-    ("eqi", "rrr"), ("nei", "rrr"), ("lti", "rrr"), ("lei", "rrr"), ("gti", "rrr"), ("gei", "rrr"), ("lts", "rrr"), ("eq", "rrr"), ("ne", "rrr"),
-    ("not", "rr"), ("cast", "rr"), ("concat", "rrr"), ("mkagg", "ril"), ("mkarray", "rl"), ("getfield", "rri"), ("setfield", "rir"), ("tag", "rr"),
-    ("index", "rrr"), ("indexu", "rrr"), ("setindex", "rrr"), ("setindexu", "rrr"), ("len", "rr"), ("push", "rr"), ("pop", "rr"), ("chars", "rr"),
-    ("tostr", "rr"), ("print", "r"), ("println", "r"), ("println0", ""), ("assert", "r"), ("assertmsg", "rr"), ("panic", "r"),
-    ("jmp", "t"), ("jmpif", "rt"), ("jmpifnot", "rt"), ("jmplt", "rrt"), ("jmpge", "rrt"), ("jmplti", "rit"), ("jmpgei", "rit"), ("jmpgti", "rit"), ("jmplei", "rit"),
-    ("call", "rfl"), ("callind", "rrl"), ("ret", "r"),
+    ("move", "rr"),
+    ("loadk", "rk"),
+    ("loadi", "ri"),
+    ("loadb", "rb"),
+    ("loadunit", "r"),
+    ("loadfn", "rf"),
+    ("add", "rrr"),
+    ("sub", "rrr"),
+    ("mul", "rrr"),
+    ("div", "rrr"),
+    ("rem", "rrr"),
+    ("addi", "rri"),
+    ("subi", "rri"),
+    ("muli", "rri"),
+    ("neg", "rr"),
+    ("eqi", "rrr"),
+    ("nei", "rrr"),
+    ("lti", "rrr"),
+    ("lei", "rrr"),
+    ("gti", "rrr"),
+    ("gei", "rrr"),
+    ("lts", "rrr"),
+    ("eq", "rrr"),
+    ("ne", "rrr"),
+    ("not", "rr"),
+    ("cast", "rr"),
+    ("concat", "rrr"),
+    ("mkagg", "ril"),
+    ("mkarray", "rl"),
+    ("getfield", "rri"),
+    ("setfield", "rir"),
+    ("tag", "rr"),
+    ("index", "rrr"),
+    ("indexu", "rrr"),
+    ("setindex", "rrr"),
+    ("setindexu", "rrr"),
+    ("len", "rr"),
+    ("push", "rr"),
+    ("pop", "rr"),
+    ("chars", "rr"),
+    ("tostr", "rr"),
+    ("print", "r"),
+    ("println", "r"),
+    ("println0", ""),
+    ("assert", "r"),
+    ("assertmsg", "rr"),
+    ("panic", "r"),
+    ("jmp", "t"),
+    ("jmpif", "rt"),
+    ("jmpifnot", "rt"),
+    ("jmplt", "rrt"),
+    ("jmpge", "rrt"),
+    ("jmplti", "rit"),
+    ("jmpgei", "rit"),
+    ("jmpgti", "rit"),
+    ("jmplei", "rit"),
+    ("call", "rfl"),
+    ("callind", "rrl"),
+    ("ret", "r"),
 ];
 
 fn random_chunk_text(rng: &mut Rng) -> String {
     let nregs = 1 + rng.below(8);
     let nfuncs = 1 + rng.below(3);
-    let mut s = String::from("main f0\nconst k0 = int 7\nconst k1 = str \"zz\"\nconst k2 = int 9000000000\n");
+    let mut s = String::from(
+        "main f0\nconst k0 = int 7\nconst k1 = str \"zz\"\nconst k2 = int 9000000000\n",
+    );
     for fi in 0..nfuncs {
         let n = 3 + rng.below(25);
         let nparams = if fi == 0 { 0 } else { rng.below(2) };
@@ -287,7 +501,13 @@ fn random_chunk_text(rng: &mut Rng) -> String {
                     'b' => ["true", "false"][rng.below(2)].to_string(),
                     't' => format!("@{}", rng.below(n + 1)),
                     'f' => format!("f{}", rng.below(nfuncs)),
-                    _ => format!("[{}]", (0..rng.below(3)).map(|_| reg(rng)).collect::<Vec<_>>().join(", ")),
+                    _ => format!(
+                        "[{}]",
+                        (0..rng.below(3))
+                            .map(|_| reg(rng))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
                 })
                 .collect();
             s.push_str(&format!("  {pc}: {mn} {}\n", ops.join(", ")));
@@ -309,21 +529,29 @@ fn random_bytecode_never_panics_and_terminates() {
                 continue;
             }
             verified += 1;
-            let ro = RunOptions { max_depth: 40, fuel: 4_000 };
+            let ro = RunOptions {
+                max_depth: 40,
+                fuel: 4_000,
+            };
             let mut out = Vec::new();
             if pebble::vm::run(&c, &mut out, &ro).0.is_ok() {
                 ok_runs += 1;
             }
         }
         assert!(verified > 500, "only {verified} random chunks verified");
-        assert!(ok_runs > 5, "no random program ran to completion ({ok_runs})");
+        assert!(
+            ok_runs > 5,
+            "no random program ran to completion ({ok_runs})"
+        );
     });
 }
 
 #[test]
 fn garbage_text_never_panics_the_assembler() {
     let mut rng = Rng::new(5);
-    let alphabet: Vec<char> = "abcdefr0123456789 ,:@[]{}_\"\\\n;-=funcscopeconstmain".chars().collect();
+    let alphabet: Vec<char> = "abcdefr0123456789 ,:@[]{}_\"\\\n;-=funcscopeconstmain"
+        .chars()
+        .collect();
     for _ in 0..3000 {
         let n = rng.below(120);
         let s: String = (0..n).map(|_| *rng.pick(&alphabet)).collect();

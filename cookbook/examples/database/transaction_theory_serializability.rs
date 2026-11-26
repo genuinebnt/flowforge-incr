@@ -83,8 +83,16 @@ fn parse(s: &str) -> Schedule {
                 b'a' => Kind::A,
                 _ => panic!("bad token {t}"),
             };
-            let obj = if b.len() >= 4 { (b[3] - b'x') as usize } else { 0 };
-            Op { tx: (b[1] - b'1') as usize, kind, obj }
+            let obj = if b.len() >= 4 {
+                (b[3] - b'x') as usize
+            } else {
+                0
+            };
+            Op {
+                tx: (b[1] - b'1') as usize,
+                kind,
+                obj,
+            }
         })
         .collect()
 }
@@ -105,7 +113,14 @@ impl Rng {
 /// Generate a LEGAL interleaving: each transaction's own operations stay in order, each ends with exactly one commit or abort,
 /// and the merge picks the next transaction at random (weighted by how much it has left, which gives a uniform-ish shuffle).
 /// `unique_writes` forbids writing the same object twice in one transaction (needed for the DSG cross-check).
-fn gen_schedule(rng: &mut Rng, n_tx: usize, n_obj: usize, max_ops: usize, abort_pct: usize, unique_writes: bool) -> Schedule {
+fn gen_schedule(
+    rng: &mut Rng,
+    n_tx: usize,
+    n_obj: usize,
+    max_ops: usize,
+    abort_pct: usize,
+    unique_writes: bool,
+) -> Schedule {
     let mut per_tx: Vec<Vec<Op>> = Vec::new();
     for tx in 0..n_tx {
         let mut ops = Vec::new();
@@ -118,8 +133,16 @@ fn gen_schedule(rng: &mut Rng, n_tx: usize, n_obj: usize, max_ops: usize, abort_
             }
             ops.push(Op { tx, kind, obj });
         }
-        let end = if rng.below(100) < abort_pct { Kind::A } else { Kind::C };
-        ops.push(Op { tx, kind: end, obj: 0 });
+        let end = if rng.below(100) < abort_pct {
+            Kind::A
+        } else {
+            Kind::C
+        };
+        ops.push(Op {
+            tx,
+            kind: end,
+            obj: 0,
+        });
         per_tx.push(ops);
     }
     let mut cursor = vec![0usize; n_tx];
@@ -143,7 +166,10 @@ fn gen_schedule(rng: &mut Rng, n_tx: usize, n_obj: usize, max_ops: usize, abort_
 }
 
 fn committed(s: &[Op]) -> BTreeSet<usize> {
-    s.iter().filter(|o| o.kind == Kind::C).map(|o| o.tx).collect()
+    s.iter()
+        .filter(|o| o.kind == Kind::C)
+        .map(|o| o.tx)
+        .collect()
 }
 
 /// Operations of committed transactions only: the "committed projection" that serializability is defined on.
@@ -158,7 +184,12 @@ fn precedence_edges(s: &[Op]) -> BTreeSet<(usize, usize)> {
     for (i, a) in p.iter().enumerate() {
         for b in &p[i + 1..] {
             let data = |k: Kind| k == Kind::R || k == Kind::W;
-            if data(a.kind) && data(b.kind) && a.obj == b.obj && a.tx != b.tx && (a.kind == Kind::W || b.kind == Kind::W) {
+            if data(a.kind)
+                && data(b.kind)
+                && a.obj == b.obj
+                && a.tx != b.tx
+                && (a.kind == Kind::W || b.kind == Kind::W)
+            {
                 e.insert((a.tx, b.tx));
             }
         }
@@ -202,10 +233,17 @@ struct View {
 
 fn view_of(ops: &[Op]) -> View {
     let mut last: HashMap<usize, usize> = HashMap::new();
-    let mut v = View { reads: BTreeMap::new(), finals: BTreeMap::new() };
+    let mut v = View {
+        reads: BTreeMap::new(),
+        finals: BTreeMap::new(),
+    };
     for o in ops {
         match o.kind {
-            Kind::R => v.reads.entry(o.tx).or_default().push((o.obj, last.get(&o.obj).copied())),
+            Kind::R => v
+                .reads
+                .entry(o.tx)
+                .or_default()
+                .push((o.obj, last.get(&o.obj).copied())),
             Kind::W => {
                 last.insert(o.obj, o.tx);
             }
@@ -237,7 +275,10 @@ fn view_serial_order(s: &[Op]) -> Option<Vec<usize>> {
     let target = view_of(&p);
     let txs: Vec<usize> = committed(s).into_iter().collect();
     permutations(&txs).into_iter().find(|perm| {
-        let serial: Vec<Op> = perm.iter().flat_map(|&t| p.iter().filter(move |o| o.tx == t).copied()).collect();
+        let serial: Vec<Op> = perm
+            .iter()
+            .flat_map(|&t| p.iter().filter(move |o| o.tx == t).copied())
+            .collect();
         view_of(&serial) == target
     })
 }
@@ -266,7 +307,12 @@ fn walk_live(s: &[Op], mut f: impl FnMut(usize, &Op, Option<usize>, &BTreeSet<us
 
 /// RECOVERABLE: whenever Tj reads from Ti (i != j) and Tj commits, Ti committed earlier.
 fn is_recoverable(s: &[Op]) -> bool {
-    let commit_pos: HashMap<usize, usize> = s.iter().enumerate().filter(|(_, o)| o.kind == Kind::C).map(|(i, o)| (o.tx, i)).collect();
+    let commit_pos: HashMap<usize, usize> = s
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.kind == Kind::C)
+        .map(|(i, o)| (o.tx, i))
+        .collect();
     let mut ok = true;
     walk_live(s, |_, o, top, _| {
         if let (Kind::R, Some(w)) = (o.kind, top) {
@@ -317,7 +363,11 @@ fn has_blind_write(s: &[Op]) -> bool {
 }
 
 fn names(order: &[usize]) -> String {
-    order.iter().map(|t| format!("T{}", t + 1)).collect::<Vec<_>>().join(" -> ")
+    order
+        .iter()
+        .map(|t| format!("T{}", t + 1))
+        .collect::<Vec<_>>()
+        .join(" -> ")
 }
 
 fn demo_serializability() {
@@ -331,14 +381,28 @@ fn demo_serializability() {
         let cs = conflict_serial_order(&s);
         let vs = view_serial_order(&s);
         let fmt = |o: &Option<Vec<usize>>| o.as_ref().map_or("no".to_string(), |v| names(v));
-        println!("   {text:<36} conflict: {:<14} view: {}", fmt(&cs), fmt(&vs));
+        println!(
+            "   {text:<36} conflict: {:<14} view: {}",
+            fmt(&cs),
+            fmt(&vs)
+        );
     }
     let s = parse("r1(x) w2(x) w1(x) w3(x) c1 c2 c3");
     assert!(conflict_serial_order(&s).is_none(), "T1 -> T2 and T2 -> T1");
-    assert_eq!(view_serial_order(&s), Some(vec![0, 1, 2]), "view-equivalent to T1 T2 T3 thanks to blind writes");
+    assert_eq!(
+        view_serial_order(&s),
+        Some(vec![0, 1, 2]),
+        "view-equivalent to T1 T2 T3 thanks to blind writes"
+    );
     assert!(has_blind_write(&s));
-    assert_eq!(conflict_serial_order(&parse("r1(x) w1(x) r2(x) w2(x) c1 c2")), Some(vec![0, 1]));
-    assert!(conflict_serial_order(&parse("r1(x) r2(x) w1(x) w2(x) c1 c2")).is_none(), "lost update has a cycle");
+    assert_eq!(
+        conflict_serial_order(&parse("r1(x) w1(x) r2(x) w2(x) c1 c2")),
+        Some(vec![0, 1])
+    );
+    assert!(
+        conflict_serial_order(&parse("r1(x) r2(x) w1(x) w2(x) c1 c2")).is_none(),
+        "lost update has a cycle"
+    );
 }
 
 fn demo_recoverability() {
@@ -350,11 +414,23 @@ fn demo_recoverability() {
         ("w1(x) c1 r2(x) w2(x) c2", true, true, true),
         ("w1(x) w2(x) c1 c2", true, true, false),
     ];
-    println!("   {:<28}{:>12}{:>6}{:>8}", "schedule", "recoverable", "ACA", "strict");
+    println!(
+        "   {:<28}{:>12}{:>6}{:>8}",
+        "schedule", "recoverable", "ACA", "strict"
+    );
     for (t, rec, aca, strict) in rows {
         let s = parse(t);
-        println!("   {t:<28}{:>12}{:>6}{:>8}", is_recoverable(&s), is_aca(&s), is_strict(&s));
-        assert_eq!((is_recoverable(&s), is_aca(&s), is_strict(&s)), (rec, aca, strict), "{t}");
+        println!(
+            "   {t:<28}{:>12}{:>6}{:>8}",
+            is_recoverable(&s),
+            is_aca(&s),
+            is_strict(&s)
+        );
+        assert_eq!(
+            (is_recoverable(&s), is_aca(&s), is_strict(&s)),
+            (rec, aca, strict),
+            "{t}"
+        );
     }
 }
 
@@ -368,17 +444,27 @@ fn random_hierarchy() {
         let (nt, no) = (3 + rng.below(2), 2 + rng.below(2));
         let s = gen_schedule(&mut rng, nt, no, 3, 25, false);
         let (r, a, st) = (is_recoverable(&s), is_aca(&s), is_strict(&s));
-        let (c, v) = (conflict_serial_order(&s).is_some(), view_serial_order(&s).is_some());
+        let (c, v) = (
+            conflict_serial_order(&s).is_some(),
+            view_serial_order(&s).is_some(),
+        );
         assert!(!st || a, "strict implies ACA: {}", show(&s));
         assert!(!a || r, "ACA implies recoverable: {}", show(&s));
         assert!(!c || v, "CSR implies VSR: {}", show(&s));
         if let Some(order) = conflict_serial_order(&s) {
             // the topological order must really be equivalent: same conflict direction for every pair
-            let pos: HashMap<usize, usize> = order.iter().enumerate().map(|(i, &t)| (t, i)).collect();
+            let pos: HashMap<usize, usize> =
+                order.iter().enumerate().map(|(i, &t)| (t, i)).collect();
             assert!(precedence_edges(&s).iter().all(|(a, b)| pos[a] < pos[b]));
         }
         n += 1;
-        (rec, aca, strict, csr, vsr) = (rec + r as i32, aca + a as i32, strict + st as i32, csr + c as i32, vsr + v as i32);
+        (rec, aca, strict, csr, vsr) = (
+            rec + r as i32,
+            aca + a as i32,
+            strict + st as i32,
+            csr + c as i32,
+            vsr + v as i32,
+        );
         rec_not_aca += (r && !a) as i32;
         aca_not_strict += (a && !st) as i32;
         if v && !c {
@@ -386,13 +472,23 @@ fn random_hierarchy() {
             blind += has_blind_write(&projection(&s)) as i32;
             if !shown {
                 shown = true;
-                println!("   a random view-but-not-conflict-serializable schedule: {}", show(&s));
+                println!(
+                    "   a random view-but-not-conflict-serializable schedule: {}",
+                    show(&s)
+                );
             }
         }
     }
-    println!("   n={n}  recoverable={rec}  ACA={aca}  strict={strict}  conflict-ser={csr}  view-ser={vsr}");
-    println!("   recoverable\\ACA={rec_not_aca}  ACA\\strict={aca_not_strict}  VSR\\CSR={vsr_not_csr} (with blind writes: {blind})");
-    assert!(strict < aca && aca < rec, "strict subset ACA subset recoverable, all proper");
+    println!(
+        "   n={n}  recoverable={rec}  ACA={aca}  strict={strict}  conflict-ser={csr}  view-ser={vsr}"
+    );
+    println!(
+        "   recoverable\\ACA={rec_not_aca}  ACA\\strict={aca_not_strict}  VSR\\CSR={vsr_not_csr} (with blind writes: {blind})"
+    );
+    assert!(
+        strict < aca && aca < rec,
+        "strict subset ACA subset recoverable, all proper"
+    );
     assert!(csr < vsr, "CSR is a proper subset of VSR");
     assert!(rec_not_aca > 0 && aca_not_strict > 0 && vsr_not_csr > 0);
 }
@@ -403,7 +499,12 @@ fn random_hierarchy() {
 
 #[derive(Clone, Debug)]
 enum LogRec {
-    Update { tx: u32, key: &'static str, before: i64, after: i64 },
+    Update {
+        tx: u32,
+        key: &'static str,
+        before: i64,
+        after: i64,
+    },
     Commit(u32),
 }
 
@@ -416,11 +517,30 @@ struct Toy {
 impl Toy {
     fn set(&mut self, tx: u32, key: &'static str, v: i64) {
         let before = self.mem[key];
-        self.log.push(LogRec::Update { tx, key, before, after: v }); // log first (WAL), then change memory
+        self.log.push(LogRec::Update {
+            tx,
+            key,
+            before,
+            after: v,
+        }); // log first (WAL), then change memory
         self.mem.insert(key, v);
     }
     fn abort(&mut self, tx: u32) {
-        let undo: Vec<_> = self.log.iter().rev().filter_map(|r| if let LogRec::Update { tx: t, key, before, .. } = r { (*t == tx).then_some((*key, *before)) } else { None }).collect();
+        let undo: Vec<_> = self
+            .log
+            .iter()
+            .rev()
+            .filter_map(|r| {
+                if let LogRec::Update {
+                    tx: t, key, before, ..
+                } = r
+                {
+                    (*t == tx).then_some((*key, *before))
+                } else {
+                    None
+                }
+            })
+            .collect();
         for (k, b) in undo {
             self.mem.insert(k, b);
         }
@@ -430,7 +550,17 @@ impl Toy {
     }
     /// A crash loses `mem`; recovery rebuilds it from the initial state by replaying committed transactions only.
     fn crash_and_recover(&mut self, initial: &BTreeMap<&'static str, i64>) {
-        let winners: BTreeSet<u32> = self.log.iter().filter_map(|r| if let LogRec::Commit(t) = r { Some(*t) } else { None }).collect();
+        let winners: BTreeSet<u32> = self
+            .log
+            .iter()
+            .filter_map(|r| {
+                if let LogRec::Commit(t) = r {
+                    Some(*t)
+                } else {
+                    None
+                }
+            })
+            .collect();
         self.mem = initial.clone();
         for r in &self.log {
             if let LogRec::Update { tx, key, after, .. } = r {
@@ -446,13 +576,19 @@ fn demo_acid() {
     println!("-- ACID scenarios");
     let init: BTreeMap<&'static str, i64> = [("alice", 100), ("bob", 50)].into_iter().collect();
     // Atomicity: a transfer that fails half-way leaves no trace.
-    let mut db = Toy { mem: init.clone(), log: vec![] };
+    let mut db = Toy {
+        mem: init.clone(),
+        log: vec![],
+    };
     db.set(1, "alice", 70);
     db.abort(1); // "bob's account is frozen": everything of T1 is undone
     assert_eq!(db.mem, init);
     println!("   A  aborted transfer rolled back: {:?}", db.mem);
     // Consistency: the application invariant balance >= 0 decides commit vs abort.
-    let mut db = Toy { mem: init.clone(), log: vec![] };
+    let mut db = Toy {
+        mem: init.clone(),
+        log: vec![],
+    };
     db.set(2, "alice", 100 - 130);
     if db.mem["alice"] < 0 {
         db.abort(2);
@@ -460,22 +596,35 @@ fn demo_acid() {
         db.commit(2);
     }
     assert_eq!(db.mem["alice"], 100);
-    println!("   C  overdraft rejected, invariant holds: alice = {}", db.mem["alice"]);
+    println!(
+        "   C  overdraft rejected, invariant holds: alice = {}",
+        db.mem["alice"]
+    );
     // Isolation: the same two transfers, serial vs the lost-update interleaving r1 r2 w1 w2.
     let (a1, a2) = (100 - 10, 100 - 20); // both read 100 before either wrote
     assert_ne!(a2, 100 - 10 - 20, "interleaved result loses T1's update");
     let s = parse("r1(x) r2(x) w1(x) w2(x) c1 c2");
     assert!(conflict_serial_order(&s).is_none());
-    println!("   I  interleaving {} gives {a2} instead of {} (not serializable)", show(&s), 100 - 10 - 20);
+    println!(
+        "   I  interleaving {} gives {a2} instead of {} (not serializable)",
+        show(&s),
+        100 - 10 - 20
+    );
     let _ = a1;
     // Durability: committed T3 survives the crash, uncommitted T4 does not.
-    let mut db = Toy { mem: init.clone(), log: vec![] };
+    let mut db = Toy {
+        mem: init.clone(),
+        log: vec![],
+    };
     db.set(3, "bob", 80);
     db.commit(3);
     db.set(4, "alice", 1);
     db.crash_and_recover(&init);
     assert_eq!((db.mem["bob"], db.mem["alice"]), (80, 100));
-    println!("   D  after crash: {:?} (T3 committed kept, T4 uncommitted gone)", db.mem);
+    println!(
+        "   D  after crash: {:?} (T3 committed kept, T4 uncommitted gone)",
+        db.mem
+    );
 }
 
 // ------------------------------------------------------------------------------------------------------------------
@@ -485,7 +634,11 @@ fn demo_acid() {
 #[derive(Clone, Copy, Debug)]
 enum HK {
     /// read of the version of `obj` written by transaction `ver` (0 = initial); `pred` marks a predicate (scan) read
-    R { obj: usize, ver: usize, pred: bool },
+    R {
+        obj: usize,
+        ver: usize,
+        pred: bool,
+    },
     W(usize),
     C,
     A,
@@ -502,12 +655,29 @@ fn parse_hist(s: &str) -> Vec<HOp> {
     for t in s.split_whitespace() {
         let b = t.as_bytes();
         let tx = (b[1] - b'0') as usize;
-        let inner: Vec<&str> = if t.len() > 3 { t[3..t.len() - 1].split(',').collect() } else { vec![] };
-        let rd = |x: &str, pred| HK::R { obj: (x.as_bytes()[0] - b'x') as usize, ver: (x.as_bytes()[1] - b'0') as usize, pred };
+        let inner: Vec<&str> = if t.len() > 3 {
+            t[3..t.len() - 1].split(',').collect()
+        } else {
+            vec![]
+        };
+        let rd = |x: &str, pred| HK::R {
+            obj: (x.as_bytes()[0] - b'x') as usize,
+            ver: (x.as_bytes()[1] - b'0') as usize,
+            pred,
+        };
         match b[0] {
-            b'r' => out.push(HOp { tx, kind: rd(inner[0], false) }),
-            b's' => out.extend(inner.iter().map(|x| HOp { tx, kind: rd(x, true) })),
-            b'w' => out.push(HOp { tx, kind: HK::W((inner[0].as_bytes()[0] - b'x') as usize) }),
+            b'r' => out.push(HOp {
+                tx,
+                kind: rd(inner[0], false),
+            }),
+            b's' => out.extend(inner.iter().map(|x| HOp {
+                tx,
+                kind: rd(x, true),
+            })),
+            b'w' => out.push(HOp {
+                tx,
+                kind: HK::W((inner[0].as_bytes()[0] - b'x') as usize),
+            }),
             b'c' => out.push(HOp { tx, kind: HK::C }),
             b'a' => out.push(HOp { tx, kind: HK::A }),
             _ => panic!("bad token {t}"),
@@ -537,9 +707,21 @@ struct Phenomena {
 
 impl Phenomena {
     fn list(&self) -> String {
-        let all = [("G0", self.g0), ("G1a", self.g1a), ("G1b", self.g1b), ("G1c", self.g1c), ("G-single", self.g_single), ("G2-item", self.g2_item), ("G2", self.g2)];
+        let all = [
+            ("G0", self.g0),
+            ("G1a", self.g1a),
+            ("G1b", self.g1b),
+            ("G1c", self.g1c),
+            ("G-single", self.g_single),
+            ("G2-item", self.g2_item),
+            ("G2", self.g2),
+        ];
         let v: Vec<&str> = all.iter().filter(|(_, b)| *b).map(|(n, _)| *n).collect();
-        if v.is_empty() { "none".into() } else { v.join(",") }
+        if v.is_empty() {
+            "none".into()
+        } else {
+            v.join(",")
+        }
     }
     fn g1(&self) -> bool {
         self.g1a || self.g1b || self.g1c
@@ -554,7 +736,13 @@ enum Level {
     Snapshot,
     Serializable,
 }
-const LEVELS: [Level; 5] = [Level::ReadUncommitted, Level::ReadCommitted, Level::RepeatableRead, Level::Snapshot, Level::Serializable];
+const LEVELS: [Level; 5] = [
+    Level::ReadUncommitted,
+    Level::ReadCommitted,
+    Level::RepeatableRead,
+    Level::Snapshot,
+    Level::Serializable,
+];
 
 fn permits(l: Level, p: &Phenomena) -> bool {
     match l {
@@ -566,7 +754,13 @@ fn permits(l: Level, p: &Phenomena) -> bool {
     }
 }
 
-fn reachable(n: usize, edges: &[(usize, usize, Edge)], from: usize, to: usize, allow: &[Edge]) -> bool {
+fn reachable(
+    n: usize,
+    edges: &[(usize, usize, Edge)],
+    from: usize,
+    to: usize,
+    allow: &[Edge],
+) -> bool {
     let mut seen = vec![false; n];
     let mut stack = vec![from];
     while let Some(u) = stack.pop() {
@@ -576,7 +770,12 @@ fn reachable(n: usize, edges: &[(usize, usize, Edge)], from: usize, to: usize, a
         if std::mem::replace(&mut seen[u], true) {
             continue;
         }
-        stack.extend(edges.iter().filter(|(a, _, k)| *a == u && allow.contains(k)).map(|(_, b, _)| *b));
+        stack.extend(
+            edges
+                .iter()
+                .filter(|(a, _, k)| *a == u && allow.contains(k))
+                .map(|(_, b, _)| *b),
+        );
     }
     false
 }
@@ -610,7 +809,9 @@ fn analyze(h: &[HOp]) -> (Phenomena, Vec<(usize, usize, Edge)>) {
         edges.extend(order.windows(2).map(|w| (w[0], w[1], Edge::Ww)));
     }
     for (i, o) in h.iter().enumerate() {
-        let HK::R { obj, ver, pred } = o.kind else { continue };
+        let HK::R { obj, ver, pred } = o.kind else {
+            continue;
+        };
         if !commit(o.tx) || ver == o.tx {
             continue;
         }
@@ -624,7 +825,14 @@ fn analyze(h: &[HOp]) -> (Phenomena, Vec<(usize, usize, Edge)>) {
             edges.push((ver, o.tx, Edge::Wr));
         }
         let order = vo.get(&obj).cloned().unwrap_or_default();
-        let next = if ver == 0 { order.first().copied() } else { order.iter().position(|&t| t == ver).and_then(|k| order.get(k + 1).copied()) };
+        let next = if ver == 0 {
+            order.first().copied()
+        } else {
+            order
+                .iter()
+                .position(|&t| t == ver)
+                .and_then(|k| order.get(k + 1).copied())
+        };
         if let Some(nx) = next.filter(|&nx| nx != o.tx) {
             edges.push((o.tx, nx, if pred { Edge::RwPred } else { Edge::Rw }));
         }
@@ -633,38 +841,95 @@ fn analyze(h: &[HOp]) -> (Phenomena, Vec<(usize, usize, Edge)>) {
     let flow = [Edge::Ww, Edge::Wr];
     p.g0 = edges.iter().any(|e| e.2 == Edge::Ww && cyc(e, &[Edge::Ww]));
     p.g1c = edges.iter().any(|e| flow.contains(&e.2) && cyc(e, &flow));
-    p.g_single = edges.iter().any(|e| matches!(e.2, Edge::Rw | Edge::RwPred) && cyc(e, &flow));
-    p.g2_item = edges.iter().any(|e| e.2 == Edge::Rw && cyc(e, &[Edge::Ww, Edge::Wr, Edge::Rw]));
-    p.g2 = edges.iter().any(|e| matches!(e.2, Edge::Rw | Edge::RwPred) && cyc(e, &[Edge::Ww, Edge::Wr, Edge::Rw, Edge::RwPred]));
+    p.g_single = edges
+        .iter()
+        .any(|e| matches!(e.2, Edge::Rw | Edge::RwPred) && cyc(e, &flow));
+    p.g2_item = edges
+        .iter()
+        .any(|e| e.2 == Edge::Rw && cyc(e, &[Edge::Ww, Edge::Wr, Edge::Rw]));
+    p.g2 = edges.iter().any(|e| {
+        matches!(e.2, Edge::Rw | Edge::RwPred)
+            && cyc(e, &[Edge::Ww, Edge::Wr, Edge::Rw, Edge::RwPred])
+    });
     p.g2 |= p.g1c; // a cycle made only of ww/wr edges is a cycle too
     (p, edges)
 }
 
 fn isolation_table() {
-    println!("-- isolation levels vs phenomena: scripted histories analysed through the DSG (yes = level ALLOWS the history)");
+    println!(
+        "-- isolation levels vs phenomena: scripted histories analysed through the DSG (yes = level ALLOWS the history)"
+    );
     // name, history, expected [RU, RC, RR, SI, SER]
     let cases: [(&str, &str, [bool; 5]); 9] = [
-        ("dirty write", "w1(x) w2(x) w2(y) w1(y) c1 c2", [false, false, false, false, false]),
-        ("dirty read (G1a)", "w1(x) r2(x1) a1 c2", [true, false, false, false, false]),
-        ("intermediate read (G1b)", "w1(x) r2(x1) w1(x) c1 c2", [true, false, false, false, false]),
-        ("circular info flow (G1c)", "w1(x) w2(y) r1(y2) r2(x1) c1 c2", [true, false, false, false, false]),
-        ("non-repeatable read", "r1(x0) w2(x) c2 r1(x2) c1", [true, true, false, false, false]),
-        ("lost update", "r1(x0) r2(x0) w1(x) w2(x) c1 c2", [true, true, false, false, false]),
-        ("write skew", "r1(x0) r1(y0) r2(x0) r2(y0) w1(x) w2(y) c1 c2", [true, true, false, true, false]),
-        ("phantom (predicate rw)", "s1(x0,y0) r2(z0) w1(z) w2(y) c1 c2", [true, true, true, true, false]),
+        (
+            "dirty write",
+            "w1(x) w2(x) w2(y) w1(y) c1 c2",
+            [false, false, false, false, false],
+        ),
+        (
+            "dirty read (G1a)",
+            "w1(x) r2(x1) a1 c2",
+            [true, false, false, false, false],
+        ),
+        (
+            "intermediate read (G1b)",
+            "w1(x) r2(x1) w1(x) c1 c2",
+            [true, false, false, false, false],
+        ),
+        (
+            "circular info flow (G1c)",
+            "w1(x) w2(y) r1(y2) r2(x1) c1 c2",
+            [true, false, false, false, false],
+        ),
+        (
+            "non-repeatable read",
+            "r1(x0) w2(x) c2 r1(x2) c1",
+            [true, true, false, false, false],
+        ),
+        (
+            "lost update",
+            "r1(x0) r2(x0) w1(x) w2(x) c1 c2",
+            [true, true, false, false, false],
+        ),
+        (
+            "write skew",
+            "r1(x0) r1(y0) r2(x0) r2(y0) w1(x) w2(y) c1 c2",
+            [true, true, false, true, false],
+        ),
+        (
+            "phantom (predicate rw)",
+            "s1(x0,y0) r2(z0) w1(z) w2(y) c1 c2",
+            [true, true, true, true, false],
+        ),
         ("serial", "r1(x0) w1(x) c1 r2(x1) w2(x) c2", [true; 5]),
     ];
-    println!("   {:<26}{:<24}{:>4}{:>4}{:>4}{:>4}{:>5}", "history", "phenomena", "RU", "RC", "RR", "SI", "SER");
+    println!(
+        "   {:<26}{:<24}{:>4}{:>4}{:>4}{:>4}{:>5}",
+        "history", "phenomena", "RU", "RC", "RR", "SI", "SER"
+    );
     let yn = |b: bool| if b { "yes" } else { "no" };
     for (name, text, want) in cases {
         let (p, _) = analyze(&parse_hist(text));
         let got: Vec<bool> = LEVELS.iter().map(|&l| permits(l, &p)).collect();
-        println!("   {name:<26}{:<24}{:>4}{:>4}{:>4}{:>4}{:>5}", p.list(), yn(got[0]), yn(got[1]), yn(got[2]), yn(got[3]), yn(got[4]));
+        println!(
+            "   {name:<26}{:<24}{:>4}{:>4}{:>4}{:>4}{:>5}",
+            p.list(),
+            yn(got[0]),
+            yn(got[1]),
+            yn(got[2]),
+            yn(got[3]),
+            yn(got[4])
+        );
         assert_eq!(got, want, "{name}: {text}");
     }
-    println!("   note: Adya's REPEATABLE READ (PL-2.99) forbids write skew; PostgreSQL's 'repeatable read' is really SNAPSHOT and allows it.");
+    println!(
+        "   note: Adya's REPEATABLE READ (PL-2.99) forbids write skew; PostgreSQL's 'repeatable read' is really SNAPSHOT and allows it."
+    );
     let (p, e) = analyze(&parse_hist("r1(x0) r1(y0) r2(x0) r2(y0) w1(x) w2(y) c1 c2"));
-    println!("   write-skew DSG edges {e:?}  (cycle of two rw edges: {})", p.g2_item);
+    println!(
+        "   write-skew DSG edges {e:?}  (cycle of two rw edges: {})",
+        p.g2_item
+    );
 }
 
 /// Translate a Part-1 schedule in which every transaction commits and writes each object at most once into an Adya history:
@@ -675,7 +940,11 @@ fn to_history(s: &[Op]) -> Vec<HOp> {
         .map(|o| {
             let tx = o.tx + 1;
             let kind = match o.kind {
-                Kind::R => HK::R { obj: o.obj, ver: last.get(&o.obj).copied().unwrap_or(0), pred: false },
+                Kind::R => HK::R {
+                    obj: o.obj,
+                    ver: last.get(&o.obj).copied().unwrap_or(0),
+                    pred: false,
+                },
                 Kind::W => {
                     last.insert(o.obj, tx);
                     HK::W(o.obj)
@@ -689,7 +958,9 @@ fn to_history(s: &[Op]) -> Vec<HOp> {
 }
 
 fn dsg_vs_precedence_graph() {
-    println!("-- cross-check: DSG acyclic <=> precedence graph acyclic, on 3000 random all-commit schedules");
+    println!(
+        "-- cross-check: DSG acyclic <=> precedence graph acyclic, on 3000 random all-commit schedules"
+    );
     let mut rng = Rng(0x51ed_270b_a5ce_9001);
     let (mut ser, mut non) = (0, 0);
     for _ in 0..3000 {
@@ -698,7 +969,11 @@ fn dsg_vs_precedence_graph() {
         let (p, _) = analyze(&to_history(&s));
         let csr = conflict_serial_order(&s).is_some();
         assert_eq!(csr, !p.g2, "disagreement on {}", show(&s));
-        assert!(!p.g1a && !p.g1b, "all-commit schedules with unique writes have no G1a/G1b: {}", show(&s));
+        assert!(
+            !p.g1a && !p.g1b,
+            "all-commit schedules with unique writes have no G1a/G1b: {}",
+            show(&s)
+        );
         if csr { ser += 1 } else { non += 1 }
     }
     println!("   serializable {ser}, not serializable {non}: verdicts identical");

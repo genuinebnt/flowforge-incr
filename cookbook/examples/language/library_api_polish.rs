@@ -132,7 +132,11 @@ mod shelf {
         }
         #[deprecated(since = "0.2.0", note = "use `Shelf::builder().name(..)` instead")]
         pub fn new(name: &str) -> Shelf {
-            Shelf { name: name.to_string(), level: Level::default(), tags: vec![] }
+            Shelf {
+                name: name.to_string(),
+                level: Level::default(),
+                tags: vec![],
+            }
         }
     }
 
@@ -163,7 +167,11 @@ mod shelf {
             if self.tags.len() > MAX_TAGS {
                 return Err(Error::TooManyTags { max: MAX_TAGS });
             }
-            Ok(Shelf { name: self.name, level: self.level, tags: self.tags })
+            Ok(Shelf {
+                name: self.name,
+                level: self.level,
+                tags: self.tags,
+            })
         }
     }
 
@@ -187,19 +195,41 @@ fn describe(s: &impl Storage) -> &'static str {
 
 fn main() {
     // builder: &str, String and &String all work thanks to Into/AsRef
-    let s = Shelf::builder().name("books").tag("Rust").tag(String::from("API")).build().unwrap();
+    let s = Shelf::builder()
+        .name("books")
+        .tag("Rust")
+        .tag(String::from("API"))
+        .build()
+        .unwrap();
     assert_eq!(s.name, "books");
     assert_eq!(s.tags().collect::<Vec<_>>(), vec!["rust", "api"]);
-    assert_eq!(Shelf::builder().name(String::from("x")).build().unwrap().level, Level::default());
+    assert_eq!(
+        Shelf::builder()
+            .name(String::from("x"))
+            .build()
+            .unwrap()
+            .level,
+        Level::default()
+    );
 
     // errors, Display, source chain
     let e = Shelf::builder().build().unwrap_err();
     assert_eq!(e.to_string(), "shelf name must not be empty");
-    let e = Shelf::builder().name("a").tag("1").tag("2").tag("3").tag("4").build().unwrap_err();
+    let e = Shelf::builder()
+        .name("a")
+        .tag("1")
+        .tag("2")
+        .tag("3")
+        .tag("4")
+        .build()
+        .unwrap_err();
     assert_eq!(e.to_string(), "at most 3 tags are allowed");
     let e = Shelf::builder().level(7).map(|_| ()).unwrap_err();
     assert_eq!(e.to_string(), "invalid level");
-    assert_eq!(e.source().unwrap().to_string(), "level 7 is out of range 0..=2");
+    assert_eq!(
+        e.source().unwrap().to_string(),
+        "level 7 is out of range 0..=2"
+    );
 
     // non_exhaustive: downstream code must keep a wildcard arm
     let msg = match e {

@@ -30,7 +30,10 @@ struct Id<T> {
 }
 impl<T> Id<T> {
     fn new(raw: u32) -> Self {
-        Id { raw, _tag: PhantomData }
+        Id {
+            raw,
+            _tag: PhantomData,
+        }
     }
 }
 impl<T> Clone for Id<T> {
@@ -52,7 +55,12 @@ impl<T> Hash for Id<T> {
 }
 impl<T> fmt::Debug for Id<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Id<{}>({})", std::any::type_name::<T>().rsplit("::").next().unwrap(), self.raw)
+        write!(
+            f,
+            "Id<{}>({})",
+            std::any::type_name::<T>().rsplit("::").next().unwrap(),
+            self.raw
+        )
     }
 }
 struct User; // deliberately NOT Clone/Debug/Hash/Eq
@@ -117,7 +125,10 @@ impl Handle<ReadWrite> {
         self.data[i] = b;
     }
     fn freeze(self) -> Handle<ReadOnly> {
-        Handle { data: self.data, _p: PhantomData }
+        Handle {
+            data: self.data,
+            _p: PhantomData,
+        }
     }
 }
 
@@ -133,7 +144,10 @@ struct MyBox<T> {
 }
 impl<T> MyBox<T> {
     fn new(t: T) -> Self {
-        MyBox { ptr: Box::into_raw(Box::new(t)), _own: PhantomData }
+        MyBox {
+            ptr: Box::into_raw(Box::new(t)),
+            _own: PhantomData,
+        }
     }
     fn get(&self) -> &T {
         // SAFETY: ptr came from Box::into_raw and is valid until drop.
@@ -174,7 +188,10 @@ fn main() {
     // let bad = m + Length::<Feet>::new(1.0); // ERROR: expected Length<Meters>, found Length<Feet>
     assert_eq!(size_of::<Length<Meters>>(), size_of::<f64>());
 
-    let mut h = Handle::<ReadWrite> { data: vec![0; 4], _p: PhantomData };
+    let mut h = Handle::<ReadWrite> {
+        data: vec![0; 4],
+        _p: PhantomData,
+    };
     h.write(1, 9);
     let ro = h.freeze();
     assert_eq!(ro.read(1), 9);

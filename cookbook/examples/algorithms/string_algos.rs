@@ -36,7 +36,9 @@ impl Rng {
     /// random string of length in [min, max)
     fn string(&mut self, min: u64, max: u64, alphabet: u8) -> Vec<u8> {
         let len = min + self.below(max - min);
-        (0..len).map(|_| b'a' + self.below(alphabet as u64) as u8).collect()
+        (0..len)
+            .map(|_| b'a' + self.below(alphabet as u64) as u8)
+            .collect()
     }
 }
 
@@ -97,9 +99,17 @@ fn z_function(s: &[u8]) -> Vec<usize> {
 
 fn z_search(text: &[u8], pat: &[u8]) -> Vec<usize> {
     // 0 never occurs in our lowercase inputs, so no z-value can run across the separator
-    let joined: Vec<u8> = pat.iter().chain([0u8].iter()).chain(text).copied().collect();
+    let joined: Vec<u8> = pat
+        .iter()
+        .chain([0u8].iter())
+        .chain(text)
+        .copied()
+        .collect();
     let z = z_function(&joined);
-    (pat.len() + 1..joined.len()).filter(|&i| z[i] >= pat.len()).map(|i| i - pat.len() - 1).collect()
+    (pat.len() + 1..joined.len())
+        .filter(|&i| z[i] >= pat.len())
+        .map(|i| i - pat.len() - 1)
+        .collect()
 }
 
 // ---------- Rabin-Karp ----------
@@ -116,7 +126,10 @@ fn rabin_karp(text: &[u8], pat: &[u8], base: u64, modulus: u64) -> (Vec<usize>, 
     if m > text.len() {
         return (vec![], 0);
     }
-    let hash = |w: &[u8]| w.iter().fold(0, |h, &c| (mulmod(h, base, modulus) + c as u64) % modulus);
+    let hash = |w: &[u8]| {
+        w.iter()
+            .fold(0, |h, &c| (mulmod(h, base, modulus) + c as u64) % modulus)
+    };
     let top = (0..m - 1).fold(1, |p, _| mulmod(p, base, modulus)); // base^(m-1): weight of the byte leaving the window
     let target = hash(pat);
     let mut h = hash(&text[..m]);
@@ -131,7 +144,8 @@ fn rabin_karp(text: &[u8], pat: &[u8], base: u64, modulus: u64) -> (Vec<usize>, 
         }
         if i + m < text.len() {
             let drop = mulmod(text[i] as u64, top, modulus);
-            h = (mulmod((h + modulus - drop) % modulus, base, modulus) + text[i + m] as u64) % modulus;
+            h = (mulmod((h + modulus - drop) % modulus, base, modulus) + text[i + m] as u64)
+                % modulus;
         }
     }
     (out, false_pos)
@@ -208,7 +222,9 @@ fn sa_search(s: &[u8], sa: &[usize], pat: &[u8]) -> Vec<usize> {
 // ---------- oracles ----------
 
 fn naive_find(text: &[u8], pat: &[u8]) -> Vec<usize> {
-    (0..=text.len().saturating_sub(pat.len())).filter(|&i| text[i..].starts_with(pat)).collect()
+    (0..=text.len().saturating_sub(pat.len()))
+        .filter(|&i| text[i..].starts_with(pat))
+        .collect()
 }
 
 fn naive_distinct(s: &[u8]) -> usize {
@@ -222,17 +238,30 @@ fn naive_distinct(s: &[u8]) -> usize {
 }
 
 fn naive_longest_repeated_len(s: &[u8]) -> usize {
-    (1..s.len()).rev().find(|&l| s.windows(l).enumerate().any(|(i, w)| s[i + 1..].windows(l).any(|v| v == w))).unwrap_or(0)
+    (1..s.len())
+        .rev()
+        .find(|&l| {
+            s.windows(l)
+                .enumerate()
+                .any(|(i, w)| s[i + 1..].windows(l).any(|v| v == w))
+        })
+        .unwrap_or(0)
 }
 
 fn check_all(text: &[u8], pat: &[u8], sa: &[usize]) {
     let want = naive_find(text, pat);
-    let std_find: Vec<usize> = (0..text.len()).filter(|&i| text[i..].starts_with(pat)).collect();
+    let std_find: Vec<usize> = (0..text.len())
+        .filter(|&i| text[i..].starts_with(pat))
+        .collect();
     assert_eq!(want, std_find);
     assert_eq!(kmp_search(text, pat), want, "kmp {text:?} {pat:?}");
     assert_eq!(z_search(text, pat), want, "z");
     assert_eq!(rabin_karp(text, pat, 257, MERSENNE61).0, want, "rk strong");
-    assert_eq!(rabin_karp(text, pat, 257, 101).0, want, "rk weak modulus still correct thanks to verification");
+    assert_eq!(
+        rabin_karp(text, pat, 257, 101).0,
+        want,
+        "rk weak modulus still correct thanks to verification"
+    );
     assert_eq!(sa_search(text, sa, pat), want, "sa");
 }
 
@@ -266,7 +295,10 @@ fn main() {
             assert_eq!(lcp[i], a.iter().zip(b).take_while(|(x, y)| x == y).count());
         }
         assert_eq!(count_distinct(&text, &lcp), naive_distinct(&text));
-        assert_eq!(longest_repeated(&text, &sa, &lcp).len(), naive_longest_repeated_len(&text));
+        assert_eq!(
+            longest_repeated(&text, &sa, &lcp).len(),
+            naive_longest_repeated_len(&text)
+        );
         for _ in 0..6 {
             let pat = rng.string(1, 6, alphabet);
             check_all(&text, &pat, &sa);
@@ -290,7 +322,10 @@ fn main() {
     let (hits, fp) = rabin_karp(&text, b"abbab", 3, 7);
     assert_eq!(hits, naive_find(&text, b"abbab"));
     let (_, fp_strong) = rabin_karp(&text, b"abbab", 257, MERSENNE61);
-    println!("rabin-karp: {} true hits, {fp} false positives with modulus 7, {fp_strong} with 2^61-1", hits.len());
+    println!(
+        "rabin-karp: {} true hits, {fp} false positives with modulus 7, {fp_strong} with 2^61-1",
+        hits.len()
+    );
     assert!(fp > 0 && fp_strong == 0);
     println!("all string-algorithm checks passed");
 }

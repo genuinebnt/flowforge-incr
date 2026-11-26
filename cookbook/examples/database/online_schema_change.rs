@@ -88,7 +88,10 @@ struct V2 {
 }
 /// The schema transformation under test: the new column is derived from the old one.
 fn f(r: &V1) -> V2 {
-    V2 { a: r.a, b: r.a * 2 + 1 }
+    V2 {
+        a: r.a,
+        b: r.a * 2 + 1,
+    }
 }
 fn fnv(h: &mut u64, x: i64) {
     for byte in x.to_le_bytes() {
@@ -145,7 +148,16 @@ impl Db {
             rows.insert(id, V1 { a });
             logical.insert(id, a);
         }
-        Db { phys: Phys::V1(rows), logical, binlog: vec![], logging: false, locked: false, shadow: BTreeMap::new(), stalled_writes: 0, max_backlog: 0 }
+        Db {
+            phys: Phys::V1(rows),
+            logical,
+            binlog: vec![],
+            logging: false,
+            locked: false,
+            shadow: BTreeMap::new(),
+            stalled_writes: 0,
+            max_backlog: 0,
+        }
     }
     /// One client write (insert / update / delete by id). Writers are blocked while the table is write-locked.
     fn client_write(&mut self, rng: &mut Rng) {
@@ -195,11 +207,21 @@ impl Db {
         match &self.phys {
             Phys::V1(m) => {
                 let got: BTreeMap<Id, i64> = m.iter().map(|(k, v)| (*k, v.a)).collect();
-                assert_eq!(got, self.logical, "reader saw a v1 table that differs from the clients' content (lost write)");
+                assert_eq!(
+                    got, self.logical,
+                    "reader saw a v1 table that differs from the clients' content (lost write)"
+                );
             }
             Phys::V2(m) => {
-                let want: BTreeMap<Id, V2> = self.logical.iter().map(|(k, a)| (*k, f(&V1 { a: *a }))).collect();
-                assert_eq!(*m, want, "reader saw a v2 table that differs from f(content): mixed or lost state");
+                let want: BTreeMap<Id, V2> = self
+                    .logical
+                    .iter()
+                    .map(|(k, a)| (*k, f(&V1 { a: *a })))
+                    .collect();
+                assert_eq!(
+                    *m, want,
+                    "reader saw a v2 table that differs from f(content): mixed or lost state"
+                );
             }
         }
     }
@@ -216,8 +238,8 @@ enum Phase {
 struct Mig {
     phase: Phase,
     bug: Bug,
-    cursor: Id,         // persisted: last copied id
-    applied: usize,     // persisted: log offset
+    cursor: Id,                     // persisted: last copied id
+    applied: usize,                 // persisted: log offset
     pending: Option<Vec<(Id, V1)>>, // volatile, only used by Bug::TwoPhaseCopy
     crashes: u64,
     throttled: u64,
@@ -227,7 +249,17 @@ struct Mig {
 
 impl Mig {
     fn new(bug: Bug) -> Mig {
-        Mig { phase: Phase::Copy, bug, cursor: 0, applied: 0, pending: None, crashes: 0, throttled: 0, lock_start: 0, lock_ticks: 0 }
+        Mig {
+            phase: Phase::Copy,
+            bug,
+            cursor: 0,
+            applied: 0,
+            pending: None,
+            crashes: 0,
+            throttled: 0,
+            lock_start: 0,
+            lock_ticks: 0,
+        }
     }
     fn apply_event(&self, db: &mut Db, ev: &Ev) {
         match ev {
@@ -258,7 +290,13 @@ impl Mig {
         if self.bug == Bug::TwoPhaseCopy {
             match self.pending.take() {
                 None => {
-                    self.pending = Some(db.old().range(self.cursor + 1..).take(CHUNK).map(|(k, v)| (*k, v.clone())).collect());
+                    self.pending = Some(
+                        db.old()
+                            .range(self.cursor + 1..)
+                            .take(CHUNK)
+                            .map(|(k, v)| (*k, v.clone()))
+                            .collect(),
+                    );
                     return Some(self.cursor); // read now, write on the next tick: concurrent deletes in between resurrect rows
                 }
                 Some(rows) => {
@@ -269,7 +307,12 @@ impl Mig {
                 }
             }
         }
-        let rows: Vec<(Id, V1)> = db.old().range(self.cursor + 1..).take(CHUNK).map(|(k, v)| (*k, v.clone())).collect();
+        let rows: Vec<(Id, V1)> = db
+            .old()
+            .range(self.cursor + 1..)
+            .take(CHUNK)
+            .map(|(k, v)| (*k, v.clone()))
+            .collect();
         for (k, v) in &rows {
             db.shadow.entry(*k).or_insert_with(|| f(v));
         }
@@ -436,7 +479,11 @@ impl Svc {
         }
         // old code (still deployed during the rollout) writes the whole row in the old shape; new code dual-writes
         let old_code = !self.new_writers_only && rng.pm(500);
-        let shape = if old_code { Shape::Old(a) } else { Shape::New(a, f(&V1 { a }).b) };
+        let shape = if old_code {
+            Shape::Old(a)
+        } else {
+            Shape::New(a, f(&V1 { a }).b)
+        };
         self.rows.insert(id, shape);
         self.logical.insert(id, a);
     }
@@ -445,20 +492,30 @@ impl Svc {
         match self.rows.get(&id)? {
             Shape::New(_, b) => Some(*b),
             Shape::Old(a) => {
-                assert!(!self.strict, "strict reader met an old-shape row: contracted too early");
+                assert!(
+                    !self.strict,
+                    "strict reader met an old-shape row: contracted too early"
+                );
                 Some(f(&V1 { a: *a }).b)
             }
         }
     }
     fn old_rows(&self) -> usize {
-        self.rows.values().filter(|s| matches!(s, Shape::Old(_))).count()
+        self.rows
+            .values()
+            .filter(|s| matches!(s, Shape::Old(_)))
+            .count()
     }
     fn probe(&self) {
         let ids: Vec<Id> = self.rows.keys().copied().collect();
         let want: Vec<Id> = self.logical.keys().copied().collect();
         assert_eq!(ids, want, "row set diverged from the clients' content");
         for (id, a) in &self.logical {
-            assert_eq!(self.read_b(*id), Some(f(&V1 { a: *a }).b), "reader got a wrong derived column for id {id}");
+            assert_eq!(
+                self.read_b(*id),
+                Some(f(&V1 { a: *a }).b),
+                "reader got a wrong derived column for id {id}"
+            );
         }
     }
     /// Refuses while old-shape rows remain: the guard that makes contract safe.
@@ -474,7 +531,12 @@ impl Svc {
     /// One resumable batch: UPDATE ... SET b=f(a) WHERE id > cursor AND b IS NULL ORDER BY id LIMIT 5.
     /// Returns true when the scan reached the end.
     fn backfill_step(&mut self, rng: &mut Rng) -> bool {
-        let ids: Vec<Id> = self.rows.range(self.cursor + 1..).take(5).map(|(k, _)| *k).collect();
+        let ids: Vec<Id> = self
+            .rows
+            .range(self.cursor + 1..)
+            .take(5)
+            .map(|(k, _)| *k)
+            .collect();
         if ids.is_empty() {
             return true;
         }
@@ -495,7 +557,15 @@ impl Svc {
 
 fn run_expand_contract(seed: u64) -> (u64, u64, usize) {
     let mut rng = Rng::new(seed);
-    let mut s = Svc { rows: BTreeMap::new(), logical: BTreeMap::new(), new_writers_only: false, strict: false, cursor: 0, batches: 0, resumes: 0 };
+    let mut s = Svc {
+        rows: BTreeMap::new(),
+        logical: BTreeMap::new(),
+        new_writers_only: false,
+        strict: false,
+        cursor: 0,
+        batches: 0,
+        resumes: 0,
+    };
     for _ in 0..40 {
         s.write(&mut rng); // before the rollout: mix of both shapes
     }
@@ -509,7 +579,10 @@ fn run_expand_contract(seed: u64) -> (u64, u64, usize) {
             s.new_writers_only = true;
             old_at_backfill_start = s.old_rows();
             if old_at_backfill_start > 0 {
-                assert!(s.contract().is_err(), "contract must be refused while old rows exist");
+                assert!(
+                    s.contract().is_err(),
+                    "contract must be refused while old rows exist"
+                );
             }
         }
         if tick > rollout_ticks && !s.strict && rng.pm(600) && s.backfill_step(&mut rng) {
@@ -523,7 +596,10 @@ fn run_expand_contract(seed: u64) -> (u64, u64, usize) {
             break;
         }
     }
-    assert!(s.strict && s.old_rows() == 0, "seed {seed}: expand/contract did not finish");
+    assert!(
+        s.strict && s.old_rows() == 0,
+        "seed {seed}: expand/contract did not finish"
+    );
     (s.batches, s.resumes, old_at_backfill_start)
 }
 
@@ -531,7 +607,10 @@ fn demo() {
     let mut rng = Rng::new(42);
     let mut db = Db::new(&mut rng);
     db.logging = true;
-    println!("table has {} rows; shadow copy runs while clients keep writing", db.logical.len());
+    println!(
+        "table has {} rows; shadow copy runs while clients keep writing",
+        db.logical.len()
+    );
     let mut mig = Mig::new(Bug::None);
     let mut now = 0;
     while !matches!(mig.phase, Phase::Done) {
@@ -542,7 +621,10 @@ fn demo() {
         db.probe();
         assert!(now < 5000);
     }
-    println!("  done after {now} ticks: write lock held {} tick(s), {} writes stalled, {} migrator restarts, {} throttled ticks", mig.lock_ticks, db.stalled_writes, mig.crashes, mig.throttled);
+    println!(
+        "  done after {now} ticks: write lock held {} tick(s), {} writes stalled, {} migrator restarts, {} throttled ticks",
+        mig.lock_ticks, db.stalled_writes, mig.crashes, mig.throttled
+    );
 }
 
 fn main() {
@@ -553,7 +635,10 @@ fn main() {
     let (mut crashes, mut throttled, mut stalled, mut backlog_max) = (0u64, 0u64, 0u64, 0usize);
     for seed in 1..=1500 {
         let o = run_shadow(seed, Bug::None);
-        assert!(o.done && !o.failed, "seed {seed}: correct migration did not finish cleanly");
+        assert!(
+            o.done && !o.failed,
+            "seed {seed}: correct migration did not finish cleanly"
+        );
         let naive = (o.rows as u64).div_ceil(CHUNK as u64) + 1; // lock held for the WHOLE copy, then the swap
         lock_sum += o.lock_ticks;
         lock_max = lock_max.max(o.lock_ticks);
@@ -564,9 +649,19 @@ fn main() {
         stalled += o.stalled;
         backlog_max = backlog_max.max(o.max_backlog);
     }
-    println!("\nPART A: 1500 workloads OK (final table == f(final state), reader never saw a lost/mixed state)");
-    println!("  write-lock ticks, online: mean {:.1} max {}   vs naive blocking ALTER: mean {:.1} max {}", lock_sum as f64 / 1500.0, lock_max, naive_sum as f64 / 1500.0, naive_max);
-    println!("  migrator restarts {crashes}, throttled ticks {throttled}, max log backlog {backlog_max}, writes stalled by the lock {stalled}");
+    println!(
+        "\nPART A: 1500 workloads OK (final table == f(final state), reader never saw a lost/mixed state)"
+    );
+    println!(
+        "  write-lock ticks, online: mean {:.1} max {}   vs naive blocking ALTER: mean {:.1} max {}",
+        lock_sum as f64 / 1500.0,
+        lock_max,
+        naive_sum as f64 / 1500.0,
+        naive_max
+    );
+    println!(
+        "  migrator restarts {crashes}, throttled ticks {throttled}, max log backlog {backlog_max}, writes stalled by the lock {stalled}"
+    );
     assert!(lock_sum < naive_sum && crashes > 0 && throttled > 0);
 
     // injected bugs: the verification must catch each; a bug that slips through must still produce a correct table
@@ -577,7 +672,9 @@ fn main() {
             caught += o.failed as u32;
             finished += o.done as u32;
         }
-        println!("  injected {bug:?}: caught by checksums in {caught}/300 seeds, {finished} finished (and passed the final equality)");
+        println!(
+            "  injected {bug:?}: caught by checksums in {caught}/300 seeds, {finished} finished (and passed the final equality)"
+        );
         assert!(caught > 0, "{bug:?} was never detected");
     }
 
@@ -589,6 +686,11 @@ fn main() {
         resumes += r;
         old += o;
     }
-    println!("\nPART B: 1500 expand/contract workloads OK: {batches} backfill batches, {resumes} resumed after a crash, avg {:.1} old-shape rows left for the backfill,", old as f64 / 1500.0);
-    println!("  the versioned reader was correct at every tick and the early contract was refused each time old rows existed");
+    println!(
+        "\nPART B: 1500 expand/contract workloads OK: {batches} backfill batches, {resumes} resumed after a crash, avg {:.1} old-shape rows left for the backfill,",
+        old as f64 / 1500.0
+    );
+    println!(
+        "  the versioned reader was correct at every tick and the early contract was refused each time old rows existed"
+    );
 }

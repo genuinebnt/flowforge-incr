@@ -11,8 +11,9 @@
 //! Because parents refer to children by PID, a page can be replaced wholesale (consolidated) with a single CAS, and no parent
 //! pointer ever needs updating.
 //! CONSOLIDATION: when a chain reaches CONSOL deltas, a thread merges base+deltas into a fresh base and CASes it in; the old
-//! chain is retired. SPLIT is two steps: (1) CAS a `Split(sep,right)` delta onto the page (its `high` becomes `sep`, and keys >= sep
-//! are redirected through the `right` sibling link, so the tree is already correct); (2) post an index entry `Ins(sep,right)`
+//! chain is retired. SPLIT is two steps: (1) if the merged page is too big, the same CAS installs `Split(sep,right)` over
+//! the new left half instead (its `high` becomes `sep`, and keys >= sep are redirected through the `right` sibling link,
+//! so the tree is already correct); (2) post an index entry `Ins(sep,right)`
 //! on the PARENT. Any thread that sees a Split delta without a parent entry HELPS finish step 2 ("help-along"), so a stalled
 //! splitter never blocks anyone. Root split installs a new root with a CAS on the root pointer. Inner pages use the same
 //! records: an inner base is `(separator, child PID)` pairs and routing is "largest separator <= key".
@@ -24,8 +25,17 @@
 //! against a per-thread model, final contents equal the merged model); 8 threads x 25k ops on OVERLAPPING hot keys where every
 //! insert writes a unique token and the per-key log is checked for linearizability (each token consumed at most once, None-states
 //! balance, final state consistent); structural checks of the leaf level (ordered, contiguous [low, high) ranges).
-//! LIVENESS: CAS losers use bounded exponential backoff ending in `yield_now` (so a descheduled winner can finish on an
-//! oversubscribed machine), and a progress-based watchdog aborts with a diagnostic if no operation completes for 60 s.
+//! LIVENESS vs PROGRESS (a real bug this file had): "some CAS always succeeds" (lock-free) does not mean the tree stays
+//! usable. A writer needs one cheap CAS; a consolidator must first materialize the WHOLE chain. So on a busy page the
+//! consolidator loses, the chain gets longer, consolidating gets slower, and it loses even more surely. Chains reached tens
+//! of thousands of records; `materialize` (one `Vec::insert` per delta) became quadratic and a sub-second run could take
+//! minutes while every thread burned CPU. Backoff on CAS losers did not stop it, and neither could a "no progress" watchdog,
+//! since operations still finished, just very slowly. Fix: (1) MAX_CHAIN: nobody appends to a full chain; they consolidate it first,
+//! so its head is frozen against everything but consolidation and one consolidator must win. (2) A split is part of that
+//! SAME CAS, so page size is bounded too. Both bounds are asserted, and `starved_consolidators_stay_bounded` replays the
+//! worst schedule deterministically.
+//! HELPING THE ROOT: if the root's splitter is slow, its right sibling can itself split before any parent level exists;
+//! the helper must install the new root first (`stalled_splitter_is_helped`).
 //! COMMON USES: the Bw-tree is the index in Microsoft's Hekaton (SQL Server in-memory OLTP), Azure Cosmos DB's indexing and the
 //! Deuteronomy/LLAMA stack; the ideas (immutable deltas + CAS on an indirection table) also appear in log-structured stores.
 //! Course: CMU 15-445 Lecture 10 (Index Concurrency Control), and 15-721 (latch-free indexes / Bw-tree).
@@ -36,56 +46,17 @@ use std::marker::PhantomData;
 use std::ptr::null_mut;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering::*};
-use std::time::Duration;
 
 const NIL: u32 = u32::MAX;
 const INF: u64 = u64::MAX; // keys must be < INF
 const MAX_PAGE: usize = 32; // split when a consolidated page exceeds this many entries
-const CONSOL: u32 = 6; // consolidate when a chain reaches this many records
+const CONSOL: u32 = 6; // TRY to consolidate when a chain reaches this many records (the attempt may lose its CAS)
+const MAX_CHAIN: u32 = 24; // HARD limit: nobody prepends to a chain this long; they must consolidate it first
+// A consolidated page holds at most MAX_PAGE base entries + (MAX_CHAIN - 1) deltas; one split must bring each half back
+// under MAX_PAGE, which holds when MAX_CHAIN <= MAX_PAGE.
+const _: () = assert!(CONSOL < MAX_CHAIN && MAX_CHAIN as usize <= MAX_PAGE);
 const TABLE_CAP: usize = 1 << 16;
 const MAX_THREADS: usize = 16;
-
-/// Bounded exponential backoff for CAS retry loops. Lock-free means "some thread always makes progress", not "every thread is
-/// fast": on an oversubscribed machine a loser that retries instantly just burns its quantum while the winner (maybe
-/// descheduled mid-operation) cannot finish. So: spin a little, then yield to the scheduler.
-struct Backoff(u32);
-impl Backoff {
-    fn new() -> Self {
-        Backoff(0)
-    }
-    fn snooze(&mut self) {
-        if self.0 < 6 {
-            for _ in 0..(1u32 << self.0) {
-                std::hint::spin_loop();
-            }
-        } else {
-            std::thread::yield_now();
-        }
-        self.0 = (self.0 + 1).min(10);
-    }
-}
-
-/// Global progress counter + phase label for the watchdog (bumped once per finished operation).
-static PROGRESS: AtomicU64 = AtomicU64::new(0);
-static PHASE: Mutex<&'static str> = Mutex::new("startup");
-
-/// Fails with a diagnostic instead of hanging forever. It watches PROGRESS (finished operations), not wall-clock time, so a slow
-/// but advancing run on a loaded machine never trips it; only 60 s without ONE completed operation (a real livelock) does.
-fn spawn_watchdog() {
-    std::thread::spawn(|| {
-        let (mut last, mut stalled) = (u64::MAX, 0u32);
-        loop {
-            std::thread::sleep(Duration::from_millis(500));
-            let now = PROGRESS.load(Relaxed);
-            stalled = if now == last { stalled + 1 } else { 0 };
-            last = now;
-            if stalled >= 120 {
-                eprintln!("WATCHDOG: no operation completed for 60 s in phase '{}' ({now} ops done): livelock suspected", PHASE.lock().map(|p| *p).unwrap_or("?"));
-                std::process::exit(2);
-            }
-        }
-    });
-}
 
 struct Rng(u64);
 impl Rng {
@@ -137,7 +108,10 @@ impl<'a> Iterator for Chain<'a> {
     }
 }
 fn chain<'a>(p: *mut Rec) -> Chain<'a> {
-    Chain { cur: p, _m: PhantomData }
+    Chain {
+        cur: p,
+        _m: PhantomData,
+    }
 }
 fn rec<'a>(p: *mut Rec) -> &'a Rec {
     // SAFETY: as for `Chain::next`; `p` is a non-null head loaded from the table while pinned (or owned by this thread).
@@ -156,7 +130,11 @@ struct Ctx {
 }
 impl Ctx {
     fn new(tid: usize) -> Ctx {
-        Ctx { tid, garbage: vec![], ops: 0 }
+        Ctx {
+            tid,
+            garbage: vec![],
+            ops: 0,
+        }
     }
 }
 
@@ -178,6 +156,10 @@ struct Stats {
     root_splits: AtomicUsize,
     index_posts: AtomicUsize,
     cas_failures: AtomicUsize,
+    forced_consolidations: AtomicUsize,
+    root_helps: AtomicUsize,
+    peak_chain: AtomicU64, // longest chain ever built (tracked at allocation, so no schedule can hide it)
+    peak_base: AtomicU64,  // largest base page ever built
     chain_sum: AtomicU64,
     chain_samples: AtomicU64,
     chain_max: AtomicU64,
@@ -191,6 +173,10 @@ struct BwTree {
     slots: Vec<AtomicU64>,
     orphans: Mutex<Vec<Retired>>,
     st: Stats,
+    /// Test hook: every OPTIONAL consolidation "loses the race" (the worst possible schedule for chain length).
+    starve_consolidators: bool,
+    /// Test hook: the splitting thread is "descheduled" between split step 1 and step 2; only helpers can finish.
+    stall_splitters: bool,
 }
 
 impl BwTree {
@@ -203,6 +189,8 @@ impl BwTree {
             slots: (0..MAX_THREADS).map(|_| AtomicU64::new(0)).collect(),
             orphans: Mutex::new(vec![]),
             st: Stats::default(),
+            starve_consolidators: false,
+            stall_splitters: false,
         };
         let base = t.new_rec(Kind::Base(vec![]), null_mut(), 0, INF, NIL, 1, 0);
         t.table[0].store(base, Release);
@@ -211,9 +199,30 @@ impl BwTree {
 
     // ---- records and memory ------------------------------------------------------------------------------------------
     #[allow(clippy::too_many_arguments)]
-    fn new_rec(&self, kind: Kind, next: *mut Rec, level: u8, high: u64, right: u32, len: u32, size: u32) -> *mut Rec {
+    fn new_rec(
+        &self,
+        kind: Kind,
+        next: *mut Rec,
+        level: u8,
+        high: u64,
+        right: u32,
+        len: u32,
+        size: u32,
+    ) -> *mut Rec {
         self.st.allocs.fetch_add(1, Relaxed);
-        Box::into_raw(Box::new(Rec { kind, next, level, high, right, len, size }))
+        self.st.peak_chain.fetch_max(len as u64, Relaxed);
+        if let Kind::Base(v) = &kind {
+            self.st.peak_base.fetch_max(v.len() as u64, Relaxed);
+        }
+        Box::into_raw(Box::new(Rec {
+            kind,
+            next,
+            level,
+            high,
+            right,
+            len,
+            size,
+        }))
     }
     /// Free ONE record that was never published or is past its grace period.
     fn free_rec(&self, p: *mut Rec) {
@@ -248,7 +257,11 @@ impl BwTree {
     /// Advance the epoch if every pinned thread has seen the current one, then free what is two epochs old.
     fn collect(&self, ctx: &mut Ctx) {
         let g = self.epoch.load(SeqCst);
-        if self.slots.iter().all(|s| matches!(s.load(SeqCst), 0) || s.load(SeqCst) == g) {
+        if self
+            .slots
+            .iter()
+            .all(|s| matches!(s.load(SeqCst), 0) || s.load(SeqCst) == g)
+        {
             let _ = self.epoch.compare_exchange(g, g + 1, SeqCst, SeqCst);
         }
         let g = self.epoch.load(SeqCst);
@@ -264,7 +277,6 @@ impl BwTree {
     }
     fn tick(&self, ctx: &mut Ctx) {
         ctx.ops += 1;
-        PROGRESS.fetch_add(1, Relaxed);
         if ctx.ops % 64 == 0 {
             self.collect(ctx);
         }
@@ -292,7 +304,13 @@ impl BwTree {
 
     // ---- reading chains ----------------------------------------------------------------------------------------------
     fn find_split(h: &Rec) -> Option<(u64, u32)> {
-        chain(h as *const Rec as *mut Rec).find_map(|r| if let Kind::Split(s, r) = r.kind { Some((s, r)) } else { None })
+        chain(h as *const Rec as *mut Rec).find_map(|r| {
+            if let Kind::Split(s, r) = r.kind {
+                Some((s, r))
+            } else {
+                None
+            }
+        })
     }
     /// Exact lookup (leaf level).
     fn chain_get(h: &Rec, key: u64) -> Option<u64> {
@@ -387,7 +405,6 @@ impl BwTree {
 
     /// Make sure the parent (or a new root) knows about the split of `pid` into `pid | right` at `sep`.
     fn ensure_index_entry(&self, ctx: &mut Ctx, pid: u32, level: u8, sep: u64, right: u32) {
-        let mut bo = Backoff::new();
         loop {
             if self.root.load(Acquire) == pid {
                 let np = self.alloc_pid();
@@ -402,64 +419,144 @@ impl BwTree {
                 }
                 return;
             }
+            let root = self.root.load(Acquire);
+            if root != pid && rec(self.table[root as usize].load(Acquire)).level == level {
+                // `pid` is a right sibling of a root whose own split has no new root yet (its splitter is slow), so there
+                // is no parent level to descend to. Finish the root's split first, then retry.
+                self.st.root_helps.fetch_add(1, Relaxed);
+                self.consolidate(ctx, root);
+                continue;
+            }
             let (ppid, phead) = self.descend(ctx, sep, level + 1);
             let h = rec(phead);
             if Self::has_entry(h, sep) {
                 return;
             }
-            let d = self.new_rec(Kind::Ins(sep, right as u64), phead, h.level, h.high, h.right, h.len + 1, h.size + 1);
-            if self.table[ppid as usize].compare_exchange(phead, d, AcqRel, Acquire).is_ok() {
+            if h.len >= MAX_CHAIN {
+                self.force_consolidate(ctx, ppid);
+                continue;
+            }
+            let d = self.new_rec(
+                Kind::Ins(sep, right as u64),
+                phead,
+                h.level,
+                h.high,
+                h.right,
+                h.len + 1,
+                h.size + 1,
+            );
+            if self.table[ppid as usize]
+                .compare_exchange(phead, d, AcqRel, Acquire)
+                .is_ok()
+            {
                 self.st.index_posts.fetch_add(1, Relaxed);
-                if h.len + 1 >= CONSOL {
-                    self.consolidate(ctx, ppid);
-                }
+                self.try_consolidate(ctx, ppid, h.len + 1);
                 return;
             }
             self.st.cas_failures.fetch_add(1, Relaxed);
             self.free_rec(d); // unpublished: free just this record, not the chain it pointed at
-            bo.snooze();
         }
     }
 
+    /// Optional consolidation after an append. It may lose its CAS to a faster writer; that is fine because of MAX_CHAIN.
+    fn try_consolidate(&self, ctx: &mut Ctx, pid: u32, chain_len: u32) {
+        if chain_len >= CONSOL && !self.starve_consolidators {
+            self.consolidate(ctx, pid);
+        }
+    }
+
+    /// Mandatory consolidation of a full chain. Every writer must come here instead of appending, so the head of a full
+    /// page can only be replaced by a consolidation: at least one of the competing consolidators wins its CAS.
+    fn force_consolidate(&self, ctx: &mut Ctx, pid: u32) {
+        self.st.forced_consolidations.fetch_add(1, Relaxed);
+        self.consolidate(ctx, pid);
+    }
+
+    /// Replace the whole chain of `pid` with ONE CAS: by a fresh base, or, if the page became too big, by a Split delta
+    /// over the new left half. Doing the split in the same CAS matters: a separate "consolidate, then split" CAS can keep
+    /// losing to writers, and the page then grows without bound.
     fn consolidate(&self, ctx: &mut Ctx, pid: u32) {
         let head = self.table[pid as usize].load(Acquire);
         let h = rec(head);
+        if h.len == 1 {
+            return; // already a bare base; replacing it would only make concurrent appends fail
+        }
         if let Some((sep, right)) = Self::find_split(h) {
             // Never drop a split delta before the parent has the entry (it is the only record of step 2).
             self.ensure_index_entry(ctx, pid, h.level, sep, right);
         }
-        let entries = Self::materialize(h);
+        let mut entries = Self::materialize(h);
+        if entries.len() > MAX_PAGE {
+            self.consolidate_and_split(ctx, pid, head, entries);
+            return;
+        }
+        entries.shrink_to_fit();
         let n = entries.len() as u32;
-        let nb = self.new_rec(Kind::Base(entries), null_mut(), h.level, h.high, h.right, 1, n);
-        if self.table[pid as usize].compare_exchange(head, nb, AcqRel, Acquire).is_ok() {
+        let nb = self.new_rec(
+            Kind::Base(entries),
+            null_mut(),
+            h.level,
+            h.high,
+            h.right,
+            1,
+            n,
+        );
+        if self.table[pid as usize]
+            .compare_exchange(head, nb, AcqRel, Acquire)
+            .is_ok()
+        {
             self.st.consolidations.fetch_add(1, Relaxed);
             self.retire_chain(ctx, head);
-            if n as usize > MAX_PAGE {
-                self.split_page(ctx, pid, nb);
-            }
         } else {
             self.st.cas_failures.fetch_add(1, Relaxed);
             self.free_rec(nb);
         }
     }
 
-    /// Step 1 of a split: build the right sibling, then CAS a Split delta onto the (just consolidated) page.
-    fn split_page(&self, ctx: &mut Ctx, pid: u32, base: *mut Rec) {
-        let h = rec(base);
-        let Kind::Base(v) = &h.kind else { unreachable!() };
-        let mid = v.len() / 2;
-        let sep = v[mid].0;
+    /// Step 1 of a split: build both halves, then CAS `Split delta -> left base` over the old chain.
+    fn consolidate_and_split(
+        &self,
+        ctx: &mut Ctx,
+        pid: u32,
+        head: *mut Rec,
+        mut left: Vec<(u64, u64)>,
+    ) {
+        let h = rec(head);
+        let upper = left.split_off(left.len() / 2);
+        let (sep, mid, rest) = (upper[0].0, left.len() as u32, upper.len() as u32);
         let rpid = self.alloc_pid();
-        let right = self.new_rec(Kind::Base(v[mid..].to_vec()), null_mut(), h.level, h.high, h.right, 1, (v.len() - mid) as u32);
+        let right = self.new_rec(
+            Kind::Base(upper),
+            null_mut(),
+            h.level,
+            h.high,
+            h.right,
+            1,
+            rest,
+        );
         self.table[rpid as usize].store(right, Release); // published before the split delta can point at it
-        let sp = self.new_rec(Kind::Split(sep, rpid), base, h.level, sep, rpid, 2, mid as u32);
-        if self.table[pid as usize].compare_exchange(base, sp, AcqRel, Acquire).is_ok() {
-            let ctr = if h.level == 0 { &self.st.leaf_splits } else { &self.st.inner_splits };
+        let base = self.new_rec(Kind::Base(left), null_mut(), h.level, sep, rpid, 1, mid);
+        let sp = self.new_rec(Kind::Split(sep, rpid), base, h.level, sep, rpid, 2, mid);
+        if self.table[pid as usize]
+            .compare_exchange(head, sp, AcqRel, Acquire)
+            .is_ok()
+        {
+            self.st.consolidations.fetch_add(1, Relaxed);
+            let ctr = if h.level == 0 {
+                &self.st.leaf_splits
+            } else {
+                &self.st.inner_splits
+            };
             ctr.fetch_add(1, Relaxed);
-            self.consolidate(ctx, pid); // step 2 (parent entry) happens inside, then the delta is folded away
+            self.retire_chain(ctx, head);
+            if !self.stall_splitters {
+                self.consolidate(ctx, pid); // step 2 (parent entry) happens inside, then the delta is folded away
+            }
         } else {
+            self.st.cas_failures.fetch_add(1, Relaxed);
             self.table[rpid as usize].store(null_mut(), Release);
             self.free_rec(right);
+            self.free_rec(base);
             self.free_rec(sp);
         }
     }
@@ -486,22 +583,33 @@ impl BwTree {
     fn upsert(&self, ctx: &mut Ctx, key: u64, val: u64) -> Option<u64> {
         assert!(key < INF);
         let g = self.pin(ctx.tid);
-        let mut bo = Backoff::new();
         let r = loop {
             let (pid, head) = self.descend(ctx, key, 0);
             let h = rec(head);
+            if h.len >= MAX_CHAIN {
+                self.force_consolidate(ctx, pid);
+                continue;
+            }
             let cur = Self::chain_get(h, key);
-            let d = self.new_rec(Kind::Ins(key, val), head, 0, h.high, h.right, h.len + 1, h.size + 1);
-            if self.table[pid as usize].compare_exchange(head, d, AcqRel, Acquire).is_ok() {
+            let d = self.new_rec(
+                Kind::Ins(key, val),
+                head,
+                0,
+                h.high,
+                h.right,
+                h.len + 1,
+                h.size + 1,
+            );
+            if self.table[pid as usize]
+                .compare_exchange(head, d, AcqRel, Acquire)
+                .is_ok()
+            {
                 self.sample(rec(d));
-                if h.len + 1 >= CONSOL {
-                    self.consolidate(ctx, pid);
-                }
+                self.try_consolidate(ctx, pid, h.len + 1);
                 break cur;
             }
             self.st.cas_failures.fetch_add(1, Relaxed);
             self.free_rec(d);
-            bo.snooze();
         };
         drop(g);
         self.tick(ctx);
@@ -511,22 +619,35 @@ impl BwTree {
     /// Delete; returns the removed value. A miss linearizes at the head load and needs no CAS.
     fn remove(&self, ctx: &mut Ctx, key: u64) -> Option<u64> {
         let g = self.pin(ctx.tid);
-        let mut bo = Backoff::new();
         let r = loop {
             let (pid, head) = self.descend(ctx, key, 0);
             let h = rec(head);
-            let Some(cur) = Self::chain_get(h, key) else { break None };
-            let d = self.new_rec(Kind::Del(key), head, 0, h.high, h.right, h.len + 1, h.size.saturating_sub(1));
-            if self.table[pid as usize].compare_exchange(head, d, AcqRel, Acquire).is_ok() {
+            let Some(cur) = Self::chain_get(h, key) else {
+                break None;
+            };
+            if h.len >= MAX_CHAIN {
+                self.force_consolidate(ctx, pid);
+                continue;
+            }
+            let d = self.new_rec(
+                Kind::Del(key),
+                head,
+                0,
+                h.high,
+                h.right,
+                h.len + 1,
+                h.size.saturating_sub(1),
+            );
+            if self.table[pid as usize]
+                .compare_exchange(head, d, AcqRel, Acquire)
+                .is_ok()
+            {
                 self.sample(rec(d));
-                if h.len + 1 >= CONSOL {
-                    self.consolidate(ctx, pid);
-                }
+                self.try_consolidate(ctx, pid, h.len + 1);
                 break Some(cur);
             }
             self.st.cas_failures.fetch_add(1, Relaxed);
             self.free_rec(d);
-            bo.snooze();
         };
         drop(g);
         self.tick(ctx);
@@ -542,8 +663,15 @@ impl BwTree {
             let h = rec(self.table[pid as usize].load(Acquire));
             assert!(Self::find_split(h).is_none() || h.right != NIL);
             for (k, v) in Self::materialize(h) {
-                assert!(k >= low && k < h.high, "key {k} outside page range [{low}, {})", h.high);
-                assert!(out.last().is_none_or(|l: &(u64, u64)| l.0 < k), "leaf level must be strictly ordered");
+                assert!(
+                    k >= low && k < h.high,
+                    "key {k} outside page range [{low}, {})",
+                    h.high
+                );
+                assert!(
+                    out.last().is_none_or(|l: &(u64, u64)| l.0 < k),
+                    "leaf level must be strictly ordered"
+                );
                 out.push((k, v));
             }
             pages += 1;
@@ -559,11 +687,26 @@ impl BwTree {
     fn height(&self) -> u8 {
         rec(self.table[self.root.load(Acquire) as usize].load(Acquire)).level + 1
     }
+    /// Schedule-independent: these bounds are what keeps every operation cheap, however unlucky the thread timing is.
+    fn assert_bounds(&self) {
+        let (chain, base) = (
+            self.st.peak_chain.load(SeqCst),
+            self.st.peak_base.load(SeqCst),
+        );
+        assert!(
+            chain <= MAX_CHAIN as u64,
+            "delta chain reached {chain} records (limit {MAX_CHAIN}): consolidators starved"
+        );
+        assert!(
+            base <= MAX_PAGE as u64,
+            "base page reached {base} entries (limit {MAX_PAGE}): splits starved"
+        );
+    }
     fn report(&self, label: &str) {
         let s = &self.st;
         let n = s.chain_samples.load(Relaxed).max(1) as f64;
         println!(
-            "  [{label}] height {} pages {} | consolidations {} leaf splits {} inner splits {} root splits {} index posts {} | chain len avg {:.2} max {} | CAS failures {} | retired {} records",
+            "  [{label}] height {} pages {} | consolidations {} leaf splits {} inner splits {} root splits {} index posts {} | chain len avg {:.2} max {} | forced consolidations {} | peak page {} | CAS failures {} | retired {} records",
             self.height(),
             self.next_pid.load(Relaxed),
             s.consolidations.load(Relaxed),
@@ -572,7 +715,9 @@ impl BwTree {
             s.root_splits.load(Relaxed),
             s.index_posts.load(Relaxed),
             s.chain_sum.load(Relaxed) as f64 / n,
-            s.chain_max.load(Relaxed),
+            s.peak_chain.load(Relaxed),
+            s.forced_consolidations.load(Relaxed),
+            s.peak_base.load(Relaxed),
             s.cas_failures.load(Relaxed),
             s.retired.load(Relaxed)
         );
@@ -594,15 +739,94 @@ fn sequential_differential() {
         }
     }
     let (all, pages) = t.scan_all(&mut ctx);
-    assert_eq!(all, oracle.iter().map(|(k, v)| (*k, *v)).collect::<Vec<_>>());
+    assert_eq!(
+        all,
+        oracle.iter().map(|(k, v)| (*k, *v)).collect::<Vec<_>>()
+    );
     for (k, v) in &oracle {
         assert_eq!(t.get(&mut ctx, *k), Some(*v), "index routes every key");
     }
     assert!(t.height() >= 2 && pages > 10);
     t.report("sequential");
+    t.assert_bounds();
     t.drain(&mut ctx);
     let (a, f) = t.shutdown();
     assert_eq!(a, f, "every record allocated was freed exactly once");
+}
+
+/// The worst schedule, made deterministic: EVERY optional consolidation loses. Only the MAX_CHAIN gate is left, and it
+/// alone must keep chains and pages bounded. (Without the gate this builds one 20k-record chain.)
+fn starved_consolidators_stay_bounded() {
+    let mut t = BwTree::new();
+    t.starve_consolidators = true;
+    let mut ctx = Ctx::new(0);
+    let mut oracle = BTreeMap::new();
+    let mut rng = Rng(0x57A2);
+    for step in 0..20_000u64 {
+        let k = rng.below(3000);
+        match rng.below(100) {
+            0..=59 => assert_eq!(t.upsert(&mut ctx, k, step), oracle.insert(k, step)),
+            60..=79 => assert_eq!(t.remove(&mut ctx, k), oracle.remove(&k)),
+            _ => assert_eq!(t.get(&mut ctx, k), oracle.get(&k).copied()),
+        }
+    }
+    let (all, pages) = t.scan_all(&mut ctx);
+    assert_eq!(all, oracle.into_iter().collect::<Vec<_>>());
+    t.assert_bounds();
+    assert_eq!(
+        t.st.peak_chain.load(SeqCst),
+        MAX_CHAIN as u64,
+        "the gate was exercised"
+    );
+    assert!(
+        t.st.forced_consolidations.load(SeqCst) > 0 && pages > 10,
+        "pages still split"
+    );
+    t.report("starved consolidators");
+    t.drain(&mut ctx);
+    let (a, f) = t.shutdown();
+    assert_eq!(a, f);
+}
+
+/// Splitters that stop after step 1. The root leaf splits into R | R2 and no new root appears; then R2 splits into R2 | R3.
+/// A helper working on R2 now needs a parent level that does not exist yet: it must finish the ROOT's split first.
+fn stalled_splitter_is_helped() {
+    let mut t = BwTree::new();
+    t.stall_splitters = true;
+    let mut ctx = Ctx::new(0);
+    let mut oracle = BTreeMap::new();
+    let mut k = 0u64;
+    // Increasing keys only ever write to the rightmost page, so nobody helps the pages that split.
+    while t.st.leaf_splits.load(SeqCst) < 2 {
+        t.upsert(&mut ctx, k * 10, k);
+        oracle.insert(k * 10, k);
+        k += 1;
+    }
+    assert_eq!(
+        t.height(),
+        1,
+        "both splits are half done: still no new root"
+    );
+    let root = rec(t.table[t.root.load(SeqCst) as usize].load(SeqCst));
+    let sep1 = root.high; // the lowest key of R2
+    assert_eq!(t.upsert(&mut ctx, sep1 + 1, 7), oracle.insert(sep1 + 1, 7)); // lands in R2 and helps it
+    assert!(t.st.root_helps.load(SeqCst) >= 1 && t.height() == 2);
+    let mut rng = Rng(0x57A11);
+    for step in 0..20_000u64 {
+        let k = rng.below(5000);
+        match rng.below(100) {
+            0..=59 => assert_eq!(t.upsert(&mut ctx, k, step), oracle.insert(k, step)),
+            60..=79 => assert_eq!(t.remove(&mut ctx, k), oracle.remove(&k)),
+            _ => assert_eq!(t.get(&mut ctx, k), oracle.get(&k).copied()),
+        }
+    }
+    let (all, _) = t.scan_all(&mut ctx);
+    assert_eq!(all, oracle.into_iter().collect::<Vec<_>>());
+    t.assert_bounds();
+    t.report("stalled splitters");
+    t.drain(&mut ctx);
+    let (a, f) = t.shutdown();
+    assert_eq!(a, f);
 }
 
 const THREADS: usize = 8;
@@ -635,12 +859,21 @@ fn disjoint_concurrent() {
     let mut ctx = Ctx::new(0);
     let expect: BTreeMap<u64, u64> = models.into_iter().flatten().collect();
     let (all, pages) = t.scan_all(&mut ctx);
-    assert_eq!(all, expect.iter().map(|(k, v)| (*k, *v)).collect::<Vec<_>>(), "final contents equal the sequential model");
+    assert_eq!(
+        all,
+        expect.iter().map(|(k, v)| (*k, *v)).collect::<Vec<_>>(),
+        "final contents equal the sequential model"
+    );
     for (k, v) in expect.iter().step_by(7) {
         assert_eq!(t.get(&mut ctx, *k), Some(*v));
     }
-    println!("disjoint ranges: {} keys in {pages} leaf pages after {} ops", expect.len(), THREADS * OPS_PER_THREAD);
+    println!(
+        "disjoint ranges: {} keys in {pages} leaf pages after {} ops",
+        expect.len(),
+        THREADS * OPS_PER_THREAD
+    );
     t.report("disjoint");
+    t.assert_bounds();
     t.drain(&mut ctx);
     let (a, f) = t.shutdown();
     assert_eq!(a, f);
@@ -668,10 +901,17 @@ fn overlapping_linearizable() {
                         let op = match rng.below(100) {
                             0..=39 => {
                                 let token = ((tid as u64) << 32) | (i + 1); // unique per insert
-                                Op::Ins { token, prev: t.upsert(&mut ctx, k, token) }
+                                Op::Ins {
+                                    token,
+                                    prev: t.upsert(&mut ctx, k, token),
+                                }
                             }
-                            40..=64 => Op::Del { prev: t.remove(&mut ctx, k) },
-                            _ => Op::Get { seen: t.get(&mut ctx, k) },
+                            40..=64 => Op::Del {
+                                prev: t.remove(&mut ctx, k),
+                            },
+                            _ => Op::Get {
+                                seen: t.get(&mut ctx, k),
+                            },
                         };
                         log.push((k, op));
                     }
@@ -696,7 +936,16 @@ fn overlapping_linearizable() {
         // Each key is a register whose states are None or Some(unique token). A state-changing op consumes the state it
         // observed. Linearizability implies: every consumed token was written, consumed at most once; None-states
         // (initial + one per successful delete) are consumed by at most one inserting op; the one unconsumed state is the final one.
-        let written: HashSet<u64> = ops.iter().filter_map(|o| if let Op::Ins { token, .. } = o { Some(*token) } else { None }).collect();
+        let written: HashSet<u64> = ops
+            .iter()
+            .filter_map(|o| {
+                if let Op::Ins { token, .. } = o {
+                    Some(*token)
+                } else {
+                    None
+                }
+            })
+            .collect();
         let mut consumed: HashMap<u64, usize> = HashMap::new();
         let (mut ins_on_none, mut del_hits) = (0usize, 0usize);
         for op in ops {
@@ -708,22 +957,38 @@ fn overlapping_linearizable() {
                     *consumed.entry(p).or_default() += 1;
                 }
                 Op::Del { prev: None } => {}
-                Op::Get { seen: Some(p) } => assert!(written.contains(&p), "key {k}: read a token nobody wrote"),
+                Op::Get { seen: Some(p) } => {
+                    assert!(written.contains(&p), "key {k}: read a token nobody wrote")
+                }
                 Op::Get { seen: None } => {}
             }
         }
         for (tok, n) in &consumed {
             assert!(written.contains(tok), "key {k}: consumed unknown token");
-            assert_eq!(*n, 1, "key {k}: token {tok:#x} consumed {n} times (lost or duplicated update)");
+            assert_eq!(
+                *n, 1,
+                "key {k}: token {tok:#x} consumed {n} times (lost or duplicated update)"
+            );
         }
-        let unconsumed: Vec<u64> = written.iter().copied().filter(|t| !consumed.contains_key(t)).collect();
+        let unconsumed: Vec<u64> = written
+            .iter()
+            .copied()
+            .filter(|t| !consumed.contains_key(t))
+            .collect();
         match final_state.get(k) {
             Some(v) => {
-                assert_eq!(unconsumed, vec![*v], "key {k}: final value must be the one unconsumed write");
+                assert_eq!(
+                    unconsumed,
+                    vec![*v],
+                    "key {k}: final value must be the one unconsumed write"
+                );
                 assert_eq!(ins_on_none, 1 + del_hits);
             }
             None => {
-                assert!(unconsumed.is_empty(), "key {k}: deleted at the end but a write was never consumed");
+                assert!(
+                    unconsumed.is_empty(),
+                    "key {k}: deleted at the end but a write was never consumed"
+                );
                 assert_eq!(ins_on_none, del_hits, "key {k}: None-state accounting");
             }
         }
@@ -732,8 +997,12 @@ fn overlapping_linearizable() {
     for k in final_state.keys() {
         assert!(by_key.contains_key(k));
     }
-    println!("overlapping hot keys: {checked} per-key logs linearizable, {} keys alive at the end", final_state.len());
+    println!(
+        "overlapping hot keys: {checked} per-key logs linearizable, {} keys alive at the end",
+        final_state.len()
+    );
     t.report("overlap");
+    t.assert_bounds();
     t.drain(&mut ctx);
     let (a, f) = t.shutdown();
     assert_eq!(a, f, "no leak, no double free");
@@ -741,13 +1010,13 @@ fn overlapping_linearizable() {
 }
 
 fn main() {
-    spawn_watchdog();
-    println!("Bw-tree: MAX_PAGE={MAX_PAGE}, CONSOL={CONSOL}, {THREADS} threads x {OPS_PER_THREAD} ops per phase");
-    *PHASE.lock().unwrap() = "sequential";
+    println!(
+        "Bw-tree: MAX_PAGE={MAX_PAGE}, CONSOL={CONSOL}, {THREADS} threads x {OPS_PER_THREAD} ops per phase"
+    );
     sequential_differential();
-    *PHASE.lock().unwrap() = "disjoint";
+    starved_consolidators_stay_bounded();
+    stalled_splitter_is_helped();
     disjoint_concurrent();
-    *PHASE.lock().unwrap() = "overlapping";
     overlapping_linearizable();
     println!("all assertions passed");
 }

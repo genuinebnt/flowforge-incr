@@ -5,8 +5,16 @@ use support::cli::run_file;
 
 #[test]
 fn s03_t1_depends_on_is_optional() {
-    let r = run_file("validate", r#"{"name":"w","tasks":[{"id":"a","duration_ms":1}]}"#);
-    assert_eq!(r.code, Some(0), "STAGE 3 HINT: a task without `depends_on` means no dependencies (look up serde `default`). stderr={:?}", r.stderr);
+    let r = run_file(
+        "validate",
+        r#"{"name":"w","tasks":[{"id":"a","duration_ms":1}]}"#,
+    );
+    assert_eq!(
+        r.code,
+        Some(0),
+        "STAGE 3 HINT: a task without `depends_on` means no dependencies (look up serde `default`). stderr={:?}",
+        r.stderr
+    );
     assert_eq!(r.stdout.trim(), "ok: 1 tasks");
 }
 
@@ -19,8 +27,16 @@ fn s03_t2_missing_id() {
 
 #[test]
 fn s03_t3_negative_duration() {
-    let r = run_file("validate", r#"{"name":"w","tasks":[{"id":"a","duration_ms":-5}]}"#);
-    assert_eq!(r.code, Some(1), "STAGE 3 HINT: which Rust integer type can't hold -5? {:?}", r.stderr);
+    let r = run_file(
+        "validate",
+        r#"{"name":"w","tasks":[{"id":"a","duration_ms":-5}]}"#,
+    );
+    assert_eq!(
+        r.code,
+        Some(1),
+        "STAGE 3 HINT: which Rust integer type can't hold -5? {:?}",
+        r.stderr
+    );
     assert!(r.stderr.contains("invalid"));
 }
 

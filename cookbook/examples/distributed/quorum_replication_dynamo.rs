@@ -176,20 +176,36 @@ struct Replica {
 
 impl Replica {
     fn new() -> Self {
-        Replica { store: BTreeMap::new(), hints: Vec::new(), pending: Vec::new(), up: true, slow: false, side: 0 }
+        Replica {
+            store: BTreeMap::new(),
+            hints: Vec::new(),
+            pending: Vec::new(),
+            up: true,
+            slow: false,
+            side: 0,
+        }
     }
 
     /// Apply every in-flight message that has arrived by virtual time `t`.
     fn advance(&mut self, t: u64) {
-        let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending).into_iter().partition(|p| p.at <= t);
+        let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending)
+            .into_iter()
+            .partition(|p| p.at <= t);
         self.pending = later;
         for p in due {
             match p.hint_for {
                 Some(owner) => {
                     for v in p.versions {
-                        let dup = self.hints.iter().any(|h| h.target == owner && h.key == p.key && h.version == v);
+                        let dup = self
+                            .hints
+                            .iter()
+                            .any(|h| h.target == owner && h.key == p.key && h.version == v);
                         if !dup {
-                            self.hints.push(Hint { target: owner, key: p.key, version: v });
+                            self.hints.push(Hint {
+                                target: owner,
+                                key: p.key,
+                                version: v,
+                            });
                         }
                     }
                 }
@@ -207,7 +223,12 @@ impl Replica {
     /// What this replica answers to a read: its own data plus any data it holds on behalf of others.
     fn read(&self, key: Key) -> Vec<Version> {
         let mut all = self.store.get(&key).cloned().unwrap_or_default();
-        all.extend(self.hints.iter().filter(|h| h.key == key).map(|h| h.version.clone()));
+        all.extend(
+            self.hints
+                .iter()
+                .filter(|h| h.key == key)
+                .map(|h| h.version.clone()),
+        );
         reconcile(all)
     }
 
@@ -293,9 +314,18 @@ const SLOW_MAX: u64 = 60;
 
 impl Cluster {
     fn new(cfg: Config, seed: u64) -> Self {
-        let mut ring: Vec<(u64, NodeId)> = (0..cfg.nodes).flat_map(|n| (0..VNODES).map(move |v| (mix((n as u64) << 32 | v), n))).collect();
+        let mut ring: Vec<(u64, NodeId)> = (0..cfg.nodes)
+            .flat_map(|n| (0..VNODES).map(move |v| (mix((n as u64) << 32 | v), n)))
+            .collect();
         ring.sort();
-        Cluster { cfg, ring, replicas: (0..cfg.nodes).map(|_| Replica::new()).collect(), now: 0, rng: Rng::new(seed), stats: Stats::default() }
+        Cluster {
+            cfg,
+            ring,
+            replicas: (0..cfg.nodes).map(|_| Replica::new()).collect(),
+            now: 0,
+            rng: Rng::new(seed),
+            stats: Stats::default(),
+        }
     }
 
     /// Distinct nodes in ring order starting at the key's position (the full preference walk).
@@ -321,7 +351,11 @@ impl Cluster {
     }
 
     fn pick_coord(&mut self, key: Key, want: Option<NodeId>) -> Result<NodeId, KvError> {
-        let up: Vec<NodeId> = self.home(key).into_iter().filter(|&h| self.replicas[h].up).collect();
+        let up: Vec<NodeId> = self
+            .home(key)
+            .into_iter()
+            .filter(|&h| self.replicas[h].up)
+            .collect();
         match want {
             Some(c) if up.contains(&c) => Ok(c),
             Some(_) => Err(KvError::NoCoordinator),
@@ -339,10 +373,16 @@ impl Cluster {
         let mut out = Vec::new();
         for &h in home {
             if self.reachable(coord, h) {
-                out.push(Target { node: h, hint_for: None });
+                out.push(Target {
+                    node: h,
+                    hint_for: None,
+                });
             } else if self.cfg.sloppy {
                 if let Some(s) = subs.next() {
-                    out.push(Target { node: s, hint_for: Some(h) });
+                    out.push(Target {
+                        node: s,
+                        hint_for: Some(h),
+                    });
                 }
             }
         }
@@ -351,32 +391,62 @@ impl Cluster {
 
     /// One-way latency to a node; slow nodes are ~10x slower.
     fn lat(&mut self, node: NodeId) -> u64 {
-        if self.replicas[node].slow { self.rng.range(SLOW_MIN, SLOW_MAX) } else { self.rng.range(1, 10) }
+        if self.replicas[node].slow {
+            self.rng.range(SLOW_MIN, SLOW_MAX)
+        } else {
+            self.rng.range(1, 10)
+        }
     }
 
-    fn put(&mut self, key: Key, ctx: &Vc, value: Value, want: Option<NodeId>) -> Result<PutOk, KvError> {
+    fn put(
+        &mut self,
+        key: Key,
+        ctx: &Vc,
+        value: Value,
+        want: Option<NodeId>,
+    ) -> Result<PutOk, KvError> {
         let coord = self.pick_coord(key, want)?;
         let targets = self.targets(key, coord);
         // The counter must exceed anything this coordinator already issued for the key, even if the
         // client's context is stale; otherwise two different writes could share one vector.
         self.replicas[coord].advance(self.now);
-        let local_max = self.replicas[coord].read(key).iter().map(|v| v.vc.get(&coord).copied().unwrap_or(0)).max().unwrap_or(0);
+        let local_max = self.replicas[coord]
+            .read(key)
+            .iter()
+            .map(|v| v.vc.get(&coord).copied().unwrap_or(0))
+            .max()
+            .unwrap_or(0);
         let mut vc = ctx.clone();
         let counter = ctx.get(&coord).copied().unwrap_or(0).max(local_max) + 1;
         vc.insert(coord, counter);
-        let version = Version { vc: vc.clone(), value };
+        let version = Version {
+            vc: vc.clone(),
+            value,
+        };
 
         let mut acks = Vec::new();
         for t in targets {
-            let (req, resp) = if t.node == coord { (0, 0) } else { (self.lat(t.node), self.lat(t.node)) };
+            let (req, resp) = if t.node == coord {
+                (0, 0)
+            } else {
+                (self.lat(t.node), self.lat(t.node))
+            };
             if t.hint_for.is_some() {
                 self.stats.hints_created += 1;
             }
-            self.replicas[t.node].pending.push(Pending { at: self.now + req, key, versions: vec![version.clone()], hint_for: t.hint_for });
+            self.replicas[t.node].pending.push(Pending {
+                at: self.now + req,
+                key,
+                versions: vec![version.clone()],
+                hint_for: t.hint_for,
+            });
             acks.push(self.now + req + resp);
         }
         if acks.len() < self.cfg.w {
-            return Err(KvError::Unavailable { needed: self.cfg.w, got: acks.len() });
+            return Err(KvError::Unavailable {
+                needed: self.cfg.w,
+                got: acks.len(),
+            });
         }
         acks.sort_unstable();
         let done_at = acks[self.cfg.w - 1];
@@ -395,13 +465,25 @@ impl Cluster {
         }
         let mut resps = Vec::new();
         for t in targets {
-            let (req, resp) = if t.node == coord { (0, 0) } else { (self.lat(t.node), self.lat(t.node)) };
+            let (req, resp) = if t.node == coord {
+                (0, 0)
+            } else {
+                (self.lat(t.node), self.lat(t.node))
+            };
             let arrival = self.now + req;
             self.replicas[t.node].advance(arrival);
-            resps.push(Resp { at: arrival + resp, node: t.node, hint_for: t.hint_for, versions: self.replicas[t.node].read(key) });
+            resps.push(Resp {
+                at: arrival + resp,
+                node: t.node,
+                hint_for: t.hint_for,
+                versions: self.replicas[t.node].read(key),
+            });
         }
         if resps.len() < self.cfg.r {
-            return Err(KvError::Unavailable { needed: self.cfg.r, got: resps.len() });
+            return Err(KvError::Unavailable {
+                needed: self.cfg.r,
+                got: resps.len(),
+            });
         }
         resps.sort_by_key(|r| r.at);
         let r = self.cfg.r;
@@ -410,13 +492,24 @@ impl Cluster {
         if self.cfg.read_repair {
             // Late replies are still useful: anyone who answered with an older view gets the newest.
             let full = reconcile(resps.iter().flat_map(|x| x.versions.clone()).collect());
-            for x in resps.iter().filter(|x| x.hint_for.is_none() && !same_set(&x.versions, &full)) {
-                self.replicas[x.node].pending.push(Pending { at: x.at, key, versions: full.clone(), hint_for: None });
+            for x in resps
+                .iter()
+                .filter(|x| x.hint_for.is_none() && !same_set(&x.versions, &full))
+            {
+                self.replicas[x.node].pending.push(Pending {
+                    at: x.at,
+                    key,
+                    versions: full.clone(),
+                    hint_for: None,
+                });
                 self.stats.repairs += 1;
             }
         }
         self.now = done_at;
-        Ok(GetOk { versions: merged, done_at })
+        Ok(GetOk {
+            versions: merged,
+            done_at,
+        })
     }
 
     fn set_up(&mut self, n: NodeId, up: bool) {
@@ -460,7 +553,12 @@ impl Cluster {
         if self.replicas[a].digest() == self.replicas[b].digest() {
             return false;
         }
-        let keys: Vec<Key> = self.replicas[a].store.keys().chain(self.replicas[b].store.keys()).copied().collect();
+        let keys: Vec<Key> = self.replicas[a]
+            .store
+            .keys()
+            .chain(self.replicas[b].store.keys())
+            .copied()
+            .collect();
         for k in keys {
             let va = self.replicas[a].store.get(&k).cloned().unwrap_or_default();
             let vb = self.replicas[b].store.get(&k).cloned().unwrap_or_default();
@@ -471,12 +569,22 @@ impl Cluster {
     }
 
     fn holds(&self, node: NodeId, key: Key, vc: &Vc) -> bool {
-        self.replicas[node].store.get(&key).is_some_and(|vs| vs.iter().any(|v| dominates_or_equal(&v.vc, vc)))
+        self.replicas[node]
+            .store
+            .get(&key)
+            .is_some_and(|vs| vs.iter().any(|v| dominates_or_equal(&v.vc, vc)))
     }
 }
 
 fn cfg(nodes: usize, n: usize, r: usize, w: usize, sloppy: bool) -> Config {
-    Config { nodes, n, r, w, sloppy, read_repair: true }
+    Config {
+        nodes,
+        n,
+        r,
+        w,
+        sloppy,
+        read_repair: true,
+    }
 }
 
 // ---------------------------------------------------------------- demos
@@ -489,8 +597,14 @@ fn demo_ring() {
         assert_eq!(w.len(), 6, "walk visits every node exactly once");
         load[w[0]] += 1;
     }
-    assert!(load.iter().all(|&x| (600..1500).contains(&x)), "virtual nodes balance load");
-    println!("ring: primary-owner load over 6000 keys = {load:?}; preference list of key 42 = {:?}", c.home(42));
+    assert!(
+        load.iter().all(|&x| (600..1500).contains(&x)),
+        "virtual nodes balance load"
+    );
+    println!(
+        "ring: primary-owner load over 6000 keys = {load:?}; preference list of key 42 = {:?}",
+        c.home(42)
+    );
 }
 
 fn demo_siblings() {
@@ -501,12 +615,21 @@ fn demo_siblings() {
     c.put(1, &Vc::new(), vec![10], Some(home[0])).unwrap();
     c.put(1, &Vc::new(), vec![20], Some(home[1])).unwrap();
     let got = c.get(1).unwrap();
-    println!("siblings: read returned {} versions {:?}", got.versions.len(), got.versions.iter().map(|v| &v.value).collect::<Vec<_>>());
-    assert_eq!(got.versions.len(), 2, "concurrent writes via different coordinators must surface as siblings");
+    println!(
+        "siblings: read returned {} versions {:?}",
+        got.versions.len(),
+        got.versions.iter().map(|v| &v.value).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        got.versions.len(),
+        2,
+        "concurrent writes via different coordinators must surface as siblings"
+    );
     // Client merges and writes back with the joined context: siblings collapse.
     let merged = merge_carts(&got.versions);
     assert_eq!(merged, vec![10, 20]);
-    c.put(1, &context_of(&got.versions), merged.clone(), None).unwrap();
+    c.put(1, &context_of(&got.versions), merged.clone(), None)
+        .unwrap();
     let after = c.get(1).unwrap();
     assert_eq!(after.versions.len(), 1);
     assert_eq!(after.versions[0].value, merged);
@@ -533,7 +656,10 @@ fn demo_sloppy_and_handoff() {
     let mut strict = Cluster::new(cfg(6, 3, 2, 3, false), 3);
     let home = strict.home(key);
     strict.set_up(home[2], false);
-    let err = strict.put(key, &Vc::new(), vec![1], Some(home[0])).err().unwrap();
+    let err = strict
+        .put(key, &Vc::new(), vec![1], Some(home[0]))
+        .err()
+        .unwrap();
     assert_eq!(err, KvError::Unavailable { needed: 3, got: 2 });
     println!("strict quorum, 1 of 3 homes down, W=3 -> {err:?}");
 
@@ -542,21 +668,41 @@ fn demo_sloppy_and_handoff() {
     c.set_up(home[2], false);
     let ok = c.put(key, &Vc::new(), vec![1], Some(home[0])).unwrap();
     c.settle();
-    let holder = (0..6).find(|&n| !c.replicas[n].hints.is_empty()).expect("someone holds a hint");
-    assert!(!home.contains(&holder), "the hint holder is outside the preference list");
+    let holder = (0..6)
+        .find(|&n| !c.replicas[n].hints.is_empty())
+        .expect("someone holds a hint");
+    assert!(
+        !home.contains(&holder),
+        "the hint holder is outside the preference list"
+    );
     assert_eq!(c.replicas[holder].hints[0].target, home[2]);
-    assert!(c.replicas[home[2]].store.is_empty(), "down replica has nothing yet");
+    assert!(
+        c.replicas[home[2]].store.is_empty(),
+        "down replica has nothing yet"
+    );
     let seen = c.get(key).unwrap();
-    assert_eq!(seen.versions.len(), 1, "read during the outage sees the write via the stand-in");
-    println!("sloppy quorum: put ok (done t={}), hint for node {} parked on node {}", ok.done_at, home[2], holder);
+    assert_eq!(
+        seen.versions.len(),
+        1,
+        "read during the outage sees the write via the stand-in"
+    );
+    println!(
+        "sloppy quorum: put ok (done t={}), hint for node {} parked on node {}",
+        ok.done_at, home[2], holder
+    );
 
     // Owner returns; hints drain.
     c.set_up(home[2], true);
     let moved = c.handoff();
     assert_eq!(moved, 1);
-    assert!(c.holds(home[2], key, &ok.vc), "hinted handoff delivered the write");
+    assert!(
+        c.holds(home[2], key, &ok.vc),
+        "hinted handoff delivered the write"
+    );
     assert!(c.replicas.iter().all(|r| r.hints.is_empty()));
-    println!("          owner back: handoff moved {moved} hint, owner now holds the write, hints empty");
+    println!(
+        "          owner back: handoff moved {moved} hint, owner now holds the write, hints empty"
+    );
 
     // Randomised: any single down home node, any seed: handoff always converges.
     let mut rng = Rng::new(5);
@@ -587,27 +733,45 @@ fn demo_read_repair_and_anti_entropy() {
     c.settle();
     c.set_up(home[2], true);
     let before = home.iter().filter(|&&h| c.holds(h, key, &ok.vc)).count();
-    assert_eq!(before, 2, "W=1 write while one replica was down: only the reachable homes got it");
+    assert_eq!(
+        before, 2,
+        "W=1 write while one replica was down: only the reachable homes got it"
+    );
     c.get(key).unwrap(); // R=3 asks everyone and repairs the laggard
     c.settle();
     let after = home.iter().filter(|&&h| c.holds(h, key, &ok.vc)).count();
     assert_eq!(after, 3);
     assert!(c.stats.repairs >= 1);
-    println!("read repair: homes holding the write {before} -> {after} after one read ({} repairs)", c.stats.repairs);
+    println!(
+        "read repair: homes holding the write {before} -> {after} after one read ({} repairs)",
+        c.stats.repairs
+    );
 
     // Same situation without read repair: anti-entropy heals it instead.
-    let mut c = Cluster::new(Config { read_repair: false, ..cfg(5, 3, 3, 1, false) }, 11);
+    let mut c = Cluster::new(
+        Config {
+            read_repair: false,
+            ..cfg(5, 3, 3, 1, false)
+        },
+        11,
+    );
     c.set_up(home[2], false);
     let ok = c.put(key, &Vc::new(), vec![7], Some(home[0])).unwrap();
     c.set_up(home[2], true);
     c.get(key).unwrap();
     c.settle();
-    assert!(!c.holds(home[2], key, &ok.vc), "no read repair: replica still stale");
+    assert!(
+        !c.holds(home[2], key, &ok.vc),
+        "no read repair: replica still stale"
+    );
     assert_ne!(c.replicas[home[0]].digest(), c.replicas[home[2]].digest());
     assert!(c.anti_entropy(home[0], home[2]));
     assert_eq!(c.replicas[home[0]].digest(), c.replicas[home[2]].digest());
     assert!(c.holds(home[2], key, &ok.vc));
-    assert!(!c.anti_entropy(home[0], home[2]), "second sync is a no-op: digests already equal");
+    assert!(
+        !c.anti_entropy(home[0], home[2]),
+        "second sync is a no-op: digests already equal"
+    );
     println!("anti-entropy: digests differed, one sync made them equal, second sync was a no-op");
 }
 
@@ -634,7 +798,10 @@ fn demo_slow_and_partition() {
     let home = strict.home(key);
     strict.replicas[home[1]].side = 1;
     strict.replicas[home[2]].side = 1;
-    let err = strict.put(key, &Vc::new(), vec![1], Some(home[0])).err().unwrap();
+    let err = strict
+        .put(key, &Vc::new(), vec![1], Some(home[0]))
+        .err()
+        .unwrap();
     println!("partition, strict W=2: {err:?}");
     assert!(matches!(err, KvError::Unavailable { needed: 2, got: 1 }));
 
@@ -643,14 +810,24 @@ fn demo_slow_and_partition() {
     sloppy.replicas[home[2]].side = 1;
     let ok = sloppy.put(key, &Vc::new(), vec![1], Some(home[0])).unwrap();
     assert_eq!(sloppy.stats.hints_created, 2);
-    println!("partition, sloppy W=2: write accepted with {} hints for the unreachable homes", sloppy.stats.hints_created);
+    println!(
+        "partition, sloppy W=2: write accepted with {} hints for the unreachable homes",
+        sloppy.stats.hints_created
+    );
     for n in 0..6 {
         sloppy.replicas[n].side = 0; // heal
     }
     sloppy.handoff();
     let got = sloppy.get(key).unwrap();
-    assert!(got.versions.iter().any(|v| dominates_or_equal(&v.vc, &ok.vc)));
-    assert!(sloppy.holds(home[1], key, &ok.vc) && sloppy.holds(home[2], key, &ok.vc), "hints healed the partition");
+    assert!(
+        got.versions
+            .iter()
+            .any(|v| dominates_or_equal(&v.vc, &ok.vc))
+    );
+    assert!(
+        sloppy.holds(home[1], key, &ok.vc) && sloppy.holds(home[2], key, &ok.vc),
+        "hints healed the partition"
+    );
 }
 
 // ---------------------------------------------------------------- statistical experiments
@@ -669,14 +846,20 @@ fn run_schedule(config: Config, seed: u64, slow_percent: u64) -> (u32, u32, u32)
     for step in 0..6u32 {
         let key = rng.range(0, 2) as u32;
         let c0 = ctx.get(&key).cloned().unwrap_or_default();
-        let ok = c.put(key, &c0, vec![step + 1], None).expect("no failures injected");
+        let ok = c
+            .put(key, &c0, vec![step + 1], None)
+            .expect("no failures injected");
         ctx.insert(key, ok.vc.clone());
         let got = c.get(key).expect("no failures injected");
         reads += 1;
         if got.versions.len() > 1 {
             siblings += 1;
         }
-        if !got.versions.iter().any(|v| dominates_or_equal(&v.vc, &ok.vc)) {
+        if !got
+            .versions
+            .iter()
+            .any(|v| dominates_or_equal(&v.vc, &ok.vc))
+        {
             stale += 1;
         }
     }
@@ -684,7 +867,14 @@ fn run_schedule(config: Config, seed: u64, slow_percent: u64) -> (u32, u32, u32)
 }
 
 fn invariant_strict_quorums() {
-    let configs = [(3, 2, 2), (3, 1, 3), (3, 3, 1), (5, 3, 3), (5, 2, 4), (5, 4, 2)];
+    let configs = [
+        (3, 2, 2),
+        (3, 1, 3),
+        (3, 3, 1),
+        (5, 3, 3),
+        (5, 2, 4),
+        (5, 4, 2),
+    ];
     let mut rng = Rng::new(2024);
     let mut total_reads = 0;
     for seed in 0..3000u64 {
@@ -693,17 +883,37 @@ fn invariant_strict_quorums() {
         let mut config = cfg(n + 2, n, r, w, rng.chance(50));
         config.read_repair = rng.chance(50);
         let (reads, stale, siblings) = run_schedule(config, seed + 1, 25);
-        assert_eq!(stale, 0, "R+W>N, no failures: read-your-completed-write must hold (seed {seed}, N{n} R{r} W{w})");
+        assert_eq!(
+            stale, 0,
+            "R+W>N, no failures: read-your-completed-write must hold (seed {seed}, N{n} R{r} W{w})"
+        );
         assert_eq!(siblings, 0, "a single causal chain never produces siblings");
         total_reads += reads;
     }
-    println!("invariant: 3000 random schedules with R+W>N ({total_reads} reads, random latencies, 25% slow nodes) -> 0 stale reads");
+    println!(
+        "invariant: 3000 random schedules with R+W>N ({total_reads} reads, random latencies, 25% slow nodes) -> 0 stale reads"
+    );
 }
 
 fn staleness_table() {
-    println!("\nstaleness of a read that starts right after a write completes (3000 schedules x 6 reads each)");
+    println!(
+        "\nstaleness of a read that starts right after a write completes (3000 schedules x 6 reads each)"
+    );
     println!("   N  R  W  R+W>N   stale reads   P(stale)");
-    let table = [(3, 1, 1), (3, 1, 2), (3, 2, 1), (3, 2, 2), (3, 1, 3), (3, 3, 1), (5, 1, 1), (5, 2, 2), (5, 2, 3), (5, 3, 3), (5, 1, 5), (5, 2, 4)];
+    let table = [
+        (3, 1, 1),
+        (3, 1, 2),
+        (3, 2, 1),
+        (3, 2, 2),
+        (3, 1, 3),
+        (3, 3, 1),
+        (5, 1, 1),
+        (5, 2, 2),
+        (5, 2, 3),
+        (5, 3, 3),
+        (5, 1, 5),
+        (5, 2, 4),
+    ];
     for (n, r, w) in table {
         let (mut reads, mut stale) = (0u64, 0u64);
         for seed in 0..3000u64 {
@@ -712,11 +922,18 @@ fn staleness_table() {
             stale += b as u64;
         }
         let strict = r + w > n;
-        println!("  {n:2} {r:2} {w:2}   {:5}   {stale:11}   {:7.4}", if strict { "yes" } else { "no" }, stale as f64 / reads as f64);
+        println!(
+            "  {n:2} {r:2} {w:2}   {:5}   {stale:11}   {:7.4}",
+            if strict { "yes" } else { "no" },
+            stale as f64 / reads as f64
+        );
         if strict {
             assert_eq!(stale, 0, "N{n} R{r} W{w} intersects: never stale");
         } else {
-            assert!(stale > 0, "N{n} R{r} W{w} is non-intersecting: stale reads must occur");
+            assert!(
+                stale > 0,
+                "N{n} R{r} W{w} is non-intersecting: stale reads must occur"
+            );
         }
     }
 }

@@ -60,8 +60,12 @@ impl Rng {
         self.0 ^= self.0 << 17;
         self.0
     }
-    fn below(&mut self, n: u64) -> u64 { self.next() % n }
-    fn unit(&mut self) -> f64 { (self.below(2_000_001) as f64 - 1_000_000.0) / 1e6 } // [-1, 1]
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+    fn unit(&mut self) -> f64 {
+        (self.below(2_000_001) as f64 - 1_000_000.0) / 1e6
+    } // [-1, 1]
 }
 
 /// Generates one module per element type with the whole ladder, tests and benchmark.
@@ -372,7 +376,12 @@ mod simd32 {
                     let mut acc = [[vdupq_n_f32(0.0); 2]; 8];
                     for p in pp..pe {
                         // SAFETY: p < k and j + 8 <= nc <= n, so b[p*n+j .. p*n+j+8] is inside b (len >= k*n); unaligned loads are fine.
-                        let (b0, b1) = unsafe { (vld1q_f32(b.as_ptr().add(p * n + j)), vld1q_f32(b.as_ptr().add(p * n + j + 4))) };
+                        let (b0, b1) = unsafe {
+                            (
+                                vld1q_f32(b.as_ptr().add(p * n + j)),
+                                vld1q_f32(b.as_ptr().add(p * n + j + 4)),
+                            )
+                        };
                         for r in 0..8 {
                             // SAFETY: i + r < mr <= m and p < k, so (i+r)*k + p < m*k <= a.len().
                             let av = vdupq_n_f32(unsafe { *a.get_unchecked((i + r) * k + p) });
@@ -418,7 +427,12 @@ mod simd32 {
                     let mut acc = [[_mm256_setzero_ps(); 2]; 4];
                     for p in pp..pe {
                         // SAFETY: p < k and j + 16 <= nc <= n, so both 8-float loads are inside b; unaligned loads are fine.
-                        let (b0, b1) = unsafe { (_mm256_loadu_ps(b.as_ptr().add(p * n + j)), _mm256_loadu_ps(b.as_ptr().add(p * n + j + 8))) };
+                        let (b0, b1) = unsafe {
+                            (
+                                _mm256_loadu_ps(b.as_ptr().add(p * n + j)),
+                                _mm256_loadu_ps(b.as_ptr().add(p * n + j + 8)),
+                            )
+                        };
                         for r in 0..4 {
                             // SAFETY: i + r < m and p < k, so the index is below m*k <= a.len().
                             let av = _mm256_set1_ps(unsafe { *a.get_unchecked((i + r) * k + p) });
@@ -431,7 +445,10 @@ mod simd32 {
                             // SAFETY: row i + r < m, columns j + 8h .. +8 <= n: inside c (len >= m*n).
                             unsafe {
                                 let ptr = c.as_mut_ptr().add((i + r) * n + j + 8 * h);
-                                _mm256_storeu_ps(ptr, _mm256_add_ps(_mm256_loadu_ps(ptr), acc[r][h]));
+                                _mm256_storeu_ps(
+                                    ptr,
+                                    _mm256_add_ps(_mm256_loadu_ps(ptr), acc[r][h]),
+                                );
                             }
                         }
                     }
@@ -460,7 +477,15 @@ fn simd_kernel() -> Option<(&'static str, F32Kern)> {
 }
 
 fn par_simd(a: &[f32], b: &[f32], c: &mut [f32], m: usize, k: usize, n: usize) {
-    f32m::par(simd_kernel().map_or(f32m::autovec as F32Kern, |x| x.1), a, b, c, m, k, n)
+    f32m::par(
+        simd_kernel().map_or(f32m::autovec as F32Kern, |x| x.1),
+        a,
+        b,
+        c,
+        m,
+        k,
+        n,
+    )
 }
 
 fn f32_extras() -> Vec<(&'static str, F32Kern)> {
@@ -473,7 +498,11 @@ fn f32_extras() -> Vec<(&'static str, F32Kern)> {
 }
 
 fn main() {
-    println!("rayon threads: {}   arch: {}", rayon::current_num_threads(), std::env::consts::ARCH);
+    println!(
+        "rayon threads: {}   arch: {}",
+        rayon::current_num_threads(),
+        std::env::consts::ARCH
+    );
     let v32 = f32m::variants();
     let v64 = f64m::variants();
     f32m::test(&v32);
@@ -494,13 +523,24 @@ fn main() {
             f(black_box(&a), black_box(&b), black_box(&mut c), n, n, n);
             best = best.min(t.elapsed().as_secs_f64());
         }
-        let worst = c.iter().zip(&reference).map(|(x, y)| (x - y).abs()).fold(0f32, f32::max);
+        let worst = c
+            .iter()
+            .zip(&reference)
+            .map(|(x, y)| (x - y).abs())
+            .fold(0f32, f32::max);
         assert!(worst < 1e-3, "tile {name}: {worst}");
-        println!("  {name:<7} {:>8.2} ms {:>7.1} GFLOPS", best * 1e3, 2.0 * (n as f64).powi(3) / best / 1e9);
+        println!(
+            "  {name:<7} {:>8.2} ms {:>7.1} GFLOPS",
+            best * 1e3,
+            2.0 * (n as f64).powi(3) / best / 1e9
+        );
     }
 
     println!("\n== optimisation ladder ==");
     f32m::bench(&v32);
     f64m::bench(&v64);
-    println!("\nA variant is skipped when its extrapolated time exceeds 3 s (none were on this machine). Which paths ran: SIMD kernel = {}; the x86_64 AVX2 kernel is only type-checked.", simd_kernel().map_or("none", |s| s.0));
+    println!(
+        "\nA variant is skipped when its extrapolated time exceeds 3 s (none were on this machine). Which paths ran: SIMD kernel = {}; the x86_64 AVX2 kernel is only type-checked.",
+        simd_kernel().map_or("none", |s| s.0)
+    );
 }

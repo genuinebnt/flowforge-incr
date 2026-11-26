@@ -73,7 +73,11 @@ fn make_page(id: u64, version: u64) -> Page {
     p
 }
 fn check_page(p: &Page, id: u64) -> u64 {
-    assert_eq!(word(p, 0), id, "frame holds the wrong page: recycled while pinned?");
+    assert_eq!(
+        word(p, 0),
+        id,
+        "frame holds the wrong page: recycled while pinned?"
+    );
     let v = word(p, 1);
     assert!((1..WORDS).all(|i| word(p, i) == v), "torn page {id}");
     v
@@ -94,12 +98,20 @@ struct LruKReplacer {
 
 impl LruKReplacer {
     fn new(k: usize) -> Self {
-        LruKReplacer { k, now: 0, nodes: HashMap::new(), evictable: 0 }
+        LruKReplacer {
+            k,
+            now: 0,
+            nodes: HashMap::new(),
+            evictable: 0,
+        }
     }
     fn record_access(&mut self, f: usize) {
         self.now += 1;
         let (k, now) = (self.k, self.now);
-        let n = self.nodes.entry(f).or_insert_with(|| Node { history: VecDeque::new(), evictable: false });
+        let n = self.nodes.entry(f).or_insert_with(|| Node {
+            history: VecDeque::new(),
+            evictable: false,
+        });
         n.history.push_back(now);
         if n.history.len() > k {
             n.history.pop_front();
@@ -109,7 +121,11 @@ impl LruKReplacer {
         if let Some(n) = self.nodes.get_mut(&f) {
             if n.evictable != e {
                 n.evictable = e;
-                if e { self.evictable += 1 } else { self.evictable -= 1 }
+                if e {
+                    self.evictable += 1
+                } else {
+                    self.evictable -= 1
+                }
             }
         }
     }
@@ -117,7 +133,12 @@ impl LruKReplacer {
     /// frame has K of them (largest backward distance == smallest timestamp) and the first access otherwise.
     fn evict(&mut self) -> Option<usize> {
         let k = self.k;
-        let victim = self.nodes.iter().filter(|(_, n)| n.evictable).min_by_key(|(_, n)| (n.history.len() >= k, n.history[0])).map(|(&f, _)| f)?;
+        let victim = self
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.evictable)
+            .min_by_key(|(_, n)| (n.history.len() >= k, n.history[0]))
+            .map(|(&f, _)| f)?;
         self.nodes.remove(&victim);
         self.evictable -= 1;
         Some(victim)
@@ -143,7 +164,11 @@ struct Oracle {
 impl Oracle {
     fn record_access(&mut self, f: usize) {
         self.now += 1;
-        self.hist.entry(f).or_insert((Vec::new(), false)).0.push(self.now);
+        self.hist
+            .entry(f)
+            .or_insert((Vec::new(), false))
+            .0
+            .push(self.now);
     }
     fn set_evictable(&mut self, f: usize, e: bool) {
         if let Some(h) = self.hist.get_mut(&f) {
@@ -151,8 +176,17 @@ impl Oracle {
         }
     }
     fn evict(&mut self) -> Option<usize> {
-        let cands: Vec<usize> = self.hist.iter().filter(|(_, h)| h.1).map(|(&f, _)| f).collect();
-        let inf: Vec<usize> = cands.iter().copied().filter(|f| self.hist[f].0.len() < self.k).collect();
+        let cands: Vec<usize> = self
+            .hist
+            .iter()
+            .filter(|(_, h)| h.1)
+            .map(|(&f, _)| f)
+            .collect();
+        let inf: Vec<usize> = cands
+            .iter()
+            .copied()
+            .filter(|f| self.hist[f].0.len() < self.k)
+            .collect();
         let victim = if !inf.is_empty() {
             *inf.iter().min_by_key(|f| self.hist[f].0[0]).unwrap() // earliest first access
         } else {
@@ -175,7 +209,14 @@ impl Oracle {
 fn replacer_oracle_test() {
     for k in 1..=3 {
         let mut rng = Rng(0xabcd + k as u64);
-        let (mut a, mut o) = (LruKReplacer::new(k), Oracle { k, now: 0, hist: HashMap::new() });
+        let (mut a, mut o) = (
+            LruKReplacer::new(k),
+            Oracle {
+                k,
+                now: 0,
+                hist: HashMap::new(),
+            },
+        );
         let mut evictions = 0;
         for _ in 0..20_000 {
             let f = rng.below(12);
@@ -204,7 +245,9 @@ fn replacer_oracle_test() {
             assert_eq!(a.size(), o.size());
         }
         assert!(evictions > 500);
-        println!("replacer K={k}: 20000 random ops match the brute-force oracle ({evictions} evictions)");
+        println!(
+            "replacer K={k}: 20000 random ops match the brute-force oracle ({evictions} evictions)"
+        );
     }
     // Hand-checked textbook case: frame 1 has 2 accesses, frames 2 and 3 have one each.
     let mut r = LruKReplacer::new(2);
@@ -212,7 +255,11 @@ fn replacer_oracle_test() {
         r.record_access(f);
     }
     (1..=3).for_each(|f| r.set_evictable(f, true));
-    assert_eq!(r.evict(), Some(2), "+inf frames go first, earliest first access first");
+    assert_eq!(
+        r.evict(),
+        Some(2),
+        "+inf frames go first, earliest first access first"
+    );
     assert_eq!(r.evict(), Some(3));
     assert_eq!(r.evict(), Some(1));
     assert_eq!(r.evict(), None);
@@ -226,11 +273,20 @@ struct Disk {
 }
 impl Disk {
     fn with_pages(n: u64) -> Arc<Disk> {
-        Arc::new(Disk { pages: Mutex::new((0..n).map(|i| make_page(i, 0)).collect()), reads: 0.into(), writes: 0.into() })
+        Arc::new(Disk {
+            pages: Mutex::new((0..n).map(|i| make_page(i, 0)).collect()),
+            reads: 0.into(),
+            writes: 0.into(),
+        })
     }
     fn read(&self, id: u64) -> Page {
         self.reads.fetch_add(1, Ordering::Relaxed);
-        self.pages.lock().unwrap().get(id as usize).copied().unwrap_or([0; PAGE_SIZE])
+        self.pages
+            .lock()
+            .unwrap()
+            .get(id as usize)
+            .copied()
+            .unwrap_or([0; PAGE_SIZE])
     }
     fn write(&self, id: u64, p: &Page) {
         self.writes.fetch_add(1, Ordering::Relaxed);
@@ -243,8 +299,15 @@ impl Disk {
 }
 
 enum Request {
-    Read { page: u64, done: Sender<Page> },
-    Write { page: u64, data: Page, done: Sender<()> },
+    Read {
+        page: u64,
+        done: Sender<Page>,
+    },
+    Write {
+        page: u64,
+        data: Page,
+        done: Sender<()>,
+    },
     Shutdown,
 }
 impl Request {
@@ -275,7 +338,11 @@ impl DiskScheduler {
         let stats = Arc::new(SchedStats::default());
         let s = stats.clone();
         let worker = thread::spawn(move || Self::run(rx, disk, s));
-        DiskScheduler { tx: Some(tx), worker: Some(worker), stats }
+        DiskScheduler {
+            tx: Some(tx),
+            worker: Some(worker),
+            stats,
+        }
     }
     fn run(rx: Receiver<Request>, disk: Arc<Disk>, stats: Arc<SchedStats>) {
         loop {
@@ -287,7 +354,9 @@ impl DiskScheduler {
             let stop = batch.iter().any(|r| matches!(r, Request::Shutdown));
             batch.retain(|r| !matches!(r, Request::Shutdown));
             stats.batches.fetch_add(1, Ordering::Relaxed);
-            stats.requests.fetch_add(batch.len() as u64, Ordering::Relaxed);
+            stats
+                .requests
+                .fetch_add(batch.len() as u64, Ordering::Relaxed);
             // Stable sort: disk order across pages, submission order within one page (read-your-writes holds).
             batch.sort_by_key(Request::page);
             let mut pending: Vec<Sender<()>> = Vec::new();
@@ -320,12 +389,20 @@ impl DiskScheduler {
     }
     fn schedule_read(&self, page: u64) -> Receiver<Page> {
         let (done, fut) = mpsc::channel();
-        self.tx.as_ref().unwrap().send(Request::Read { page, done }).unwrap();
+        self.tx
+            .as_ref()
+            .unwrap()
+            .send(Request::Read { page, done })
+            .unwrap();
         fut
     }
     fn schedule_write(&self, page: u64, data: Page) -> Receiver<()> {
         let (done, fut) = mpsc::channel();
-        self.tx.as_ref().unwrap().send(Request::Write { page, data, done }).unwrap();
+        self.tx
+            .as_ref()
+            .unwrap()
+            .send(Request::Write { page, data, done })
+            .unwrap();
         fut
     }
 }
@@ -342,24 +419,40 @@ fn scheduler_test() {
     let disk = Disk::with_pages(8);
     let sched = DiskScheduler::new(disk.clone());
     // Submit without waiting so the worker sees batches: 3 writes to page 2 (only the last must land), then a read of it.
-    let futs: Vec<_> = (1..=3).map(|v| sched.schedule_write(2, make_page(2, v))).collect();
+    let futs: Vec<_> = (1..=3)
+        .map(|v| sched.schedule_write(2, make_page(2, v)))
+        .collect();
     let rd = sched.schedule_read(2);
     let other = sched.schedule_write(5, make_page(5, 9));
     futs.iter().for_each(|f| f.recv().unwrap());
     other.recv().unwrap();
-    assert_eq!(check_page(&rd.recv().unwrap(), 2), 3, "the read queued after three writes sees the last one");
+    assert_eq!(
+        check_page(&rd.recv().unwrap(), 2),
+        3,
+        "the read queued after three writes sees the last one"
+    );
     assert_eq!(check_page(&disk.read(2), 2), 3);
     // Many fire-and-forget writes, then drop: shutdown must drain the queue.
     for i in 0..200u64 {
         let _ = sched.schedule_write(8 + i % 4, make_page(8 + i % 4, i + 1));
     }
-    let (reqs, batches, co) = (sched.stats.requests.load(Ordering::Relaxed), sched.stats.batches.load(Ordering::Relaxed), sched.stats.coalesced.load(Ordering::Relaxed));
+    let (reqs, batches, co) = (
+        sched.stats.requests.load(Ordering::Relaxed),
+        sched.stats.batches.load(Ordering::Relaxed),
+        sched.stats.coalesced.load(Ordering::Relaxed),
+    );
     drop(sched);
     for p in 8..12u64 {
         let last = (0..200u64).filter(|i| 8 + i % 4 == p).max().unwrap() + 1;
-        assert_eq!(check_page(&disk.read(p), p), last, "graceful shutdown lost a queued write");
+        assert_eq!(
+            check_page(&disk.read(p), p),
+            last,
+            "graceful shutdown lost a queued write"
+        );
     }
-    println!("scheduler: ordering, read-your-writes and shutdown drain OK ({reqs} reqs in {batches} batches, {co} writes coalesced)");
+    println!(
+        "scheduler: ordering, read-your-writes and shutdown drain OK ({reqs} reqs in {batches} batches, {co} writes coalesced)"
+    );
 }
 
 // ======================= buffer pool =======================
@@ -495,11 +588,19 @@ impl BufferPool {
     }
     fn fetch_read(&self, id: u64) -> Option<ReadGuard<'_>> {
         let frame = self.pin(id, false)?;
-        Some(ReadGuard { pool: self, frame, g: Some(self.frames[frame].read().unwrap()) })
+        Some(ReadGuard {
+            pool: self,
+            frame,
+            g: Some(self.frames[frame].read().unwrap()),
+        })
     }
     fn fetch_write(&self, id: u64) -> Option<WriteGuard<'_>> {
         let frame = self.pin(id, true)?;
-        Some(WriteGuard { pool: self, frame, g: Some(self.frames[frame].write().unwrap()) })
+        Some(WriteGuard {
+            pool: self,
+            frame,
+            g: Some(self.frames[frame].write().unwrap()),
+        })
     }
     /// Allocate a fresh zeroed page id and return it pinned for writing.
     fn new_page(&self) -> Option<(u64, WriteGuard<'_>)> {
@@ -525,11 +626,20 @@ impl BufferPool {
         s.dirty[f] = true;
         s.generation[f] += 1;
         drop(s);
-        Some((id, WriteGuard { pool: self, frame: f, g: Some(self.frames[f].write().unwrap()) }))
+        Some((
+            id,
+            WriteGuard {
+                pool: self,
+                frame: f,
+                g: Some(self.frames[f].write().unwrap()),
+            },
+        ))
     }
     fn delete_page(&self, id: u64) -> bool {
         let mut s = self.st.lock().unwrap();
-        let Some(&f) = s.table.get(&id) else { return true };
+        let Some(&f) = s.table.get(&id) else {
+            return true;
+        };
         if s.pins[f] > 0 {
             return false;
         }
@@ -583,15 +693,25 @@ impl BufferPool {
             }
         }
         assert_eq!(s.table.len(), s.page_of.iter().flatten().count());
-        let unpinned_resident = (0..s.pins.len()).filter(|&f| s.page_of[f].is_some() && s.pins[f] == 0).count();
-        assert_eq!(s.rep.size(), unpinned_resident, "replacer evictable set == resident unpinned frames");
+        let unpinned_resident = (0..s.pins.len())
+            .filter(|&f| s.page_of[f].is_some() && s.pins[f] == 0)
+            .count();
+        assert_eq!(
+            s.rep.size(),
+            unpinned_resident,
+            "replacer evictable set == resident unpinned frames"
+        );
     }
 }
 
 fn pool_semantics_test() {
     let disk = Disk::with_pages(10);
     let pool = BufferPool::new(3, 2, disk.clone(), 10);
-    let (a, b, c) = (pool.fetch_read(0).unwrap(), pool.fetch_read(1).unwrap(), pool.fetch_read(2).unwrap());
+    let (a, b, c) = (
+        pool.fetch_read(0).unwrap(),
+        pool.fetch_read(1).unwrap(),
+        pool.fetch_read(2).unwrap(),
+    );
     assert!(pool.fetch_read(3).is_none(), "all frames pinned: no victim");
     assert!(!pool.delete_page(1), "cannot delete a pinned page");
     drop(b);
@@ -600,23 +720,36 @@ fn pool_semantics_test() {
         let v = check_page(&w, 3);
         *w = make_page(3, v + 41);
     }
-    assert_eq!(check_page(&disk.read(3), 3), 0, "write-back is lazy: not on disk yet");
+    assert_eq!(
+        check_page(&disk.read(3), 3),
+        0,
+        "write-back is lazy: not on disk yet"
+    );
     drop((a, c));
     // Touch other pages until page 3's frame is the victim; its dirty data must reach the disk.
     for p in [4, 5, 6, 7] {
         drop(pool.fetch_read(p).unwrap());
     }
-    assert_eq!(check_page(&disk.read(3), 3), 41, "dirty victim written back on eviction");
+    assert_eq!(
+        check_page(&disk.read(3), 3),
+        41,
+        "dirty victim written back on eviction"
+    );
     let (np, mut g) = pool.new_page().unwrap();
     assert_eq!(np, 10);
     set_word(&mut g, 0, np);
     (1..WORDS).for_each(|i| set_word(&mut g, i, 5));
     drop(g);
-    assert!(pool.delete_page(np) && pool.fetch_read(np).map(|g| word(&g, 0)) != Some(np), "deleted page is gone and was not written back");
+    assert!(
+        pool.delete_page(np) && pool.fetch_read(np).map(|g| word(&g, 0)) != Some(np),
+        "deleted page is gone and was not written back"
+    );
     pool.flush_all();
     assert_eq!(pool.dirty_count(), 0);
     pool.check();
-    println!("pool semantics: pin exhaustion, delete of pinned, lazy dirty write-back, new/delete page OK");
+    println!(
+        "pool semantics: pin exhaustion, delete of pinned, lazy dirty write-back, new/delete page OK"
+    );
 }
 
 // ======================= concurrency test =======================
@@ -651,13 +784,18 @@ fn concurrency_test() -> (f64, u64, u64) {
     }
     let handles: Vec<_> = (0..8u64)
         .map(|t| {
-            let (pool, writes, done, progress) = (pool.clone(), writes.clone(), done.clone(), progress.clone());
+            let (pool, writes, done, progress) =
+                (pool.clone(), writes.clone(), done.clone(), progress.clone());
             thread::spawn(move || {
                 let mut rng = Rng(0x1234_5678 + t * 7919);
                 for _ in 0..4000 {
                     progress.fetch_add(1, Ordering::Relaxed);
                     // Skewed: half the accesses hit 8 hot pages.
-                    let id = if rng.below(2) == 0 { rng.below(8) } else { rng.below(PAGES as usize) } as u64;
+                    let id = if rng.below(2) == 0 {
+                        rng.below(8)
+                    } else {
+                        rng.below(PAGES as usize)
+                    } as u64;
                     if rng.below(10) < 3 {
                         let mut g = loop {
                             if let Some(g) = pool.fetch_write(id) {
@@ -686,7 +824,9 @@ fn concurrency_test() -> (f64, u64, u64) {
             })
         })
         .collect();
-    handles.into_iter().for_each(|h| h.join().expect("worker panicked"));
+    handles
+        .into_iter()
+        .for_each(|h| h.join().expect("worker panicked"));
     let secs = t0.elapsed().as_secs_f64();
     pool.flush_all();
     assert_eq!(pool.dirty_count(), 0, "flush_all must leave no dirty frame");
@@ -695,7 +835,11 @@ fn concurrency_test() -> (f64, u64, u64) {
     for p in 0..PAGES {
         let n = writes[p as usize].load(Ordering::SeqCst);
         total_writes += n;
-        assert_eq!(check_page(&disk.read(p), p), 1 + n, "page {p}: disk version != 1 + committed writes (lost update)");
+        assert_eq!(
+            check_page(&disk.read(p), p),
+            1 + n,
+            "page {p}: disk version != 1 + committed writes (lost update)"
+        );
     }
     let (h, m, wb) = pool.counters();
     println!(
@@ -731,7 +875,11 @@ trait Policy {
 struct KPolicy(LruKReplacer);
 impl Policy for KPolicy {
     fn name(&self) -> String {
-        if self.0.k == 1 { "LRU".into() } else { format!("LRU-{}", self.0.k) }
+        if self.0.k == 1 {
+            "LRU".into()
+        } else {
+            format!("LRU-{}", self.0.k)
+        }
     }
     fn hit(&mut self, f: usize) {
         self.0.record_access(f);
@@ -801,18 +949,31 @@ fn hit_ratio_test() {
     let mut rows = Vec::new();
     let mut pols: Vec<Box<dyn Policy>> = vec![
         Box::new(KPolicy(LruKReplacer::new(1))),
-        Box::new(ClockPolicy { refbit: vec![false; frames], hand: 0 }),
+        Box::new(ClockPolicy {
+            refbit: vec![false; frames],
+            hand: 0,
+        }),
         Box::new(KPolicy(LruKReplacer::new(2))),
         Box::new(KPolicy(LruKReplacer::new(3))),
     ];
-    println!("hit ratio on a scan-polluted trace (50% hot set of 20 pages, 50% sequential scan), {frames} frames:");
+    println!(
+        "hit ratio on a scan-polluted trace (50% hot set of 20 pages, 50% sequential scan), {frames} frames:"
+    );
     for p in pols.iter_mut() {
         let r = simulate(&trace, frames, p.as_mut());
         println!("  {:<7} {:>6.2}%", p.name(), 100.0 * r);
         rows.push(r);
     }
-    assert!(rows[2] >= rows[0], "LRU-2 must be at least as good as LRU on a scan-polluted workload");
-    assert!(rows[2] > rows[0] + 0.05, "and clearly better here: {} vs {}", rows[2], rows[0]);
+    assert!(
+        rows[2] >= rows[0],
+        "LRU-2 must be at least as good as LRU on a scan-polluted workload"
+    );
+    assert!(
+        rows[2] > rows[0] + 0.05,
+        "and clearly better here: {} vs {}",
+        rows[2],
+        rows[0]
+    );
     // The real pool (replacer + page table + disk scheduler) must reproduce the simulation's hit counts exactly.
     for (k, expect) in [(1usize, rows[0]), (2, rows[2])] {
         let disk = Disk::with_pages(6000);
@@ -822,10 +983,15 @@ fn hit_ratio_test() {
         }
         let (h, m, _) = pool.counters();
         let got = h as f64 / (h + m) as f64;
-        assert!((got - expect).abs() < 1e-12, "pool K={k}: {got} != simulated {expect}");
+        assert!(
+            (got - expect).abs() < 1e-12,
+            "pool K={k}: {got} != simulated {expect}"
+        );
         pool.check();
     }
-    println!("  (the real buffer pool with K=1 and K=2 reproduces the simulated LRU and LRU-2 hit counts exactly)");
+    println!(
+        "  (the real buffer pool with K=1 and K=2 reproduces the simulated LRU and LRU-2 hit counts exactly)"
+    );
 }
 
 fn main() {

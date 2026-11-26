@@ -99,7 +99,11 @@ impl Csr {
                 out[slot] = src[i];
             }
         }
-        Csr { offsets, targets, weights }
+        Csr {
+            offsets,
+            targets,
+            weights,
+        }
     }
 
     fn weights_of(&self, u: usize) -> &[f32] {
@@ -120,20 +124,30 @@ impl Csr {
     }
 
     fn bytes(&self) -> usize {
-        (self.offsets.len() + self.targets.len()) * 4 + self.weights.as_ref().map_or(0, |w| w.len() * 4)
+        (self.offsets.len() + self.targets.len()) * 4
+            + self.weights.as_ref().map_or(0, |w| w.len() * 4)
     }
 
     /// Sparse matrix-vector product y = A x where A[u][v] = weight(u -> v).
     fn spmv(&self, x: &[f64]) -> Vec<f64> {
         (0..self.n())
-            .map(|u| self.neighbors(u).iter().zip(self.weights_of(u)).map(|(&v, &w)| w as f64 * x[v as usize]).sum())
+            .map(|u| {
+                self.neighbors(u)
+                    .iter()
+                    .zip(self.weights_of(u))
+                    .map(|(&v, &w)| w as f64 * x[v as usize])
+                    .sum()
+            })
             .collect()
     }
 }
 
 /// Estimate for the Vec<Vec>: headers + capacity + ~16 B malloc bookkeeping per non-empty list (an estimate, not measured).
 fn vecvec_bytes(g: &[Vec<u32>]) -> usize {
-    g.len() * 24 + g.iter().map(|v| v.capacity() * 4 + if v.capacity() > 0 { 16 } else { 0 }).sum::<usize>()
+    g.len() * 24
+        + g.iter()
+            .map(|v| v.capacity() * 4 + if v.capacity() > 0 { 16 } else { 0 })
+            .sum::<usize>()
 }
 
 fn bfs<G: Graph + ?Sized>(g: &G, src: usize) -> Vec<u32> {
@@ -156,7 +170,12 @@ fn bfs<G: Graph + ?Sized>(g: &G, src: usize) -> Vec<u32> {
 
 /// Push-style PageRank (power iteration). Dangling nodes (no out-edges) spread their mass uniformly,
 /// so total rank stays exactly 1. Stops when the L1 change drops below `tol`.
-fn pagerank<G: Graph + ?Sized>(g: &G, damping: f64, tol: f64, max_iter: usize) -> (Vec<f64>, usize) {
+fn pagerank<G: Graph + ?Sized>(
+    g: &G,
+    damping: f64,
+    tol: f64,
+    max_iter: usize,
+) -> (Vec<f64>, usize) {
     let n = g.n();
     let mut rank = vec![1.0 / n as f64; n];
     for iter in 1..=max_iter {
@@ -197,7 +216,14 @@ fn pagerank_pull(fwd: &Csr, rev: &Csr, damping: f64, tol: f64, max_iter: usize) 
         let dangling: f64 = (0..n).filter(|&u| outdeg[u] == 0).map(|u| rank[u]).sum();
         let base = (1.0 - damping) / n as f64 + damping * dangling / n as f64;
         let next: Vec<f64> = (0..n)
-            .map(|v| base + damping * rev.neighbors(v).iter().map(|&u| rank[u as usize] / outdeg[u as usize] as f64).sum::<f64>())
+            .map(|v| {
+                base + damping
+                    * rev
+                        .neighbors(v)
+                        .iter()
+                        .map(|&u| rank[u as usize] / outdeg[u as usize] as f64)
+                        .sum::<f64>()
+            })
             .collect();
         let diff: f64 = next.iter().zip(&rank).map(|(a, b)| (a - b).abs()).sum();
         rank = next;
@@ -209,7 +235,13 @@ fn pagerank_pull(fwd: &Csr, rev: &Csr, damping: f64, tol: f64, max_iter: usize) 
 }
 
 fn small_demo() {
-    let edges = [(0, 1, 2.0), (0, 2, 3.0), (2, 1, 1.0), (3, 0, 4.0), (0, 3, 5.0)];
+    let edges = [
+        (0, 1, 2.0),
+        (0, 2, 3.0),
+        (2, 1, 1.0),
+        (3, 0, 4.0),
+        (0, 3, 5.0),
+    ];
     let g = Csr::from_weighted(4, &edges);
     assert_eq!(g.offsets, vec![0, 3, 3, 4, 5]);
     assert_eq!(g.neighbors(0), &[1, 2, 3]); // stable: input order kept
@@ -255,7 +287,11 @@ fn main() {
     }
     let t_vv = t.elapsed();
     println!("build: CSR {t_csr:?} vs Vec<Vec> {t_vv:?}");
-    println!("memory: CSR {} KiB vs Vec<Vec> ~{} KiB (estimate)", csr.bytes() / 1024, vecvec_bytes(&vv) / 1024);
+    println!(
+        "memory: CSR {} KiB vs Vec<Vec> ~{} KiB (estimate)",
+        csr.bytes() / 1024,
+        vecvec_bytes(&vv) / 1024
+    );
     assert!(csr.bytes() < vecvec_bytes(&vv));
     assert!((0..n).all(|u| csr.neighbors(u) == vv[u].as_slice()));
 
@@ -269,14 +305,19 @@ fn main() {
     let bfs_vv = t.elapsed();
     assert_eq!(d_csr, d_vv);
     let reached = d_csr[0].iter().filter(|&&d| d != u32::MAX).count();
-    println!("BFS x{}: CSR {bfs_csr:?} vs Vec<Vec> {bfs_vv:?} (reached {reached} of {n} from node 0)", sources.len());
+    println!(
+        "BFS x{}: CSR {bfs_csr:?} vs Vec<Vec> {bfs_vv:?} (reached {reached} of {n} from node 0)",
+        sources.len()
+    );
 
     // CSC: every edge u->v must appear as v's in-neighbour u; degree sums must match
     let rev = csr.reverse();
     assert_eq!(rev.targets.len(), m);
     let mut fwd_sorted = edges.clone();
     fwd_sorted.sort();
-    let mut rev_edges: Vec<(u32, u32)> = (0..n).flat_map(|v| rev.neighbors(v).iter().map(move |&u| (u, v as u32))).collect();
+    let mut rev_edges: Vec<(u32, u32)> = (0..n)
+        .flat_map(|v| rev.neighbors(v).iter().map(move |&u| (u, v as u32)))
+        .collect();
     rev_edges.sort();
     assert_eq!(fwd_sorted, rev_edges);
 
@@ -288,13 +329,24 @@ fn main() {
     let (pr_vv, it2) = pagerank(&vv, 0.85, 1e-12, 200);
     let pr_vv_t = t.elapsed();
     let pr_pull = pagerank_pull(&csr, &rev, 0.85, 1e-12, 200);
-    let max_diff = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+    let max_diff = |a: &[f64], b: &[f64]| {
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0, f64::max)
+    };
     assert_eq!(it1, it2);
     assert!(max_diff(&pr_csr, &pr_vv) < 1e-9);
     assert!(max_diff(&pr_csr, &pr_pull) < 1e-9);
     let sum: f64 = pr_csr.iter().sum();
     assert!((sum - 1.0).abs() < 1e-9, "sum = {sum}");
-    let (top, best) = pr_csr.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap();
-    println!("PageRank: {it1} iterations, CSR {pr_csr_t:?} vs Vec<Vec> {pr_vv_t:?}; sum={sum:.12}; top node {top} rank {best:.3e}");
+    let (top, best) = pr_csr
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(b.1))
+        .unwrap();
+    println!(
+        "PageRank: {it1} iterations, CSR {pr_csr_t:?} vs Vec<Vec> {pr_vv_t:?}; sum={sum:.12}; top node {top} rank {best:.3e}"
+    );
     println!("OK");
 }

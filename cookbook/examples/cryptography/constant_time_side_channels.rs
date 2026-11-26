@@ -135,7 +135,9 @@ fn measure_table() -> (f64, f64, bool) {
     const LEN: usize = 4096;
     let a = vec![0xAAu8; LEN];
     let positions = [0usize, 64, 512, 1024, 2048, LEN - 1];
-    println!("  mismatch pos |  naive ns/call | ct ns/call   (len {LEN}, median of 21 samples x 200 calls)");
+    println!(
+        "  mismatch pos |  naive ns/call | ct ns/call   (len {LEN}, median of 21 samples x 200 calls)"
+    );
     let (mut first, mut last) = (0.0, 0.0);
     let mut ct_times = vec![];
     for (i, &pos) in positions.iter().enumerate() {
@@ -154,7 +156,10 @@ fn measure_table() -> (f64, f64, bool) {
     }
     let ct_min = ct_times.iter().cloned().fold(f64::MAX, f64::min);
     let ct_max = ct_times.iter().cloned().fold(0.0, f64::max);
-    println!("  constant-time spread max/min = {:.2} (should be ~1)", ct_max / ct_min);
+    println!(
+        "  constant-time spread max/min = {:.2} (should be ~1)",
+        ct_max / ct_min
+    );
     (first, last, last > 3.0 * first)
 }
 
@@ -168,8 +173,15 @@ struct CostModel {
 }
 impl CostModel {
     fn time(&mut self, steps: u64) -> u64 {
-        self.state = self.state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
-        let j = if self.jitter == 0 { 0 } else { (self.state >> 33) % self.jitter };
+        self.state = self
+            .state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let j = if self.jitter == 0 {
+            0
+        } else {
+            (self.state >> 33) % self.jitter
+        };
         steps * self.per_step + j
     }
 }
@@ -215,18 +227,48 @@ fn timing_attack(o: &mut Oracle, len: usize) -> Option<Vec<u8>> {
 
 fn test_attack() {
     let secret = *b"s3cr3t-T0k3n!xyz";
-    let mut naive = Oracle { secret: &secret, cmp: naive_eq_counted, cost: CostModel { per_step: 10, jitter: 8, state: 1 }, queries: 0 };
-    let got = timing_attack(&mut naive, secret.len()).expect("attack must succeed against early-exit compare");
+    let mut naive = Oracle {
+        secret: &secret,
+        cmp: naive_eq_counted,
+        cost: CostModel {
+            per_step: 10,
+            jitter: 8,
+            state: 1,
+        },
+        queries: 0,
+    };
+    let got = timing_attack(&mut naive, secret.len())
+        .expect("attack must succeed against early-exit compare");
     assert_eq!(got, secret);
     let max_q = 256 * secret.len() as u64 + 1;
     assert!(naive.queries <= max_q);
-    println!("attack on naive compare: recovered {:?} in {} queries (brute force would need 256^{} ~ 3e38)", String::from_utf8_lossy(&got), naive.queries, secret.len());
+    println!(
+        "attack on naive compare: recovered {:?} in {} queries (brute force would need 256^{} ~ 3e38)",
+        String::from_utf8_lossy(&got),
+        naive.queries,
+        secret.len()
+    );
 
     // Against the constant-time compare every guess takes `len` steps: times differ only by jitter -> no signal.
-    let mut ct = Oracle { secret: &secret, cmp: ct_eq_counted, cost: CostModel { per_step: 10, jitter: 0, state: 1 }, queries: 0 };
+    let mut ct = Oracle {
+        secret: &secret,
+        cmp: ct_eq_counted,
+        cost: CostModel {
+            per_step: 10,
+            jitter: 0,
+            state: 1,
+        },
+        queries: 0,
+    };
     let times: Vec<u64> = (0..=255u8).map(|g| ct.query(&[g; 16]).1).collect();
-    assert!(times.iter().all(|&t| t == times[0]), "ct oracle: identical time for every guess");
-    println!("constant-time oracle: all 256 guesses cost {} simulated units: nothing to distinguish", times[0]);
+    assert!(
+        times.iter().all(|&t| t == times[0]),
+        "ct oracle: identical time for every guess"
+    );
+    println!(
+        "constant-time oracle: all 256 guesses cost {} simulated units: nothing to distinguish",
+        times[0]
+    );
 }
 
 // ---------------------------------------------------------------- branches and tables on secrets
@@ -277,12 +319,20 @@ fn test_leaks() {
     let (e_sparse, e_dense) = (0x8000_0000_0000_0001u64, u64::MAX);
     let (mut a, mut b) = (0, 0);
     let p = 0xffff_ffff_ffff_ffc5u64; // largest 64-bit prime
-    assert_eq!(pow_leaky(7, e_sparse, p, &mut a), pow_ct(7, e_sparse, p, &mut m1));
-    assert_eq!(pow_leaky(7, e_dense, p, &mut b), pow_ct(7, e_dense, p, &mut m2));
+    assert_eq!(
+        pow_leaky(7, e_sparse, p, &mut a),
+        pow_ct(7, e_sparse, p, &mut m1)
+    );
+    assert_eq!(
+        pow_leaky(7, e_dense, p, &mut b),
+        pow_ct(7, e_dense, p, &mut m2)
+    );
     assert_eq!((a, b), (2, 64)); // leak: multiply count equals Hamming weight of the secret exponent
     assert_eq!(m1, 64);
     assert_eq!(m2, 64);
-    println!("branchy modexp: {a} multiplies for a sparse exponent vs {b} for a dense one (leaks Hamming weight); ct version: {m1} and {m2}");
+    println!(
+        "branchy modexp: {a} multiplies for a sparse exponent vs {b} for a dense one (leaks Hamming weight); ct version: {m1} and {m2}"
+    );
 
     // Cache model: T-table style lookup T[p ^ k] with known plaintext byte p. The attacker sees the line number.
     let mut table = [0u32; 256];
@@ -298,18 +348,37 @@ fn test_leaks() {
         candidates.retain(|&k| (p ^ k) as usize / ENTRIES_PER_LINE == line);
     }
     assert!(candidates.contains(&key));
-    assert!(candidates.iter().all(|k| k >> 4 == key >> 4), "high nibble of the key is recovered from line numbers alone");
-    println!("cache model: line numbers reveal key high nibble {:#x}; {} candidate key bytes remain (more lookups narrow further)", key >> 4, candidates.len());
+    assert!(
+        candidates.iter().all(|k| k >> 4 == key >> 4),
+        "high nibble of the key is recovered from line numbers alone"
+    );
+    println!(
+        "cache model: line numbers reveal key high nibble {:#x}; {} candidate key bytes remain (more lookups narrow further)",
+        key >> 4,
+        candidates.len()
+    );
     let (mut t1, mut t2) = (vec![], vec![]);
     let v1 = table_lookup_ct(&table, 0x12, &mut t1);
     let v2 = table_lookup_ct(&table, 0xF0, &mut t2);
     assert_eq!((v1, v2), (table[0x12], table[0xF0]));
-    assert_eq!(t1, t2, "ct lookup: identical access pattern for every secret index");
-    println!("scan-all lookup: identical memory access pattern for different secrets (cost: 256x more work)");
+    assert_eq!(
+        t1, t2,
+        "ct lookup: identical access pattern for every secret index"
+    );
+    println!(
+        "scan-all lookup: identical memory access pattern for different secrets (cost: 256x more work)"
+    );
 }
 
 fn test_masks() {
-    for (a, b) in [(0u32, 0u32), (1, 0), (0, 1), (u32::MAX, u32::MAX), (0x8000_0000, 0), (5, 9)] {
+    for (a, b) in [
+        (0u32, 0u32),
+        (1, 0),
+        (0, 1),
+        (u32::MAX, u32::MAX),
+        (0x8000_0000, 0),
+        (5, 9),
+    ] {
         assert_eq!(ct_eq_u32(a, b), (a == b) as u32);
         assert_eq!(ct_lt_u32(a, b), (a < b) as u32);
         assert_eq!(ct_select_u32(1, a, b), a);
@@ -328,7 +397,9 @@ fn test_masks() {
         assert_eq!(ct_eq_u32(a, a), 1);
         assert_eq!(ct_eq_u64(x, x.wrapping_add(1)), 0);
     }
-    assert!(ct_eq_bytes(b"abc", b"abc") && !ct_eq_bytes(b"abc", b"abd") && !ct_eq_bytes(b"abc", b"ab"));
+    assert!(
+        ct_eq_bytes(b"abc", b"abc") && !ct_eq_bytes(b"abc", b"abd") && !ct_eq_bytes(b"abc", b"ab")
+    );
     println!("masks: ct_select / ct_eq / ct_lt agree with the branching versions");
 }
 
@@ -357,23 +428,33 @@ fn test_zeroize() {
     assert!(k.0.iter().all(|&b| b == 0x42));
     // SAFETY: `k` is dropped exactly once here and never used as a SecretKey afterwards; we only inspect the (plain u8) storage.
     unsafe { ManuallyDrop::drop(&mut k) };
-    assert!(k.0.iter().all(|&b| b == 0), "Drop must have wiped the key bytes");
+    assert!(
+        k.0.iter().all(|&b| b == 0),
+        "Drop must have wiped the key bytes"
+    );
     let mut v = vec![7u8; 16];
     zeroize_bytes(&mut v);
     assert!(v.iter().all(|&b| b == 0));
     println!("zeroize: key bytes are zero after Drop (volatile write + compiler fence)");
-    println!("  why not `= 0`? if the buffer is never read again, the optimiser may remove the store as dead; volatile forbids that");
+    println!(
+        "  why not `= 0`? if the buffer is never read again, the optimiser may remove the store as dead; volatile forbids that"
+    );
 }
 
 fn main() {
-    println!("EDUCATIONAL ONLY: not audited, not for production. Use `subtle`, `zeroize`, RustCrypto, ring.\n");
+    println!(
+        "EDUCATIONAL ONLY: not audited, not for production. Use `subtle`, `zeroize`, RustCrypto, ring.\n"
+    );
     test_masks();
     println!("\n-- measuring (machine-dependent, printed only) --");
     // Retry a few times; the leak is ~1000x here so a pass is overwhelmingly likely. Never panic on a noisy machine.
     let mut ok = false;
     for attempt in 1..=3 {
         let (first, last, passed) = measure_table();
-        println!("  naive: pos 0 = {first:.1} ns, last = {last:.1} ns (x{:.1})  attempt {attempt}", last / first.max(0.001));
+        println!(
+            "  naive: pos 0 = {first:.1} ns, last = {last:.1} ns (x{:.1})  attempt {attempt}",
+            last / first.max(0.001)
+        );
         if passed {
             ok = true;
             break;
@@ -382,7 +463,9 @@ fn main() {
     if ok {
         println!("  OK: naive time grows with matching prefix length");
     } else {
-        println!("  NOTE: machine too noisy / optimiser changed the loop; timing check skipped (deterministic simulation below is authoritative)");
+        println!(
+            "  NOTE: machine too noisy / optimiser changed the loop; timing check skipped (deterministic simulation below is authoritative)"
+        );
     }
     println!("\n-- deterministic attack simulation --");
     test_attack();

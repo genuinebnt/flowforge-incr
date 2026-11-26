@@ -71,7 +71,11 @@ impl Ty {
     /// Replace generic parameters by name.
     pub fn subst(&self, map: &[(Name, Ty)]) -> Ty {
         match self {
-            Ty::Param(n) => map.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()).unwrap_or_else(|| self.clone()),
+            Ty::Param(n) => map
+                .iter()
+                .find(|(k, _)| k == n)
+                .map(|(_, v)| v.clone())
+                .unwrap_or_else(|| self.clone()),
             _ => self.map_children(&mut |t| t.subst(map)),
         }
     }

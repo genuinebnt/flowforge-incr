@@ -26,8 +26,8 @@
 
 use std::alloc::{self, Layout};
 use std::cell::{Cell, RefCell, UnsafeCell};
-use std::collections::{HashMap, VecDeque};
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, VecDeque};
 use std::error::Error;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -55,7 +55,9 @@ impl Rng {
         self.0 = x;
         x
     }
-    fn range(&mut self, n: usize) -> usize { (self.next() % n as u64) as usize }
+    fn range(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
 }
 
 /// Element whose Drop appends its id to a shared log: a leak shows up as a missing id, a double drop as a duplicate.
@@ -64,12 +66,18 @@ struct D {
     log: Rc<RefCell<Vec<u32>>>,
 }
 impl Drop for D {
-    fn drop(&mut self) { self.log.borrow_mut().push(self.id); }
+    fn drop(&mut self) {
+        self.log.borrow_mut().push(self.id);
+    }
 }
 fn assert_each_dropped_once(log: &RefCell<Vec<u32>>, created: u32) {
     let mut l = log.borrow().clone();
     l.sort_unstable();
-    assert_eq!(l, (0..created).collect::<Vec<_>>(), "every created element must be dropped exactly once");
+    assert_eq!(
+        l,
+        (0..created).collect::<Vec<_>>(),
+        "every created element must be dropped exactly once"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -99,12 +107,26 @@ unsafe impl<T: Sync> Sync for MyVec<T> {}
 
 impl<T> MyVec<T> {
     fn new() -> Self {
-        assert!(size_of::<T>() != 0, "zero-sized types are not supported by this teaching version");
-        MyVec { ptr: NonNull::dangling(), cap: 0, len: 0, _owns: PhantomData }
+        assert!(
+            size_of::<T>() != 0,
+            "zero-sized types are not supported by this teaching version"
+        );
+        MyVec {
+            ptr: NonNull::dangling(),
+            cap: 0,
+            len: 0,
+            _owns: PhantomData,
+        }
     }
-    fn capacity(&self) -> usize { self.cap }
+    fn capacity(&self) -> usize {
+        self.cap
+    }
     fn grow(&mut self) {
-        let new_cap = if self.cap == 0 { 4 } else { self.cap.checked_mul(2).expect("capacity overflow") };
+        let new_cap = if self.cap == 0 {
+            4
+        } else {
+            self.cap.checked_mul(2).expect("capacity overflow")
+        };
         let new_layout = Layout::array::<T>(new_cap).expect("capacity overflow"); // errors if the size exceeds isize::MAX
         // SAFETY: new_layout has non-zero size (T is not a ZST and new_cap >= 4). For realloc, `self.ptr` was allocated by this global
         // allocator with exactly `Layout::array::<T>(self.cap)` (same alignment), and the new size is non-zero and checked above.
@@ -112,7 +134,11 @@ impl<T> MyVec<T> {
             if self.cap == 0 {
                 alloc::alloc(new_layout)
             } else {
-                alloc::realloc(self.ptr.as_ptr() as *mut u8, Layout::array::<T>(self.cap).unwrap(), new_layout.size())
+                alloc::realloc(
+                    self.ptr.as_ptr() as *mut u8,
+                    Layout::array::<T>(self.cap).unwrap(),
+                    new_layout.size(),
+                )
             }
         };
         self.ptr = match NonNull::new(p as *mut T) {
@@ -170,13 +196,27 @@ impl<T> MyVec<T> {
         let tail = self.len - n;
         self.len = n; // set len first: if an element's Drop panics, the rest leaks instead of being dropped twice
         // SAFETY: slots n..n+tail were initialized and are no longer owned by `len`, so dropping them in place happens exactly once.
-        unsafe { ptr::drop_in_place(ptr::slice_from_raw_parts_mut(self.ptr.as_ptr().add(n), tail)) };
+        unsafe {
+            ptr::drop_in_place(ptr::slice_from_raw_parts_mut(
+                self.ptr.as_ptr().add(n),
+                tail,
+            ))
+        };
     }
     fn drain(&mut self, range: Range<usize>) -> Drain<'_, T> {
-        assert!(range.start <= range.end && range.end <= self.len, "drain range out of bounds");
+        assert!(
+            range.start <= range.end && range.end <= self.len,
+            "drain range out of bounds"
+        );
         let tail_len = self.len - range.end;
         self.len = range.start; // leak amplification: a leaked Drain leaks the tail but cannot cause UB
-        Drain { vec: self, idx: range.start, end: range.end, tail_start: range.end, tail_len }
+        Drain {
+            vec: self,
+            idx: range.start,
+            end: range.end,
+            tail_start: range.end,
+            tail_len,
+        }
     }
 }
 impl<T> Deref for MyVec<T> {
@@ -200,13 +240,18 @@ impl<T> Drop for MyVec<T> {
         unsafe {
             ptr::drop_in_place(ptr::slice_from_raw_parts_mut(self.ptr.as_ptr(), self.len));
             if self.cap != 0 {
-                alloc::dealloc(self.ptr.as_ptr() as *mut u8, Layout::array::<T>(self.cap).unwrap());
+                alloc::dealloc(
+                    self.ptr.as_ptr() as *mut u8,
+                    Layout::array::<T>(self.cap).unwrap(),
+                );
             }
         }
     }
 }
 impl<T> Extend<T> for MyVec<T> {
-    fn extend<I: IntoIterator<Item = T>>(&mut self, it: I) { it.into_iter().for_each(|x| self.push(x)); }
+    fn extend<I: IntoIterator<Item = T>>(&mut self, it: I) {
+        it.into_iter().for_each(|x| self.push(x));
+    }
 }
 impl<T> FromIterator<T> for MyVec<T> {
     fn from_iter<I: IntoIterator<Item = T>>(it: I) -> Self {
@@ -269,7 +314,10 @@ fn q1() {
     let mut next_id = 0u32;
     let mut mk = |log: &Rc<RefCell<Vec<u32>>>| {
         next_id += 1;
-        D { id: next_id - 1, log: log.clone() }
+        D {
+            id: next_id - 1,
+            log: log.clone(),
+        }
     };
     let (mut mine, mut model): (MyVec<D>, Vec<u32>) = (MyVec::new(), Vec::new());
     let mut r = Rng(0x3232_3232_ABAB_0001);
@@ -351,7 +399,10 @@ impl<T> MyBox<T> {
         };
         // SAFETY: `ptr` is valid for writes of one T (fresh allocation, or dangling for a ZST where writes are no-ops) and holds no value yet.
         unsafe { ptr.as_ptr().write(x) };
-        MyBox { ptr, _owns: PhantomData }
+        MyBox {
+            ptr,
+            _owns: PhantomData,
+        }
     }
     fn into_inner(self) -> T {
         // SAFETY: the pointee is initialized; we move it out once, free the memory it lived in, and `forget(self)` stops Drop from running again.
@@ -367,10 +418,14 @@ impl<T> Deref for MyBox<T> {
     type Target = T;
     // SAFETY (both derefs): the pointer is valid and aligned for the whole life of the MyBox and points at an initialized T; `&self` / `&mut self`
     // give the matching shared / exclusive access.
-    fn deref(&self) -> &T { unsafe { self.ptr.as_ref() } }
+    fn deref(&self) -> &T {
+        unsafe { self.ptr.as_ref() }
+    }
 }
 impl<T> DerefMut for MyBox<T> {
-    fn deref_mut(&mut self) -> &mut T { unsafe { self.ptr.as_mut() } }
+    fn deref_mut(&mut self) -> &mut T {
+        unsafe { self.ptr.as_mut() }
+    }
 }
 impl<T> Drop for MyBox<T> {
     fn drop(&mut self) {
@@ -387,14 +442,22 @@ fn q2() {
     let mut b = MyBox::new(String::from("hello"));
     b.push_str(" world"); // DerefMut + auto-deref method call
     assert_eq!(b.len(), 11);
-    fn takes_str(s: &str) -> usize { s.len() }
+    fn takes_str(s: &str) -> usize {
+        s.len()
+    }
     assert_eq!(takes_str(&b), 11); // &MyBox<String> -> &String -> &str (two deref coercions)
     assert_eq!(b.into_inner(), "hello world");
     let z = MyBox::new(()); // zero-sized: no allocation at all
     assert_eq!(*z, ());
     let log = Rc::new(RefCell::new(Vec::new()));
-    let a = MyBox::new(D { id: 0, log: log.clone() });
-    let c = MyBox::new(D { id: 1, log: log.clone() });
+    let a = MyBox::new(D {
+        id: 0,
+        log: log.clone(),
+    });
+    let c = MyBox::new(D {
+        id: 1,
+        log: log.clone(),
+    });
     let inner = c.into_inner(); // moved out, not dropped yet
     assert!(log.borrow().is_empty());
     drop(a);
@@ -432,16 +495,29 @@ struct MyWeak<T> {
 }
 impl<T> MyRc<T> {
     fn new(v: T) -> Self {
-        let b = Box::new(RcBox { strong: Cell::new(1), weak: Cell::new(1), value: ManuallyDrop::new(v) });
-        MyRc { ptr: NonNull::from(Box::leak(b)), _owns: PhantomData }
+        let b = Box::new(RcBox {
+            strong: Cell::new(1),
+            weak: Cell::new(1),
+            value: ManuallyDrop::new(v),
+        });
+        MyRc {
+            ptr: NonNull::from(Box::leak(b)),
+            _owns: PhantomData,
+        }
     }
     fn inner(&self) -> &RcBox<T> {
         // SAFETY: the block stays allocated while any strong handle exists (strong >= 1 implies weak >= 1), and we hold a strong handle.
         unsafe { self.ptr.as_ref() }
     }
-    fn strong_count(this: &Self) -> usize { this.inner().strong.get() }
-    fn weak_count(this: &Self) -> usize { this.inner().weak.get() - 1 }
-    fn ptr_eq(a: &Self, b: &Self) -> bool { a.ptr == b.ptr }
+    fn strong_count(this: &Self) -> usize {
+        this.inner().strong.get()
+    }
+    fn weak_count(this: &Self) -> usize {
+        this.inner().weak.get() - 1
+    }
+    fn ptr_eq(a: &Self, b: &Self) -> bool {
+        a.ptr == b.ptr
+    }
     fn downgrade(this: &Self) -> MyWeak<T> {
         this.inner().weak.set(this.inner().weak.get() + 1);
         MyWeak { ptr: this.ptr }
@@ -458,12 +534,17 @@ impl<T> MyRc<T> {
 impl<T> Clone for MyRc<T> {
     fn clone(&self) -> Self {
         self.inner().strong.set(self.inner().strong.get() + 1);
-        MyRc { ptr: self.ptr, _owns: PhantomData }
+        MyRc {
+            ptr: self.ptr,
+            _owns: PhantomData,
+        }
     }
 }
 impl<T> Deref for MyRc<T> {
     type Target = T;
-    fn deref(&self) -> &T { &self.inner().value }
+    fn deref(&self) -> &T {
+        &self.inner().value
+    }
 }
 impl<T> Drop for MyRc<T> {
     fn drop(&mut self) {
@@ -490,7 +571,10 @@ impl<T> MyWeak<T> {
             return None;
         }
         b.strong.set(b.strong.get() + 1);
-        Some(MyRc { ptr: self.ptr, _owns: PhantomData })
+        Some(MyRc {
+            ptr: self.ptr,
+            _owns: PhantomData,
+        })
     }
 }
 impl<T> Clone for MyWeak<T> {
@@ -515,7 +599,10 @@ impl<T> Drop for MyWeak<T> {
 }
 fn q3() {
     let log = Rc::new(RefCell::new(Vec::new()));
-    let a = MyRc::new(D { id: 0, log: log.clone() });
+    let a = MyRc::new(D {
+        id: 0,
+        log: log.clone(),
+    });
     let b = a.clone();
     let w = MyRc::downgrade(&a);
     assert_eq!((MyRc::strong_count(&a), MyRc::weak_count(&a)), (2, 1));
@@ -538,7 +625,16 @@ fn q3() {
         kids: RefCell<Vec<MyRc<Node>>>,
     }
     let log2 = Rc::new(RefCell::new(Vec::new()));
-    let mk = |id| MyRc::new(Node { d: D { id, log: log2.clone() }, parent: RefCell::new(None), kids: RefCell::new(vec![]) });
+    let mk = |id| {
+        MyRc::new(Node {
+            d: D {
+                id,
+                log: log2.clone(),
+            },
+            parent: RefCell::new(None),
+            kids: RefCell::new(vec![]),
+        })
+    };
     let root = mk(0);
     for id in 1..=3 {
         let kid = mk(id);
@@ -546,22 +642,44 @@ fn q3() {
         root.kids.borrow_mut().push(kid);
     }
     let kid = root.kids.borrow()[1].clone();
-    assert_eq!(kid.parent.borrow().as_ref().unwrap().upgrade().unwrap().d.id, 0);
+    assert_eq!(
+        kid.parent
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .upgrade()
+            .unwrap()
+            .d
+            .id,
+        0
+    );
     drop(root);
-    assert_eq!(log2.borrow().len(), 3, "root and two other kids are gone; `kid` is still held");
-    assert!(kid.parent.borrow().as_ref().unwrap().upgrade().is_none(), "the parent is dead");
+    assert_eq!(
+        log2.borrow().len(),
+        3,
+        "root and two other kids are gone; `kid` is still held"
+    );
+    assert!(
+        kid.parent.borrow().as_ref().unwrap().upgrade().is_none(),
+        "the parent is dead"
+    );
     drop(kid);
     assert_each_dropped_once(&log2, 4);
     // randomized: many handles cloned and dropped in random order, value dropped exactly once
     let mut r = Rng(0x0303_C0DE_0303_0303);
     for _ in 0..2000 {
         let log = Rc::new(RefCell::new(Vec::new()));
-        let first = MyRc::new(D { id: 0, log: log.clone() });
+        let first = MyRc::new(D {
+            id: 0,
+            log: log.clone(),
+        });
         let (mut strongs, mut weaks) = (vec![first], Vec::new());
         for _ in 0..20 {
             match r.range(4) {
                 0 => {
-                    let c = strongs[r.range(strongs.len().max(1)) % strongs.len().max(1)..].first().cloned();
+                    let c = strongs[r.range(strongs.len().max(1)) % strongs.len().max(1)..]
+                        .first()
+                        .cloned();
                     if let Some(c) = c {
                         strongs.push(c.clone());
                     } else if let Some(w) = weaks.last().and_then(|w: &MyWeak<D>| w.upgrade()) {
@@ -616,11 +734,21 @@ struct Stack<T> {
     v: Vec<T>,
 }
 impl<T> Stack<T> {
-    fn new() -> Self { Stack { v: Vec::new() } }
-    fn push(&mut self, x: T) { self.v.push(x); }
-    fn pop(&mut self) -> Option<T> { self.v.pop() }
-    fn peek(&self) -> Option<&T> { self.v.last() }
-    fn len(&self) -> usize { self.v.len() }
+    fn new() -> Self {
+        Stack { v: Vec::new() }
+    }
+    fn push(&mut self, x: T) {
+        self.v.push(x);
+    }
+    fn pop(&mut self) -> Option<T> {
+        self.v.pop()
+    }
+    fn peek(&self) -> Option<&T> {
+        self.v.last()
+    }
+    fn len(&self) -> usize {
+        self.v.len()
+    }
 }
 #[derive(Default)]
 struct Queue<T> {
@@ -629,8 +757,16 @@ struct Queue<T> {
     moves: usize, // how many element transfers happened (for the amortized check)
 }
 impl<T> Queue<T> {
-    fn new() -> Self { Queue { inbox: Stack::new(), outbox: Stack::new(), moves: 0 } }
-    fn push(&mut self, x: T) { self.inbox.push(x); }
+    fn new() -> Self {
+        Queue {
+            inbox: Stack::new(),
+            outbox: Stack::new(),
+            moves: 0,
+        }
+    }
+    fn push(&mut self, x: T) {
+        self.inbox.push(x);
+    }
     fn refill(&mut self) {
         if self.outbox.len() == 0 {
             while let Some(x) = self.inbox.pop() {
@@ -647,7 +783,9 @@ impl<T> Queue<T> {
         self.refill();
         self.outbox.peek()
     }
-    fn len(&self) -> usize { self.inbox.len() + self.outbox.len() }
+    fn len(&self) -> usize {
+        self.inbox.len() + self.outbox.len()
+    }
 }
 fn q4() {
     let mut q = Queue::new();
@@ -670,7 +808,10 @@ fn q4() {
         }
         assert_eq!(q.len(), model.len());
     }
-    assert!(q.moves <= pushes, "each element moves between the stacks at most once: amortized O(1)");
+    assert!(
+        q.moves <= pushes,
+        "each element moves between the stacks at most once: amortized O(1)"
+    );
     let mut s = Stack::new();
     s.push('a');
     assert_eq!(s.peek(), Some(&'a'));
@@ -699,7 +840,9 @@ struct List<T> {
     len: usize,
 }
 impl<T> List<T> {
-    fn new() -> Self { List { head: None, len: 0 } }
+    fn new() -> Self {
+        List { head: None, len: 0 }
+    }
     fn push(&mut self, elem: T) {
         let next = self.head.take();
         self.head = Some(Box::new(LNode { elem, next }));
@@ -712,10 +855,22 @@ impl<T> List<T> {
             n.elem
         })
     }
-    fn peek(&self) -> Option<&T> { self.head.as_ref().map(|n| &n.elem) }
-    fn peek_mut(&mut self) -> Option<&mut T> { self.head.as_mut().map(|n| &mut n.elem) }
-    fn iter(&self) -> Iter<'_, T> { Iter { next: self.head.as_deref() } }
-    fn iter_mut(&mut self) -> IterMut<'_, T> { IterMut { next: self.head.as_deref_mut() } }
+    fn peek(&self) -> Option<&T> {
+        self.head.as_ref().map(|n| &n.elem)
+    }
+    fn peek_mut(&mut self) -> Option<&mut T> {
+        self.head.as_mut().map(|n| &mut n.elem)
+    }
+    fn iter(&self) -> Iter<'_, T> {
+        Iter {
+            next: self.head.as_deref(),
+        }
+    }
+    fn iter_mut(&mut self) -> IterMut<'_, T> {
+        IterMut {
+            next: self.head.as_deref_mut(),
+        }
+    }
 }
 impl<T> Drop for List<T> {
     fn drop(&mut self) {
@@ -752,17 +907,23 @@ impl<'a, T> Iterator for IterMut<'a, T> {
 struct IntoIter<T>(List<T>);
 impl<T> Iterator for IntoIter<T> {
     type Item = T;
-    fn next(&mut self) -> Option<T> { self.0.pop() }
+    fn next(&mut self) -> Option<T> {
+        self.0.pop()
+    }
 }
 impl<T> IntoIterator for List<T> {
     type Item = T;
     type IntoIter = IntoIter<T>;
-    fn into_iter(self) -> IntoIter<T> { IntoIter(self) }
+    fn into_iter(self) -> IntoIter<T> {
+        IntoIter(self)
+    }
 }
 impl<'a, T> IntoIterator for &'a List<T> {
     type Item = &'a T;
     type IntoIter = Iter<'a, T>;
-    fn into_iter(self) -> Iter<'a, T> { self.iter() }
+    fn into_iter(self) -> Iter<'a, T> {
+        self.iter()
+    }
 }
 fn q5() {
     let mut l = List::new();
@@ -788,9 +949,15 @@ fn q5() {
     }
     l.iter_mut().for_each(|x| *x *= 2);
     model.iter_mut().for_each(|x| *x *= 2);
-    assert_eq!(l.iter().copied().collect::<Vec<_>>(), model.iter().rev().copied().collect::<Vec<_>>());
+    assert_eq!(
+        l.iter().copied().collect::<Vec<_>>(),
+        model.iter().rev().copied().collect::<Vec<_>>()
+    );
     assert_eq!((&l).into_iter().count(), model.len());
-    assert_eq!(l.into_iter().collect::<Vec<_>>(), model.into_iter().rev().collect::<Vec<_>>());
+    assert_eq!(
+        l.into_iter().collect::<Vec<_>>(),
+        model.into_iter().rev().collect::<Vec<_>>()
+    );
     let mut big = List::new();
     for i in 0..1_000_000u32 {
         big.push(i);
@@ -821,9 +988,18 @@ fn hash_of<Q: Hash + ?Sized>(q: &Q) -> u64 {
     h.finish()
 }
 impl<K: Hash + Eq, V> MyHashMap<K, V> {
-    fn new() -> Self { MyHashMap { buckets: (0..4).map(|_| Vec::new()).collect(), len: 0 } }
-    fn len(&self) -> usize { self.len }
-    fn bucket_of<Q: Hash + ?Sized>(&self, q: &Q) -> usize { (hash_of(q) % self.buckets.len() as u64) as usize }
+    fn new() -> Self {
+        MyHashMap {
+            buckets: (0..4).map(|_| Vec::new()).collect(),
+            len: 0,
+        }
+    }
+    fn len(&self) -> usize {
+        self.len
+    }
+    fn bucket_of<Q: Hash + ?Sized>(&self, q: &Q) -> usize {
+        (hash_of(q) % self.buckets.len() as u64) as usize
+    }
     fn resize(&mut self) {
         let new_n = self.buckets.len() * 2;
         let old = mem::replace(&mut self.buckets, (0..new_n).map(|_| Vec::new()).collect());
@@ -850,7 +1026,10 @@ impl<K: Hash + Eq, V> MyHashMap<K, V> {
         K: std::borrow::Borrow<Q>,
         Q: Hash + Eq + ?Sized,
     {
-        self.buckets[self.bucket_of(q)].iter().find(|(k, _)| std::borrow::Borrow::<Q>::borrow(k) == q).map(|(_, v)| v)
+        self.buckets[self.bucket_of(q)]
+            .iter()
+            .find(|(k, _)| std::borrow::Borrow::<Q>::borrow(k) == q)
+            .map(|(_, v)| v)
     }
     fn get_mut<Q>(&mut self, q: &Q) -> Option<&mut V>
     where
@@ -858,7 +1037,10 @@ impl<K: Hash + Eq, V> MyHashMap<K, V> {
         Q: Hash + Eq + ?Sized,
     {
         let b = self.bucket_of(q);
-        self.buckets[b].iter_mut().find(|(k, _)| std::borrow::Borrow::<Q>::borrow(&*k) == q).map(|(_, v)| v)
+        self.buckets[b]
+            .iter_mut()
+            .find(|(k, _)| std::borrow::Borrow::<Q>::borrow(&*k) == q)
+            .map(|(_, v)| v)
     }
     fn contains_key<Q>(&self, q: &Q) -> bool
     where
@@ -873,12 +1055,18 @@ impl<K: Hash + Eq, V> MyHashMap<K, V> {
         Q: Hash + Eq + ?Sized,
     {
         let b = self.bucket_of(q);
-        let i = self.buckets[b].iter().position(|(k, _)| std::borrow::Borrow::<Q>::borrow(k) == q)?;
+        let i = self.buckets[b]
+            .iter()
+            .position(|(k, _)| std::borrow::Borrow::<Q>::borrow(k) == q)?;
         self.len -= 1;
         Some(self.buckets[b].swap_remove(i).1)
     }
-    fn iter(&self) -> impl Iterator<Item = (&K, &V)> { self.buckets.iter().flatten().map(|(k, v)| (k, v)) }
-    fn longest_chain(&self) -> usize { self.buckets.iter().map(|b| b.len()).max().unwrap_or(0) }
+    fn iter(&self) -> impl Iterator<Item = (&K, &V)> {
+        self.buckets.iter().flatten().map(|(k, v)| (k, v))
+    }
+    fn longest_chain(&self) -> usize {
+        self.buckets.iter().map(|b| b.len()).max().unwrap_or(0)
+    }
 }
 fn q6() {
     let mut m: MyHashMap<String, i32> = MyHashMap::new();
@@ -886,18 +1074,25 @@ fn q6() {
     assert_eq!(m.insert("one".into(), 11), Some(1));
     assert_eq!(m.get("one"), Some(&11)); // &str lookup in a String-keyed map via Borrow
     *m.get_mut("one").unwrap() += 1;
-    assert_eq!((m.remove("one"), m.remove("one"), m.len()), (Some(12), None, 0));
+    assert_eq!(
+        (m.remove("one"), m.remove("one"), m.len()),
+        (Some(12), None, 0)
+    );
 
     // 30k random ops vs std HashMap, values are drop-counted
     let log = Rc::new(RefCell::new(Vec::new()));
     let mut next_id = 0u32;
-    let (mut mine, mut oracle): (MyHashMap<u32, D>, HashMap<u32, u32>) = (MyHashMap::new(), HashMap::new());
+    let (mut mine, mut oracle): (MyHashMap<u32, D>, HashMap<u32, u32>) =
+        (MyHashMap::new(), HashMap::new());
     let mut r = Rng(0x0606_6060_0606_6060);
     for _ in 0..30_000 {
         let k = r.range(400) as u32;
         match r.range(5) {
             0 | 1 => {
-                let d = D { id: next_id, log: log.clone() };
+                let d = D {
+                    id: next_id,
+                    log: log.clone(),
+                };
                 next_id += 1;
                 let id = d.id;
                 assert_eq!(mine.insert(k, d).map(|d| d.id), oracle.insert(k, id));
@@ -907,13 +1102,21 @@ fn q6() {
             _ => assert_eq!(mine.contains_key(&k), oracle.contains_key(&k)),
         }
         assert_eq!(mine.len(), oracle.len());
-        assert!(mine.len() * 4 <= mine.buckets.len() * 3, "load factor stays <= 3/4");
+        assert!(
+            mine.len() * 4 <= mine.buckets.len() * 3,
+            "load factor stays <= 3/4"
+        );
     }
     let mut a: Vec<(u32, u32)> = mine.iter().map(|(k, d)| (*k, d.id)).collect();
     let mut b: Vec<(u32, u32)> = oracle.iter().map(|(k, v)| (*k, *v)).collect();
     (a.sort(), b.sort());
     assert_eq!(a, b);
-    println!("    Q6: {} entries in {} buckets, longest chain {}", mine.len(), mine.buckets.len(), mine.longest_chain());
+    println!(
+        "    Q6: {} entries in {} buckets, longest chain {}",
+        mine.len(),
+        mine.buckets.len(),
+        mine.longest_chain()
+    );
     drop(mine);
     assert_each_dropped_once(&log, next_id);
     // string keys looked up by &str
@@ -944,7 +1147,9 @@ struct MyString {
     buf: Vec<u8>, // invariant: always valid UTF-8 (the field is private to this module's API)
 }
 impl MyString {
-    fn new() -> Self { MyString { buf: Vec::new() } }
+    fn new() -> Self {
+        MyString { buf: Vec::new() }
+    }
     fn from_utf8(bytes: Vec<u8>) -> Result<Self, std::str::Utf8Error> {
         std::str::from_utf8(&bytes)?; // validate untrusted bytes
         Ok(MyString { buf: bytes })
@@ -954,10 +1159,13 @@ impl MyString {
         // so it is always valid UTF-8.
         unsafe { std::str::from_utf8_unchecked(&self.buf) }
     }
-    fn push_str(&mut self, s: &str) { self.buf.extend_from_slice(s.as_bytes()); }
+    fn push_str(&mut self, s: &str) {
+        self.buf.extend_from_slice(s.as_bytes());
+    }
     fn push(&mut self, c: char) {
         let mut tmp = [0u8; 4];
-        self.buf.extend_from_slice(c.encode_utf8(&mut tmp).as_bytes());
+        self.buf
+            .extend_from_slice(c.encode_utf8(&mut tmp).as_bytes());
     }
     fn pop(&mut self) -> Option<char> {
         let c = self.as_str().chars().next_back()?;
@@ -966,20 +1174,31 @@ impl MyString {
     }
     fn truncate(&mut self, n: usize) {
         if n <= self.buf.len() {
-            assert!(self.as_str().is_char_boundary(n), "truncate must land on a char boundary");
+            assert!(
+                self.as_str().is_char_boundary(n),
+                "truncate must land on a char boundary"
+            );
             self.buf.truncate(n);
         }
     }
 }
 impl Deref for MyString {
     type Target = str;
-    fn deref(&self) -> &str { self.as_str() }
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
 }
 impl fmt::Display for MyString {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.pad(self.as_str()) }
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(self.as_str())
+    }
 }
 impl From<&str> for MyString {
-    fn from(s: &str) -> Self { MyString { buf: s.as_bytes().to_vec() } }
+    fn from(s: &str) -> Self {
+        MyString {
+            buf: s.as_bytes().to_vec(),
+        }
+    }
 }
 fn q7() {
     let mut s = MyString::from("héllo");
@@ -987,10 +1206,18 @@ fn q7() {
     s.push('🦀');
     s.push_str("日本");
     assert_eq!(s.to_uppercase(), "HÉLLO🦀日本"); // any str method through Deref
-    assert_eq!((s.pop(), s.pop(), s.pop()), (Some('本'), Some('日'), Some('🦀')));
+    assert_eq!(
+        (s.pop(), s.pop(), s.pop()),
+        (Some('本'), Some('日'), Some('🦀'))
+    );
     assert_eq!(format!("[{:>8}]", s), "[   héllo]");
     assert!(MyString::from_utf8(vec![0xff, 0xfe]).is_err());
-    assert_eq!(MyString::from_utf8("ok".as_bytes().to_vec()).unwrap().as_str(), "ok");
+    assert_eq!(
+        MyString::from_utf8("ok".as_bytes().to_vec())
+            .unwrap()
+            .as_str(),
+        "ok"
+    );
     let alpha = ['a', 'é', 'ß', '日', '🦀', ' '];
     let mut r = Rng(0x0707_7070_0707_7070);
     for _ in 0..2000 {
@@ -1003,13 +1230,17 @@ fn q7() {
                     std_s.push(c);
                 }
                 1 => {
-                    let t: String = (0..r.range(4)).map(|_| alpha[r.range(alpha.len())]).collect();
+                    let t: String = (0..r.range(4))
+                        .map(|_| alpha[r.range(alpha.len())])
+                        .collect();
                     mine.push_str(&t);
                     std_s.push_str(&t);
                 }
                 2 => assert_eq!(mine.pop(), std_s.pop()),
                 _ => {
-                    let boundaries: Vec<usize> = (0..=std_s.len()).filter(|&i| std_s.is_char_boundary(i)).collect();
+                    let boundaries: Vec<usize> = (0..=std_s.len())
+                        .filter(|&i| std_s.is_char_boundary(i))
+                        .collect();
                     let n = boundaries[r.range(boundaries.len())];
                     mine.truncate(n);
                     std_s.truncate(n);
@@ -1040,7 +1271,9 @@ struct MyMap<I, F> {
 }
 impl<B, I: Iterator, F: FnMut(I::Item) -> B> Iterator for MyMap<I, F> {
     type Item = B;
-    fn next(&mut self) -> Option<B> { self.iter.next().map(&mut self.f) }
+    fn next(&mut self) -> Option<B> {
+        self.iter.next().map(&mut self.f)
+    }
 }
 struct MyFilter<I, P> {
     iter: I,
@@ -1119,12 +1352,33 @@ impl<I: Iterator> Iterator for MyPeekable<I> {
     }
 }
 trait MyIter: Iterator + Sized {
-    fn my_map<B, F: FnMut(Self::Item) -> B>(self, f: F) -> MyMap<Self, F> { MyMap { iter: self, f } }
-    fn my_filter<P: FnMut(&Self::Item) -> bool>(self, pred: P) -> MyFilter<Self, P> { MyFilter { iter: self, pred } }
-    fn my_zip<U: IntoIterator>(self, other: U) -> MyZip<Self, U::IntoIter> { MyZip { a: self, b: other.into_iter() } }
-    fn my_take(self, n: usize) -> MyTake<Self> { MyTake { iter: self, n } }
-    fn my_chain<U: IntoIterator<Item = Self::Item>>(self, other: U) -> MyChain<Self, U::IntoIter> { MyChain { a: Some(self), b: other.into_iter() } }
-    fn my_peekable(self) -> MyPeekable<Self> { MyPeekable { iter: self, peeked: None } }
+    fn my_map<B, F: FnMut(Self::Item) -> B>(self, f: F) -> MyMap<Self, F> {
+        MyMap { iter: self, f }
+    }
+    fn my_filter<P: FnMut(&Self::Item) -> bool>(self, pred: P) -> MyFilter<Self, P> {
+        MyFilter { iter: self, pred }
+    }
+    fn my_zip<U: IntoIterator>(self, other: U) -> MyZip<Self, U::IntoIter> {
+        MyZip {
+            a: self,
+            b: other.into_iter(),
+        }
+    }
+    fn my_take(self, n: usize) -> MyTake<Self> {
+        MyTake { iter: self, n }
+    }
+    fn my_chain<U: IntoIterator<Item = Self::Item>>(self, other: U) -> MyChain<Self, U::IntoIter> {
+        MyChain {
+            a: Some(self),
+            b: other.into_iter(),
+        }
+    }
+    fn my_peekable(self) -> MyPeekable<Self> {
+        MyPeekable {
+            iter: self,
+            peeked: None,
+        }
+    }
 }
 impl<I: Iterator> MyIter for I {}
 fn q8() {
@@ -1154,13 +1408,42 @@ fn q8() {
         let a: Vec<i32> = (0..r.range(12)).map(|_| r.range(50) as i32 - 25).collect();
         let b: Vec<i32> = (0..r.range(12)).map(|_| r.range(50) as i32 - 25).collect();
         let n = r.range(15);
-        assert_eq!(a.iter().my_map(|x| x * 3).collect::<Vec<_>>(), a.iter().map(|x| x * 3).collect::<Vec<_>>());
-        assert_eq!(a.iter().my_filter(|x| **x % 2 == 0).collect::<Vec<_>>(), a.iter().filter(|x| **x % 2 == 0).collect::<Vec<_>>());
-        assert_eq!(a.iter().my_zip(&b).collect::<Vec<_>>(), a.iter().zip(&b).collect::<Vec<_>>());
-        assert_eq!(a.iter().my_take(n).collect::<Vec<_>>(), a.iter().take(n).collect::<Vec<_>>());
-        assert_eq!(a.iter().my_chain(&b).collect::<Vec<_>>(), a.iter().chain(&b).collect::<Vec<_>>());
-        let composed: Vec<i32> = a.iter().copied().my_chain(b.iter().copied()).my_filter(|x| x % 3 != 0).my_map(|x| x + 1).my_take(n).collect();
-        let want: Vec<i32> = a.iter().copied().chain(b.iter().copied()).filter(|x| x % 3 != 0).map(|x| x + 1).take(n).collect();
+        assert_eq!(
+            a.iter().my_map(|x| x * 3).collect::<Vec<_>>(),
+            a.iter().map(|x| x * 3).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            a.iter().my_filter(|x| **x % 2 == 0).collect::<Vec<_>>(),
+            a.iter().filter(|x| **x % 2 == 0).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            a.iter().my_zip(&b).collect::<Vec<_>>(),
+            a.iter().zip(&b).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            a.iter().my_take(n).collect::<Vec<_>>(),
+            a.iter().take(n).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            a.iter().my_chain(&b).collect::<Vec<_>>(),
+            a.iter().chain(&b).collect::<Vec<_>>()
+        );
+        let composed: Vec<i32> = a
+            .iter()
+            .copied()
+            .my_chain(b.iter().copied())
+            .my_filter(|x| x % 3 != 0)
+            .my_map(|x| x + 1)
+            .my_take(n)
+            .collect();
+        let want: Vec<i32> = a
+            .iter()
+            .copied()
+            .chain(b.iter().copied())
+            .filter(|x| x % 3 != 0)
+            .map(|x| x + 1)
+            .take(n)
+            .collect();
         assert_eq!(composed, want);
         // peekable: interleave peek and next at random, compare with std
         let (mut mine, mut std_p) = (a.iter().my_peekable(), a.iter().peekable());
@@ -1209,7 +1492,9 @@ impl<T> Maybe<T> {
             _ => Maybe::Nothing,
         }
     }
-    fn unwrap_or(self, d: T) -> T { self.unwrap_or_else(|| d) }
+    fn unwrap_or(self, d: T) -> T {
+        self.unwrap_or_else(|| d)
+    }
     fn unwrap_or_else<F: FnOnce() -> T>(self, f: F) -> T {
         match self {
             Maybe::Just(x) => x,
@@ -1228,7 +1513,9 @@ impl<T> Maybe<T> {
             _ => Maybe::Nothing,
         }
     }
-    fn take(&mut self) -> Maybe<T> { mem::replace(self, Maybe::Nothing) }
+    fn take(&mut self) -> Maybe<T> {
+        mem::replace(self, Maybe::Nothing)
+    }
     fn as_ref(&self) -> Maybe<&T> {
         match self {
             Maybe::Just(x) => Maybe::Just(x),
@@ -1237,7 +1524,9 @@ impl<T> Maybe<T> {
     }
 }
 impl<T> From<Option<T>> for Maybe<T> {
-    fn from(o: Option<T>) -> Self { o.map_or(Maybe::Nothing, Maybe::Just) }
+    fn from(o: Option<T>) -> Self {
+        o.map_or(Maybe::Nothing, Maybe::Just)
+    }
 }
 impl<T> From<Maybe<T>> for Option<T> {
     fn from(m: Maybe<T>) -> Self {
@@ -1251,25 +1540,42 @@ fn q9() {
     let mut r = Rng(0x0909_9090_0909_9090);
     let half = |x: i32| if x % 2 == 0 { Some(x / 2) } else { None };
     for _ in 0..2000 {
-        let o: Option<i32> = if r.range(4) == 0 { None } else { Some(r.range(40) as i32 - 20) };
-        let p: Option<i32> = if r.range(4) == 0 { None } else { Some(r.range(40) as i32 - 20) };
+        let o: Option<i32> = if r.range(4) == 0 {
+            None
+        } else {
+            Some(r.range(40) as i32 - 20)
+        };
+        let p: Option<i32> = if r.range(4) == 0 {
+            None
+        } else {
+            Some(r.range(40) as i32 - 20)
+        };
         let (m, n): (Maybe<i32>, Maybe<i32>) = (o.into(), p.into());
         assert_eq!(Option::from(m.map(|x| x * 2)), o.map(|x| x * 2));
-        assert_eq!(Option::from(m.and_then(|x| half(x).into())), o.and_then(half));
+        assert_eq!(
+            Option::from(m.and_then(|x| half(x).into())),
+            o.and_then(half)
+        );
         assert_eq!(Option::from(m.filter(|x| *x > 0)), o.filter(|x| *x > 0));
         assert_eq!(m.unwrap_or(99), o.unwrap_or(99));
         assert_eq!(m.ok_or("none"), o.ok_or("none"));
         assert_eq!(Option::from(m.zip(n)), o.zip(p));
-        assert_eq!(Option::from(m.as_ref().map(|x| *x + 1)), o.as_ref().map(|x| *x + 1));
+        assert_eq!(
+            Option::from(m.as_ref().map(|x| *x + 1)),
+            o.as_ref().map(|x| *x + 1)
+        );
         let (mut mm, mut oo) = (m, o);
         assert_eq!((Option::from(mm.take()), mm), (oo.take(), Maybe::Nothing));
     }
     // lazy vs eager default
     let hits = Cell::new(0);
-    assert_eq!(Maybe::Just(1).unwrap_or_else(|| {
-        hits.set(hits.get() + 1);
-        2
-    }), 1);
+    assert_eq!(
+        Maybe::Just(1).unwrap_or_else(|| {
+            hits.set(hits.get() + 1);
+            2
+        }),
+        1
+    );
     assert_eq!(hits.get(), 0);
 }
 
@@ -1300,31 +1606,57 @@ struct MyGuard<'a, T> {
     _not_send: PhantomData<*mut ()>,
 }
 impl<T> MyMutex<T> {
-    fn new(v: T) -> Self { MyMutex { locked: AtomicBool::new(false), data: UnsafeCell::new(v) } }
+    fn new(v: T) -> Self {
+        MyMutex {
+            locked: AtomicBool::new(false),
+            data: UnsafeCell::new(v),
+        }
+    }
     fn lock(&self) -> MyGuard<'_, T> {
-        while self.locked.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        while self
+            .locked
+            .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
             while self.locked.load(Ordering::Relaxed) {
                 std::hint::spin_loop();
             }
         }
-        MyGuard { lock: self, _not_send: PhantomData }
+        MyGuard {
+            lock: self,
+            _not_send: PhantomData,
+        }
     }
     fn try_lock(&self) -> Option<MyGuard<'_, T>> {
-        self.locked.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).ok().map(|_| MyGuard { lock: self, _not_send: PhantomData })
+        self.locked
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .ok()
+            .map(|_| MyGuard {
+                lock: self,
+                _not_send: PhantomData,
+            })
     }
-    fn into_inner(self) -> T { self.data.into_inner() }
+    fn into_inner(self) -> T {
+        self.data.into_inner()
+    }
 }
 impl<T> Deref for MyGuard<'_, T> {
     type Target = T;
     // SAFETY (deref and deref_mut): a live guard means this thread holds the lock, so no other reference to the data exists; `&mut self` makes
     // the exclusive borrow of the guard match the exclusive borrow of the data.
-    fn deref(&self) -> &T { unsafe { &*self.lock.data.get() } }
+    fn deref(&self) -> &T {
+        unsafe { &*self.lock.data.get() }
+    }
 }
 impl<T> DerefMut for MyGuard<'_, T> {
-    fn deref_mut(&mut self) -> &mut T { unsafe { &mut *self.lock.data.get() } }
+    fn deref_mut(&mut self) -> &mut T {
+        unsafe { &mut *self.lock.data.get() }
+    }
 }
 impl<T> Drop for MyGuard<'_, T> {
-    fn drop(&mut self) { self.lock.locked.store(false, Ordering::Release); }
+    fn drop(&mut self) {
+        self.lock.locked.store(false, Ordering::Release);
+    }
 }
 fn q10() {
     let m = MyMutex::new(0u64);
@@ -1389,7 +1721,10 @@ fn my_scope<'env, F, R>(f: F) -> R
 where
     F: FnOnce(&MyScope<'env>) -> R,
 {
-    let scope = MyScope { handles: RefCell::new(Vec::new()), _env: PhantomData };
+    let scope = MyScope {
+        handles: RefCell::new(Vec::new()),
+        _env: PhantomData,
+    };
     let result = panic::catch_unwind(AssertUnwindSafe(|| f(&scope)));
     let mut child_panicked = false;
     for h in scope.handles.take() {
@@ -1417,7 +1752,11 @@ fn q11() {
         }
     });
     assert_eq!(total.load(Ordering::Relaxed), 1000);
-    assert!(data.iter().enumerate().all(|(i, &x)| x == (i * i) as u64 + 3));
+    assert!(
+        data.iter()
+            .enumerate()
+            .all(|(i, &x)| x == (i * i) as u64 + 3)
+    );
     // a panicking child: the scope still joins the other thread, then panics
     let finished = AtomicBool::new(false);
     let old_hook = panic::take_hook();
@@ -1433,7 +1772,10 @@ fn q11() {
     }));
     panic::set_hook(old_hook);
     assert!(outcome.is_err(), "child panic must propagate");
-    assert!(finished.load(Ordering::SeqCst), "the sibling thread was joined before the panic left the scope");
+    assert!(
+        finished.load(Ordering::SeqCst),
+        "the sibling thread was joined before the panic left the scope"
+    );
     // returns the closure's value
     assert_eq!(my_scope(|_| 42), 42);
 }
@@ -1455,7 +1797,9 @@ enum MyCow<'a, B: ?Sized + ToOwned + 'a> {
     Owned(<B as ToOwned>::Owned),
 }
 impl<B: ?Sized + ToOwned> MyCow<'_, B> {
-    fn is_borrowed(&self) -> bool { matches!(self, MyCow::Borrowed(_)) }
+    fn is_borrowed(&self) -> bool {
+        matches!(self, MyCow::Borrowed(_))
+    }
     fn to_mut(&mut self) -> &mut <B as ToOwned>::Owned {
         if let MyCow::Borrowed(b) = *self {
             *self = MyCow::Owned(b.to_owned()); // the one and only allocation
@@ -1508,7 +1852,9 @@ fn q12() {
     assert_eq!(&*v, &[1, 2, 3, 4]);
     let mut r = Rng(0x1212_AAAA_0000_1212);
     for _ in 0..2000 {
-        let s: String = (0..r.range(15)).map(|_| [' ', ' ', 'a', 'b'][r.range(4)]).collect();
+        let s: String = (0..r.range(15))
+            .map(|_| [' ', ' ', 'a', 'b'][r.range(4)])
+            .collect();
         let mut want = s.clone();
         while want.contains("  ") {
             want = want.replace("  ", " ");
@@ -1516,7 +1862,11 @@ fn q12() {
         let got = collapse_spaces(&s);
         assert_eq!(got.is_borrowed(), want == s, "{s:?}");
         if got.is_borrowed() {
-            assert_eq!(got.as_ptr(), s.as_ptr(), "borrowed means the very same bytes");
+            assert_eq!(
+                got.as_ptr(),
+                s.as_ptr(),
+                "borrowed means the very same bytes"
+            );
         }
         assert_eq!(&*got, want.as_str());
     }
@@ -1548,7 +1898,9 @@ impl fmt::Display for ConfigError {
             ConfigError::MissingEquals => write!(f, "line has no '='"),
             ConfigError::BadKey(k) => write!(f, "invalid key {k:?}"),
             ConfigError::Int(e) => write!(f, "bad integer: {e}"),
-            ConfigError::OutOfRange { key, value } => write!(f, "{key} = {value} is outside 0..=1000"),
+            ConfigError::OutOfRange { key, value } => {
+                write!(f, "{key} = {value} is outside 0..=1000")
+            }
         }
     }
 }
@@ -1561,7 +1913,9 @@ impl Error for ConfigError {
     }
 }
 impl From<ParseIntError> for ConfigError {
-    fn from(e: ParseIntError) -> Self { ConfigError::Int(e) }
+    fn from(e: ParseIntError) -> Self {
+        ConfigError::Int(e)
+    }
 }
 fn parse_line(line: &str) -> Result<(String, i64), ConfigError> {
     let (k, v) = line.split_once('=').ok_or(ConfigError::MissingEquals)?;
@@ -1571,7 +1925,10 @@ fn parse_line(line: &str) -> Result<(String, i64), ConfigError> {
     }
     let value: i64 = v.trim().parse()?; // ParseIntError -> ConfigError via From
     if !(0..=1000).contains(&value) {
-        return Err(ConfigError::OutOfRange { key: key.to_string(), value });
+        return Err(ConfigError::OutOfRange {
+            key: key.to_string(),
+            value,
+        });
     }
     Ok((key.to_string(), value))
 }
@@ -1587,15 +1944,24 @@ fn sum_config(text: &str) -> Result<i64, Box<dyn Error>> {
 }
 fn q13() {
     assert_eq!(parse_line(" port = 80 ").unwrap(), ("port".to_string(), 80));
-    assert!(matches!(parse_line("port 80"), Err(ConfigError::MissingEquals)));
+    assert!(matches!(
+        parse_line("port 80"),
+        Err(ConfigError::MissingEquals)
+    ));
     assert!(matches!(parse_line("po rt=1"), Err(ConfigError::BadKey(_))));
     let e = parse_line("port=eighty").unwrap_err();
     assert!(e.to_string().starts_with("bad integer:") && e.source().is_some());
-    assert_eq!(parse_line("n=5000").unwrap_err().to_string(), "n = 5000 is outside 0..=1000");
+    assert_eq!(
+        parse_line("n=5000").unwrap_err().to_string(),
+        "n = 5000 is outside 0..=1000"
+    );
     assert_eq!(sum_config("a=1\n\nb=2").unwrap(), 3);
     let err = sum_config("a=1\nb=x").unwrap_err();
     assert!(err.downcast_ref::<ConfigError>().is_some() && err.source().is_some());
-    assert_eq!(sum_config("a=0").unwrap_err().to_string(), "config sums to zero");
+    assert_eq!(
+        sum_config("a=0").unwrap_err().to_string(),
+        "config sums to zero"
+    );
     // generated lines with a known expected category
     let mut r = Rng(0x1313_BEEF_0000_1313);
     for _ in 0..2000 {
@@ -1609,7 +1975,9 @@ fn q13() {
         let res = parse_line(&format!("{key}={val}"));
         match (kind, res) {
             (0, Ok((k, v))) => assert_eq!((k, v.to_string()), ("k1".to_string(), val)),
-            (1, Err(ConfigError::OutOfRange { .. })) | (2, Err(ConfigError::BadKey(_))) | (3, Err(ConfigError::Int(_))) => {}
+            (1, Err(ConfigError::OutOfRange { .. }))
+            | (2, Err(ConfigError::BadKey(_)))
+            | (3, Err(ConfigError::Int(_))) => {}
             (k, other) => panic!("kind {k}: unexpected {other:?}"),
         }
     }
@@ -1632,11 +2000,24 @@ struct Registry {
     stateful: HashMap<String, Box<dyn FnMut() -> u32>>,
 }
 impl Registry {
-    fn new() -> Self { Registry { pure: HashMap::new(), stateful: HashMap::new() } }
-    fn register<F: Fn(&[f64]) -> f64 + 'static>(&mut self, name: &str, f: F) { self.pure.insert(name.to_string(), Box::new(f)); }
-    fn register_counter<F: FnMut() -> u32 + 'static>(&mut self, name: &str, f: F) { self.stateful.insert(name.to_string(), Box::new(f)); }
-    fn call(&self, name: &str, args: &[f64]) -> Option<f64> { self.pure.get(name).map(|f| f(args)) }
-    fn tick(&mut self, name: &str) -> Option<u32> { self.stateful.get_mut(name).map(|f| f()) }
+    fn new() -> Self {
+        Registry {
+            pure: HashMap::new(),
+            stateful: HashMap::new(),
+        }
+    }
+    fn register<F: Fn(&[f64]) -> f64 + 'static>(&mut self, name: &str, f: F) {
+        self.pure.insert(name.to_string(), Box::new(f));
+    }
+    fn register_counter<F: FnMut() -> u32 + 'static>(&mut self, name: &str, f: F) {
+        self.stateful.insert(name.to_string(), Box::new(f));
+    }
+    fn call(&self, name: &str, args: &[f64]) -> Option<f64> {
+        self.pure.get(name).map(|f| f(args))
+    }
+    fn tick(&mut self, name: &str) -> Option<u32> {
+        self.stateful.get_mut(name).map(|f| f())
+    }
 }
 fn q14() {
     let mut reg = Registry::new();
@@ -1660,13 +2041,22 @@ fn q14() {
     offset.set(100.0); // shared captured state is visible through the closure
     assert_eq!(reg.call("plus_offset", &[]), Some(100.0));
     assert_eq!(reg.call("nope", &[]), None);
-    assert_eq!((reg.tick("next_id"), reg.tick("next_id"), reg.tick("zzz")), (Some(1), Some(2), None));
+    assert_eq!(
+        (reg.tick("next_id"), reg.tick("next_id"), reg.tick("zzz")),
+        (Some(1), Some(2), None)
+    );
     let mut r = Rng(0x1414_0000_BBBB_1414);
     for _ in 0..2000 {
         let xs: Vec<f64> = (0..1 + r.range(8)).map(|_| r.range(100) as f64).collect();
         assert_eq!(reg.call("sum", &xs), Some(xs.iter().sum::<f64>()));
-        assert_eq!(reg.call("max", &xs), Some(xs.iter().cloned().fold(f64::MIN, f64::max)));
-        assert_eq!(reg.call("scaled_sum", &xs), Some(2.5 * xs.iter().sum::<f64>()));
+        assert_eq!(
+            reg.call("max", &xs),
+            Some(xs.iter().cloned().fold(f64::MIN, f64::max))
+        );
+        assert_eq!(
+            reg.call("scaled_sum", &xs),
+            Some(2.5 * xs.iter().sum::<f64>())
+        );
     }
 }
 
@@ -1691,7 +2081,11 @@ struct Matrix {
 }
 impl Matrix {
     fn new(rows: usize, cols: usize, data: Vec<f64>) -> Self {
-        assert_eq!(data.len(), rows * cols, "data length must equal rows * cols");
+        assert_eq!(
+            data.len(),
+            rows * cols,
+            "data length must equal rows * cols"
+        );
         Matrix { rows, cols, data }
     }
     fn identity(n: usize) -> Self {
@@ -1733,7 +2127,14 @@ impl fmt::Display for Matrix {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let prec = f.precision().unwrap_or(1);
         let cells: Vec<String> = self.data.iter().map(|v| format!("{v:.prec$}")).collect();
-        let widths: Vec<usize> = (0..self.cols).map(|j| (0..self.rows).map(|i| cells[i * self.cols + j].len()).max().unwrap_or(0)).collect();
+        let widths: Vec<usize> = (0..self.cols)
+            .map(|j| {
+                (0..self.rows)
+                    .map(|i| cells[i * self.cols + j].len())
+                    .max()
+                    .unwrap_or(0)
+            })
+            .collect();
         for i in 0..self.rows {
             if i > 0 {
                 writeln!(f)?;
@@ -1750,14 +2151,23 @@ impl fmt::Display for Matrix {
 fn q15() {
     let m = Matrix::new(2, 3, vec![1.0, -2.5, 3.0, 10.0, 0.5, -7.25]);
     assert_eq!(m.to_string(), "|  1.0 -2.5  3.0 |\n| 10.0  0.5 -7.2 |"); // default precision 1 ("-7.25" rounds to even: -7.2)
-    assert_eq!(format!("{m:.2}"), "|  1.00 -2.50  3.00 |\n| 10.00  0.50 -7.25 |");
+    assert_eq!(
+        format!("{m:.2}"),
+        "|  1.00 -2.50  3.00 |\n| 10.00  0.50 -7.25 |"
+    );
     assert_eq!(m[(1, 2)], -7.25);
     let sq = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]);
     assert_eq!((&sq * &sq).data, vec![7.0, 10.0, 15.0, 22.0]);
     let mut r = Rng(0x1515_FACE_0000_1515);
     for _ in 0..2000 {
         let (n, k, p) = (1 + r.range(4), 1 + r.range(4), 1 + r.range(4));
-        let mk = |rows: usize, cols: usize, r: &mut Rng| Matrix::new(rows, cols, (0..rows * cols).map(|_| r.range(7) as f64 - 3.0).collect());
+        let mk = |rows: usize, cols: usize, r: &mut Rng| {
+            Matrix::new(
+                rows,
+                cols,
+                (0..rows * cols).map(|_| r.range(7) as f64 - 3.0).collect(),
+            )
+        };
         let (a, b, c) = (mk(n, k, &mut r), mk(k, p, &mut r), mk(p, 2, &mut r));
         let prod = &a * &b;
         for i in 0..n {
@@ -1771,7 +2181,11 @@ fn q15() {
         let s = a.to_string();
         assert_eq!(s.lines().count(), n);
         assert!(!s.ends_with('\n'));
-        assert!(s.lines().all(|l| l.len() == s.lines().next().unwrap().len()), "columns are aligned");
+        assert!(
+            s.lines()
+                .all(|l| l.len() == s.lines().next().unwrap().len()),
+            "columns are aligned"
+        );
     }
 }
 
@@ -1794,59 +2208,101 @@ struct Complex {
 impl Complex {
     const ZERO: Complex = Complex { re: 0, im: 0 };
     const I: Complex = Complex { re: 0, im: 1 };
-    fn new(re: i64, im: i64) -> Self { Complex { re, im } }
-    fn norm_sqr(self) -> i64 { self.re * self.re + self.im * self.im }
-    fn conj(self) -> Self { Complex { re: self.re, im: -self.im } }
+    fn new(re: i64, im: i64) -> Self {
+        Complex { re, im }
+    }
+    fn norm_sqr(self) -> i64 {
+        self.re * self.re + self.im * self.im
+    }
+    fn conj(self) -> Self {
+        Complex {
+            re: self.re,
+            im: -self.im,
+        }
+    }
 }
 impl Add for Complex {
     type Output = Complex;
-    fn add(self, o: Complex) -> Complex { Complex::new(self.re + o.re, self.im + o.im) }
+    fn add(self, o: Complex) -> Complex {
+        Complex::new(self.re + o.re, self.im + o.im)
+    }
 }
 impl Sub for Complex {
     type Output = Complex;
-    fn sub(self, o: Complex) -> Complex { Complex::new(self.re - o.re, self.im - o.im) }
+    fn sub(self, o: Complex) -> Complex {
+        Complex::new(self.re - o.re, self.im - o.im)
+    }
 }
 impl Mul for Complex {
     type Output = Complex;
-    fn mul(self, o: Complex) -> Complex { Complex::new(self.re * o.re - self.im * o.im, self.re * o.im + self.im * o.re) }
+    fn mul(self, o: Complex) -> Complex {
+        Complex::new(
+            self.re * o.re - self.im * o.im,
+            self.re * o.im + self.im * o.re,
+        )
+    }
 }
 impl Mul<i64> for Complex {
     type Output = Complex;
-    fn mul(self, k: i64) -> Complex { Complex::new(self.re * k, self.im * k) }
+    fn mul(self, k: i64) -> Complex {
+        Complex::new(self.re * k, self.im * k)
+    }
 }
 impl Mul<Complex> for i64 {
     type Output = Complex;
-    fn mul(self, c: Complex) -> Complex { c * self } // scalar on the left: allowed because Complex is a local type
+    fn mul(self, c: Complex) -> Complex {
+        c * self
+    } // scalar on the left: allowed because Complex is a local type
 }
 impl Neg for Complex {
     type Output = Complex;
-    fn neg(self) -> Complex { Complex::new(-self.re, -self.im) }
+    fn neg(self) -> Complex {
+        Complex::new(-self.re, -self.im)
+    }
 }
 impl AddAssign for Complex {
-    fn add_assign(&mut self, o: Complex) { *self = *self + o; }
+    fn add_assign(&mut self, o: Complex) {
+        *self = *self + o;
+    }
 }
 impl Sum for Complex {
-    fn sum<I: Iterator<Item = Complex>>(iter: I) -> Complex { iter.fold(Complex::ZERO, |a, b| a + b) }
+    fn sum<I: Iterator<Item = Complex>>(iter: I) -> Complex {
+        iter.fold(Complex::ZERO, |a, b| a + b)
+    }
 }
 impl<'a> Sum<&'a Complex> for Complex {
-    fn sum<I: Iterator<Item = &'a Complex>>(iter: I) -> Complex { iter.copied().sum() }
+    fn sum<I: Iterator<Item = &'a Complex>>(iter: I) -> Complex {
+        iter.copied().sum()
+    }
 }
 impl<'a> Add<&'a Complex> for &'a Complex {
     type Output = Complex;
-    fn add(self, o: &Complex) -> Complex { *self + *o }
+    fn add(self, o: &Complex) -> Complex {
+        *self + *o
+    }
 }
 impl fmt::Display for Complex {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.im < 0 { write!(f, "{}-{}i", self.re, -self.im) } else { write!(f, "{}+{}i", self.re, self.im) }
+        if self.im < 0 {
+            write!(f, "{}-{}i", self.re, -self.im)
+        } else {
+            write!(f, "{}+{}i", self.re, self.im)
+        }
     }
 }
 fn q16() {
     assert_eq!(Complex::I * Complex::I, Complex::new(-1, 0));
-    assert_eq!(Complex::new(1, 2) * Complex::new(3, 4), Complex::new(-5, 10));
+    assert_eq!(
+        Complex::new(1, 2) * Complex::new(3, 4),
+        Complex::new(-5, 10)
+    );
     assert_eq!(3 * Complex::new(1, -1), Complex::new(3, -3));
     assert_eq!((-Complex::new(2, 3)).to_string(), "-2-3i");
     assert_eq!(Complex::new(2, 3).to_string(), "2+3i");
-    assert_eq!(Vec::<Complex>::new().into_iter().sum::<Complex>(), Complex::ZERO);
+    assert_eq!(
+        Vec::<Complex>::new().into_iter().sum::<Complex>(),
+        Complex::ZERO
+    );
     let mut r = Rng(0x1616_7777_0000_1616);
     let rc = |r: &mut Rng| Complex::new(r.range(41) as i64 - 20, r.range(41) as i64 - 20);
     for _ in 0..2000 {
@@ -1856,7 +2312,11 @@ fn q16() {
         assert_eq!((a * b) * c, a * (b * c));
         assert_eq!(a * (b + c), a * b + a * c, "distributive law");
         assert_eq!(a - b, a + -b);
-        assert_eq!((a * b).norm_sqr(), a.norm_sqr() * b.norm_sqr(), "|ab|^2 = |a|^2 |b|^2");
+        assert_eq!(
+            (a * b).norm_sqr(),
+            a.norm_sqr() * b.norm_sqr(),
+            "|ab|^2 = |a|^2 |b|^2"
+        );
         assert_eq!(a * a.conj(), Complex::new(a.norm_sqr(), 0));
         let v: Vec<Complex> = (0..r.range(10)).map(|_| rc(&mut r)).collect();
         let by_fold = v.iter().fold(Complex::ZERO, |acc, x| acc + *x);

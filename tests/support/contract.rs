@@ -32,7 +32,11 @@ impl WorkflowSpec {
                 )
             })
             .collect();
-        format!(r#"{{"name":{:?},"tasks":[{}]}}"#, self.name, tasks.join(","))
+        format!(
+            r#"{{"name":{:?},"tasks":[{}]}}"#,
+            self.name,
+            tasks.join(",")
+        )
     }
 }
 

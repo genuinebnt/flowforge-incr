@@ -158,7 +158,11 @@ impl Drop for TrackGuard {
 
 impl TaskTracker {
     fn new() -> Self {
-        Self(Arc::new(TrackerInner { count: AtomicUsize::new(0), closed: AtomicBool::new(false), notify: Notify::new() }))
+        Self(Arc::new(TrackerInner {
+            count: AtomicUsize::new(0),
+            closed: AtomicBool::new(false),
+            notify: Notify::new(),
+        }))
     }
     fn spawn<F>(&self, fut: F) -> JoinHandle<F::Output>
     where
@@ -230,7 +234,12 @@ impl Scope {
         Self::with_token(parent.child(), grace)
     }
     fn with_token(token: CancellationToken, grace: Duration) -> Self {
-        Self { token, set: JoinSet::new(), names: HashMap::new(), grace }
+        Self {
+            token,
+            set: JoinSet::new(),
+            names: HashMap::new(),
+            grace,
+        }
     }
     fn token(&self) -> CancellationToken {
         self.token.clone()
@@ -247,11 +256,19 @@ impl Scope {
         self.names.insert(handle.id(), name);
     }
 
-    fn record(&self, r: Result<(Id, Result<(), String>), tokio::task::JoinError>) -> Option<ScopeError> {
+    fn record(
+        &self,
+        r: Result<(Id, Result<(), String>), tokio::task::JoinError>,
+    ) -> Option<ScopeError> {
         match r {
             Ok((_, Ok(()))) => None,
-            Ok((id, Err(msg))) => Some(ScopeError::Failed { task: self.names[&id], msg }),
-            Err(e) if e.is_panic() => Some(ScopeError::Panicked { task: self.names[&e.id()] }),
+            Ok((id, Err(msg))) => Some(ScopeError::Failed {
+                task: self.names[&id],
+                msg,
+            }),
+            Err(e) if e.is_panic() => Some(ScopeError::Panicked {
+                task: self.names[&e.id()],
+            }),
             Err(_) => None, // aborted by us: not an error of the task itself
         }
     }
@@ -325,7 +342,11 @@ impl Live {
     async fn wait_zero(&self) {
         let t = Instant::now();
         while self.now() != 0 {
-            assert!(t.elapsed() < Duration::from_secs(5), "{} tasks leaked", self.now());
+            assert!(
+                t.elapsed() < Duration::from_secs(5),
+                "{} tasks leaked",
+                self.now()
+            );
             sleep(ms(1)).await;
         }
     }
@@ -377,11 +398,20 @@ async fn test_token_tree() {
     });
     a.cancel();
     assert!(a.is_cancelled() && grandchild.is_cancelled());
-    assert!(!root.is_cancelled() && !b.is_cancelled(), "cancelling a child never touches parent or sibling");
-    timeout(Duration::from_secs(5), waiter).await.expect("grandchild waiter woke").unwrap();
+    assert!(
+        !root.is_cancelled() && !b.is_cancelled(),
+        "cancelling a child never touches parent or sibling"
+    );
+    timeout(Duration::from_secs(5), waiter)
+        .await
+        .expect("grandchild waiter woke")
+        .unwrap();
     root.cancel();
     assert!(b.is_cancelled());
-    assert!(root.child().is_cancelled(), "a child of a cancelled parent starts cancelled");
+    assert!(
+        root.child().is_cancelled(),
+        "a child of a cancelled parent starts cancelled"
+    );
     // Drop guard: leaving the scope early still signals.
     let t = CancellationToken::new();
     {
@@ -392,7 +422,9 @@ async fn test_token_tree() {
     let g = t.clone().drop_guard();
     let _ = g.disarm();
     assert!(!t.is_cancelled(), "disarmed guard does nothing");
-    println!("1. token tree: parent->child->grandchild propagation, upward isolation, late child, drop guard OK");
+    println!(
+        "1. token tree: parent->child->grandchild propagation, upward isolation, late child, drop guard OK"
+    );
 }
 
 async fn test_tracker() {
@@ -410,8 +442,14 @@ async fn test_tracker() {
     // Not closed yet: wait() must NOT complete even though tasks will all finish (more could still be spawned).
     assert!(timeout(ms(100), tracker.wait()).await.is_err());
     tracker.close();
-    timeout(Duration::from_secs(5), tracker.wait()).await.expect("all tasks done");
-    assert_eq!((tracker.len(), live.now()), (0, 0), "a panicking task is still counted out");
+    timeout(Duration::from_secs(5), tracker.wait())
+        .await
+        .expect("all tasks done");
+    assert_eq!(
+        (tracker.len(), live.now()),
+        (0, 0),
+        "a panicking task is still counted out"
+    );
     println!("2. tracker: 100 tasks (one panics), wait() blocks until close+drain, then returns");
 }
 
@@ -427,7 +465,11 @@ async fn test_scope_no_outlive() {
         });
     }
     let stats = scope.join().await.unwrap();
-    assert_eq!((live.now(), stats.forced), (0, 0), "join returns only after all 50 tasks are gone");
+    assert_eq!(
+        (live.now(), stats.forced),
+        (0, 0),
+        "join returns only after all 50 tasks are gone"
+    );
 
     // Dropping the scope without join aborts the tasks.
     let mut scope = Scope::new(ms(500));
@@ -464,10 +506,25 @@ async fn test_fail_fast() {
     let t = Instant::now();
     let err = scope.join().await.unwrap_err();
     let took = t.elapsed();
-    assert_eq!(err, ScopeError::Failed { task: "bad", msg: "boom".into() });
-    assert!(took < Duration::from_secs(2), "siblings were cancelled, not left to run their 10 s timers");
-    assert_eq!((live.now(), cleaned.load(SeqCst)), (0, 7), "every sibling ran its cleanup");
-    println!("4. fail-fast: `{err}`; 7 siblings cancelled and cleaned up in {took:?} (their timers were 10 s)");
+    assert_eq!(
+        err,
+        ScopeError::Failed {
+            task: "bad",
+            msg: "boom".into()
+        }
+    );
+    assert!(
+        took < Duration::from_secs(2),
+        "siblings were cancelled, not left to run their 10 s timers"
+    );
+    assert_eq!(
+        (live.now(), cleaned.load(SeqCst)),
+        (0, 7),
+        "every sibling ran its cleanup"
+    );
+    println!(
+        "4. fail-fast: `{err}`; 7 siblings cancelled and cleaned up in {took:?} (their timers were 10 s)"
+    );
 }
 
 async fn test_deadline_force_abort() {
@@ -490,9 +547,14 @@ async fn test_deadline_force_abort() {
     let stats = scope.join().await.unwrap();
     let took = t.elapsed();
     assert_eq!(stats.forced, 1, "only the stuck task needed the abort");
-    assert!(took >= ms(60), "join waited out the grace period before aborting: {took:?}");
+    assert!(
+        took >= ms(60),
+        "join waited out the grace period before aborting: {took:?}"
+    );
     live.wait_zero().await;
-    println!("5. deadline: stuck task ignored cancel, aborted after the 60 ms grace (join took {took:?})");
+    println!(
+        "5. deadline: stuck task ignored cancel, aborted after the 60 ms grace (join took {took:?})"
+    );
 }
 
 async fn test_panic() {
@@ -535,10 +597,15 @@ async fn test_cancellation_points() {
     });
     sleep(ms(20)).await;
     token.cancel();
-    timeout(Duration::from_secs(5), worker).await.expect("loop stopped at a cancellation point").unwrap();
+    timeout(Duration::from_secs(5), worker)
+        .await
+        .expect("loop stopped at a cancellation point")
+        .unwrap();
     let n = iterations.load(Relaxed);
     assert!(n > 0);
-    println!("7. cancellation points: hot loop ran {n} chunks of 1000 then stopped within one chunk of cancel");
+    println!(
+        "7. cancellation points: hot loop ran {n} chunks of 1000 then stopped within one chunk of cancel"
+    );
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -551,12 +618,21 @@ enum Conn {
 async fn run_server(conns: Vec<Conn>) -> (Vec<&'static str>, usize, usize) {
     let (root, accept_stop) = (CancellationToken::new(), CancellationToken::new());
     let (tracker, live) = (TaskTracker::new(), Live::default());
-    let (done_ok, aborts) = (Arc::new(AtomicUsize::new(0)), Arc::new(Mutex::new(Vec::<AbortHandle>::new())));
+    let (done_ok, aborts) = (
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(Mutex::new(Vec::<AbortHandle>::new())),
+    );
     let (tx, mut rx) = mpsc::channel::<Conn>(8);
 
     let acceptor = tokio::spawn({
-        let (accept_stop, root, tracker, live, done_ok, aborts) =
-            (accept_stop.clone(), root.clone(), tracker.clone(), live.clone(), done_ok.clone(), aborts.clone());
+        let (accept_stop, root, tracker, live, done_ok, aborts) = (
+            accept_stop.clone(),
+            root.clone(),
+            tracker.clone(),
+            live.clone(),
+            done_ok.clone(),
+            aborts.clone(),
+        );
         async move {
             loop {
                 // CANCEL-SAFE: both arms are (mpsc recv loses nothing when dropped). If both are ready, either may win.
@@ -622,14 +698,23 @@ async fn run_server(conns: Vec<Conn>) -> (Vec<&'static str>, usize, usize) {
 async fn test_shutdown_order() {
     let (ev, ok, accepted) = run_server((0..20).map(|i| Conn::Quick(i % 5 * 10)).collect()).await;
     assert_eq!(ev, ["stop_accepting", "cancel", "drained"]);
-    assert_eq!(ok, accepted, "every well behaved handler finished or flushed");
+    assert_eq!(
+        ok, accepted,
+        "every well behaved handler finished or flushed"
+    );
 
     let mut conns: Vec<Conn> = (0..9).map(|_| Conn::Quick(5)).collect();
     conns.push(Conn::Stuck);
     let (ev, ok, accepted) = run_server(conns).await;
     assert_eq!(ev, ["stop_accepting", "cancel", "forced_abort"]);
-    assert_eq!((ok, accepted), (9, 10), "the stuck handler never completed; it was aborted");
-    println!("8. shutdown order: clean run -> drained; with one stuck handler -> forced_abort after the 100 ms deadline");
+    assert_eq!(
+        (ok, accepted),
+        (9, 10),
+        "the stuck handler never completed; it was aborted"
+    );
+    println!(
+        "8. shutdown order: clean run -> drained; with one stuck handler -> forced_abort after the 100 ms deadline"
+    );
 }
 
 async fn random_trial(rng: &mut Rng, live: &Live) {
@@ -684,10 +769,15 @@ async fn test_random_cancels() {
     let (live, mut rng) = (Live::default(), Rng(0x9E37_79B9_7F4A_7C15));
     let t = Instant::now();
     for _ in 0..1000 {
-        timeout(Duration::from_secs(10), random_trial(&mut rng, &live)).await.expect("trial deadlocked");
+        timeout(Duration::from_secs(10), random_trial(&mut rng, &live))
+            .await
+            .expect("trial deadlocked");
     }
     assert_eq!(live.now(), 0);
-    println!("9. 1000 random cancel timings: no leaked task, no deadlock ({:?})", t.elapsed());
+    println!(
+        "9. 1000 random cancel timings: no leaked task, no deadlock ({:?})",
+        t.elapsed()
+    );
 }
 
 #[tokio::main]

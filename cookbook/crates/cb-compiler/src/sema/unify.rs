@@ -69,12 +69,16 @@ impl Infer {
                 Ok(())
             }
             (Ty::Array(x), Ty::Array(y)) => self.unify(x, y).map_err(|_| self.mismatch(&a, &b)),
-            (Ty::Tuple(xs), Ty::Tuple(ys)) if xs.len() == ys.len() => self.unify_all(xs, ys, &a, &b),
+            (Ty::Tuple(xs), Ty::Tuple(ys)) if xs.len() == ys.len() => {
+                self.unify_all(xs, ys, &a, &b)
+            }
             (Ty::Fn(px, rx), Ty::Fn(py, ry)) if px.len() == py.len() => {
                 self.unify_all(px, py, &a, &b)?;
                 self.unify(rx, ry).map_err(|_| self.mismatch(&a, &b))
             }
-            (Ty::Adt(d1, _, xs), Ty::Adt(d2, _, ys)) if d1 == d2 && xs.len() == ys.len() => self.unify_all(xs, ys, &a, &b),
+            (Ty::Adt(d1, _, xs), Ty::Adt(d2, _, ys)) if d1 == d2 && xs.len() == ys.len() => {
+                self.unify_all(xs, ys, &a, &b)
+            }
             _ if a == b => Ok(()),
             _ => Err(self.mismatch(&a, &b)),
         }
@@ -110,7 +114,11 @@ mod tests {
         let mut i = Infer::new();
         let a = i.fresh();
         let b = i.fresh();
-        i.unify(&Ty::Array(Box::new(a.clone())), &Ty::Array(Box::new(Ty::Int))).unwrap();
+        i.unify(
+            &Ty::Array(Box::new(a.clone())),
+            &Ty::Array(Box::new(Ty::Int)),
+        )
+        .unwrap();
         i.unify(&b, &a).unwrap();
         assert_eq!(i.zonk(&b), Ty::Int);
     }
@@ -123,7 +131,9 @@ mod tests {
         assert!(matches!(err, UnifyError::Occurs(0, _)));
         // Deep occurrence through a tuple inside an ADT.
         let b = i.fresh();
-        let err = i.unify(&b, &adt(vec![Ty::Tuple(vec![Ty::Int, b.clone()])])).unwrap_err();
+        let err = i
+            .unify(&b, &adt(vec![Ty::Tuple(vec![Ty::Int, b.clone()])]))
+            .unwrap_err();
         assert!(matches!(err, UnifyError::Occurs(..)));
     }
 
@@ -132,17 +142,35 @@ mod tests {
         let mut i = Infer::new();
         let v = i.fresh();
         i.unify(&v, &Ty::Int).unwrap();
-        let err = i.unify(&Ty::Array(Box::new(v)), &Ty::Array(Box::new(Ty::Bool))).unwrap_err();
-        assert_eq!(err, UnifyError::Mismatch(Ty::Array(Box::new(Ty::Int)), Ty::Array(Box::new(Ty::Bool))));
-        assert!(i.unify(&Ty::Tuple(vec![Ty::Int]), &Ty::Tuple(vec![Ty::Int, Ty::Int])).is_err());
+        let err = i
+            .unify(&Ty::Array(Box::new(v)), &Ty::Array(Box::new(Ty::Bool)))
+            .unwrap_err();
+        assert_eq!(
+            err,
+            UnifyError::Mismatch(Ty::Array(Box::new(Ty::Int)), Ty::Array(Box::new(Ty::Bool)))
+        );
+        assert!(
+            i.unify(
+                &Ty::Tuple(vec![Ty::Int]),
+                &Ty::Tuple(vec![Ty::Int, Ty::Int])
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn functions_unify_pointwise_and_error_is_absorbing() {
         let mut i = Infer::new();
         let (a, r) = (i.fresh(), i.fresh());
-        i.unify(&Ty::Fn(vec![a.clone()], Box::new(r.clone())), &Ty::Fn(vec![Ty::Int], Box::new(Ty::Str))).unwrap();
-        assert_eq!(i.zonk(&Ty::Fn(vec![a], Box::new(r))), Ty::Fn(vec![Ty::Int], Box::new(Ty::Str)));
+        i.unify(
+            &Ty::Fn(vec![a.clone()], Box::new(r.clone())),
+            &Ty::Fn(vec![Ty::Int], Box::new(Ty::Str)),
+        )
+        .unwrap();
+        assert_eq!(
+            i.zonk(&Ty::Fn(vec![a], Box::new(r))),
+            Ty::Fn(vec![Ty::Int], Box::new(Ty::Str))
+        );
         assert!(i.unify(&Ty::Error, &Ty::Int).is_ok());
         assert!(i.unify(&adt(vec![Ty::Int]), &adt(vec![Ty::Bool])).is_err());
     }

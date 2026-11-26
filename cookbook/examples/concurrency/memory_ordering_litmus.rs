@@ -39,7 +39,11 @@ struct SpinBarrier {
 }
 impl SpinBarrier {
     fn new(n: usize) -> Self {
-        Self { n, count: AtomicUsize::new(0), gen_: AtomicUsize::new(0) }
+        Self {
+            n,
+            count: AtomicUsize::new(0),
+            gen_: AtomicUsize::new(0),
+        }
     }
     fn wait(&self) {
         let g = self.gen_.load(Ordering::Acquire);
@@ -85,7 +89,11 @@ fn message_passing(iters: usize) {
             }
         });
     });
-    assert_eq!(stale.load(Ordering::Relaxed), 0, "Release/Acquire must never expose stale data");
+    assert_eq!(
+        stale.load(Ordering::Relaxed),
+        0,
+        "Release/Acquire must never expose stale data"
+    );
 }
 
 // (b)/(d) store buffering, parametrised by orderings
@@ -137,7 +145,10 @@ struct SpinLock<T> {
 unsafe impl<T: Send> Sync for SpinLock<T> {}
 impl<T> SpinLock<T> {
     fn new(v: T) -> Self {
-        Self { locked: AtomicBool::new(false), value: UnsafeCell::new(v) }
+        Self {
+            locked: AtomicBool::new(false),
+            value: UnsafeCell::new(v),
+        }
     }
     fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
         while self
@@ -160,7 +171,9 @@ fn main() {
 
     let n = 100_000;
     let relaxed = store_buffering(n, Ordering::Relaxed, Ordering::Relaxed, false);
-    println!("(b) store buffering r1==0&&r2==0 out of {n}: Relaxed = {relaxed} (machine dependent)");
+    println!(
+        "(b) store buffering r1==0&&r2==0 out of {n}: Relaxed = {relaxed} (machine dependent)"
+    );
     // Release store / Acquire load are the strongest legal pair for plain stores/loads; the outcome is still allowed.
     let relacq = store_buffering(n, Ordering::Release, Ordering::Acquire, false);
     println!("    Release/Acquire = {relacq} (allowed to be non-zero)");
@@ -169,7 +182,10 @@ fn main() {
     assert_eq!(seqcst, 0, "SeqCst forbids the both-zero outcome");
     let fenced = store_buffering(n, Ordering::Relaxed, Ordering::Relaxed, true);
     println!("(d) Relaxed + fence(SeqCst) = {fenced}");
-    assert_eq!(fenced, 0, "fence(SeqCst) between store and load forbids it too");
+    assert_eq!(
+        fenced, 0,
+        "fence(SeqCst) between store and load forbids it too"
+    );
 
     let lock = SpinLock::new(0u64);
     thread::scope(|s| {

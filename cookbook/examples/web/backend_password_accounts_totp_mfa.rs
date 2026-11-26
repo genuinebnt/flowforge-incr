@@ -62,7 +62,11 @@ fn frac_root(p: u128, n: u32) -> u32 {
     let target = p << (32 * n);
     while lo < hi {
         let mid = (lo + hi).div_ceil(2);
-        if mid.checked_pow(n).is_some_and(|v| v <= target) { lo = mid } else { hi = mid - 1 }
+        if mid.checked_pow(n).is_some_and(|v| v <= target) {
+            lo = mid
+        } else {
+            hi = mid - 1
+        }
     }
     lo as u32
 }
@@ -89,14 +93,21 @@ fn sha256(data: &[u8]) -> Vec<u8> {
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
             let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
         }
         let mut v = [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]];
         for i in 0..64 {
             let [a, b, c, d, e, f, g, hh] = v;
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ (!e & g);
-            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(k[i]).wrapping_add(w[i]);
+            let t1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(k[i])
+                .wrapping_add(w[i]);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let maj = (a & b) ^ (a & c) ^ (b & c);
             let t2 = s0.wrapping_add(maj);
@@ -126,7 +137,12 @@ fn sha1(data: &[u8]) -> Vec<u8> {
                 40..60 => ((b & c) | (b & d) | (c & d), 0x8f1bbcdc),
                 _ => (b ^ c ^ d, 0xca62c1d6),
             };
-            let t = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(*wi);
+            let t = a
+                .rotate_left(5)
+                .wrapping_add(f)
+                .wrapping_add(e)
+                .wrapping_add(k)
+                .wrapping_add(*wi);
             (e, d, c, b, a) = (d, c, b.rotate_left(30), a, t);
         }
         for (hv, x) in h.iter_mut().zip([a, b, c, d, e]) {
@@ -136,7 +152,11 @@ fn sha1(data: &[u8]) -> Vec<u8> {
     h.iter().flat_map(|x| x.to_be_bytes()).collect()
 }
 fn hmac(hash: fn(&[u8]) -> Vec<u8>, key: &[u8], msg: &[u8]) -> Vec<u8> {
-    let mut k = if key.len() > 64 { hash(key) } else { key.to_vec() };
+    let mut k = if key.len() > 64 {
+        hash(key)
+    } else {
+        key.to_vec()
+    };
     k.resize(64, 0);
     let mut inner: Vec<u8> = k.iter().map(|b| b ^ 0x36).collect();
     inner.extend_from_slice(msg);
@@ -171,7 +191,9 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 fn unhex(s: &str) -> Vec<u8> {
-    (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect()
+    (0..s.len() / 2)
+        .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+        .collect()
 }
 const B32: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 fn b32_encode(data: &[u8]) -> String {
@@ -214,25 +236,54 @@ fn totp(key: &[u8], unix: u64, digits: u32) -> u32 {
 
 fn vectors() {
     println!("== Test vectors (published RFC values)");
-    assert_eq!(hex(&sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-    assert_eq!(hex(&sha1(b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
+    assert_eq!(
+        hex(&sha256(b"abc")),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(
+        hex(&sha1(b"abc")),
+        "a9993e364706816aba3e25717850c26c9cd0d89d"
+    );
     assert_eq!(hex(&sha256(&[b'a'; 1000])).len(), 64); // multi-block path runs
-    assert_eq!(hex(&hmac(sha256, b"Jefe", b"what do ya want for nothing?")), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
-    assert_eq!(hex(&hmac(sha1, b"Jefe", b"what do ya want for nothing?")), "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79");
-    assert_eq!(hex(&pbkdf2_sha256(b"password", b"salt", 1, 32)), "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b");
-    assert_eq!(hex(&pbkdf2_sha256(b"password", b"salt", 4096, 32)), "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a");
+    assert_eq!(
+        hex(&hmac(sha256, b"Jefe", b"what do ya want for nothing?")),
+        "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+    );
+    assert_eq!(
+        hex(&hmac(sha1, b"Jefe", b"what do ya want for nothing?")),
+        "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79"
+    );
+    assert_eq!(
+        hex(&pbkdf2_sha256(b"password", b"salt", 1, 32)),
+        "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
+    );
+    assert_eq!(
+        hex(&pbkdf2_sha256(b"password", b"salt", 4096, 32)),
+        "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a"
+    );
     let key = b"12345678901234567890";
-    let want = [755224, 287082, 359152, 969429, 338314, 254676, 287922, 162583, 399871, 520489];
+    let want = [
+        755224, 287082, 359152, 969429, 338314, 254676, 287922, 162583, 399871, 520489,
+    ];
     for (c, w) in want.iter().enumerate() {
         assert_eq!(hotp(key, c as u64, 6), *w);
     }
-    for (t, w) in [(59u64, 94287082u32), (1111111109, 7081804), (1111111111, 14050471), (1234567890, 89005924), (2000000000, 69279037), (20000000000, 65353130)] {
+    for (t, w) in [
+        (59u64, 94287082u32),
+        (1111111109, 7081804),
+        (1111111111, 14050471),
+        (1234567890, 89005924),
+        (2000000000, 69279037),
+        (20000000000, 65353130),
+    ] {
         assert_eq!(totp(key, t, 8), w, "RFC 6238 T={t}");
     }
     assert_eq!(b32_encode(b"foobar"), "MZXW6YTBOI");
     assert_eq!(b32_decode("MZXW6YTBOI======").unwrap(), b"foobar");
     assert!(ct_eq(b"abc", b"abc") && !ct_eq(b"abc", b"abd") && !ct_eq(b"abc", b"ab"));
-    println!("   SHA-1/256, HMAC, PBKDF2 (1 and 4096 iters), HOTP x10, TOTP x6 (RFC 6238), base32: all match");
+    println!(
+        "   SHA-1/256, HMAC, PBKDF2 (1 and 4096 iters), HOTP x10, TOTP x6 (RFC 6238), base32: all match"
+    );
 }
 
 // ------------------------------------------------------------------ account service ----------------------------------
@@ -287,7 +338,13 @@ impl Svc {
              CREATE TABLE recovery(user_id INT NOT NULL, hash TEXT NOT NULL, used INT NOT NULL DEFAULT 0, PRIMARY KEY(user_id, hash));",
         )
         .unwrap();
-        Svc { db: Mutex::new(db), now: AtomicU64::new(1_700_000_000), rng: Mutex::new(0x2545F4914F6CDD1D), iters: AtomicU32::new(iters), hash_calls: AtomicU32::new(0) }
+        Svc {
+            db: Mutex::new(db),
+            now: AtomicU64::new(1_700_000_000),
+            rng: Mutex::new(0x2545F4914F6CDD1D),
+            iters: AtomicU32::new(iters),
+            hash_calls: AtomicU32::new(0),
+        }
     }
     fn now(&self) -> u64 {
         self.now.load(Ordering::Relaxed)
@@ -310,14 +367,21 @@ impl Svc {
     fn hash_password(&self, pw: &str, iters: u32) -> String {
         self.hash_calls.fetch_add(1, Ordering::Relaxed);
         let salt = self.rand_bytes(16);
-        format!("pbkdf2-sha256${iters}${}${}", hex(&salt), hex(&pbkdf2_sha256(pw.as_bytes(), &salt, iters, 32)))
+        format!(
+            "pbkdf2-sha256${iters}${}${}",
+            hex(&salt),
+            hex(&pbkdf2_sha256(pw.as_bytes(), &salt, iters, 32))
+        )
     }
     fn verify_password(&self, pw: &str, stored: &str) -> (bool, bool) {
         self.hash_calls.fetch_add(1, Ordering::Relaxed);
         let p: Vec<&str> = stored.split('$').collect();
         let iters: u32 = p[1].parse().unwrap();
         let got = pbkdf2_sha256(pw.as_bytes(), &unhex(p[2]), iters, 32);
-        (ct_eq(&got, &unhex(p[3])), iters < self.iters.load(Ordering::Relaxed)) // (ok, needs_rehash)
+        (
+            ct_eq(&got, &unhex(p[3])),
+            iters < self.iters.load(Ordering::Relaxed),
+        ) // (ok, needs_rehash)
     }
     fn check_policy(pw: &str) -> Result<(), AuthError> {
         // NIST 800-63B: length matters, composition rules do not; block known-bad passwords.
@@ -325,24 +389,43 @@ impl Svc {
         match pw.chars().count() {
             0..8 => Err(AuthError::WeakPassword("too_short")),
             65.. => Err(AuthError::WeakPassword("too_long")),
-            _ if COMMON.contains(&pw.to_lowercase().as_str()) => Err(AuthError::WeakPassword("too_common")),
+            _ if COMMON.contains(&pw.to_lowercase().as_str()) => {
+                Err(AuthError::WeakPassword("too_common"))
+            }
             _ => Ok(()),
         }
     }
     // ---- one-time tokens: only the hash is stored
     fn issue_token(&self, c: &Connection, user_id: i64, purpose: &str, ttl: u64) -> String {
         let raw = hex(&self.rand_bytes(32));
-        c.execute("INSERT INTO tokens(hash,user_id,purpose,expires) VALUES(?,?,?,?)", params![hex(&sha256(raw.as_bytes())), user_id, purpose, (self.now() + ttl) as i64]).unwrap();
+        c.execute(
+            "INSERT INTO tokens(hash,user_id,purpose,expires) VALUES(?,?,?,?)",
+            params![
+                hex(&sha256(raw.as_bytes())),
+                user_id,
+                purpose,
+                (self.now() + ttl) as i64
+            ],
+        )
+        .unwrap();
         raw
     }
     fn consume_token(&self, c: &Connection, raw: &str, purpose: &str) -> Result<i64, AuthError> {
         let h = hex(&sha256(raw.as_bytes()));
         // single atomic UPDATE: two concurrent requests cannot both consume the token
-        let n = c.execute("UPDATE tokens SET used=1 WHERE hash=? AND purpose=? AND used=0 AND expires>?", params![h, purpose, self.now() as i64]).unwrap();
+        let n = c
+            .execute(
+                "UPDATE tokens SET used=1 WHERE hash=? AND purpose=? AND used=0 AND expires>?",
+                params![h, purpose, self.now() as i64],
+            )
+            .unwrap();
         if n != 1 {
             return Err(AuthError::BadToken);
         }
-        Ok(c.query_row("SELECT user_id FROM tokens WHERE hash=?", [h], |r| r.get(0)).unwrap())
+        Ok(
+            c.query_row("SELECT user_id FROM tokens WHERE hash=?", [h], |r| r.get(0))
+                .unwrap(),
+        )
     }
     fn user(c: &Connection, email: &str) -> Option<UserRow> {
         c.query_row("SELECT id,pw,verified,fails,locked_until,totp,totp_on,last_counter FROM users WHERE email=?", [email], |r| {
@@ -358,34 +441,63 @@ impl Svc {
         let email = email.trim().to_lowercase();
         let hash = self.hash_password(pw, self.iters.load(Ordering::Relaxed));
         let c = self.db.lock();
-        let n = c.execute("INSERT OR IGNORE INTO users(email,pw) VALUES(?,?)", params![email, hash]).unwrap();
+        let n = c
+            .execute(
+                "INSERT OR IGNORE INTO users(email,pw) VALUES(?,?)",
+                params![email, hash],
+            )
+            .unwrap();
         if n == 0 {
             return Ok(None);
         }
-        Ok(Some(self.issue_token(&c, c.last_insert_rowid(), "verify", VERIFY_TTL)))
+        Ok(Some(self.issue_token(
+            &c,
+            c.last_insert_rowid(),
+            "verify",
+            VERIFY_TTL,
+        )))
     }
     fn verify_email(&self, token: &str) -> Result<(), AuthError> {
         let c = self.db.lock();
         let uid = self.consume_token(&c, token, "verify")?;
-        c.execute("UPDATE users SET verified=1 WHERE id=?", [uid]).unwrap();
+        c.execute("UPDATE users SET verified=1 WHERE id=?", [uid])
+            .unwrap();
         Ok(())
     }
-    fn login(&self, email: &str, pw: &str, second: Option<&str>, pre_session: Option<&str>, remember: bool) -> Result<Session, AuthError> {
+    fn login(
+        &self,
+        email: &str,
+        pw: &str,
+        second: Option<&str>,
+        pre_session: Option<&str>,
+        remember: bool,
+    ) -> Result<Session, AuthError> {
         let email = email.trim().to_lowercase();
         let c = self.db.lock();
         let Some(u) = Self::user(&c, &email) else {
             // equalise work: unknown email still pays for one hash, so timing does not reveal existence
-            let _ = self.verify_password(pw, "pbkdf2-sha256$1000$00000000000000000000000000000000$00");
+            let _ =
+                self.verify_password(pw, "pbkdf2-sha256$1000$00000000000000000000000000000000$00");
             return Err(AuthError::InvalidCredentials);
         };
         if u.locked_until as u64 > self.now() {
-            return Err(AuthError::Locked { retry_after: u.locked_until as u64 - self.now() });
+            return Err(AuthError::Locked {
+                retry_after: u.locked_until as u64 - self.now(),
+            });
         }
         let (ok, rehash) = self.verify_password(pw, &u.pw);
         if !ok {
             let fails = u.fails + 1;
-            let lock = if fails >= LOCK_AFTER { self.now() + (60u64 << (fails - LOCK_AFTER).min(6)) } else { 0 }; // 60 s, 120 s, ... cap ~1 h
-            c.execute("UPDATE users SET fails=?, locked_until=? WHERE id=?", params![fails, lock as i64, u.id]).unwrap();
+            let lock = if fails >= LOCK_AFTER {
+                self.now() + (60u64 << (fails - LOCK_AFTER).min(6))
+            } else {
+                0
+            }; // 60 s, 120 s, ... cap ~1 h
+            c.execute(
+                "UPDATE users SET fails=?, locked_until=? WHERE id=?",
+                params![fails, lock as i64, u.id],
+            )
+            .unwrap();
             return Err(AuthError::InvalidCredentials);
         }
         if !u.verified {
@@ -394,44 +506,88 @@ impl Svc {
         if u.totp_on {
             let code = second.ok_or(AuthError::MfaRequired)?;
             if !self.check_second_factor(&c, &u, code) {
-                c.execute("UPDATE users SET fails=fails+1 WHERE id=?", [u.id]).unwrap();
+                c.execute("UPDATE users SET fails=fails+1 WHERE id=?", [u.id])
+                    .unwrap();
                 return Err(AuthError::InvalidCredentials);
             }
         }
-        c.execute("UPDATE users SET fails=0, locked_until=0 WHERE id=?", [u.id]).unwrap();
+        c.execute(
+            "UPDATE users SET fails=0, locked_until=0 WHERE id=?",
+            [u.id],
+        )
+        .unwrap();
         if rehash {
             let h = self.hash_password(pw, self.iters.load(Ordering::Relaxed));
-            c.execute("UPDATE users SET pw=? WHERE id=?", params![h, u.id]).unwrap();
+            c.execute("UPDATE users SET pw=? WHERE id=?", params![h, u.id])
+                .unwrap();
         }
         // session fixation defence: the pre-login id dies, a fresh one is minted
         if let Some(old) = pre_session {
-            c.execute("DELETE FROM sessions WHERE hash=?", [hex(&sha256(old.as_bytes()))]).unwrap();
+            c.execute(
+                "DELETE FROM sessions WHERE hash=?",
+                [hex(&sha256(old.as_bytes()))],
+            )
+            .unwrap();
         }
         Ok(self.new_session(&c, u.id, remember))
     }
     fn new_session(&self, c: &Connection, uid: i64, remember: bool) -> Session {
         let id = hex(&self.rand_bytes(32));
         let expires = self.now() + SESSION_TTL;
-        c.execute("INSERT INTO sessions VALUES(?,?,?)", params![hex(&sha256(id.as_bytes())), uid, expires as i64]).unwrap();
+        c.execute(
+            "INSERT INTO sessions VALUES(?,?,?)",
+            params![hex(&sha256(id.as_bytes())), uid, expires as i64],
+        )
+        .unwrap();
         let remember = remember.then(|| {
             let (sel, val) = (hex(&self.rand_bytes(8)), hex(&self.rand_bytes(16)));
-            c.execute("INSERT INTO remember VALUES(?,?,?,?)", params![sel, hex(&sha256(val.as_bytes())), uid, (self.now() + REMEMBER_TTL) as i64]).unwrap();
+            c.execute(
+                "INSERT INTO remember VALUES(?,?,?,?)",
+                params![
+                    sel,
+                    hex(&sha256(val.as_bytes())),
+                    uid,
+                    (self.now() + REMEMBER_TTL) as i64
+                ],
+            )
+            .unwrap();
             format!("{sel}:{val}")
         });
-        Session { id, expires, remember }
+        Session {
+            id,
+            expires,
+            remember,
+        }
     }
     fn session_user(&self, id: &str) -> Option<i64> {
-        self.db.lock().query_row("SELECT user_id FROM sessions WHERE hash=? AND expires>?", params![hex(&sha256(id.as_bytes())), self.now() as i64], |r| r.get(0)).optional().unwrap()
+        self.db
+            .lock()
+            .query_row(
+                "SELECT user_id FROM sessions WHERE hash=? AND expires>?",
+                params![hex(&sha256(id.as_bytes())), self.now() as i64],
+                |r| r.get(0),
+            )
+            .optional()
+            .unwrap()
     }
     /// Cookie "selector:validator" -> new session + ROTATED validator. Wrong validator for a known selector = stolen cookie: revoke all.
     fn login_remembered(&self, cookie: &str) -> Result<Session, AuthError> {
         let (sel, val) = cookie.split_once(':').ok_or(AuthError::BadToken)?;
         let c = self.db.lock();
-        let row: Option<(String, i64, i64)> = c.query_row("SELECT vhash,user_id,expires FROM remember WHERE selector=?", [sel], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional().unwrap();
+        let row: Option<(String, i64, i64)> = c
+            .query_row(
+                "SELECT vhash,user_id,expires FROM remember WHERE selector=?",
+                [sel],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .unwrap();
         let (vhash, uid, exp) = row.ok_or(AuthError::BadToken)?;
         if !ct_eq(vhash.as_bytes(), hex(&sha256(val.as_bytes())).as_bytes()) {
-            c.execute("DELETE FROM remember WHERE user_id=?", [uid]).unwrap();
-            c.execute("DELETE FROM sessions WHERE user_id=?", [uid]).unwrap();
+            c.execute("DELETE FROM remember WHERE user_id=?", [uid])
+                .unwrap();
+            c.execute("DELETE FROM sessions WHERE user_id=?", [uid])
+                .unwrap();
             return Err(AuthError::BadToken);
         }
         if (exp as u64) < self.now() {
@@ -439,7 +595,15 @@ impl Svc {
         }
         // rotate the VALIDATOR, keep the selector: a replay of the old cookie now matches the selector but not the validator = theft signal
         let newval = hex(&self.rand_bytes(16));
-        c.execute("UPDATE remember SET vhash=?, expires=? WHERE selector=?", params![hex(&sha256(newval.as_bytes())), (self.now() + REMEMBER_TTL) as i64, sel]).unwrap();
+        c.execute(
+            "UPDATE remember SET vhash=?, expires=? WHERE selector=?",
+            params![
+                hex(&sha256(newval.as_bytes())),
+                (self.now() + REMEMBER_TTL) as i64,
+                sel
+            ],
+        )
+        .unwrap();
         let mut s = self.new_session(&c, uid, false);
         s.remember = Some(format!("{sel}:{newval}"));
         Ok(s)
@@ -447,7 +611,11 @@ impl Svc {
     fn request_reset(&self, email: &str) -> Option<String> {
         let c = self.db.lock();
         let u = Self::user(&c, &email.trim().to_lowercase())?;
-        c.execute("UPDATE tokens SET used=1 WHERE user_id=? AND purpose='reset'", [u.id]).unwrap(); // older links die
+        c.execute(
+            "UPDATE tokens SET used=1 WHERE user_id=? AND purpose='reset'",
+            [u.id],
+        )
+        .unwrap(); // older links die
         Some(self.issue_token(&c, u.id, "reset", RESET_TTL))
     }
     fn reset_password(&self, token: &str, new_pw: &str) -> Result<(), AuthError> {
@@ -455,15 +623,27 @@ impl Svc {
         let c = self.db.lock();
         let uid = self.consume_token(&c, token, "reset")?;
         let h = self.hash_password(new_pw, self.iters.load(Ordering::Relaxed));
-        c.execute("UPDATE users SET pw=?, fails=0, locked_until=0 WHERE id=?", params![h, uid]).unwrap();
-        c.execute("DELETE FROM sessions WHERE user_id=?", [uid]).unwrap(); // a reset means "I may be compromised"
-        c.execute("DELETE FROM remember WHERE user_id=?", [uid]).unwrap();
+        c.execute(
+            "UPDATE users SET pw=?, fails=0, locked_until=0 WHERE id=?",
+            params![h, uid],
+        )
+        .unwrap();
+        c.execute("DELETE FROM sessions WHERE user_id=?", [uid])
+            .unwrap(); // a reset means "I may be compromised"
+        c.execute("DELETE FROM remember WHERE user_id=?", [uid])
+            .unwrap();
         Ok(())
     }
     // ---- MFA
     fn begin_totp(&self, email: &str) -> String {
         let secret = b32_encode(&self.rand_bytes(20));
-        self.db.lock().execute("UPDATE users SET totp=?, totp_on=0 WHERE email=?", params![secret, email]).unwrap();
+        self.db
+            .lock()
+            .execute(
+                "UPDATE users SET totp=?, totp_on=0 WHERE email=?",
+                params![secret, email],
+            )
+            .unwrap();
         secret
     }
     /// User proves they scanned the QR code by entering a valid code; only then is MFA enforced. Returns the recovery codes (shown once).
@@ -472,13 +652,31 @@ impl Svc {
         let u = Self::user(&c, email)?;
         let key = b32_decode(u.totp.as_deref()?)?;
         let step = self.now() / 30;
-        if !(step - 1..=step + 1).any(|s| ct_eq(format!("{:06}", hotp(&key, s, 6)).as_bytes(), code.as_bytes())) {
+        if !(step - 1..=step + 1).any(|s| {
+            ct_eq(
+                format!("{:06}", hotp(&key, s, 6)).as_bytes(),
+                code.as_bytes(),
+            )
+        }) {
             return None;
         }
-        c.execute("UPDATE users SET totp_on=1, last_counter=? WHERE id=?", params![step as i64, u.id]).unwrap();
-        let codes: Vec<String> = (0..8).map(|_| { let b = self.rand_bytes(5); format!("{}-{}", hex(&b[..2]), hex(&b[2..])) }).collect();
+        c.execute(
+            "UPDATE users SET totp_on=1, last_counter=? WHERE id=?",
+            params![step as i64, u.id],
+        )
+        .unwrap();
+        let codes: Vec<String> = (0..8)
+            .map(|_| {
+                let b = self.rand_bytes(5);
+                format!("{}-{}", hex(&b[..2]), hex(&b[2..]))
+            })
+            .collect();
         for code in &codes {
-            c.execute("INSERT INTO recovery(user_id,hash) VALUES(?,?)", params![u.id, hex(&sha256(code.as_bytes()))]).unwrap();
+            c.execute(
+                "INSERT INTO recovery(user_id,hash) VALUES(?,?)",
+                params![u.id, hex(&sha256(code.as_bytes()))],
+            )
+            .unwrap();
         }
         Some(codes)
     }
@@ -487,14 +685,26 @@ impl Svc {
             let step = self.now() / 30;
             // accept +-1 step for clock skew, but never a step <= last accepted one (replay of a sniffed code)
             for s in (step - 1..=step + 1).filter(|s| *s as i64 > u.last_counter) {
-                if ct_eq(format!("{:06}", hotp(&key, s, 6)).as_bytes(), code.as_bytes()) {
-                    c.execute("UPDATE users SET last_counter=? WHERE id=?", params![s as i64, u.id]).unwrap();
+                if ct_eq(
+                    format!("{:06}", hotp(&key, s, 6)).as_bytes(),
+                    code.as_bytes(),
+                ) {
+                    c.execute(
+                        "UPDATE users SET last_counter=? WHERE id=?",
+                        params![s as i64, u.id],
+                    )
+                    .unwrap();
                     return true;
                 }
             }
         }
         // recovery code: single use
-        c.execute("UPDATE recovery SET used=1 WHERE user_id=? AND hash=? AND used=0", params![u.id, hex(&sha256(code.as_bytes()))]).unwrap() == 1
+        c.execute(
+            "UPDATE recovery SET used=1 WHERE user_id=? AND hash=? AND used=0",
+            params![u.id, hex(&sha256(code.as_bytes()))],
+        )
+        .unwrap()
+            == 1
     }
 }
 
@@ -502,68 +712,139 @@ impl Svc {
 fn everyday_core() {
     println!("== Everyday core: register -> verify -> login, uniform errors, lockout, reset");
     let s = Svc::new(1000);
-    assert_eq!(s.register("a@x.co", "short"), Err(AuthError::WeakPassword("too_short")));
-    assert_eq!(s.register("a@x.co", "Password"), Err(AuthError::WeakPassword("too_common")));
-    let tok = s.register("  A@X.co ", "correct horse battery").unwrap().unwrap();
+    assert_eq!(
+        s.register("a@x.co", "short"),
+        Err(AuthError::WeakPassword("too_short"))
+    );
+    assert_eq!(
+        s.register("a@x.co", "Password"),
+        Err(AuthError::WeakPassword("too_common"))
+    );
+    let tok = s
+        .register("  A@X.co ", "correct horse battery")
+        .unwrap()
+        .unwrap();
     assert_eq!(s.register("a@x.co", "another long one").unwrap(), None); // duplicate: same Ok shape for the caller
     // token is stored hashed: the raw token appears nowhere in the DB
-    let leaked: i64 = s.db.lock().query_row("SELECT count(*) FROM tokens WHERE hash=?", [&tok], |r| r.get(0)).unwrap();
+    let leaked: i64 =
+        s.db.lock()
+            .query_row("SELECT count(*) FROM tokens WHERE hash=?", [&tok], |r| {
+                r.get(0)
+            })
+            .unwrap();
     assert_eq!(leaked, 0);
-    assert_eq!(s.login("a@x.co", "correct horse battery", None, None, false).unwrap_err(), AuthError::NotVerified);
+    assert_eq!(
+        s.login("a@x.co", "correct horse battery", None, None, false)
+            .unwrap_err(),
+        AuthError::NotVerified
+    );
     s.verify_email(&tok).unwrap();
     assert_eq!(s.verify_email(&tok), Err(AuthError::BadToken)); // single use
-    let sess = s.login("a@x.co", "correct horse battery", None, None, false).unwrap();
+    let sess = s
+        .login("a@x.co", "correct horse battery", None, None, false)
+        .unwrap();
     assert!(s.session_user(&sess.id).is_some());
     // uniform error + equal hashing work for unknown vs wrong password
     let before = s.hash_calls.load(Ordering::Relaxed);
-    assert_eq!(s.login("ghost@x.co", "whatever123", None, None, false).unwrap_err(), AuthError::InvalidCredentials);
+    assert_eq!(
+        s.login("ghost@x.co", "whatever123", None, None, false)
+            .unwrap_err(),
+        AuthError::InvalidCredentials
+    );
     let unknown = s.hash_calls.load(Ordering::Relaxed) - before;
     let before = s.hash_calls.load(Ordering::Relaxed);
-    assert_eq!(s.login("a@x.co", "wrong password", None, None, false).unwrap_err(), AuthError::InvalidCredentials);
+    assert_eq!(
+        s.login("a@x.co", "wrong password", None, None, false)
+            .unwrap_err(),
+        AuthError::InvalidCredentials
+    );
     assert_eq!(s.hash_calls.load(Ordering::Relaxed) - before, unknown);
     // lockout after LOCK_AFTER consecutive failures, even the right password is refused until it expires
     for _ in 0..LOCK_AFTER - 1 {
         let _ = s.login("a@x.co", "nope nope nope", None, None, false);
     }
-    assert!(matches!(s.login("a@x.co", "correct horse battery", None, None, false), Err(AuthError::Locked { retry_after: 60 })));
+    assert!(matches!(
+        s.login("a@x.co", "correct horse battery", None, None, false),
+        Err(AuthError::Locked { retry_after: 60 })
+    ));
     s.advance(61);
-    assert!(s.login("a@x.co", "correct horse battery", None, None, false).is_ok());
+    assert!(
+        s.login("a@x.co", "correct horse battery", None, None, false)
+            .is_ok()
+    );
     // reset: expiring, single-use, kills sessions
     let r1 = s.request_reset("a@x.co").unwrap();
     let r2 = s.request_reset("a@x.co").unwrap();
-    assert_eq!(s.reset_password(&r1, "brand new password"), Err(AuthError::BadToken)); // superseded
+    assert_eq!(
+        s.reset_password(&r1, "brand new password"),
+        Err(AuthError::BadToken)
+    ); // superseded
     s.advance(RESET_TTL + 1);
-    assert_eq!(s.reset_password(&r2, "brand new password"), Err(AuthError::BadToken)); // expired
+    assert_eq!(
+        s.reset_password(&r2, "brand new password"),
+        Err(AuthError::BadToken)
+    ); // expired
     let r3 = s.request_reset("a@x.co").unwrap();
     s.reset_password(&r3, "brand new password").unwrap();
     assert!(s.session_user(&sess.id).is_none(), "old sessions revoked");
     assert!(s.request_reset("ghost@x.co").is_none()); // HTTP layer answers 202 either way
-    assert!(s.login("a@x.co", "brand new password", None, None, false).is_ok());
-    println!("   lifecycle ok; unknown-email path costs {unknown} hash call(s), same as wrong password");
+    assert!(
+        s.login("a@x.co", "brand new password", None, None, false)
+            .is_ok()
+    );
+    println!(
+        "   lifecycle ok; unknown-email path costs {unknown} hash call(s), same as wrong password"
+    );
 }
 
 fn intermediate() {
-    println!("== Intermediate: session rotation, remember-me theft detection, hash upgrade, TOTP + recovery codes");
+    println!(
+        "== Intermediate: session rotation, remember-me theft detection, hash upgrade, TOTP + recovery codes"
+    );
     let s = Svc::new(1000);
     let t = s.register("b@x.co", "long enough pw").unwrap().unwrap();
     s.verify_email(&t).unwrap();
     // session fixation: the attacker planted `pre`; after login it is worthless
-    let pre = Session { id: hex(&s.rand_bytes(8)), expires: 0, remember: None };
-    s.db.lock().execute("INSERT INTO sessions VALUES(?,?,?)", params![hex(&sha256(pre.id.as_bytes())), 0, (s.now() + 99) as i64]).unwrap();
+    let pre = Session {
+        id: hex(&s.rand_bytes(8)),
+        expires: 0,
+        remember: None,
+    };
+    s.db.lock()
+        .execute(
+            "INSERT INTO sessions VALUES(?,?,?)",
+            params![hex(&sha256(pre.id.as_bytes())), 0, (s.now() + 99) as i64],
+        )
+        .unwrap();
     assert!(s.session_user(&pre.id).is_some());
-    let sess = s.login("b@x.co", "long enough pw", None, Some(&pre.id), true).unwrap();
-    assert!(s.session_user(&pre.id).is_none() && s.session_user(&sess.id).is_some() && sess.id != pre.id);
+    let sess = s
+        .login("b@x.co", "long enough pw", None, Some(&pre.id), true)
+        .unwrap();
+    assert!(
+        s.session_user(&pre.id).is_none()
+            && s.session_user(&sess.id).is_some()
+            && sess.id != pre.id
+    );
     // remember-me: normal use rotates; replaying the old cookie = theft = everything revoked
     let c1 = sess.remember.clone().unwrap();
     let s2 = s.login_remembered(&c1).unwrap();
     let c2 = s2.remember.clone().unwrap();
     assert_ne!(c1, c2);
     assert!(s.login_remembered(&c1).is_err()); // replay of the OLD cookie: selector known, validator stale
-    assert!(s.session_user(&s2.id).is_none() && s.login_remembered(&c2).is_err(), "theft revokes the whole family");
+    assert!(
+        s.session_user(&s2.id).is_none() && s.login_remembered(&c2).is_err(),
+        "theft revokes the whole family"
+    );
     // hash upgrade: raise the cost, old hash verifies once and is rewritten
     s.iters.store(2000, Ordering::Relaxed);
-    s.login("b@x.co", "long enough pw", None, None, false).unwrap();
-    let stored: String = s.db.lock().query_row("SELECT pw FROM users WHERE email='b@x.co'", [], |r| r.get(0)).unwrap();
+    s.login("b@x.co", "long enough pw", None, None, false)
+        .unwrap();
+    let stored: String =
+        s.db.lock()
+            .query_row("SELECT pw FROM users WHERE email='b@x.co'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
     assert!(stored.starts_with("pbkdf2-sha256$2000$"));
     // TOTP enrol (needs a valid code), enforce, replay protection, recovery code
     let secret = s.begin_totp("b@x.co");
@@ -572,15 +853,40 @@ fn intermediate() {
     assert!(s.confirm_totp("b@x.co", "000000").is_none() || code(&s) == "000000");
     let codes = s.confirm_totp("b@x.co", &code(&s)).unwrap();
     assert_eq!(codes.len(), 8);
-    assert_eq!(s.login("b@x.co", "long enough pw", None, None, false).unwrap_err(), AuthError::MfaRequired);
+    assert_eq!(
+        s.login("b@x.co", "long enough pw", None, None, false)
+            .unwrap_err(),
+        AuthError::MfaRequired
+    );
     s.advance(30);
     let c = code(&s);
-    assert!(s.login("b@x.co", "long enough pw", Some(&c), None, false).is_ok());
-    assert!(s.login("b@x.co", "long enough pw", Some(&c), None, false).is_err(), "same code twice = replay, refused");
+    assert!(
+        s.login("b@x.co", "long enough pw", Some(&c), None, false)
+            .is_ok()
+    );
+    assert!(
+        s.login("b@x.co", "long enough pw", Some(&c), None, false)
+            .is_err(),
+        "same code twice = replay, refused"
+    );
     s.advance(30);
-    assert!(s.login("b@x.co", "long enough pw", Some(&codes[0]), None, false).is_ok());
-    assert!(s.login("b@x.co", "long enough pw", Some(&codes[0]), None, false).is_err(), "recovery code is single use");
-    let stored_codes: i64 = s.db.lock().query_row("SELECT count(*) FROM recovery WHERE hash=?", [&codes[1]], |r| r.get(0)).unwrap();
+    assert!(
+        s.login("b@x.co", "long enough pw", Some(&codes[0]), None, false)
+            .is_ok()
+    );
+    assert!(
+        s.login("b@x.co", "long enough pw", Some(&codes[0]), None, false)
+            .is_err(),
+        "recovery code is single use"
+    );
+    let stored_codes: i64 =
+        s.db.lock()
+            .query_row(
+                "SELECT count(*) FROM recovery WHERE hash=?",
+                [&codes[1]],
+                |r| r.get(0),
+            )
+            .unwrap();
     assert_eq!(stored_codes, 0, "recovery codes stored hashed");
     println!("   fixation, remember-me rotation, hash upgrade, TOTP replay + recovery code: ok");
 }
@@ -591,43 +897,101 @@ async fn less_known() {
     let t = svc.register("c@x.co", "long enough pw").unwrap().unwrap();
     svc.verify_email(&t).unwrap();
     async fn login(State(s): State<Arc<Svc>>, Json(b): Json<Value>) -> axum::response::Response {
-        let r = s.login(b["email"].as_str().unwrap_or(""), b["password"].as_str().unwrap_or(""), b["code"].as_str(), None, false);
+        let r = s.login(
+            b["email"].as_str().unwrap_or(""),
+            b["password"].as_str().unwrap_or(""),
+            b["code"].as_str(),
+            None,
+            false,
+        );
         match r {
-            Ok(sess) => (StatusCode::OK, [("set-cookie", format!("sid={}; HttpOnly; Secure; SameSite=Lax; Max-Age={SESSION_TTL}", sess.id))], "ok").into_response(),
-            Err(AuthError::Locked { retry_after }) => (StatusCode::LOCKED, [("retry-after", retry_after.to_string())], "locked").into_response(),
-            Err(AuthError::MfaRequired) => (StatusCode::UNAUTHORIZED, [("x-mfa", "required")], "mfa").into_response(),
+            Ok(sess) => (
+                StatusCode::OK,
+                [(
+                    "set-cookie",
+                    format!(
+                        "sid={}; HttpOnly; Secure; SameSite=Lax; Max-Age={SESSION_TTL}",
+                        sess.id
+                    ),
+                )],
+                "ok",
+            )
+                .into_response(),
+            Err(AuthError::Locked { retry_after }) => (
+                StatusCode::LOCKED,
+                [("retry-after", retry_after.to_string())],
+                "locked",
+            )
+                .into_response(),
+            Err(AuthError::MfaRequired) => {
+                (StatusCode::UNAUTHORIZED, [("x-mfa", "required")], "mfa").into_response()
+            }
             Err(_) => (StatusCode::UNAUTHORIZED, "invalid credentials").into_response(), // never say which part was wrong
         }
     }
-    let app = Router::new().route("/login", post(login)).with_state(svc.clone());
+    let app = Router::new()
+        .route("/login", post(login))
+        .with_state(svc.clone());
     let post_login = |email: &'static str, pw: &'static str| {
         let app = app.clone();
         async move {
-            let req = axum::http::Request::builder().method("POST").uri("/login").header("content-type", "application/json").body(axum::body::Body::from(json!({"email": email, "password": pw}).to_string())).unwrap();
+            let req = axum::http::Request::builder()
+                .method("POST")
+                .uri("/login")
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(
+                    json!({"email": email, "password": pw}).to_string(),
+                ))
+                .unwrap();
             app.oneshot(req).await.unwrap()
         }
     };
     let ok = post_login("c@x.co", "long enough pw").await;
     assert_eq!(ok.status(), 200);
     let cookie = ok.headers()["set-cookie"].to_str().unwrap().to_string();
-    assert!(cookie.contains("HttpOnly") && cookie.contains("Secure") && cookie.contains("SameSite=Lax"));
-    assert_eq!(post_login("ghost@x.co", "long enough pw").await.status(), 401);
+    assert!(
+        cookie.contains("HttpOnly") && cookie.contains("Secure") && cookie.contains("SameSite=Lax")
+    );
+    assert_eq!(
+        post_login("ghost@x.co", "long enough pw").await.status(),
+        401
+    );
     for _ in 0..LOCK_AFTER {
-        assert_eq!(post_login("c@x.co", "bad password!").await.status(), if svc.db.lock().query_row("SELECT fails FROM users WHERE email='c@x.co'", [], |r| r.get::<_, i64>(0)).unwrap() >= LOCK_AFTER - 1 { 401 } else { 401 });
+        assert_eq!(
+            post_login("c@x.co", "bad password!").await.status(),
+            if svc
+                .db
+                .lock()
+                .query_row("SELECT fails FROM users WHERE email='c@x.co'", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap()
+                >= LOCK_AFTER - 1
+            {
+                401
+            } else {
+                401
+            }
+        );
     }
     let locked = post_login("c@x.co", "long enough pw").await;
     assert_eq!(locked.status(), 423);
     assert!(locked.headers().contains_key("retry-after"));
     let t0 = std::time::Instant::now();
     pbkdf2_sha256(b"pw", b"salt", 100_000, 32);
-    println!("   100k PBKDF2 iterations took {:?} on this machine (printed, not asserted)", t0.elapsed());
+    println!(
+        "   100k PBKDF2 iterations took {:?} on this machine (printed, not asserted)",
+        t0.elapsed()
+    );
 }
 
 fn production_tips() {
     println!("== Production tips and tricks");
     let s = Svc::new(1000);
     // 1. Never SHA-256(password): same input -> same output, GPU-fast. Salts differ per hash here.
-    let (a, b) = (s.hash_password("same password", 1000), s.hash_password("same password", 1000));
+    let (a, b) = (
+        s.hash_password("same password", 1000),
+        s.hash_password("same password", 1000),
+    );
     assert_ne!(a, b);
     // 2. Encode algorithm+params in the stored string so you can migrate; verify returns needs_rehash.
     assert!(s.verify_password("same password", &a).0 && !s.verify_password("same password", &a).1);
@@ -637,7 +1001,10 @@ fn production_tips() {
     assert_eq!(s.rand_bytes(32).len(), 32);
     // 5. Reset always answers "if that address exists we sent a link". WHY: no account enumeration. (asserted in everyday_core)
     // 6. Password policy: min 8 (ideally 12+), max 64-128 (cap to stop hash-DoS), no composition rules, block breached lists (HIBP k-anonymity).
-    assert_eq!(Svc::check_policy(&"x".repeat(65)), Err(AuthError::WeakPassword("too_long")));
+    assert_eq!(
+        Svc::check_policy(&"x".repeat(65)),
+        Err(AuthError::WeakPassword("too_long"))
+    );
     // 7. Run the KDF off the async runtime (`spawn_blocking`): 250 ms of CPU on a reactor thread stalls every other request.
     // 8. Throttle per ACCOUNT and per IP; per-account alone lets an attacker lock victims out (DoS): prefer backoff over hard lock.
     // 9. Normalise email (trim + lowercase) on EVERY entry point; unique index on the normalised column.

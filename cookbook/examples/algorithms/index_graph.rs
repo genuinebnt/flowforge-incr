@@ -70,12 +70,21 @@ impl Network {
 
 fn main() {
     let mut net = Network::default();
-    for (a, b) in [("home", "bus"), ("bus", "metro"), ("home", "walk"), ("walk", "metro"), ("metro", "work")] {
+    for (a, b) in [
+        ("home", "bus"),
+        ("bus", "metro"),
+        ("home", "walk"),
+        ("walk", "metro"),
+        ("metro", "work"),
+    ] {
         net.connect(a, b);
     }
     let (home, work) = (net.lookup["home"], net.lookup["work"]);
     let path = net.fewest_hops(home, work).unwrap();
-    let names: Vec<&str> = path.iter().map(|id| net.names[id.0 as usize].as_str()).collect();
+    let names: Vec<&str> = path
+        .iter()
+        .map(|id| net.names[id.0 as usize].as_str())
+        .collect();
     println!("{}", names.join(" -> "));
     println!("unreachable: {:?}", net.fewest_hops(work, home));
 }

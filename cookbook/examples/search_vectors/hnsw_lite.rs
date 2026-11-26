@@ -48,7 +48,9 @@ impl Rng {
 /// Clustered data: real embeddings are not uniform noise, they sit in dense regions. ANN structures only
 /// help when such structure exists, so we draw `clusters` centres and add noise around a random centre.
 fn make_data(n: usize, dim: usize, clusters: usize, rng: &mut Rng) -> Vec<Vec<f32>> {
-    let centres: Vec<Vec<f32>> = (0..clusters).map(|_| (0..dim).map(|_| rng.gauss() * 2.0).collect()).collect();
+    let centres: Vec<Vec<f32>> = (0..clusters)
+        .map(|_| (0..dim).map(|_| rng.gauss() * 2.0).collect())
+        .collect();
     (0..n)
         .map(|_| {
             let c = &centres[rng.below(clusters)];
@@ -71,7 +73,11 @@ fn cosine_dist(a: &[f32], b: &[f32]) -> f32 {
 
 /// ORACLE: exact top-k by scanning everything. Every approximate answer is judged against this.
 fn exact_topk(q: &[f32], data: &[Vec<f32>], k: usize) -> Vec<usize> {
-    let mut all: Vec<(f32, usize)> = data.iter().enumerate().map(|(i, v)| (l2(q, v), i)).collect();
+    let mut all: Vec<(f32, usize)> = data
+        .iter()
+        .enumerate()
+        .map(|(i, v)| (l2(q, v), i))
+        .collect();
     all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     all.into_iter().take(k).map(|(_, i)| i).collect()
 }
@@ -110,7 +116,16 @@ struct Hnsw<'a> {
 
 impl<'a> Hnsw<'a> {
     fn new(data: &'a [Vec<f32>], m: usize, ef_construction: usize, heuristic: bool) -> Self {
-        Hnsw { data, nodes: Vec::new(), entry: None, m, ef_construction, heuristic, ml: 1.0 / (m as f64).ln(), dist_calls: Cell::new(0) }
+        Hnsw {
+            data,
+            nodes: Vec::new(),
+            entry: None,
+            m,
+            ef_construction,
+            heuristic,
+            ml: 1.0 / (m as f64).ln(),
+            dist_calls: Cell::new(0),
+        }
     }
     fn dist(&self, a: &[f32], id: usize) -> f32 {
         self.dist_calls.set(self.dist_calls.get() + 1);
@@ -143,7 +158,13 @@ impl<'a> Hnsw<'a> {
     }
 
     /// Best-first search on one level (paper Algorithm 2). Returns up to `ef` (dist, id), nearest first.
-    fn search_layer(&self, q: &[f32], entries: &[usize], ef: usize, level: usize) -> Vec<(f32, usize)> {
+    fn search_layer(
+        &self,
+        q: &[f32],
+        entries: &[usize],
+        ef: usize,
+        level: usize,
+    ) -> Vec<(f32, usize)> {
         let mut visited: HashSet<usize> = entries.iter().copied().collect();
         let mut cand: BinaryHeap<Reverse<(F, usize)>> = BinaryHeap::new(); // closest unexpanded first
         let mut best: BinaryHeap<(F, usize)> = BinaryHeap::new(); // worst of the kept ef on top
@@ -187,8 +208,14 @@ impl<'a> Hnsw<'a> {
                 break;
             }
             // Keep e only if it is closer to the base point than to any already-kept neighbour.
-            let covered = kept.iter().any(|&(_, r)| l2(&self.data[e], &self.data[r]) < d_q);
-            if covered { discarded.push(e) } else { kept.push((d_q, e)) }
+            let covered = kept
+                .iter()
+                .any(|&(_, r)| l2(&self.data[e], &self.data[r]) < d_q);
+            if covered {
+                discarded.push(e)
+            } else {
+                kept.push((d_q, e))
+            }
         }
         let mut out: Vec<usize> = kept.into_iter().map(|k| k.1).collect();
         out.extend(discarded.into_iter().take(m - out.len())); // keepPrunedConnections
@@ -197,7 +224,9 @@ impl<'a> Hnsw<'a> {
 
     fn insert(&mut self, id: usize, rng: &mut Rng) {
         let level = self.random_level(rng);
-        self.nodes.push(Node { links: vec![Vec::new(); level + 1] });
+        self.nodes.push(Node {
+            links: vec![Vec::new(); level + 1],
+        });
         let Some(entry) = self.entry else {
             self.entry = Some(id);
             return;
@@ -228,8 +257,10 @@ impl<'a> Hnsw<'a> {
 
     /// Over-full neighbour list: re-rank by distance to the owner and re-select.
     fn prune(&mut self, owner: usize, level: usize) {
-        let mut c: Vec<(f32, usize)> =
-            self.nodes[owner].links[level].iter().map(|&n| (l2(&self.data[owner], &self.data[n]), n)).collect();
+        let mut c: Vec<(f32, usize)> = self.nodes[owner].links[level]
+            .iter()
+            .map(|&n| (l2(&self.data[owner], &self.data[n]), n))
+            .collect();
         c.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         self.nodes[owner].links[level] = self.select(&c, self.max_links(level));
     }
@@ -244,16 +275,33 @@ impl<'a> Hnsw<'a> {
     }
 }
 
-fn run(name: &str, h: &Hnsw, queries: &[Vec<f32>], truth: &[Vec<usize>], k: usize) -> Vec<(usize, f64, f64)> {
+fn run(
+    name: &str,
+    h: &Hnsw,
+    queries: &[Vec<f32>],
+    truth: &[Vec<usize>],
+    k: usize,
+) -> Vec<(usize, f64, f64)> {
     println!("{name}: levels={} ", h.nodes[h.entry.unwrap()].links.len());
-    println!("{:>6} {:>10} {:>14} {:>10}", "ef", "recall@10", "dist calls/q", "queries/s");
+    println!(
+        "{:>6} {:>10} {:>14} {:>10}",
+        "ef", "recall@10", "dist calls/q", "queries/s"
+    );
     let mut rows = Vec::new();
     for ef in [10, 20, 40, 80, 160] {
         h.dist_calls.set(0);
         let t = std::time::Instant::now();
-        let rec: f64 = queries.iter().zip(truth).map(|(q, tr)| recall(&h.search(q, k, ef), tr)).sum::<f64>() / queries.len() as f64;
+        let rec: f64 = queries
+            .iter()
+            .zip(truth)
+            .map(|(q, tr)| recall(&h.search(q, k, ef), tr))
+            .sum::<f64>()
+            / queries.len() as f64;
         let calls = h.dist_calls.get() as f64 / queries.len() as f64;
-        println!("{ef:>6} {rec:>10.3} {calls:>14.0} {:>10.0}", queries.len() as f64 / t.elapsed().as_secs_f64());
+        println!(
+            "{ef:>6} {rec:>10.3} {calls:>14.0} {:>10.0}",
+            queries.len() as f64 / t.elapsed().as_secs_f64()
+        );
         rows.push((ef, rec, calls));
     }
     rows
@@ -275,12 +323,38 @@ fn main() {
             h.insert(id, &mut brng);
         }
         let degree: usize = h.nodes.iter().map(|n| n.links[0].len()).max().unwrap();
-        assert!(degree <= h.max_links(0), "pruning keeps level-0 degree <= 2M");
-        let rows = run(if heuristic { "heuristic selection" } else { "simple M-closest selection" }, &h, &queries, &truth, k);
-        assert!(rows.windows(2).all(|w| w[1].1 + 0.01 >= w[0].1), "more ef must not meaningfully lower recall");
-        assert!(rows.windows(2).all(|w| w[1].2 >= w[0].2), "more ef costs more distance computations");
-        assert!(rows.last().unwrap().1 >= 0.95, "recall@10 at ef=160 was {}", rows.last().unwrap().1);
+        assert!(
+            degree <= h.max_links(0),
+            "pruning keeps level-0 degree <= 2M"
+        );
+        let rows = run(
+            if heuristic {
+                "heuristic selection"
+            } else {
+                "simple M-closest selection"
+            },
+            &h,
+            &queries,
+            &truth,
+            k,
+        );
+        assert!(
+            rows.windows(2).all(|w| w[1].1 + 0.01 >= w[0].1),
+            "more ef must not meaningfully lower recall"
+        );
+        assert!(
+            rows.windows(2).all(|w| w[1].2 >= w[0].2),
+            "more ef costs more distance computations"
+        );
+        assert!(
+            rows.last().unwrap().1 >= 0.95,
+            "recall@10 at ef=160 was {}",
+            rows.last().unwrap().1
+        );
         let brute = n as f64;
-        assert!(rows.last().unwrap().2 < brute / 2.0, "graph search must beat brute force on distance calls");
+        assert!(
+            rows.last().unwrap().2 < brute / 2.0,
+            "graph search must beat brute force on distance calls"
+        );
     }
 }

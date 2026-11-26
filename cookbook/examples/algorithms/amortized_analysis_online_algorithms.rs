@@ -100,7 +100,12 @@ struct DynArray {
 
 impl DynArray {
     fn new(policy: Growth) -> Self {
-        DynArray { len: 0, cap: 1, copies: 0, policy }
+        DynArray {
+            len: 0,
+            cap: 1,
+            copies: 0,
+            policy,
+        }
     }
     /// Returns the ACTUAL cost of the push: 1 write plus the elements copied by a reallocation.
     fn push(&mut self) -> u64 {
@@ -135,7 +140,10 @@ fn dynarray_demo() {
         assert_eq!(amortised, 3, "push {n}");
         assert!(a.copies < 2 * n, "aggregate bound violated at n={n}");
     }
-    println!("doubling: n=100000 copies={} (< 2n), total actual cost={}", a.copies, total_actual);
+    println!(
+        "doubling: n=100000 copies={} (< 2n), total actual cost={}",
+        a.copies, total_actual
+    );
 
     // Additive growth: quadratic. Quadrupling n multiplies copies by ~16.
     let run = |n: usize| {
@@ -146,8 +154,14 @@ fn dynarray_demo() {
         b.copies
     };
     let (c1, c2) = (run(10_000), run(40_000));
-    println!("additive(+16): copies n=10k {c1}, n=40k {c2}, ratio {:.1} (quadratic ~ 16)", c2 as f64 / c1 as f64);
-    assert!(c2 as f64 / c1 as f64 > 12.0, "additive growth should be quadratic");
+    println!(
+        "additive(+16): copies n=10k {c1}, n=40k {c2}, ratio {:.1} (quadratic ~ 16)",
+        c2 as f64 / c1 as f64
+    );
+    assert!(
+        c2 as f64 / c1 as f64 > 12.0,
+        "additive growth should be quadratic"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -189,7 +203,10 @@ fn counter_demo() {
         assert_eq!(actual + c.ones() - before, 2);
     }
     assert!(total <= 2 * n);
-    println!("binary counter: {n} increments cost {total} flips (<= 2n = {})", 2 * n);
+    println!(
+        "binary counter: {n} increments cost {total} flips (<= 2n = {})",
+        2 * n
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -256,7 +273,13 @@ struct Dsu {
 }
 impl Dsu {
     fn new(n: usize, halve: bool) -> Self {
-        Dsu { parent: (0..n).collect(), size: vec![1; n], steps: 0, finds: 0, halve }
+        Dsu {
+            parent: (0..n).collect(),
+            size: vec![1; n],
+            steps: 0,
+            finds: 0,
+            halve,
+        }
     }
     fn find(&mut self, mut x: usize) -> usize {
         self.finds += 1;
@@ -309,7 +332,10 @@ fn dsu_demo() {
             }
         }
         let bound = (n as f64).log2().floor() as u64;
-        assert!(plain.steps <= plain.finds * bound.max(1), "union by size must bound every find by log2 n");
+        assert!(
+            plain.steps <= plain.finds * bound.max(1),
+            "union by size must bound every find by log2 n"
+        );
         assert!(fast.steps <= plain.steps.max(fast.finds * bound.max(1)));
     }
     // A big adversarial-ish run printed for intuition.
@@ -342,7 +368,13 @@ struct Splay {
 impl Splay {
     /// Node i holds key i. Built as a right-leaning CHAIN (the worst shape): potential <= n log2 n.
     fn chain(n: usize) -> Self {
-        let mut s = Splay { l: vec![NIL; n], r: vec![NIL; n], p: vec![NIL; n], root: 0, rotations: 0 };
+        let mut s = Splay {
+            l: vec![NIL; n],
+            r: vec![NIL; n],
+            p: vec![NIL; n],
+            root: 0,
+            rotations: 0,
+        };
         for i in 0..n - 1 {
             s.r[i] = i + 1;
             s.p[i + 1] = i;
@@ -423,11 +455,24 @@ fn splay_demo() {
             s.splay(k);
             assert_eq!(s.root, k);
         }
-        assert_eq!(s.inorder(), (0..n).collect::<Vec<_>>(), "BST order must survive splaying");
+        assert_eq!(
+            s.inorder(),
+            (0..n).collect::<Vec<_>>(),
+            "BST order must survive splaying"
+        );
         let m = seq.len() as f64;
         let bound = m * (3.0 * log + 1.0) + n as f64 * log;
-        assert!((s.rotations as f64) <= bound, "{name}: {} rotations > bound {bound}", s.rotations);
-        println!("splay {name:14} {} rotations ({:.2}/access, bound {:.1}/access)", s.rotations, s.rotations as f64 / m, bound / m);
+        assert!(
+            (s.rotations as f64) <= bound,
+            "{name}: {} rotations > bound {bound}",
+            s.rotations
+        );
+        println!(
+            "splay {name:14} {} rotations ({:.2}/access, bound {:.1}/access)",
+            s.rotations,
+            s.rotations as f64 / m,
+            bound / m
+        );
     }
 }
 
@@ -469,8 +514,14 @@ fn ski_demo() {
             let opt = ski_opt(b, n) as f64;
             let d = ski_det(b, n) as f64 / opt;
             let r = ski_random_expected(b, n) / opt;
-            assert!(d <= det_bound + 1e-12, "det ratio {d} > {det_bound} (B={b}, n={n})");
-            assert!(r <= rand_bound + 1e-9, "rand ratio {r} > {rand_bound} (B={b}, n={n})");
+            assert!(
+                d <= det_bound + 1e-12,
+                "det ratio {d} > {det_bound} (B={b}, n={n})"
+            );
+            assert!(
+                r <= rand_bound + 1e-9,
+                "rand ratio {r} > {rand_bound} (B={b}, n={n})"
+            );
             if b == 40 {
                 worst_det = worst_det.max(d);
                 worst_rand = worst_rand.max(r);
@@ -529,7 +580,12 @@ fn belady_faults(seq: &[usize], k: usize) -> usize {
         faults += 1;
         if cache.len() == k {
             // next use time of each cached page (usize::MAX = never again => perfect victim)
-            let next = |p: usize| seq[t + 1..].iter().position(|&y| y == p).map_or(usize::MAX, |d| d);
+            let next = |p: usize| {
+                seq[t + 1..]
+                    .iter()
+                    .position(|&y| y == p)
+                    .map_or(usize::MAX, |d| d)
+            };
             let victim = (0..k).max_by_key(|&i| next(cache[i])).unwrap();
             cache.swap_remove(victim);
         }
@@ -555,12 +611,22 @@ fn paging_adversarial() {
     for k in 2..=8 {
         let seq = adversarial_for_lru(k, 60 * k);
         let (lru, opt) = (lru_faults(&seq, k), belady_faults(&seq, k));
-        assert_eq!(lru, seq.len(), "LRU must fault on every request of its own adversary");
+        assert_eq!(
+            lru,
+            seq.len(),
+            "LRU must fault on every request of its own adversary"
+        );
         // OPT faults at most once per k requests after the k+1 compulsory ones.
         assert!(opt <= k + 1 + seq.len() / k, "k={k}: opt={opt}");
-        assert!(lru as f64 / opt as f64 >= k as f64 * 0.8, "ratio should approach k");
+        assert!(
+            lru as f64 / opt as f64 >= k as f64 * 0.8,
+            "ratio should approach k"
+        );
         if k == 4 || k == 8 {
-            println!("paging adversary k={k}: LRU {lru} faults, OPT {opt}, ratio {:.2} (bound k={k})", lru as f64 / opt as f64);
+            println!(
+                "paging adversary k={k}: LRU {lru} faults, OPT {opt}, ratio {:.2} (bound k={k})",
+                lru as f64 / opt as f64
+            );
         }
     }
 }
@@ -585,14 +651,26 @@ fn paging_random() {
                 }
             })
             .collect();
-        let (lru, fifo, opt) = (lru_faults(&seq, k), fifo_faults(&seq, k), belady_faults(&seq, k));
+        let (lru, fifo, opt) = (
+            lru_faults(&seq, k),
+            fifo_faults(&seq, k),
+            belady_faults(&seq, k),
+        );
         assert!(opt <= lru && opt <= fifo, "OPT must be a lower bound");
-        assert!(lru <= k * opt + k, "LRU k-competitive: {lru} > {k}*{opt}+{k}");
-        assert!(fifo <= k * opt + k, "FIFO k-competitive: {fifo} > {k}*{opt}+{k}");
+        assert!(
+            lru <= k * opt + k,
+            "LRU k-competitive: {lru} > {k}*{opt}+{k}"
+        );
+        assert!(
+            fifo <= k * opt + k,
+            "FIFO k-competitive: {fifo} > {k}*{opt}+{k}"
+        );
         worst_lru = worst_lru.max(lru as f64 / opt as f64 / k as f64);
         worst_fifo = worst_fifo.max(fifo as f64 / opt as f64 / k as f64);
     }
-    println!("paging random x2000: worst LRU/(k*OPT) {worst_lru:.2}, FIFO/(k*OPT) {worst_fifo:.2} (both <= 1 + slack; typical inputs are far from the adversary)");
+    println!(
+        "paging random x2000: worst LRU/(k*OPT) {worst_lru:.2}, FIFO/(k*OPT) {worst_fifo:.2} (both <= 1 + slack; typical inputs are far from the adversary)"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -625,7 +703,13 @@ fn list_update_demo() {
         let m = 20 + rng.below(200);
         let skew = rng.chance(0.5);
         let reqs: Vec<usize> = (0..m)
-            .map(|_| if skew && rng.chance(0.6) { rng.below(2) } else { rng.below(n) })
+            .map(|_| {
+                if skew && rng.chance(0.6) {
+                    rng.below(2)
+                } else {
+                    rng.below(n)
+                }
+            })
             .collect();
         let mut freq = vec![0usize; n];
         reqs.iter().for_each(|&r| freq[r] += 1);
@@ -635,7 +719,10 @@ fn list_update_demo() {
         let mtf = mtf_cost(n, &reqs);
         // Sleator-Tarjan potential argument: Phi = inversions vs A's list, initial Phi <= n(n-1)/2.
         let bound = 2 * opt_static as i64 - m as i64 + (n * (n - 1) / 2) as i64;
-        assert!(mtf as i64 <= bound, "MTF {mtf} > 2*{opt_static} - {m} + inv");
+        assert!(
+            mtf as i64 <= bound,
+            "MTF {mtf} > 2*{opt_static} - {m} + inv"
+        );
     }
     println!("list update x2000: MTF <= 2*static_opt - m + n(n-1)/2 always held");
 }
@@ -648,7 +735,11 @@ fn online_match(adj: &[Vec<usize>], n_left: usize, rank: &[usize]) -> usize {
     let mut taken = vec![false; n_left];
     let mut size = 0;
     for nbrs in adj {
-        if let Some(&u) = nbrs.iter().filter(|&&u| !taken[u]).min_by_key(|&&u| rank[u]) {
+        if let Some(&u) = nbrs
+            .iter()
+            .filter(|&&u| !taken[u])
+            .min_by_key(|&&u| rank[u])
+        {
             taken[u] = true;
             size += 1;
         }
@@ -682,13 +773,18 @@ fn matching_demo() {
     // Random instances: any maximal matching is >= OPT/2 (greedy and RANKING are both maximal).
     for _ in 0..2000 {
         let (nl, nr) = (1 + rng.below(9), 1 + rng.below(9));
-        let adj: Vec<Vec<usize>> = (0..nr).map(|_| (0..nl).filter(|_| rng.chance(0.3)).collect()).collect();
+        let adj: Vec<Vec<usize>> = (0..nr)
+            .map(|_| (0..nl).filter(|_| rng.chance(0.3)).collect())
+            .collect();
         let opt = max_matching(&adj, nl);
         let mut rank: Vec<usize> = (0..nl).collect();
         rng.shuffle(&mut rank);
         let r = online_match(&adj, nl, &rank);
         let g = online_match(&adj, nl, &(0..nl).collect::<Vec<_>>());
-        assert!(2 * r >= opt && 2 * g >= opt && r <= opt && g <= opt, "r={r} g={g} opt={opt}");
+        assert!(
+            2 * r >= opt && 2 * g >= opt && r <= opt && g <= opt,
+            "r={r} g={g} opt={opt}"
+        );
     }
 
     // Tight instance for deterministic greedy: online j is adjacent to offline 0..n-1-j. OPT = n, greedy = n/2.
@@ -706,10 +802,18 @@ fn matching_demo() {
     }
     let mean = total as f64 / trials as f64;
     let target = (1.0 - 1.0 / std::f64::consts::E) * n as f64;
-    println!("online matching n={n}: greedy {greedy} (=n/2), RANKING mean {mean:.2}, (1-1/e)*OPT = {target:.2}");
+    println!(
+        "online matching n={n}: greedy {greedy} (=n/2), RANKING mean {mean:.2}, (1-1/e)*OPT = {target:.2}"
+    );
     // RANKING's guarantee is on the EXPECTATION; allow Monte-Carlo noise of 0.5 matches.
-    assert!(mean >= target - 0.5, "RANKING mean {mean} below the 1-1/e guarantee {target}");
-    assert!(mean > greedy as f64 + 2.0, "randomisation should clearly beat the adversary for greedy");
+    assert!(
+        mean >= target - 0.5,
+        "RANKING mean {mean} below the 1-1/e guarantee {target}"
+    );
+    assert!(
+        mean > greedy as f64 + 2.0,
+        "randomisation should clearly beat the adversary for greedy"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -754,7 +858,10 @@ fn load_balancing_demo() {
         let (g, o) = (greedy_makespan(&jobs, m), opt_makespan(&jobs, m));
         assert!(g >= o);
         // (2 - 1/m) * OPT, kept in integers: m*g <= (2m-1)*o
-        assert!(m as u64 * g <= (2 * m as u64 - 1) * o, "greedy {g} vs opt {o} on m={m} jobs {jobs:?}");
+        assert!(
+            m as u64 * g <= (2 * m as u64 - 1) * o,
+            "greedy {g} vs opt {o} on m={m} jobs {jobs:?}"
+        );
     }
     for m in 2..=10usize {
         let mut jobs = vec![1u64; m * (m - 1)];
@@ -763,7 +870,9 @@ fn load_balancing_demo() {
         assert_eq!(g, 2 * m as u64 - 1, "tight example reaches (2-1/m)*OPT");
         assert_eq!(opt_makespan(&jobs[m * (m - 1) - 0..], 1), m as u64); // sanity: the lone big job
     }
-    println!("load balancing: 2000 random instances within 2-1/m; tight example m(m-1) unit jobs + one size-m hits 2m-1 vs m");
+    println!(
+        "load balancing: 2000 random instances within 2-1/m; tight example m(m-1) unit jobs + one size-m hits 2m-1 vs m"
+    );
 }
 
 fn main() {

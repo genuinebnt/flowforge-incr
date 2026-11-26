@@ -39,7 +39,16 @@ const PAGE: usize = 4096;
 const LINE: usize = 64;
 const NCOLS: usize = 5;
 const WIDTH: [usize; 3] = [8, 4, 8];
-const CATS: [&str; 8] = ["books", "games", "toys", "garden", "electronics", "grocery", "pets", "office"];
+const CATS: [&str; 8] = [
+    "books",
+    "games",
+    "toys",
+    "garden",
+    "electronics",
+    "grocery",
+    "pets",
+    "office",
+];
 
 struct Rng(u64);
 impl Rng {
@@ -125,7 +134,14 @@ struct Meter {
     bytes: usize,
 }
 impl Meter {
-    fn rd<'a>(&mut self, file: usize, page: usize, buf: &'a [u8], off: usize, len: usize) -> &'a [u8] {
+    fn rd<'a>(
+        &mut self,
+        file: usize,
+        page: usize,
+        buf: &'a [u8],
+        off: usize,
+        len: usize,
+    ) -> &'a [u8] {
         if len > 0 {
             self.pages.insert((file, page));
             for l in off / LINE..=(off + len - 1) / LINE {
@@ -187,7 +203,11 @@ struct NPage {
 }
 impl NPage {
     fn new() -> NPage {
-        NPage { buf: vec![0; PAGE], n: 0, free_end: PAGE }
+        NPage {
+            buf: vec![0; PAGE],
+            n: 0,
+            free_end: PAGE,
+        }
     }
     fn append(&mut self, v: &[u8]) -> bool {
         if 2 + 2 * (self.n + 1) + v.len() > self.free_end {
@@ -215,7 +235,11 @@ struct Nsm {
 }
 impl Nsm {
     fn new() -> Nsm {
-        Nsm { pages: Vec::new(), starts: Vec::new(), total: 0 }
+        Nsm {
+            pages: Vec::new(),
+            starts: Vec::new(),
+            total: 0,
+        }
     }
     fn field(m: &mut Meter, p: usize, buf: &[u8], off: usize, c: usize) -> Val {
         match c {
@@ -262,7 +286,9 @@ impl Layout for Nsm {
             .map(|&r| {
                 let (p, s) = locate(&self.starts, r);
                 let off = Nsm::row_off(m, p, &self.pages[p], s);
-                cols.iter().map(|&c| Nsm::field(m, p, &self.pages[p].buf, off, c)).collect()
+                cols.iter()
+                    .map(|&c| Nsm::field(m, p, &self.pages[p].buf, off, c))
+                    .collect()
             })
             .collect()
     }
@@ -292,17 +318,40 @@ impl Layout for Nsm {
 
 // ======================= DSM =======================
 enum Col {
-    Fixed { w: usize, pages: Vec<Vec<u8>>, n: usize },
-    Var { pages: Vec<NPage>, starts: Vec<usize>, total: usize },
+    Fixed {
+        w: usize,
+        pages: Vec<Vec<u8>>,
+        n: usize,
+    },
+    Var {
+        pages: Vec<NPage>,
+        starts: Vec<usize>,
+        total: usize,
+    },
 }
 struct Dsm {
     cols: Vec<Col>,
 }
 impl Dsm {
     fn new() -> Dsm {
-        let mut cols: Vec<Col> = WIDTH.iter().map(|&w| Col::Fixed { w, pages: Vec::new(), n: 0 }).collect();
-        cols.push(Col::Var { pages: Vec::new(), starts: Vec::new(), total: 0 });
-        cols.push(Col::Var { pages: Vec::new(), starts: Vec::new(), total: 0 });
+        let mut cols: Vec<Col> = WIDTH
+            .iter()
+            .map(|&w| Col::Fixed {
+                w,
+                pages: Vec::new(),
+                n: 0,
+            })
+            .collect();
+        cols.push(Col::Var {
+            pages: Vec::new(),
+            starts: Vec::new(),
+            total: 0,
+        });
+        cols.push(Col::Var {
+            pages: Vec::new(),
+            starts: Vec::new(),
+            total: 0,
+        });
         Dsm { cols }
     }
     fn value(&self, c: usize, r: usize, m: &mut Meter) -> Val {
@@ -316,7 +365,11 @@ impl Dsm {
                 let (p, s) = locate(starts, r);
                 let pg = &pages[p];
                 let off = m.u16(c, p, &pg.buf, 2 + 2 * s);
-                let end = if s == 0 { PAGE } else { m.u16(c, p, &pg.buf, 2 + 2 * (s - 1)) };
+                let end = if s == 0 {
+                    PAGE
+                } else {
+                    m.u16(c, p, &pg.buf, 2 + 2 * (s - 1))
+                };
                 text(m.rd(c, p, &pg.buf, off, end - off))
             }
         }
@@ -340,8 +393,15 @@ impl Dsm {
                     let data = m.rd(c, p, &pg.buf, pg.free_end, PAGE - pg.free_end);
                     for s in 0..pg.n {
                         let off = u16::from_le_bytes([offs[2 + 2 * s], offs[3 + 2 * s]]) as usize;
-                        let end = if s == 0 { PAGE } else { u16::from_le_bytes([offs[2 * s], offs[2 * s + 1]]) as usize };
-                        f(starts[p] + s, text(&data[off - pg.free_end..end - pg.free_end]));
+                        let end = if s == 0 {
+                            PAGE
+                        } else {
+                            u16::from_le_bytes([offs[2 * s], offs[2 * s + 1]]) as usize
+                        };
+                        f(
+                            starts[p] + s,
+                            text(&data[off - pg.free_end..end - pg.free_end]),
+                        );
                     }
                 }
             }
@@ -366,8 +426,16 @@ impl Layout for Dsm {
                     *n += 1;
                     touched.insert((c, p));
                 }
-                Col::Var { pages, starts, total } => {
-                    let v = if c == 3 { r.cat.as_bytes() } else { r.name.as_bytes() };
+                Col::Var {
+                    pages,
+                    starts,
+                    total,
+                } => {
+                    let v = if c == 3 {
+                        r.cat.as_bytes()
+                    } else {
+                        r.name.as_bytes()
+                    };
                     if pages.last_mut().is_none_or(|p| !p.append(v)) {
                         starts.push(*total);
                         let mut p = NPage::new();
@@ -391,7 +459,9 @@ impl Layout for Dsm {
             .sum()
     }
     fn project(&self, rows: &[usize], cols: &[usize], m: &mut Meter) -> Vec<Vec<Val>> {
-        rows.iter().map(|&r| cols.iter().map(|&c| self.value(c, r, m)).collect()).collect()
+        rows.iter()
+            .map(|&r| cols.iter().map(|&c| self.value(c, r, m)).collect())
+            .collect()
     }
     fn select(&self, col: usize, pred: &Pred, m: &mut Meter) -> Vec<usize> {
         let mut out = Vec::new();
@@ -452,21 +522,36 @@ fn var_minipage(vals: &[&[u8]]) -> Vec<u8> {
 }
 impl Pax {
     fn new(dict: bool) -> Pax {
-        Pax { dict, pages: Vec::new(), starts: Vec::new(), open: Vec::new(), sealed_rows: 0 }
+        Pax {
+            dict,
+            pages: Vec::new(),
+            starts: Vec::new(),
+            open: Vec::new(),
+            sealed_rows: 0,
+        }
     }
     fn minipages(&self, rows: &[Row]) -> (Vec<Vec<u8>>, usize) {
-        let mut mp: Vec<Vec<u8>> = (0..3).map(|c| rows.iter().flat_map(|r| r.fixed(c)).collect()).collect();
+        let mut mp: Vec<Vec<u8>> = (0..3)
+            .map(|c| rows.iter().flat_map(|r| r.fixed(c)).collect())
+            .collect();
         let mut dict_len = 0;
         if self.dict {
             let d = dict_of(rows);
             let mut sec = dict_section(&d);
             dict_len = sec.len();
-            sec.extend(rows.iter().map(|r| d.iter().position(|x| *x == r.cat).unwrap() as u8));
+            sec.extend(
+                rows.iter()
+                    .map(|r| d.iter().position(|x| *x == r.cat).unwrap() as u8),
+            );
             mp.push(sec);
         } else {
-            mp.push(var_minipage(&rows.iter().map(|r| r.cat.as_bytes()).collect::<Vec<_>>()));
+            mp.push(var_minipage(
+                &rows.iter().map(|r| r.cat.as_bytes()).collect::<Vec<_>>(),
+            ));
         }
-        mp.push(var_minipage(&rows.iter().map(|r| r.name.as_bytes()).collect::<Vec<_>>()));
+        mp.push(var_minipage(
+            &rows.iter().map(|r| r.name.as_bytes()).collect::<Vec<_>>(),
+        ));
         (mp, dict_len)
     }
     fn size(&self, rows: &[Row]) -> usize {
@@ -500,7 +585,14 @@ impl Pax {
         }
         (n, st, m.u16(0, p, b, 12))
     }
-    fn cell(&self, m: &mut Meter, p: usize, j: usize, c: usize, h: &(usize, [usize; NCOLS], usize)) -> Val {
+    fn cell(
+        &self,
+        m: &mut Meter,
+        p: usize,
+        j: usize,
+        c: usize,
+        h: &(usize, [usize; NCOLS], usize),
+    ) -> Val {
         let (n, st, dl) = h;
         let b = &self.pages[p].buf;
         match c {
@@ -531,7 +623,11 @@ impl Pax {
 }
 impl Layout for Pax {
     fn name(&self) -> String {
-        if self.dict { "PAX+dict".into() } else { "PAX".into() }
+        if self.dict {
+            "PAX+dict".into()
+        } else {
+            "PAX".into()
+        }
     }
     fn insert(&mut self, r: &Row) -> usize {
         self.open.push(r.clone());
@@ -574,9 +670,17 @@ impl Layout for Pax {
                 }
                 (3, Pred::EqStr(s)) if self.dict => {
                     let d = self.read_dict(m, p, st[3], dl);
-                    let Some(code) = d.iter().position(|x| x == s) else { continue }; // constant absent: skip the codes
+                    let Some(code) = d.iter().position(|x| x == s) else {
+                        continue;
+                    }; // constant absent: skip the codes
                     let codes = m.rd(0, p, b, st[3] + dl, n);
-                    out.extend(codes.iter().enumerate().filter(|&(_, &c)| c as usize == code).map(|(j, _)| self.starts[p] + j));
+                    out.extend(
+                        codes
+                            .iter()
+                            .enumerate()
+                            .filter(|&(_, &c)| c as usize == code)
+                            .map(|(j, _)| self.starts[p] + j),
+                    );
                 }
                 (_, Pred::EqStr(s)) => {
                     let last = m.u16(0, p, b, st[col] + 2 * n);
@@ -600,7 +704,9 @@ impl Layout for Pax {
         for p in 0..self.pages.len() {
             let (n, st, _) = self.header(m, p);
             let bytes = m.rd(0, p, &self.pages[p].buf, st[col], n * WIDTH[col]);
-            bytes.chunks(WIDTH[col]).for_each(|ch| sum = sum.wrapping_add(decode_fixed(col, ch).num()));
+            bytes
+                .chunks(WIDTH[col])
+                .for_each(|ch| sum = sum.wrapping_add(decode_fixed(col, ch).num()));
         }
         sum
     }
@@ -615,7 +721,9 @@ fn gen_rows(n: usize) -> Vec<Row> {
             qty: rng.below(1000) as u32,
             price: rng.below(100_000) as i64 - 20_000,
             cat: CATS[rng.below(CATS.len())].to_string(),
-            name: (0..6 + rng.below(20)).map(|_| (b'a' + rng.below(26) as u8) as char).collect(),
+            name: (0..6 + rng.below(20))
+                .map(|_| (b'a' + rng.below(26) as u8) as char)
+                .collect(),
         })
         .collect()
 }
@@ -629,7 +737,14 @@ enum Query {
     Wide(i64),
     NameEq(String),
 }
-const KINDS: [&str; 6] = ["point read (full tuple)", "project 10 rows x 2 cols", "sum(col) over table", "sum(price) where cat=X", "wide: all cols where qty>900", "name = X (string eq)"];
+const KINDS: [&str; 6] = [
+    "point read (full tuple)",
+    "project 10 rows x 2 cols",
+    "sum(col) over table",
+    "sum(price) where cat=X",
+    "wide: all cols where qty>900",
+    "name = X (string eq)",
+];
 impl Query {
     fn kind(&self) -> usize {
         match self {
@@ -659,7 +774,11 @@ fn run(q: &Query, l: &dyn Layout, m: &mut Meter) -> Vec<Vec<Val>> {
             let ids = l.select(1, &Pred::GtNum(*t), m);
             l.project(&ids, &all, m)
         }
-        Query::NameEq(s) => l.select(4, &Pred::EqStr(s.clone()), m).into_iter().map(|r| vec![Val::U(r as u64)]).collect(),
+        Query::NameEq(s) => l
+            .select(4, &Pred::EqStr(s.clone()), m)
+            .into_iter()
+            .map(|r| vec![Val::U(r as u64)])
+            .collect(),
     }
 }
 
@@ -669,11 +788,28 @@ fn oracle(q: &Query, rows: &[Row]) -> Vec<Vec<Val>> {
     let full = |r: &Row| (0..NCOLS).map(|c| r.val(c)).collect::<Vec<_>>();
     match q {
         Query::Point(r) => vec![full(&rows[*r])],
-        Query::Project(rs, cs) => rs.iter().map(|&r| cs.iter().map(|&c| rows[r].val(c)).collect()).collect(),
-        Query::Sum(c) => vec![vec![Val::I(rows.iter().fold(0i64, |a, r| a.wrapping_add(r.val(*c).num())))]],
-        Query::FilterSum(cat) => vec![vec![Val::I(rows.iter().filter(|r| r.cat == *cat).map(|r| r.price).sum())]],
-        Query::Wide(t) => rows.iter().filter(|r| r.qty as i64 > *t).map(full).collect(),
-        Query::NameEq(s) => rows.iter().enumerate().filter(|(_, r)| r.name == *s).map(|(i, _)| vec![Val::U(i as u64)]).collect(),
+        Query::Project(rs, cs) => rs
+            .iter()
+            .map(|&r| cs.iter().map(|&c| rows[r].val(c)).collect())
+            .collect(),
+        Query::Sum(c) => vec![vec![Val::I(
+            rows.iter()
+                .fold(0i64, |a, r| a.wrapping_add(r.val(*c).num())),
+        )]],
+        Query::FilterSum(cat) => vec![vec![Val::I(
+            rows.iter().filter(|r| r.cat == *cat).map(|r| r.price).sum(),
+        )]],
+        Query::Wide(t) => rows
+            .iter()
+            .filter(|r| r.qty as i64 > *t)
+            .map(full)
+            .collect(),
+        Query::NameEq(s) => rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.name == *s)
+            .map(|(i, _)| vec![Val::U(i as u64)])
+            .collect(),
     }
 }
 
@@ -708,7 +844,12 @@ fn build(layouts: &mut [Box<dyn Layout>], rows: &[Row]) -> Vec<f64> {
 
 fn main() {
     let rows = gen_rows(20_000);
-    let mut layouts: Vec<Box<dyn Layout>> = vec![Box::new(Nsm::new()), Box::new(Dsm::new()), Box::new(Pax::new(false)), Box::new(Pax::new(true))];
+    let mut layouts: Vec<Box<dyn Layout>> = vec![
+        Box::new(Nsm::new()),
+        Box::new(Dsm::new()),
+        Box::new(Pax::new(false)),
+        Box::new(Pax::new(true)),
+    ];
     let ins = build(&mut layouts, &rows);
     println!("{} rows, {} byte pages", rows.len(), PAGE);
     println!("{:<10} {:>10} {:>14}", "layout", "pages", "pages/insert");
@@ -719,8 +860,14 @@ fn main() {
     assert_eq!(ins[0], 1.0);
     assert_eq!(ins[1], NCOLS as f64);
     assert_eq!(ins[2], 1.0);
-    assert!(layouts[3].num_pages() < layouts[2].num_pages(), "dictionary encoding packs more rows per page");
-    assert!(layouts[2].num_pages() <= layouts[0].num_pages() * 11 / 10 + 1, "PAX pays little space overhead vs NSM");
+    assert!(
+        layouts[3].num_pages() < layouts[2].num_pages(),
+        "dictionary encoding packs more rows per page"
+    );
+    assert!(
+        layouts[2].num_pages() <= layouts[0].num_pages() * 11 / 10 + 1,
+        "PAX pays little space overhead vs NSM"
+    );
 
     // ----- 500 random queries, every layout against the oracle -----
     let queries = gen_queries(&rows, 500);
@@ -730,33 +877,78 @@ fn main() {
         for (li, l) in layouts.iter().enumerate() {
             let mut m = Meter::default();
             let got = run(q, l.as_ref(), &mut m);
-            assert_eq!(got, expect, "{} disagrees with the oracle on {:?}", l.name(), q);
+            assert_eq!(
+                got,
+                expect,
+                "{} disagrees with the oracle on {:?}",
+                l.name(),
+                q
+            );
             cost[q.kind()][li].add(&m);
         }
     }
     println!("\n500 random queries: all four layouts agree with the Vec<Row> oracle");
-    println!("\nTotal cost per query kind (pages touched / cache lines / bytes read), 83-84 queries each:");
-    println!("{:<30} {:>22} {:>22} {:>22} {:>22}", "query", "NSM", "DSM", "PAX", "PAX+dict");
+    println!(
+        "\nTotal cost per query kind (pages touched / cache lines / bytes read), 83-84 queries each:"
+    );
+    println!(
+        "{:<30} {:>22} {:>22} {:>22} {:>22}",
+        "query", "NSM", "DSM", "PAX", "PAX+dict"
+    );
     for (k, name) in KINDS.iter().enumerate() {
         let f = |c: &Cost| format!("{}/{}/{}", c.pages, c.lines, c.bytes);
-        println!("{:<30} {:>22} {:>22} {:>22} {:>22}", name, f(&cost[k][0]), f(&cost[k][1]), f(&cost[k][2]), f(&cost[k][3]));
+        println!(
+            "{:<30} {:>22} {:>22} {:>22} {:>22}",
+            name,
+            f(&cost[k][0]),
+            f(&cost[k][1]),
+            f(&cost[k][2]),
+            f(&cost[k][3])
+        );
     }
 
     // ----- the expected winners -----
     let (nsm, dsm, pax, pxd) = (0, 1, 2, 3);
     let point = &cost[0];
-    assert!(point[nsm].pages * NCOLS == point[dsm].pages, "DSM point read touches one page per column");
-    assert!(point[pax].pages == point[nsm].pages, "PAX keeps a tuple inside one page");
-    assert!(point[dsm].lines > 2 * point[nsm].lines, "tuple reconstruction costs cache lines in DSM");
+    assert!(
+        point[nsm].pages * NCOLS == point[dsm].pages,
+        "DSM point read touches one page per column"
+    );
+    assert!(
+        point[pax].pages == point[nsm].pages,
+        "PAX keeps a tuple inside one page"
+    );
+    assert!(
+        point[dsm].lines > 2 * point[nsm].lines,
+        "tuple reconstruction costs cache lines in DSM"
+    );
     let sum = &cost[2];
-    assert!(sum[dsm].pages * 3 < sum[nsm].pages, "column scan reads far fewer pages in DSM");
-    assert!(sum[dsm].lines * 3 < sum[nsm].lines, "and far fewer cache lines");
-    assert!(sum[pax].lines * 3 < sum[nsm].lines, "PAX scans a column cache-friendly too");
-    assert!(sum[pax].pages > sum[dsm].pages * 2, "but PAX still reads every page of the table (IO)");
+    assert!(
+        sum[dsm].pages * 3 < sum[nsm].pages,
+        "column scan reads far fewer pages in DSM"
+    );
+    assert!(
+        sum[dsm].lines * 3 < sum[nsm].lines,
+        "and far fewer cache lines"
+    );
+    assert!(
+        sum[pax].lines * 3 < sum[nsm].lines,
+        "PAX scans a column cache-friendly too"
+    );
+    assert!(
+        sum[pax].pages > sum[dsm].pages * 2,
+        "but PAX still reads every page of the table (IO)"
+    );
     let fs = &cost[3];
     assert!(fs[dsm].lines < fs[nsm].lines && fs[pax].lines < fs[nsm].lines);
-    assert!(fs[pxd].lines < fs[pax].lines, "equality on dictionary codes touches fewer lines than on strings");
-    assert!(fs[pxd].pages < fs[pax].pages, "and the compressed file has fewer pages to read");
+    assert!(
+        fs[pxd].lines < fs[pax].lines,
+        "equality on dictionary codes touches fewer lines than on strings"
+    );
+    assert!(
+        fs[pxd].pages < fs[pax].pages,
+        "and the compressed file has fewer pages to read"
+    );
     let wide = &cost[4];
     println!(
         "\nwide scans (10% survive, all 5 columns rebuilt): DSM/NSM cache-line ratio {:.2} (NSM {} lines, DSM {} lines); the gap shrinks as selectivity and width grow",
@@ -764,24 +956,55 @@ fn main() {
         wide[nsm].lines,
         wide[dsm].lines
     );
-    assert!(wide[dsm].pages >= wide[nsm].pages / 2, "no free lunch: wide results make DSM read about as much as NSM");
+    assert!(
+        wide[dsm].pages >= wide[nsm].pages / 2,
+        "no free lunch: wide results make DSM read about as much as NSM"
+    );
 
     // ----- late vs early materialisation -----
     println!("\nlate vs early materialisation: sum(price) where cat = 'books'");
     let all: Vec<usize> = (0..rows.len()).collect();
     let cols: Vec<usize> = (0..NCOLS).collect();
-    let truth: i64 = rows.iter().filter(|r| r.cat == "books").map(|r| r.price).sum();
+    let truth: i64 = rows
+        .iter()
+        .filter(|r| r.cat == "books")
+        .map(|r| r.price)
+        .sum();
     for l in layouts.iter() {
         let mut late = Meter::default();
         let ids = l.select(3, &Pred::EqStr("books".into()), &mut late);
-        let s_late: i64 = l.project(&ids, &[2], &mut late).iter().map(|r| r[0].num()).sum();
+        let s_late: i64 = l
+            .project(&ids, &[2], &mut late)
+            .iter()
+            .map(|r| r[0].num())
+            .sum();
         let mut early = Meter::default();
-        let s_early: i64 = l.project(&all, &cols, &mut early).iter().filter(|r| r[3] == Val::S("books".into())).map(|r| r[2].num()).sum();
+        let s_early: i64 = l
+            .project(&all, &cols, &mut early)
+            .iter()
+            .filter(|r| r[3] == Val::S("books".into()))
+            .map(|r| r[2].num())
+            .sum();
         assert_eq!((s_late, s_early), (truth, truth));
-        println!("  {:<9} late: {:>5} pages {:>7} lines | early: {:>5} pages {:>7} lines", l.name(), late.pages.len(), late.lines.len(), early.pages.len(), early.lines.len());
+        println!(
+            "  {:<9} late: {:>5} pages {:>7} lines | early: {:>5} pages {:>7} lines",
+            l.name(),
+            late.pages.len(),
+            late.lines.len(),
+            early.pages.len(),
+            early.lines.len()
+        );
         // A row store reads whole rows either way, so late == early there; the layouts that can skip columns must gain.
-        assert!(late.lines.len() <= early.lines.len(), "{}: late materialisation must not touch more", l.name());
-        assert!(l.name() == "NSM" || late.lines.len() * 2 < early.lines.len(), "{}: late materialisation should save a lot", l.name());
+        assert!(
+            late.lines.len() <= early.lines.len(),
+            "{}: late materialisation must not touch more",
+            l.name()
+        );
+        assert!(
+            l.name() == "NSM" || late.lines.len() * 2 < early.lines.len(),
+            "{}: late materialisation should save a lot",
+            l.name()
+        );
     }
 
     // ----- dictionary interplay -----

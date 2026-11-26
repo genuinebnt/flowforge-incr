@@ -85,7 +85,12 @@ impl Index for Global {
         self.0.write().unwrap().remove(&key)
     }
     fn dump(&self) -> Vec<(u64, u64)> {
-        self.0.read().unwrap().iter().map(|(k, v)| (*k, *v)).collect()
+        self.0
+            .read()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (*k, *v))
+            .collect()
     }
 }
 
@@ -107,8 +112,23 @@ struct Crab {
 
 impl Crab {
     fn new(optimistic: bool) -> Crab {
-        let nodes = (0..NODES).map(|_| RwLock::new(CNode { level: 0, keys: vec![], vals: vec![], next: NIL })).collect();
-        Crab { nodes, root: RwLock::new(0), next_id: AtomicUsize::new(1), optimistic, fallbacks: AtomicUsize::new(0) }
+        let nodes = (0..NODES)
+            .map(|_| {
+                RwLock::new(CNode {
+                    level: 0,
+                    keys: vec![],
+                    vals: vec![],
+                    next: NIL,
+                })
+            })
+            .collect();
+        Crab {
+            nodes,
+            root: RwLock::new(0),
+            next_id: AtomicUsize::new(1),
+            optimistic,
+            fallbacks: AtomicUsize::new(0),
+        }
     }
     fn alloc(&self) -> usize {
         let id = self.next_id.fetch_add(1, Relaxed);
@@ -124,11 +144,27 @@ impl Crab {
         let nid = self.alloc();
         let (sep, right) = if node.level == 0 {
             let (rk, rv) = (node.keys.split_off(mid), node.vals.split_off(mid));
-            (rk[0], CNode { level: 0, keys: rk, vals: rv, next: node.next })
+            (
+                rk[0],
+                CNode {
+                    level: 0,
+                    keys: rk,
+                    vals: rv,
+                    next: node.next,
+                },
+            )
         } else {
             let mut rk = node.keys.split_off(mid);
             let sep = rk.remove(0); // the middle key moves UP, it is not copied
-            (sep, CNode { level: node.level, keys: rk, vals: node.vals.split_off(mid + 1), next: NIL })
+            (
+                sep,
+                CNode {
+                    level: node.level,
+                    keys: rk,
+                    vals: node.vals.split_off(mid + 1),
+                    next: NIL,
+                },
+            )
         };
         if node.level == 0 {
             node.next = nid;
@@ -196,8 +232,15 @@ impl Crab {
             if idx == 0 {
                 let (old_id, lvl) = (path[0].0, path[0].1.level + 1);
                 let rid = self.alloc();
-                *self.nodes[rid].write().unwrap() = CNode { level: lvl, keys: vec![sep], vals: vec![old_id as u64, nid as u64], next: NIL };
-                **root_g.as_mut().expect("an unsafe root keeps the root latch") = rid;
+                *self.nodes[rid].write().unwrap() = CNode {
+                    level: lvl,
+                    keys: vec![sep],
+                    vals: vec![old_id as u64, nid as u64],
+                    next: NIL,
+                };
+                **root_g
+                    .as_mut()
+                    .expect("an unsafe root keeps the root latch") = rid;
                 break;
             }
             idx -= 1;
@@ -230,7 +273,11 @@ impl Crab {
 
 impl Index for Crab {
     fn name(&self) -> &'static str {
-        if self.optimistic { "crabbing, optimistic" } else { "crabbing, pessimistic" }
+        if self.optimistic {
+            "crabbing, optimistic"
+        } else {
+            "crabbing, pessimistic"
+        }
     }
     fn get(&self, key: u64) -> Option<u64> {
         let rg = self.root.read().unwrap();
@@ -326,7 +373,11 @@ struct Olc {
 
 impl Olc {
     fn new() -> Olc {
-        Olc { nodes: (0..NODES).map(|_| ONode::new()).collect(), next_id: AtomicUsize::new(1), restarts: AtomicUsize::new(0) }
+        Olc {
+            nodes: (0..NODES).map(|_| ONode::new()).collect(),
+            next_id: AtomicUsize::new(1),
+            restarts: AtomicUsize::new(0),
+        }
     }
     fn alloc(&self) -> usize {
         let id = self.next_id.fetch_add(1, Relaxed);
@@ -345,7 +396,10 @@ impl Olc {
     }
     /// Try to turn the optimistic read into an exclusive lock; success also proves nothing changed since `v`.
     fn upgrade(&self, id: usize, v: u64) -> bool {
-        self.nodes[id].version.compare_exchange(v, v | 1, Acquire, Relaxed).is_ok()
+        self.nodes[id]
+            .version
+            .compare_exchange(v, v | 1, Acquire, Relaxed)
+            .is_ok()
     }
     fn unlock(&self, id: usize) {
         self.nodes[id].version.fetch_add(1, Release); // clears the lock bit AND bumps the counter
@@ -503,7 +557,10 @@ impl Olc {
                 }
                 self.restart();
             };
-            assert!(keys.windows(2).all(|w| w[0] < w[1]), "validated snapshot must be sorted: torn read escaped validation");
+            assert!(
+                keys.windows(2).all(|w| w[0] < w[1]),
+                "validated snapshot must be sorted: torn read escaped validation"
+            );
             if let (Some(l), Some(f)) = (last, keys.first()) {
                 assert!(l < *f, "keys must increase across the sibling chain");
             }
@@ -559,7 +616,9 @@ impl Index for Olc {
                     if !self.validate(id, v) {
                         break 'descend;
                     }
-                    let Some(cv) = self.read_lock(child) else { break 'descend };
+                    let Some(cv) = self.read_lock(child) else {
+                        break 'descend;
+                    };
                     if !self.validate(id, v) {
                         break 'descend;
                     }
@@ -670,8 +729,18 @@ fn disjoint_model(ix: &dyn Index) {
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
-    let want: Vec<(u64, u64)> = models.into_iter().flatten().collect::<BTreeMap<_, _>>().into_iter().collect();
-    assert_eq!(ix.dump(), want, "{}: contents differ from the sequential model", ix.name());
+    let want: Vec<(u64, u64)> = models
+        .into_iter()
+        .flatten()
+        .collect::<BTreeMap<_, _>>()
+        .into_iter()
+        .collect();
+    assert_eq!(
+        ix.dump(),
+        want,
+        "{}: contents differ from the sequential model",
+        ix.name()
+    );
     for (k, v) in want.iter().step_by(11) {
         assert_eq!(ix.get(*k), Some(*v));
     }
@@ -699,7 +768,12 @@ fn counters_no_lost_updates(ix: &dyn Index) {
     let mut total = 0;
     for k in 0..KEYS {
         let want: u64 = tallies.iter().map(|t| t[k as usize]).sum();
-        assert_eq!(ix.get(k).unwrap_or(0), want, "{}: lost update on key {k}", ix.name());
+        assert_eq!(
+            ix.get(k).unwrap_or(0),
+            want,
+            "{}: lost update on key {k}",
+            ix.name()
+        );
         total += want;
     }
     assert_eq!(total, (T * INCS) as u64);
@@ -753,7 +827,10 @@ fn stress_rounds(mk: &dyn Fn() -> Box<dyn Index>, rounds: usize) {
                 }
             });
             let d = ix.dump();
-            assert!(d.windows(2).all(|w| w[0].0 < w[1].0), "leaf chain must stay strictly ordered");
+            assert!(
+                d.windows(2).all(|w| w[0].0 < w[1].0),
+                "leaf chain must stay strictly ordered"
+            );
         }
         done.store(true, Release);
     });
@@ -778,7 +855,12 @@ fn stable_keys_always_found(ix: &dyn Index, olc: Option<&Olc>) {
                     // RwLock-based index, can starve the writers they are waiting for): give the CPU back each iteration.
                     std::thread::yield_now();
                     let k = rng.below(STABLE);
-                    assert_eq!(ix.get(k * 3), Some(k), "{}: stable key vanished during a split", ix.name());
+                    assert_eq!(
+                        ix.get(k * 3),
+                        Some(k),
+                        "{}: stable key vanished during a split",
+                        ix.name()
+                    );
                     if let Some(o) = olc {
                         o.scan_validated(rng.below(STABLE * 3), 6);
                     }
@@ -809,8 +891,13 @@ fn stable_keys_always_found(ix: &dyn Index, olc: Option<&Olc>) {
 }
 
 fn throughput() {
-    println!("throughput, Mops/s (400k ops per cell, 50k keys prefilled in 0..100k; machine dependent):");
-    println!("  {:<24} {:>26} {:>26}", "scheme", "read-heavy 95% get  1/2/4/8 thr", "write-heavy 80% upsert 1/2/4/8 thr");
+    println!(
+        "throughput, Mops/s (400k ops per cell, 50k keys prefilled in 0..100k; machine dependent):"
+    );
+    println!(
+        "  {:<24} {:>26} {:>26}",
+        "scheme", "read-heavy 95% get  1/2/4/8 thr", "write-heavy 80% upsert 1/2/4/8 thr"
+    );
     for which in 0..4 {
         let mut cells = [String::new(), String::new()];
         for (m, &write_pct) in [5u64, 80].iter().enumerate() {
@@ -843,7 +930,12 @@ fn throughput() {
                 cells[m].push_str(&format!("{mops:>6.2}"));
             }
         }
-        println!("  {:<24} {:>26} {:>26}", make_all()[which].name(), cells[0], cells[1]);
+        println!(
+            "  {:<24} {:>26} {:>26}",
+            make_all()[which].name(),
+            cells[0],
+            cells[1]
+        );
     }
 }
 
@@ -852,27 +944,50 @@ fn main() {
     println!("B+tree concurrency control, CAP={CAP} keys/node, {T} threads");
     for ix in make_all() {
         disjoint_model(&*ix);
-        println!("  {:<24} disjoint-key workload equals the sequential model ({} keys)", ix.name(), ix.dump().len());
+        println!(
+            "  {:<24} disjoint-key workload equals the sequential model ({} keys)",
+            ix.name(),
+            ix.dump().len()
+        );
     }
     for ix in make_all() {
         counters_no_lost_updates(&*ix);
-        println!("  {:<24} {} contended increments, none lost", ix.name(), T * 20_000);
+        println!(
+            "  {:<24} {} contended increments, none lost",
+            ix.name(),
+            T * 20_000
+        );
     }
     let makers: Vec<(&str, Box<dyn Fn() -> Box<dyn Index>>)> = vec![
-        ("crabbing, pessimistic", Box::new(|| Box::new(Crab::new(false)))),
-        ("crabbing, optimistic", Box::new(|| Box::new(Crab::new(true)))),
-        ("optimistic lock coupling", Box::new(|| Box::new(Olc::new()))),
+        (
+            "crabbing, pessimistic",
+            Box::new(|| Box::new(Crab::new(false))),
+        ),
+        (
+            "crabbing, optimistic",
+            Box::new(|| Box::new(Crab::new(true))),
+        ),
+        (
+            "optimistic lock coupling",
+            Box::new(|| Box::new(Olc::new())),
+        ),
     ];
     for (name, mk) in &makers {
         stress_rounds(mk.as_ref(), 20);
         println!("  {name:<24} 20 stress rounds finished, no deadlock");
     }
-    for ix in [Box::new(Crab::new(false)) as Box<dyn Index>, Box::new(Crab::new(true))] {
+    for ix in [
+        Box::new(Crab::new(false)) as Box<dyn Index>,
+        Box::new(Crab::new(true)),
+    ] {
         stable_keys_always_found(&*ix, None);
     }
     let olc = Olc::new();
     stable_keys_always_found(&olc, Some(&olc));
-    println!("  stable keys always found during concurrent splits; OLC snapshots validated ({} restarts so far)", olc.restarts.load(Relaxed));
+    println!(
+        "  stable keys always found during concurrent splits; OLC snapshots validated ({} restarts so far)",
+        olc.restarts.load(Relaxed)
+    );
     println!("  correctness phases took {:?}", t_start.elapsed());
     throughput();
     println!("all assertions passed ({:?} total)", t_start.elapsed());

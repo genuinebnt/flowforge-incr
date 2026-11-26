@@ -69,9 +69,13 @@ fn main() {
     println!("{n} inserts + {n} lookups: SipHash {std_time:.2?} | Fx {fx_time:.2?}");
 
     let t = Instant::now();
-    let mut presized: FxMap<u32, u32> = FxMap::with_capacity_and_hasher(n as usize, Default::default());
+    let mut presized: FxMap<u32, u32> =
+        FxMap::with_capacity_and_hasher(n as usize, Default::default());
     presized.extend(keys.iter().map(|&k| (k, 0)));
-    println!("Fx + with_capacity inserts only: {:.2?} (avoids rehash growth)", t.elapsed());
+    println!(
+        "Fx + with_capacity inserts only: {:.2?} (avoids rehash growth)",
+        t.elapsed()
+    );
 
     let t = Instant::now();
     let mut dense = vec![0u32; n as usize];
@@ -79,5 +83,8 @@ fn main() {
         dense[i] = i as u32;
     }
     black_box(&dense);
-    println!("dense Vec<u32> indexed by id: {:.2?} (no hashing at all)", t.elapsed());
+    println!(
+        "dense Vec<u32> indexed by id: {:.2?} (no hashing at all)",
+        t.elapsed()
+    );
 }

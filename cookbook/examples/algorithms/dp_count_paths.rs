@@ -32,7 +32,14 @@ fn routes_top_down(v: usize, preds: &[Vec<usize>], memo: &mut Vec<Option<u64>>) 
     if let Some(x) = memo[v] {
         return x;
     }
-    let r = if v == 0 { 1 } else { preds[v].iter().map(|&p| routes_top_down(p, preds, memo)).sum() };
+    let r = if v == 0 {
+        1
+    } else {
+        preds[v]
+            .iter()
+            .map(|&p| routes_top_down(p, preds, memo))
+            .sum()
+    };
     memo[v] = Some(r);
     r
 }
@@ -57,7 +64,10 @@ fn main() {
     }
     let mut memo = vec![None; 8];
     let top = routes_top_down(7, &preds, &mut memo);
-    println!("top-down route count to node 7 = {top}; memo filled for {} nodes", memo.iter().flatten().count());
+    println!(
+        "top-down route count to node 7 = {top}; memo filled for {} nodes",
+        memo.iter().flatten().count()
+    );
     assert_eq!(bottom[7], 9);
     assert_eq!(top, 9);
 

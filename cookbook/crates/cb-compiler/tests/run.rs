@@ -9,8 +9,14 @@ fn run_case(path: &std::path::Path) -> String {
     let text = std::fs::read_to_string(path).unwrap();
     let an = pebble::analyze(&text, &CheckOptions::default());
     if an.has_errors() {
-        let file = pebble::source::SourceFile::new(path.file_name().unwrap().to_string_lossy().to_string(), text);
-        return format!("COMPILE ERRORS\n{}", pebble::diag::render_all(&an.diagnostics, &file, &Default::default()));
+        let file = pebble::source::SourceFile::new(
+            path.file_name().unwrap().to_string_lossy().to_string(),
+            text,
+        );
+        return format!(
+            "COMPILE ERRORS\n{}",
+            pebble::diag::render_all(&an.diagnostics, &file, &Default::default())
+        );
     }
     let mut out: Vec<u8> = Vec::new();
     let res = pebble::interp::run(&an.hir, &mut out);
@@ -24,7 +30,11 @@ fn run_case(path: &std::path::Path) -> String {
 #[test]
 fn run_golden() {
     let files = files_with_ext(&manifest_dir().join("tests/run"), "peb");
-    assert!(files.len() >= 40, "need at least 40 run programs, found {}", files.len());
+    assert!(
+        files.len() >= 40,
+        "need at least 40 run programs, found {}",
+        files.len()
+    );
     let failures = big_stack(move || {
         let mut failures = Vec::new();
         for f in files {
@@ -37,7 +47,12 @@ fn run_golden() {
         }
         failures
     });
-    assert!(failures.is_empty(), "{} run mismatches:\n{}", failures.len(), failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "{} run mismatches:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
 }
 
 #[test]
@@ -50,7 +65,8 @@ fn examples_check_and_run() {
             let an = pebble::analyze(&text, &CheckOptions::default());
             assert!(!an.has_errors(), "{} has errors", f.display());
             let mut out = Vec::new();
-            pebble::interp::run(&an.hir, &mut out).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
+            pebble::interp::run(&an.hir, &mut out)
+                .unwrap_or_else(|e| panic!("{}: {e}", f.display()));
         }
     });
 }

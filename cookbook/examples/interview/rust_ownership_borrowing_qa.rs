@@ -61,7 +61,11 @@ fn q1_move_copy_clone() {
     let n = Named { name: "a".into() };
     let m = n.clone(); // explicit deep copy
     assert_eq!(n, m);
-    assert_ne!(n.name.as_ptr(), m.name.as_ptr(), "clone allocated a new buffer");
+    assert_ne!(
+        n.name.as_ptr(),
+        m.name.as_ptr(),
+        "clone allocated a new buffer"
+    );
 
     let moved = n; // move: header copied, heap buffer NOT copied
     assert_eq!(moved.name, "a");
@@ -90,7 +94,11 @@ fn q2_let_a_equals_b() {
     let b = String::from("hello");
     let heap_ptr = b.as_ptr();
     let a = b; // move
-    assert_eq!(a.as_ptr(), heap_ptr, "the same heap buffer: only the header moved");
+    assert_eq!(
+        a.as_ptr(),
+        heap_ptr,
+        "the same heap buffer: only the header moved"
+    );
 
     let big = [7u8; 4096];
     let big2 = big; // Copy despite being large
@@ -369,8 +377,14 @@ fn q8_string_vs_str() {
     // takes_string_ref("literal"); // error[E0308]: expected `&String`, found `&str`
     assert_eq!(takes_owned(owned.clone()), owned);
 
-    assert_eq!(std::mem::size_of::<&str>(), 2 * std::mem::size_of::<usize>());
-    assert_eq!(std::mem::size_of::<String>(), 3 * std::mem::size_of::<usize>());
+    assert_eq!(
+        std::mem::size_of::<&str>(),
+        2 * std::mem::size_of::<usize>()
+    );
+    assert_eq!(
+        std::mem::size_of::<String>(),
+        3 * std::mem::size_of::<usize>()
+    );
     // A &str slice points INTO the owner's buffer:
     let sub = &owned[6..];
     assert_eq!(sub.as_ptr(), unsafe_free_offset(&owned, 6));
@@ -404,7 +418,10 @@ fn q9_slices() {
         chunk[0] = 0;
     }
     assert_eq!(v, [0, 2, 0, 4, 0]);
-    assert_eq!(std::mem::size_of::<&[u8]>(), 2 * std::mem::size_of::<usize>());
+    assert_eq!(
+        std::mem::size_of::<&[u8]>(),
+        2 * std::mem::size_of::<usize>()
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -462,7 +479,10 @@ struct Tracer {
 }
 impl Tracer {
     fn new(name: &'static str, log: &Log) -> Self {
-        Tracer { name, log: log.clone() }
+        Tracer {
+            name,
+            log: log.clone(),
+        }
     }
     fn len(&self) -> usize {
         self.name.len()
@@ -487,7 +507,10 @@ fn q11_drop_order() {
     {
         let _l1 = Tracer::new("l1", &log);
         let _l2 = Tracer::new("l2", &log);
-        let _pair = Pair { a: Tracer::new("fa", &log), b: Tracer::new("fb", &log) };
+        let _pair = Pair {
+            a: Tracer::new("fa", &log),
+            b: Tracer::new("fb", &log),
+        };
         let n = Tracer::new("temp", &log).len(); // temporary dropped at the semicolon
         log.borrow_mut().push(format!("after temp {n}"));
         let _ = Tracer::new("underscore", &log); // dropped immediately
@@ -524,7 +547,11 @@ struct Person {
     age: u32,
 }
 fn q12_partial_moves() {
-    let p = Person { name: "Ada".into(), email: "ada@x.io".into(), age: 36 };
+    let p = Person {
+        name: "Ada".into(),
+        email: "ada@x.io".into(),
+        age: 36,
+    };
     let name = p.name; // partial move
     assert_eq!(name, "Ada");
     assert_eq!(p.email, "ada@x.io"); // other fields remain usable
@@ -540,7 +567,11 @@ fn q12_partial_moves() {
     fn name_ref(p: &Person) -> &str {
         &p.name
     }
-    let q = Person { name: "Bo".into(), email: String::new(), age: 1 };
+    let q = Person {
+        name: "Bo".into(),
+        email: String::new(),
+        age: 1,
+    };
     assert_eq!(name_ref(&q), "Bo");
 
     // Destructuring moves selectively too, and `ref` borrows instead of moving.
@@ -585,7 +616,10 @@ impl Machine {
     }
 }
 fn q13_mem_helpers() {
-    let mut m = Machine { state: State::Idle, buf: vec![1, 2, 3] };
+    let mut m = Machine {
+        state: State::Idle,
+        buf: vec![1, 2, 3],
+    };
     m.advance();
     assert_eq!(m.state, State::Running("job".into()));
     m.advance();
@@ -771,7 +805,10 @@ fn q17_clone_not_always() {
     copy.push(4);
     assert_ne!(original, copy);
 
-    let mut inv = Inventory { items: vec!["a".into(), "b".into()], log: vec![] };
+    let mut inv = Inventory {
+        items: vec!["a".into(), "b".into()],
+        log: vec![],
+    };
     inv.log_all();
     assert_eq!(inv.log, ["saw a", "saw b"]);
 

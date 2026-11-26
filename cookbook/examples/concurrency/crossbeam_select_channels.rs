@@ -38,8 +38,8 @@
 //! workers, request/reply actors (see the actor_model recipe).
 //! Read: "Crossbeam: Channels" https://docs.rs/crossbeam-channel/latest/crossbeam_channel/ and https://github.com/crossbeam-rs/crossbeam and the Rust Book chapter "Message Passing" https://doc.rust-lang.org/book/ch16-02-message-passing.html
 use crossbeam_channel::{
-    RecvTimeoutError, Select, SendTimeoutError, TryRecvError, TrySendError, after, bounded, never, select, tick,
-    unbounded,
+    RecvTimeoutError, Select, SendTimeoutError, TryRecvError, TrySendError, after, bounded, never,
+    select, tick, unbounded,
 };
 use std::sync::atomic::{AtomicUsize, Ordering::*};
 use std::thread;
@@ -65,7 +65,10 @@ fn capacities() {
     tx.send('a').unwrap();
     tx.send('b').unwrap();
     assert!(matches!(tx.try_send('c'), Err(TrySendError::Full('c'))));
-    assert!(matches!(tx.send_timeout('c', ms(5)), Err(SendTimeoutError::Timeout('c'))));
+    assert!(matches!(
+        tx.send_timeout('c', ms(5)),
+        Err(SendTimeoutError::Timeout('c'))
+    ));
     assert_eq!(rx.recv().unwrap(), 'a');
     tx.try_send('c').unwrap(); // room again
 
@@ -152,7 +155,10 @@ fn select_patterns() {
     thread::sleep(ms(20));
     stop_tx.send(()).unwrap();
     let sum = worker.join().unwrap();
-    assert_eq!(sum, 5050, "20 ms is plenty for a worker to drain 100 queued items");
+    assert_eq!(
+        sum, 5050,
+        "20 ms is plenty for a worker to drain 100 queued items"
+    );
 
     // Dynamic `Select` over a Vec of receivers; each channel gets one message.
     let chans: Vec<_> = (0..5).map(|_| unbounded::<usize>()).collect();
@@ -206,7 +212,10 @@ fn timers() {
 // ---------------------------------------------------------------- 5. request/reply
 
 enum Request {
-    Square { n: u64, reply: crossbeam_channel::Sender<u64> },
+    Square {
+        n: u64,
+        reply: crossbeam_channel::Sender<u64>,
+    },
     Shutdown,
 }
 
@@ -275,7 +284,10 @@ fn clones_are_not_broadcast() {
         drop(tx);
     });
     let total: usize = counts.iter().map(|c| c.load(Relaxed)).sum();
-    assert_eq!(total, 3000, "each message went to exactly ONE of the three receivers");
+    assert_eq!(
+        total, 3000,
+        "each message went to exactly ONE of the three receivers"
+    );
     let split: Vec<_> = counts.iter().map(|c| c.load(Relaxed)).collect();
 
     // Correct broadcast: one channel per subscriber.
@@ -287,9 +299,15 @@ fn clones_are_not_broadcast() {
     }
     drop(txs);
     for rx in rxs {
-        assert_eq!(rx.iter().count(), 3000, "every subscriber sees every message");
+        assert_eq!(
+            rx.iter().count(),
+            3000,
+            "every subscriber sees every message"
+        );
     }
-    println!("6. cloned receivers split {split:?} (sum 3000); per-subscriber channels deliver 3000 each");
+    println!(
+        "6. cloned receivers split {split:?} (sum 3000); per-subscriber channels deliver 3000 each"
+    );
 }
 
 // ---------------------------------------------------------------- 7. backpressure
@@ -322,7 +340,10 @@ fn backpressure() {
     // Queue holds 4, plus the item the consumer has taken but not yet counted, plus the one the producer has sent
     // but not yet counted: a small constant, independent of the 2000 items.
     let ahead = max_ahead.load(SeqCst);
-    assert!(ahead <= 4 + 2, "producer ran {ahead} ahead of a bounded(4) channel");
+    assert!(
+        ahead <= 4 + 2,
+        "producer ran {ahead} ahead of a bounded(4) channel"
+    );
     println!("7. backpressure: producer never more than {ahead} items ahead (capacity 4)");
 }
 
@@ -346,7 +367,12 @@ fn pipeline() -> (usize, u64) {
     // Stage 1: single source; its output order is the global order.
     handles.push(thread::spawn(move || {
         for seq in 0..ITEMS {
-            src_tx.send(Msg { seq, val: seq as u64 }).unwrap();
+            src_tx
+                .send(Msg {
+                    seq,
+                    val: seq as u64,
+                })
+                .unwrap();
         }
         // src_tx dropped here -> stage 2 sees disconnect after draining.
     }));
@@ -355,7 +381,14 @@ fn pipeline() -> (usize, u64) {
         let (rx, tx) = (src_rx.clone(), map_tx.clone());
         handles.push(thread::spawn(move || {
             for m in rx {
-                tx.send((w, Msg { val: m.val * 3 + 1, ..m })).unwrap();
+                tx.send((
+                    w,
+                    Msg {
+                        val: m.val * 3 + 1,
+                        ..m
+                    },
+                ))
+                .unwrap();
             }
         }));
     }
@@ -379,7 +412,11 @@ fn pipeline() -> (usize, u64) {
     let (mut count, mut sum) = (0usize, 0u64);
     for (w2, w3, m) in flt_rx {
         if let Some(prev) = last[w2][w3] {
-            assert!(m.seq > prev, "path ({w2},{w3}) emitted seq {} after {prev}", m.seq);
+            assert!(
+                m.seq > prev,
+                "path ({w2},{w3}) emitted seq {} after {prev}",
+                m.seq
+            );
         }
         last[w2][w3] = Some(m.seq);
         count += 1;

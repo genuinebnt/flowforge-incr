@@ -82,7 +82,11 @@ impl Bloom {
         }
         let m = ((keys.len() as f64 * bpk).ceil() as usize).max(64);
         let k = ((bpk * LN2).round() as u32).max(1);
-        let mut b = Bloom { bits: vec![0; m.div_ceil(64)], m, k };
+        let mut b = Bloom {
+            bits: vec![0; m.div_ceil(64)],
+            m,
+            k,
+        };
         for &key in keys {
             let (h1, h2) = Bloom::hashes(key);
             for i in 0..k as u64 {
@@ -109,14 +113,30 @@ impl Bloom {
 /// n_i*ln(1/p_i)/ln2^2 bits; the Lagrangian gives p_i = min(1, lambda*n_i). Bisect lambda until the budget is spent.
 fn monkey_bits_per_key(sizes: &[usize], budget_bits: f64) -> Vec<f64> {
     let spent = |lambda: f64| -> f64 {
-        sizes.iter().map(|&n| { let p = (lambda * n as f64).min(1.0); n as f64 * (1.0 / p).ln() / (LN2 * LN2) }).sum()
+        sizes
+            .iter()
+            .map(|&n| {
+                let p = (lambda * n as f64).min(1.0);
+                n as f64 * (1.0 / p).ln() / (LN2 * LN2)
+            })
+            .sum()
     };
     let (mut lo, mut hi) = (1e-15f64, 1.0f64);
     for _ in 0..200 {
         let mid = (lo * hi).sqrt();
-        if spent(mid) > budget_bits { lo = mid } else { hi = mid }
+        if spent(mid) > budget_bits {
+            lo = mid
+        } else {
+            hi = mid
+        }
     }
-    sizes.iter().map(|&n| { let p = (hi * n as f64).min(1.0); (1.0 / p).ln() / (LN2 * LN2) }).collect()
+    sizes
+        .iter()
+        .map(|&n| {
+            let p = (hi * n as f64).min(1.0);
+            (1.0 / p).ln() / (LN2 * LN2)
+        })
+        .collect()
 }
 
 // ---------- runs ----------
@@ -138,7 +158,10 @@ struct Sst {
 }
 impl Sst {
     fn find(&self, key: u64) -> Option<Entry> {
-        self.entries.binary_search_by_key(&key, |e| e.key).ok().map(|i| self.entries[i])
+        self.entries
+            .binary_search_by_key(&key, |e| e.key)
+            .ok()
+            .map(|i| self.entries[i])
     }
     fn covers(&self, key: u64) -> bool {
         self.min <= key && key <= self.max
@@ -194,7 +217,17 @@ struct Tree {
 
 impl Tree {
     fn new(policy: Policy) -> Tree {
-        Tree { policy, mem: BTreeMap::new(), levels: vec![Vec::new()], seq: 0, flushes: 0, cutoff: 0, dropped_tables: 0, mode: FilterMode::Uniform(5.0), st: Stats::default() }
+        Tree {
+            policy,
+            mem: BTreeMap::new(),
+            levels: vec![Vec::new()],
+            seq: 0,
+            flushes: 0,
+            cutoff: 0,
+            dropped_tables: 0,
+            mode: FilterMode::Uniform(5.0),
+            st: Stats::default(),
+        }
     }
     fn cap(i: usize) -> usize {
         M * T.pow(i as u32 + 1)
@@ -235,7 +268,10 @@ impl Tree {
         }
     }
     fn filter_bits(&self) -> usize {
-        self.runs().filter_map(|s| s.bloom.as_ref()).map(|b| b.m).sum()
+        self.runs()
+            .filter_map(|s| s.bloom.as_ref())
+            .map(|b| b.m)
+            .sum()
     }
 
     // ----- writes -----
@@ -248,7 +284,14 @@ impl Tree {
     fn write(&mut self, key: u64, put: bool) -> bool {
         self.seq += 1;
         self.st.user_writes += 1;
-        self.mem.insert(key, Entry { key, seq: self.seq, val: put.then_some(self.seq) });
+        self.mem.insert(
+            key,
+            Entry {
+                key,
+                seq: self.seq,
+                val: put.then_some(self.seq),
+            },
+        );
         if self.mem.len() >= M {
             self.flush();
             return true;
@@ -269,14 +312,21 @@ impl Tree {
     }
     /// A tombstone may go only if no run left in the tree holds an older version of its key.
     fn older_exists(&self, e: &Entry) -> bool {
-        self.runs().any(|s| s.covers(e.key) && s.find(e.key).is_some_and(|o| o.seq < e.seq))
+        self.runs()
+            .any(|s| s.covers(e.key) && s.find(e.key).is_some_and(|o| o.seq < e.seq))
     }
     /// Merge runs that have been taken out of the tree; the newest version of each key wins.
     fn merge_to_sst(&mut self, runs: Vec<Sst>) -> Option<Sst> {
         let mut best: BTreeMap<u64, Entry> = BTreeMap::new();
         for e in runs.iter().flat_map(|s| s.entries.iter()) {
             self.st.compact_read += 1;
-            best.entry(e.key).and_modify(|b| if e.seq > b.seq { *b = *e }).or_insert(*e);
+            best.entry(e.key)
+                .and_modify(|b| {
+                    if e.seq > b.seq {
+                        *b = *e
+                    }
+                })
+                .or_insert(*e);
         }
         let mut out = Vec::with_capacity(best.len());
         for e in best.into_values() {
@@ -307,7 +357,11 @@ impl Tree {
             Some(old) => self.merge_to_sst(vec![run, old]),
         };
         if let Some(s) = merged {
-            if s.entries.len() > Tree::cap(i) { self.leveled_push(i + 1, s) } else { self.levels[i].push(s) }
+            if s.entries.len() > Tree::cap(i) {
+                self.leveled_push(i + 1, s)
+            } else {
+                self.levels[i].push(s)
+            }
         }
     }
     fn lazy_push(&mut self, i: usize, run: Sst) {
@@ -319,7 +373,11 @@ impl Tree {
                 Some(old) => self.merge_to_sst(vec![run, old]),
             };
             if let Some(s) = merged {
-                if s.entries.len() > Tree::cap(i) { self.lazy_push(i + 1, s) } else { self.levels[i].push(s) }
+                if s.entries.len() > Tree::cap(i) {
+                    self.lazy_push(i + 1, s)
+                } else {
+                    self.levels[i].push(s)
+                }
             }
         } else {
             self.levels[i].insert(0, run); // tiered level: just accumulate runs
@@ -339,7 +397,11 @@ impl Tree {
         let mut buckets: Vec<Vec<usize>> = Vec::new();
         for i in idx {
             let n = self.levels[0][i].entries.len() as f64;
-            let avg = bucket.iter().map(|&j| self.levels[0][j].entries.len() as f64).sum::<f64>() / bucket.len().max(1) as f64;
+            let avg = bucket
+                .iter()
+                .map(|&j| self.levels[0][j].entries.len() as f64)
+                .sum::<f64>()
+                / bucket.len().max(1) as f64;
             if bucket.is_empty() || (n >= 0.5 * avg && n <= 1.5 * avg) {
                 bucket.push(i);
             } else {
@@ -357,7 +419,10 @@ impl Tree {
         self.levels[0].push(s);
         while let Some(mut group) = self.pick_bucket() {
             group.sort_unstable_by(|a, b| b.cmp(a));
-            let runs: Vec<Sst> = group.into_iter().map(|i| self.levels[0].swap_remove(i)).collect();
+            let runs: Vec<Sst> = group
+                .into_iter()
+                .map(|i| self.levels[0].swap_remove(i))
+                .collect();
             if let Some(s) = self.merge_to_sst(runs) {
                 self.levels[0].push(s);
             }
@@ -367,7 +432,9 @@ impl Tree {
         self.levels[0].push(s);
         loop {
             let total: usize = self.levels[0].iter().map(|s| s.entries.len()).sum();
-            let oldest = (0..self.levels[0].len()).min_by_key(|&i| self.levels[0][i].max_seq).unwrap();
+            let oldest = (0..self.levels[0].len())
+                .min_by_key(|&i| self.levels[0][i].max_seq)
+                .unwrap();
             let expired = ttl.is_some_and(|t| self.seq - self.levels[0][oldest].max_seq > t);
             if self.levels[0].len() > 1 && (total > cap || expired) {
                 let gone = self.levels[0].swap_remove(oldest);
@@ -379,7 +446,10 @@ impl Tree {
         }
     }
     fn major_compact(&mut self) {
-        let all: Vec<Sst> = std::mem::take(&mut self.levels).into_iter().flatten().collect();
+        let all: Vec<Sst> = std::mem::take(&mut self.levels)
+            .into_iter()
+            .flatten()
+            .collect();
         self.levels = vec![Vec::new()];
         if let Some(s) = self.merge_to_sst(all) {
             self.levels[0].push(s);
@@ -409,17 +479,23 @@ impl Tree {
             }
             let s = &self.levels[l][i];
             if let Some(b) = &s.bloom {
-                if count { self.st.bloom_probes += 1; }
+                if count {
+                    self.st.bloom_probes += 1;
+                }
                 if !b.maybe(key) {
                     continue;
                 }
             }
-            if count { self.st.table_reads += 1; }
+            if count {
+                self.st.table_reads += 1;
+            }
             match s.find(key) {
                 Some(e) if best.is_none_or(|b| e.seq > b.seq) => best = Some(e),
                 Some(_) => {}
                 None => {
-                    if count && s.bloom.is_some() { self.st.bloom_fp += 1; }
+                    if count && s.bloom.is_some() {
+                        self.st.bloom_fp += 1;
+                    }
                 }
             }
         }
@@ -433,7 +509,8 @@ impl Tree {
     }
     /// Range scan [lo, hi]: every overlapping run costs a seek; entries in range are read.
     fn scan(&mut self, lo: u64, hi: u64, count: bool) -> Vec<(u64, u64)> {
-        let mut best: BTreeMap<u64, Entry> = self.mem.range(lo..=hi).map(|(&k, &e)| (k, e)).collect();
+        let mut best: BTreeMap<u64, Entry> =
+            self.mem.range(lo..=hi).map(|(&k, &e)| (k, e)).collect();
         for s in self.levels.iter().flatten() {
             if s.max < lo || s.min > hi {
                 continue;
@@ -445,13 +522,25 @@ impl Tree {
                 self.st.scan_entries += (b - a) as u64;
             }
             for e in &s.entries[a..b] {
-                best.entry(e.key).and_modify(|x| if e.seq > x.seq { *x = *e }).or_insert(*e);
+                best.entry(e.key)
+                    .and_modify(|x| {
+                        if e.seq > x.seq {
+                            *x = *e
+                        }
+                    })
+                    .or_insert(*e);
             }
         }
-        best.into_values().filter_map(|e| e.val.map(|v| (e.key, v))).collect()
+        best.into_values()
+            .filter_map(|e| e.val.map(|v| (e.key, v)))
+            .collect()
     }
     fn tombstones(&self) -> usize {
-        self.runs().flat_map(|s| s.entries.iter()).filter(|e| e.val.is_none()).count() + self.mem.values().filter(|e| e.val.is_none()).count()
+        self.runs()
+            .flat_map(|s| s.entries.iter())
+            .filter(|e| e.val.is_none())
+            .count()
+            + self.mem.values().filter(|e| e.val.is_none()).count()
     }
     fn run_count(&self) -> usize {
         self.runs().count()
@@ -460,11 +549,24 @@ impl Tree {
     fn check_invariants(&self) {
         let mut seen: HashMap<(u64, u64), ()> = HashMap::new();
         for s in self.runs() {
-            assert!(s.entries.windows(2).all(|w| w[0].key < w[1].key), "run not strictly sorted");
-            assert_eq!((s.min, s.max), (s.entries[0].key, s.entries.last().unwrap().key));
-            assert!(s.entries.iter().all(|e| s.min_seq <= e.seq && e.seq <= s.max_seq));
+            assert!(
+                s.entries.windows(2).all(|w| w[0].key < w[1].key),
+                "run not strictly sorted"
+            );
+            assert_eq!(
+                (s.min, s.max),
+                (s.entries[0].key, s.entries.last().unwrap().key)
+            );
+            assert!(
+                s.entries
+                    .iter()
+                    .all(|e| s.min_seq <= e.seq && e.seq <= s.max_seq)
+            );
             for e in &s.entries {
-                assert!(seen.insert((e.key, e.seq), ()).is_none(), "version stored twice");
+                assert!(
+                    seen.insert((e.key, e.seq), ()).is_none(),
+                    "version stored twice"
+                );
             }
         }
         match self.policy {
@@ -484,8 +586,18 @@ impl Tree {
                     }
                 }
             }
-            Policy::SizeTiered => assert!(self.pick_bucket().is_none(), "a compactable bucket was left behind"),
-            Policy::Fifo { cap, .. } => assert!(self.levels[0].len() <= 1 || self.levels[0].iter().map(|s| s.entries.len()).sum::<usize>() <= cap),
+            Policy::SizeTiered => assert!(
+                self.pick_bucket().is_none(),
+                "a compactable bucket was left behind"
+            ),
+            Policy::Fifo { cap, .. } => assert!(
+                self.levels[0].len() <= 1
+                    || self.levels[0]
+                        .iter()
+                        .map(|s| s.entries.len())
+                        .sum::<usize>()
+                        <= cap
+            ),
         }
     }
 }
@@ -499,10 +611,30 @@ struct Workload {
     del_pct: usize, // remainder are gets
 }
 const WORKLOADS: [Workload; 4] = [
-    Workload { name: "zipf write-heavy", zipf: true, put_pct: 88, del_pct: 7 },
-    Workload { name: "uniform write-heavy", zipf: false, put_pct: 88, del_pct: 7 },
-    Workload { name: "zipf read-heavy", zipf: true, put_pct: 12, del_pct: 3 },
-    Workload { name: "uniform read-heavy", zipf: false, put_pct: 12, del_pct: 3 },
+    Workload {
+        name: "zipf write-heavy",
+        zipf: true,
+        put_pct: 88,
+        del_pct: 7,
+    },
+    Workload {
+        name: "uniform write-heavy",
+        zipf: false,
+        put_pct: 88,
+        del_pct: 7,
+    },
+    Workload {
+        name: "zipf read-heavy",
+        zipf: true,
+        put_pct: 12,
+        del_pct: 3,
+    },
+    Workload {
+        name: "uniform read-heavy",
+        zipf: false,
+        put_pct: 12,
+        del_pct: 3,
+    },
 ];
 
 struct KeyGen {
@@ -514,7 +646,16 @@ impl KeyGen {
         let w: Vec<f64> = (1..=KEYS).map(|r| 1.0 / (r as f64).powf(0.99)).collect();
         let total: f64 = w.iter().sum();
         let mut acc = 0.0;
-        KeyGen { cdf: w.iter().map(|x| { acc += x / total; acc }).collect(), zipf }
+        KeyGen {
+            cdf: w
+                .iter()
+                .map(|x| {
+                    acc += x / total;
+                    acc
+                })
+                .collect(),
+            zipf,
+        }
     }
     fn next(&self, rng: &mut Rng) -> u64 {
         let rank = if self.zipf {
@@ -541,14 +682,24 @@ fn verify(tree: &mut Tree, model: &Model, with_scan: bool) {
             if got == want {
                 continue;
             }
-            let forgotten = got.is_none() && model.last_seq.get(&k).is_some_and(|&s| s <= tree.cutoff);
-            assert!(fifo && forgotten, "{:?}: key {k}: got {got:?}, model {want:?}", tree.policy);
+            let forgotten =
+                got.is_none() && model.last_seq.get(&k).is_some_and(|&s| s <= tree.cutoff);
+            assert!(
+                fifo && forgotten,
+                "{:?}: key {k}: got {got:?}, model {want:?}",
+                tree.policy
+            );
         }
     }
     if with_scan && !fifo {
         let (lo, hi) = (300, 900);
         let want: Vec<(u64, u64)> = model.live.range(lo..=hi).map(|(&k, &v)| (k, v)).collect();
-        assert_eq!(tree.scan(lo, hi, false), want, "{:?}: scan differs", tree.policy);
+        assert_eq!(
+            tree.scan(lo, hi, false),
+            want,
+            "{:?}: scan differs",
+            tree.policy
+        );
     }
 }
 
@@ -567,7 +718,10 @@ fn space_amp(tree: &Tree, model: &Model) -> f64 {
 
 fn run_workload(policy: Policy, w: Workload, ops: usize, verify_every: u64, seed: u64) -> Report {
     let mut tree = Tree::new(policy);
-    let mut model = Model { live: BTreeMap::new(), last_seq: HashMap::new() };
+    let mut model = Model {
+        live: BTreeMap::new(),
+        last_seq: HashMap::new(),
+    };
     let (mut rng, kg) = (Rng(seed), KeyGen::new(w.zipf));
     let (mut max_sa, mut verified) = (0.0f64, 0u64);
     let fifo = matches!(policy, Policy::Fifo { .. });
@@ -578,7 +732,11 @@ fn run_workload(policy: Policy, w: Workload, ops: usize, verify_every: u64, seed
             let put = r < w.put_pct;
             let flushed = tree.write(k, put);
             model.last_seq.insert(k, tree.seq);
-            if put { model.live.insert(k, tree.seq); } else { model.live.remove(&k); }
+            if put {
+                model.live.insert(k, tree.seq);
+            } else {
+                model.live.remove(&k);
+            }
             if flushed {
                 tree.check_invariants();
                 if tree.flushes % verify_every == 0 {
@@ -592,17 +750,32 @@ fn run_workload(policy: Policy, w: Workload, ops: usize, verify_every: u64, seed
         } else {
             let got = tree.get(k);
             let want = model.live.get(&k).copied();
-            let forgotten = fifo && got.is_none() && model.last_seq.get(&k).is_some_and(|&s| s <= tree.cutoff);
-            assert!(got == want || forgotten, "{policy:?}: get({k}) = {got:?}, model {want:?}");
+            let forgotten =
+                fifo && got.is_none() && model.last_seq.get(&k).is_some_and(|&s| s <= tree.cutoff);
+            assert!(
+                got == want || forgotten,
+                "{policy:?}: get({k}) = {got:?}, model {want:?}"
+            );
         }
     }
     verify(&mut tree, &model, true);
     assert!(verified > 0);
-    let forgotten = model.live.iter().filter(|&(&k, _)| tree.peek(k).is_none()).count();
+    let forgotten = model
+        .live
+        .iter()
+        .filter(|&(&k, _)| tree.peek(k).is_none())
+        .count();
     let wa = (tree.st.flush_written + tree.st.compact_written) as f64 / tree.st.user_writes as f64;
     let sa = space_amp(&tree, &model);
     max_sa = max_sa.max(sa);
-    Report { tree, model, wa, sa, max_sa, forgotten }
+    Report {
+        tree,
+        model,
+        wa,
+        sa,
+        max_sa,
+        forgotten,
+    }
 }
 
 #[derive(Default, Clone, Copy)]
@@ -631,7 +804,11 @@ fn measure(tree: &mut Tree, model: &Model) -> ReadCost {
         let lo = 2 * rng.below(KEYS - 20) as u64;
         let _ = tree.scan(lo, lo + 32, true);
     }
-    ReadCost { hit_io: hit as f64 / n as f64, miss_io: miss as f64 / n as f64, scan_seeks: (tree.st.scan_seeks - s0) as f64 / 200.0 }
+    ReadCost {
+        hit_io: hit as f64 / n as f64,
+        miss_io: miss as f64 / n as f64,
+        scan_seeks: (tree.st.scan_seeks - s0) as f64 / 200.0,
+    }
 }
 
 fn unit_tests() {
@@ -639,32 +816,76 @@ fn unit_tests() {
     let keys: Vec<u64> = (0..20_000).map(|i| mix(i) | 1).collect();
     let b = Bloom::build(&keys, 10.0).unwrap();
     assert!(keys.iter().all(|&k| b.maybe(k)), "no false negatives");
-    let fp = (0..50_000u64).filter(|&i| b.maybe(mix(i + 1_000_000) & !1)).count() as f64 / 50_000.0;
-    println!("bloom: 10 bits/key, k={}, measured false-positive rate {:.3}% (theory {:.3}%)", b.k, fp * 100.0, 100.0 * 0.6185f64.powf(10.0));
+    let fp = (0..50_000u64)
+        .filter(|&i| b.maybe(mix(i + 1_000_000) & !1))
+        .count() as f64
+        / 50_000.0;
+    println!(
+        "bloom: 10 bits/key, k={}, measured false-positive rate {:.3}% (theory {:.3}%)",
+        b.k,
+        fp * 100.0,
+        100.0 * 0.6185f64.powf(10.0)
+    );
     assert!(fp < 0.02);
     // Monkey allocation: same memory, strictly smaller sum of false-positive rates, deeper runs get fewer bits per key.
     let sizes = [512usize, 2048, 8192, 32768];
     let budget = 5.0 * sizes.iter().sum::<usize>() as f64;
     let bpk = monkey_bits_per_key(&sizes, budget);
     let used: f64 = sizes.iter().zip(&bpk).map(|(&n, &b)| n as f64 * b).sum();
-    assert!((used - budget).abs() / budget < 1e-6, "monkey spends exactly the budget");
-    assert!(bpk.windows(2).all(|w| w[0] >= w[1]), "bigger (deeper) runs get fewer bits per key: {bpk:?}");
+    assert!(
+        (used - budget).abs() / budget < 1e-6,
+        "monkey spends exactly the budget"
+    );
+    assert!(
+        bpk.windows(2).all(|w| w[0] >= w[1]),
+        "bigger (deeper) runs get fewer bits per key: {bpk:?}"
+    );
     let sum_p = |v: &[f64]| v.iter().map(|b| (-b * LN2 * LN2).exp()).sum::<f64>();
     let (pm, pu) = (sum_p(&bpk), sum_p(&[5.0; 4]));
-    println!("monkey allocation over runs {sizes:?}: bits/key {:?} -> sum of FPRs {pm:.3} vs uniform {pu:.3}", bpk.iter().map(|b| (b * 100.0).round() / 100.0).collect::<Vec<_>>());
+    println!(
+        "monkey allocation over runs {sizes:?}: bits/key {:?} -> sum of FPRs {pm:.3} vs uniform {pu:.3}",
+        bpk.iter()
+            .map(|b| (b * 100.0).round() / 100.0)
+            .collect::<Vec<_>>()
+    );
     assert!(pm < pu);
 }
 
 fn main() {
     unit_tests();
-    let policies = [Policy::Leveled, Policy::SizeTiered, Policy::Lazy, Policy::Fifo { cap: 1500, ttl: None }];
+    let policies = [
+        Policy::Leveled,
+        Policy::SizeTiered,
+        Policy::Lazy,
+        Policy::Fifo {
+            cap: 1500,
+            ttl: None,
+        },
+    ];
     let names = ["leveled", "size-tiered", "lazy-leveling", "fifo(cap 1500)"];
     let mut reports: Vec<Vec<(Report, ReadCost)>> = Vec::new();
-    println!("\n20000 ops per cell, M={M} entries/memtable, T={T}, {KEYS} key ranks, 5 bits/key uniform bloom, every get checked against a BTreeMap");
+    println!(
+        "\n20000 ops per cell, M={M} entries/memtable, T={T}, {KEYS} key ranks, 5 bits/key uniform bloom, every get checked against a BTreeMap"
+    );
     for (wi, w) in WORKLOADS.iter().enumerate() {
         let mut row = Vec::new();
-        println!("\nworkload: {}  ({}% put, {}% delete, rest get)", w.name, w.put_pct, w.del_pct);
-        println!("{:<15} {:>6} {:>7} {:>7} {:>5} {:>5} {:>9} {:>9} {:>8} {:>9}", "policy", "WA", "SA end", "SA max", "runs", "lvls", "IO/hit", "IO/miss", "scan IO", "forgot");
+        println!(
+            "\nworkload: {}  ({}% put, {}% delete, rest get)",
+            w.name, w.put_pct, w.del_pct
+        );
+        println!(
+            "{:<15} {:>6} {:>7} {:>7} {:>5} {:>5} {:>9} {:>9} {:>8} {:>9}",
+            "policy",
+            "WA",
+            "SA end",
+            "SA max",
+            "runs",
+            "lvls",
+            "IO/hit",
+            "IO/miss",
+            "scan IO",
+            "forgot"
+        );
         for (pi, &p) in policies.iter().enumerate() {
             let verify_every = if wi == 0 { 1 } else { 4 };
             let mut rep = run_workload(p, *w, 20_000, verify_every, 0x15a + wi as u64);
@@ -672,7 +893,16 @@ fn main() {
             let lv = rep.tree.levels.iter().filter(|l| !l.is_empty()).count();
             println!(
                 "{:<15} {:>6.2} {:>7.2} {:>7.2} {:>5} {:>5} {:>9.2} {:>9.2} {:>8.1} {:>9}",
-                names[pi], rep.wa, rep.sa, rep.max_sa, rep.tree.run_count(), lv, rc.hit_io, rc.miss_io, rc.scan_seeks, rep.forgotten
+                names[pi],
+                rep.wa,
+                rep.sa,
+                rep.max_sa,
+                rep.tree.run_count(),
+                lv,
+                rc.hit_io,
+                rc.miss_io,
+                rc.scan_seeks,
+                rep.forgotten
             );
             row.push((rep, rc));
         }
@@ -684,43 +914,110 @@ fn main() {
         let r = &reports[wi];
         let (lev, tier, lazy, fifo) = (&r[0], &r[1], &r[2], &r[3]);
         let n = WORKLOADS[wi].name;
-        assert!(lev.0.wa > tier.0.wa, "{n}: leveled write amp {:.2} must exceed tiered {:.2}", lev.0.wa, tier.0.wa);
-        assert!(lev.0.sa < tier.0.sa, "{n}: leveled space amp {:.2} must be below tiered {:.2}", lev.0.sa, tier.0.sa);
+        assert!(
+            lev.0.wa > tier.0.wa,
+            "{n}: leveled write amp {:.2} must exceed tiered {:.2}",
+            lev.0.wa,
+            tier.0.wa
+        );
+        assert!(
+            lev.0.sa < tier.0.sa,
+            "{n}: leveled space amp {:.2} must be below tiered {:.2}",
+            lev.0.sa,
+            tier.0.sa
+        );
         assert!(lev.0.max_sa < tier.0.max_sa);
-        assert!(lazy.0.wa < lev.0.wa, "{n}: lazy leveling writes less than leveled");
-        assert!(lev.1.scan_seeks < tier.1.scan_seeks, "{n}: scans visit fewer runs under leveling");
-        assert_eq!(fifo.0.tree.st.compact_written, 0, "FIFO never rewrites anything");
-        assert!(fifo.0.wa < tier.0.wa && fifo.0.wa <= 1.0, "so its write amp (only memtable-absorbed flushes) is the lowest");
+        assert!(
+            lazy.0.wa < lev.0.wa,
+            "{n}: lazy leveling writes less than leveled"
+        );
+        assert!(
+            lev.1.scan_seeks < tier.1.scan_seeks,
+            "{n}: scans visit fewer runs under leveling"
+        );
+        assert_eq!(
+            fifo.0.tree.st.compact_written, 0,
+            "FIFO never rewrites anything"
+        );
+        assert!(
+            fifo.0.wa < tier.0.wa && fifo.0.wa <= 1.0,
+            "so its write amp (only memtable-absorbed flushes) is the lowest"
+        );
         assert!(fifo.0.forgotten > 0, "and it forgets old data");
         assert!(lev.0.forgotten == 0 && tier.0.forgotten == 0 && lazy.0.forgotten == 0);
     }
-    println!("\nasserted on both write-heavy workloads: WA leveled > lazy and > tiered; SA leveled < tiered; scan IO leveled < tiered; FIFO never compacts and is lossy");
+    println!(
+        "\nasserted on both write-heavy workloads: WA leveled > lazy and > tiered; SA leveled < tiered; scan IO leveled < tiered; FIFO never compacts and is lossy"
+    );
 
     // ----- bloom filters: none vs uniform vs Monkey at equal memory, on the zipf write-heavy final trees -----
-    println!("\nIO per lookup of an ABSENT key (zipf write-heavy final trees); uniform and Monkey use the same total memory:");
-    println!("{:<15} {:>9} {:>12} {:>12} {:>14}", "policy", "no bloom", "uniform 5b", "monkey 5b", "filter Kbit");
+    println!(
+        "\nIO per lookup of an ABSENT key (zipf write-heavy final trees); uniform and Monkey use the same total memory:"
+    );
+    println!(
+        "{:<15} {:>9} {:>12} {:>12} {:>14}",
+        "policy", "no bloom", "uniform 5b", "monkey 5b", "filter Kbit"
+    );
     let mut cost = Vec::new();
     for (pi, &name) in names.iter().take(3).enumerate() {
         let (rep, _) = &mut reports[0][pi];
         let mut c = [0.0; 3];
         let mut bits = 0;
-        for (mi, mode) in [FilterMode::None, FilterMode::Uniform(5.0), FilterMode::Monkey(5.0)].into_iter().enumerate() {
+        for (mi, mode) in [
+            FilterMode::None,
+            FilterMode::Uniform(5.0),
+            FilterMode::Monkey(5.0),
+        ]
+        .into_iter()
+        .enumerate()
+        {
             rep.tree.apply_filters(mode);
-            if mi == 2 { bits = rep.tree.filter_bits(); }
+            if mi == 2 {
+                bits = rep.tree.filter_bits();
+            }
             c[mi] = measure(&mut rep.tree, &rep.model).miss_io;
         }
         let ub = {
             rep.tree.apply_filters(FilterMode::Uniform(5.0));
             rep.tree.filter_bits()
         };
-        println!("{:<15} {:>9.2} {:>12.2} {:>12.2} {:>7.1}/{:<6.1}", name, c[0], c[1], c[2], bits as f64 / 1000.0, ub as f64 / 1000.0);
-        assert!(c[0] > c[1] && c[1] > 0.0, "{name}: a bloom filter must cut absent-key IO ({:.2} -> {:.2})", c[0], c[1]);
-        assert!((bits as f64) < ub as f64 * 1.05, "{name}: Monkey must not use more memory than uniform");
+        println!(
+            "{:<15} {:>9.2} {:>12.2} {:>12.2} {:>7.1}/{:<6.1}",
+            name,
+            c[0],
+            c[1],
+            c[2],
+            bits as f64 / 1000.0,
+            ub as f64 / 1000.0
+        );
+        assert!(
+            c[0] > c[1] && c[1] > 0.0,
+            "{name}: a bloom filter must cut absent-key IO ({:.2} -> {:.2})",
+            c[0],
+            c[1]
+        );
+        assert!(
+            (bits as f64) < ub as f64 * 1.05,
+            "{name}: Monkey must not use more memory than uniform"
+        );
         cost.push(c);
     }
-    assert!(cost[0][2] < cost[0][1], "leveled: Monkey beats uniform at equal memory ({:.3} vs {:.3})", cost[0][2], cost[0][1]);
-    assert!(cost[2][2] < cost[2][1], "lazy: Monkey beats uniform at equal memory ({:.3} vs {:.3})", cost[2][2], cost[2][1]);
-    assert!(cost[0][1] < cost[1][1], "with blooms, leveled does fewer absent-key reads than tiered (more runs)");
+    assert!(
+        cost[0][2] < cost[0][1],
+        "leveled: Monkey beats uniform at equal memory ({:.3} vs {:.3})",
+        cost[0][2],
+        cost[0][1]
+    );
+    assert!(
+        cost[2][2] < cost[2][1],
+        "lazy: Monkey beats uniform at equal memory ({:.3} vs {:.3})",
+        cost[2][2],
+        cost[2][1]
+    );
+    assert!(
+        cost[0][1] < cost[1][1],
+        "with blooms, leveled does fewer absent-key reads than tiered (more runs)"
+    );
     assert!(cost[0][0] < cost[1][0], "and without blooms too");
 
     // ----- tombstones -----
@@ -728,7 +1025,9 @@ fn main() {
     let (rep, _) = &mut reports[0][0];
     let (dropped, kept) = (rep.tree.st.tombstones_dropped, rep.tree.st.tombstones_kept);
     let before = rep.tree.tombstones();
-    println!("  merges dropped {dropped} tombstones and had to keep {kept} (older versions still lived deeper); {before} tombstones in the tree now");
+    println!(
+        "  merges dropped {dropped} tombstones and had to keep {kept} (older versions still lived deeper); {before} tombstones in the tree now"
+    );
     assert!(dropped > 0 && kept > 0);
     let mut full = rep.tree.clone();
     let live = rep.model.live.len();
@@ -736,19 +1035,34 @@ fn main() {
     full.flush();
     full.major_compact();
     let after = full.tombstones();
-    println!("  after a major compaction to one run: {after} tombstones, {} entries for {live} live keys", full.total_entries());
+    println!(
+        "  after a major compaction to one run: {after} tombstones, {} entries for {live} live keys",
+        full.total_entries()
+    );
     assert_eq!(after, 0, "at the bottom of the tree every tombstone can go");
-    assert_eq!(full.total_entries(), live, "and space amplification is exactly 1");
+    assert_eq!(
+        full.total_entries(),
+        live,
+        "and space amplification is exactly 1"
+    );
     verify(&mut full, &rep.model, true);
 
     // ----- TTL flavour of FIFO -----
-    let mut t = Tree::new(Policy::Fifo { cap: usize::MAX, ttl: Some(1500) });
+    let mut t = Tree::new(Policy::Fifo {
+        cap: usize::MAX,
+        ttl: Some(1500),
+    });
     let mut rng = Rng(9);
     for i in 0..10_000u64 {
         t.put(2 * rng.below(KEYS) as u64);
         let _ = i;
     }
-    println!("\nFIFO with TTL of 1500 writes: {} tables expired whole, {} remain, write amp {:.2}", t.dropped_tables, t.run_count(), t.st.flush_written as f64 / t.st.user_writes as f64);
+    println!(
+        "\nFIFO with TTL of 1500 writes: {} tables expired whole, {} remain, write amp {:.2}",
+        t.dropped_tables,
+        t.run_count(),
+        t.st.flush_written as f64 / t.st.user_writes as f64
+    );
     assert!(t.dropped_tables > 0 && t.runs().all(|s| t.seq - s.max_seq <= 1500 + M as u64));
     println!("\nall LSM compaction checks passed");
 }

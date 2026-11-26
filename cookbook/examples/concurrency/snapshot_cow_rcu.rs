@@ -32,7 +32,10 @@ pub struct Snapshot<T> {
 
 impl<T> Snapshot<T> {
     pub fn new(v: T) -> Self {
-        Self { cur: RwLock::new(Arc::new(v)), epoch: AtomicU64::new(0) }
+        Self {
+            cur: RwLock::new(Arc::new(v)),
+            epoch: AtomicU64::new(0),
+        }
     }
     /// Cheap: lock, clone the Arc, unlock. The returned version is immutable and stays valid forever.
     pub fn load(&self) -> Arc<T> {
@@ -66,7 +69,11 @@ struct Config {
 impl Config {
     fn make(g: u64) -> Config {
         let a = g % 101;
-        Config { a, b: 100 - a, generation: g }
+        Config {
+            a,
+            b: 100 - a,
+            generation: g,
+        }
     }
 }
 
@@ -109,12 +116,18 @@ fn snapshot_demo() {
     let old = snap.load();
     snap.update(|c| Config::make(c.generation + 1));
     assert_eq!((old.generation, snap.load().generation), (SWAPS, SWAPS + 1));
-    println!("snapshot: {} reads over {SWAPS} swaps, torn reads = 0", reads.iter().sum::<u64>());
+    println!(
+        "snapshot: {} reads over {SWAPS} swaps, torn reads = 0",
+        reads.iter().sum::<u64>()
+    );
 }
 
 fn racy_demo() -> u64 {
     const WRITES: u64 = 300_000;
-    let cfg = RacyConfig { a: AtomicU64::new(0), b: AtomicU64::new(100) };
+    let cfg = RacyConfig {
+        a: AtomicU64::new(0),
+        b: AtomicU64::new(100),
+    };
     let stop = AtomicBool::new(false);
     let (cfg, stop) = (&cfg, &stop);
     let torn: u64 = thread::scope(|s| {
@@ -139,7 +152,9 @@ fn racy_demo() -> u64 {
         stop.store(true, Release);
         readers.into_iter().map(|h| h.join().unwrap()).sum()
     });
-    println!("racy per-field atomics: torn reads = {torn} (timing-dependent, usually > 0; not asserted)");
+    println!(
+        "racy per-field atomics: torn reads = {torn} (timing-dependent, usually > 0; not asserted)"
+    );
     torn
 }
 
@@ -153,7 +168,9 @@ struct PStack<T> {
 }
 impl<T> Clone for PStack<T> {
     fn clone(&self) -> Self {
-        Self { head: self.head.clone() }
+        Self {
+            head: self.head.clone(),
+        }
     }
 }
 impl<T> PStack<T> {
@@ -162,10 +179,22 @@ impl<T> PStack<T> {
     }
     /// O(1): one new node; the whole old list is shared, not copied.
     fn push(&self, val: T) -> Self {
-        Self { head: Some(Arc::new(PNode { val, next: self.head.clone() })) }
+        Self {
+            head: Some(Arc::new(PNode {
+                val,
+                next: self.head.clone(),
+            })),
+        }
     }
     fn pop(&self) -> Option<(&T, Self)> {
-        self.head.as_ref().map(|n| (&n.val, Self { head: n.next.clone() }))
+        self.head.as_ref().map(|n| {
+            (
+                &n.val,
+                Self {
+                    head: n.next.clone(),
+                },
+            )
+        })
     }
     fn iter(&self) -> impl Iterator<Item = &T> {
         let mut cur = self.head.as_deref();
@@ -198,7 +227,10 @@ fn persistent_demo() {
     assert_eq!(v2.iter().copied().collect::<Vec<_>>(), [4, 3, 2, 1]);
     assert_eq!(v3.iter().copied().collect::<Vec<_>>(), [2, 1]);
     let tail_of_v2 = v2.head.as_ref().unwrap().next.as_ref().unwrap();
-    assert!(Arc::ptr_eq(tail_of_v2, v1.head.as_ref().unwrap()), "v2's tail IS v1's head node");
+    assert!(
+        Arc::ptr_eq(tail_of_v2, v1.head.as_ref().unwrap()),
+        "v2's tail IS v1's head node"
+    );
     assert_eq!(Arc::strong_count(v1.head.as_ref().unwrap()), 2); // v1 itself + v2's `next`
     // use it as the payload of a Snapshot: writers push, readers keep consistent old versions
     let shared = Snapshot::new(PStack::<u32>::new());
@@ -211,7 +243,9 @@ fn persistent_demo() {
     drop(PStack::<u32>::new().push(1)); // exercise Drop
     let long = (0..200_000).fold(PStack::new(), |s, i| s.push(i));
     drop(long); // would overflow the stack with a recursive Drop
-    println!("persistent stack: versions share structure (ptr_eq verified), old versions unchanged");
+    println!(
+        "persistent stack: versions share structure (ptr_eq verified), old versions unchanged"
+    );
 }
 
 fn main() {

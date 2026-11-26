@@ -103,16 +103,24 @@ enum Ev {
 struct Cfg {
     n: usize,
     loss: f64,
-    period: u64,   // ms between probes
-    rtt: u64,      // ms to wait for a direct ack
-    k: usize,      // indirect probers
-    lambda: u32,   // retransmit multiplier
+    period: u64, // ms between probes
+    rtt: u64,    // ms to wait for a direct ack
+    k: usize,    // indirect probers
+    lambda: u32, // retransmit multiplier
     suspect_mult: u64,
 }
 
 impl Cfg {
     fn new(n: usize, loss: f64) -> Cfg {
-        Cfg { n, loss, period: 1000, rtt: 200, k: 3, lambda: 3, suspect_mult: 3 }
+        Cfg {
+            n,
+            loss,
+            period: 1000,
+            rtt: 200,
+            k: 3,
+            lambda: 3,
+            suspect_mult: 3,
+        }
     }
     fn log2n(&self) -> u64 {
         (self.n as f64 + 1.0).log2().ceil() as u64
@@ -152,7 +160,13 @@ impl Node {
         Node {
             crashed: false,
             inc: 0,
-            view: vec![Member { state: State::Alive, inc: 0 }; n],
+            view: vec![
+                Member {
+                    state: State::Alive,
+                    inc: 0
+                };
+                n
+            ],
             buf: Vec::new(),
             order: Vec::new(),
             seq: 0,
@@ -164,10 +178,15 @@ impl Node {
     /// Least-sent updates first (fresh news spreads fastest); drop updates that hit the retransmit limit.
     fn take_gossip(&mut self, limit: u32) -> Vec<Update> {
         self.buf.sort_by_key(|(_, c)| *c);
-        let out: Vec<Update> = self.buf.iter_mut().take(MAX_PIGGYBACK).map(|(u, c)| {
-            *c += 1;
-            *u
-        }).collect();
+        let out: Vec<Update> = self
+            .buf
+            .iter_mut()
+            .take(MAX_PIGGYBACK)
+            .map(|(u, c)| {
+                *c += 1;
+                *u
+            })
+            .collect();
         self.buf.retain(|(_, c)| *c < limit);
         out
     }
@@ -210,7 +229,8 @@ impl Sim {
 
     fn schedule(&mut self, after: u64, ev: Ev) {
         self.events.push(Some(ev));
-        self.heap.push(Reverse((self.now + after, self.events.len() as u64 - 1)));
+        self.heap
+            .push(Reverse((self.now + after, self.events.len() as u64 - 1)));
     }
 
     fn run_until(&mut self, end: u64) {
@@ -235,7 +255,14 @@ impl Sim {
             Ev::SuspectTimeout { at, node, inc } => {
                 let m = self.nodes[at].view[node];
                 if !self.nodes[at].crashed && m.state == State::Suspect && m.inc == inc {
-                    self.apply(at, Update { node, state: State::Dead, inc });
+                    self.apply(
+                        at,
+                        Update {
+                            node,
+                            state: State::Dead,
+                            inc,
+                        },
+                    );
                 }
             }
             Ev::Deliver(m) => self.on_deliver(m),
@@ -259,7 +286,16 @@ impl Sim {
                 }
             }
         }
-        self.schedule(delay, Ev::Deliver(Msg { kind, from, to, seq, gossip }));
+        self.schedule(
+            delay,
+            Ev::Deliver(Msg {
+                kind,
+                from,
+                to,
+                seq,
+                gossip,
+            }),
+        );
     }
 
     // ---- protocol
@@ -271,8 +307,9 @@ impl Sim {
                     return Some(t);
                 }
             }
-            let mut fresh: Vec<NodeId> =
-                (0..self.cfg.n).filter(|&j| j != i && self.nodes[i].view[j].state != State::Dead).collect();
+            let mut fresh: Vec<NodeId> = (0..self.cfg.n)
+                .filter(|&j| j != i && self.nodes[i].view[j].state != State::Dead)
+                .collect();
             self.rng.shuffle(&mut fresh);
             self.nodes[i].order = fresh;
         }
@@ -284,10 +321,16 @@ impl Sim {
             return;
         }
         self.schedule(self.cfg.period, Ev::Period(i));
-        let Some(target) = self.next_target(i) else { return };
+        let Some(target) = self.next_target(i) else {
+            return;
+        };
         self.nodes[i].seq += 1;
         let seq = self.nodes[i].seq;
-        self.nodes[i].probe = Some(Probe { target, seq, acked: false });
+        self.nodes[i].probe = Some(Probe {
+            target,
+            seq,
+            acked: false,
+        });
         self.send(i, target, Kind::Ping, seq);
         self.schedule(self.cfg.rtt, Ev::DirectTimeout(i, seq));
         self.schedule(self.cfg.period * 9 / 10, Ev::ProbeDeadline(i, seq));
@@ -301,7 +344,9 @@ impl Sim {
     }
 
     fn on_direct_timeout(&mut self, i: NodeId, seq: u64) {
-        let Some(target) = self.pending(i, seq) else { return };
+        let Some(target) = self.pending(i, seq) else {
+            return;
+        };
         let mut helpers: Vec<NodeId> = (0..self.cfg.n)
             .filter(|&j| j != i && j != target && self.nodes[i].view[j].state != State::Dead)
             .collect();
@@ -312,10 +357,19 @@ impl Sim {
     }
 
     fn on_deadline(&mut self, i: NodeId, seq: u64) {
-        let Some(target) = self.pending(i, seq) else { return };
+        let Some(target) = self.pending(i, seq) else {
+            return;
+        };
         let m = self.nodes[i].view[target];
         if m.state == State::Alive {
-            self.apply(i, Update { node: target, state: State::Suspect, inc: m.inc });
+            self.apply(
+                i,
+                Update {
+                    node: target,
+                    state: State::Suspect,
+                    inc: m.inc,
+                },
+            );
         }
         self.nodes[i].probe = None;
     }
@@ -353,8 +407,15 @@ impl Sim {
             let me = &mut self.nodes[at];
             if u.state == State::Suspect && u.inc >= me.inc {
                 me.inc = u.inc + 1; // refute: only the node itself may increment its incarnation
-                me.view[at] = Member { state: State::Alive, inc: me.inc };
-                let refute = Update { node: at, state: State::Alive, inc: me.inc };
+                me.view[at] = Member {
+                    state: State::Alive,
+                    inc: me.inc,
+                };
+                let refute = Update {
+                    node: at,
+                    state: State::Alive,
+                    inc: me.inc,
+                };
                 self.queue(at, refute);
             }
             return;
@@ -369,13 +430,23 @@ impl Sim {
         if !wins {
             return;
         }
-        self.nodes[at].view[u.node] = Member { state: u.state, inc: u.inc };
+        self.nodes[at].view[u.node] = Member {
+            state: u.state,
+            inc: u.inc,
+        };
         self.queue(at, u);
         match u.state {
             State::Suspect => {
                 self.suspect_events[u.node] += 1;
                 let after = self.cfg.suspect_timeout();
-                self.schedule(after, Ev::SuspectTimeout { at, node: u.node, inc: u.inc });
+                self.schedule(
+                    after,
+                    Ev::SuspectTimeout {
+                        at,
+                        node: u.node,
+                        inc: u.inc,
+                    },
+                );
             }
             State::Dead => {
                 self.dead_at[at][u.node].get_or_insert(self.now);
@@ -415,11 +486,17 @@ fn exp_no_false_dead() {
         suspicions += s.suspect_events.iter().sum::<u32>();
         for obs in s.live().collect::<Vec<_>>() {
             for j in 0..32 {
-                assert_ne!(s.nodes[obs].view[j].state, State::Dead, "seed {seed}: false DEAD {j} at {obs}");
+                assert_ne!(
+                    s.nodes[obs].view[j].state,
+                    State::Dead,
+                    "seed {seed}: false DEAD {j} at {obs}"
+                );
             }
         }
     }
-    println!("no failures, 5% loss, 6 seeds x 120 periods: 0 false DEAD ({suspicions} transient suspicions refuted/cleared)");
+    println!(
+        "no failures, 5% loss, 6 seeds x 120 periods: 0 false DEAD ({suspicions} transient suspicions refuted/cleared)"
+    );
 }
 
 fn exp_detection() {
@@ -429,13 +506,28 @@ fn exp_detection() {
         let mut s = Sim::new(Cfg::new(n, 0.05), seed);
         s.schedule(crash_period * 1000, Ev::Crash(victim));
         s.run_until(90 * 1000);
-        let worst = s.live().map(|o| s.dead_at[o][victim].expect("every live node must learn of the death")).max().unwrap();
-        let first = s.live().map(|o| s.dead_at[o][victim].unwrap()).min().unwrap();
+        let worst = s
+            .live()
+            .map(|o| s.dead_at[o][victim].expect("every live node must learn of the death"))
+            .max()
+            .unwrap();
+        let first = s
+            .live()
+            .map(|o| s.dead_at[o][victim].unwrap())
+            .min()
+            .unwrap();
         lat.push((worst - crash_period * 1000) as f64 / 1000.0);
-        assert!(first >= crash_period * 1000, "DEAD declared before the crash");
+        assert!(
+            first >= crash_period * 1000,
+            "DEAD declared before the crash"
+        );
         for o in s.live().collect::<Vec<_>>() {
             for j in (0..n).filter(|&j| j != victim) {
-                assert_ne!(s.nodes[o].view[j].state, State::Dead, "false DEAD of a live node");
+                assert_ne!(
+                    s.nodes[o].view[j].state,
+                    State::Dead,
+                    "false DEAD of a live node"
+                );
             }
         }
     }
@@ -443,9 +535,14 @@ fn exp_detection() {
     println!(
         "crash detection by ALL live nodes (n=32, suspicion timeout {} periods), periods after crash over 12 seeds: min {:.1} median {:.1} max {:.1}",
         Cfg::new(n, 0.0).suspect_timeout() / 1000,
-        lat[0], lat[lat.len() / 2], lat[lat.len() - 1]
+        lat[0],
+        lat[lat.len() / 2],
+        lat[lat.len() - 1]
     );
-    assert!(lat[lat.len() - 1] < 45.0, "bounded: probe (<= ~n periods) + suspicion timeout + gossip");
+    assert!(
+        lat[lat.len() - 1] < 45.0,
+        "bounded: probe (<= ~n periods) + suspicion timeout + gossip"
+    );
 }
 
 fn exp_constant_load() {
@@ -456,11 +553,17 @@ fn exp_constant_load() {
         let max = s.nodes.iter().map(|x| x.sent).max().unwrap() as f64 / 60.0;
         let mean = s.msgs_per_node_period(60);
         println!("n={n:>3}: {mean:.2} msgs sent per node per period (busiest node {max:.2})");
-        assert!(mean > 1.8 && mean < 4.5, "2 (ping+ack) plus ~10% of probes fanning out to k indirect paths");
+        assert!(
+            mean > 1.8 && mean < 4.5,
+            "2 (ping+ack) plus ~10% of probes fanning out to k indirect paths"
+        );
         assert!(max < 8.0, "no hot spot: probes are spread randomly");
         loads.push(mean);
     }
-    assert!((loads[0] - loads[1]).abs() < 0.4, "load must not grow with cluster size (O(1), not O(n))");
+    assert!(
+        (loads[0] - loads[1]).abs() < 0.4,
+        "load must not grow with cluster size (O(1), not O(n))"
+    );
 }
 
 fn exp_slow_node_refutes() {
@@ -470,14 +573,27 @@ fn exp_slow_node_refutes() {
     s.run_until(80 * 1000);
     let suspected = s.suspect_events[slow];
     assert!(suspected > 0, "a node that answers late must get suspected");
-    assert!(s.nodes[slow].inc >= 1, "it must have refuted by bumping its incarnation");
+    assert!(
+        s.nodes[slow].inc >= 1,
+        "it must have refuted by bumping its incarnation"
+    );
     for o in s.live().collect::<Vec<_>>() {
         let m = s.nodes[o].view[slow];
-        assert_eq!(m.state, State::Alive, "observer {o} still doubts the slow node");
+        assert_eq!(
+            m.state,
+            State::Alive,
+            "observer {o} still doubts the slow node"
+        );
         assert!(o == slow || m.inc >= 1);
-        assert!(s.dead_at[o].iter().all(|d| d.is_none()), "nobody may be declared dead");
+        assert!(
+            s.dead_at[o].iter().all(|d| d.is_none()),
+            "nobody may be declared dead"
+        );
     }
-    println!("slow-but-alive node {slow}: suspected {suspected} times, refuted with incarnation {}, never declared DEAD", s.nodes[slow].inc);
+    println!(
+        "slow-but-alive node {slow}: suspected {suspected} times, refuted with incarnation {}, never declared DEAD",
+        s.nodes[slow].inc
+    );
 }
 
 fn main() {

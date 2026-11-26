@@ -38,7 +38,13 @@ struct Lsp {
 
 impl Lsp {
     fn start() -> Lsp {
-        let mut child = Command::new(BIN).arg("lsp").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn().expect("spawn pebble-tools");
+        let mut child = Command::new(BIN)
+            .arg("lsp")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .expect("spawn pebble-tools");
         let mut stdin = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
         let (tx, wr) = mpsc::channel::<Vec<u8>>();
@@ -84,7 +90,13 @@ impl Lsp {
                 let _ = otx.send(serde_json::from_slice(&body).map_err(|e| e.to_string()));
             }
         });
-        Lsp { child: Arc::new(Mutex::new(child)), tx: Some(tx), rx, notes: vec![], next_id: 1 }
+        Lsp {
+            child: Arc::new(Mutex::new(child)),
+            tx: Some(tx),
+            rx,
+            notes: vec![],
+            next_id: 1,
+        }
     }
 
     fn send_bytes(&self, b: Vec<u8>) {
@@ -102,7 +114,10 @@ impl Lsp {
     fn request_msg(&mut self, method: &str, params: Value) -> (i64, Value) {
         let id = self.next_id;
         self.next_id += 1;
-        (id, json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
+        (
+            id,
+            json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}),
+        )
     }
 
     /// Wait for the next message (any), failing (and killing the child) after `T`.
@@ -132,7 +147,11 @@ impl Lsp {
     }
 
     fn wait_note(&mut self, method: &str, uri: &str) -> Value {
-        if let Some(i) = self.notes.iter().position(|m| m["method"] == method && m["params"]["uri"] == uri) {
+        if let Some(i) = self
+            .notes
+            .iter()
+            .position(|m| m["method"] == method && m["params"]["uri"] == uri)
+        {
             return self.notes.remove(i);
         }
         loop {
@@ -145,7 +164,10 @@ impl Lsp {
     }
 
     fn initialize(&mut self) -> Value {
-        let r = self.request("initialize", json!({"processId": null, "rootUri": null, "capabilities": {}}));
+        let r = self.request(
+            "initialize",
+            json!({"processId": null, "rootUri": null, "capabilities": {}}),
+        );
         self.notify("initialized", json!({}));
         r
     }
@@ -180,7 +202,11 @@ impl Drop for Lsp {
 }
 
 fn position_of(text: &str, needle: &str, nth: usize) -> Value {
-    let off = text.match_indices(needle).nth(nth).unwrap_or_else(|| panic!("{needle} not found")).0;
+    let off = text
+        .match_indices(needle)
+        .nth(nth)
+        .unwrap_or_else(|| panic!("{needle} not found"))
+        .0;
     let (l, c) = common::lsp_position(text, off);
     json!({"line": l, "character": c})
 }
@@ -188,18 +214,50 @@ fn position_of(text: &str, needle: &str, nth: usize) -> Value {
 /// One full scripted session; returns the interesting results (compared across framings).
 fn session(l: &mut Lsp) -> Value {
     let init = l.initialize();
-    assert!(init["result"]["capabilities"]["hoverProvider"].as_bool().unwrap(), "{init}");
+    assert!(
+        init["result"]["capabilities"]["hoverProvider"]
+            .as_bool()
+            .unwrap(),
+        "{init}"
+    );
     l.open(URI, DOC);
     let diag = l.wait_note("textDocument/publishDiagnostics", URI);
     let ds = diag["params"]["diagnostics"].as_array().unwrap();
-    assert!(ds.iter().any(|d| d["severity"] == 1 && d["code"] == "E0301"), "expected a type error diagnostic: {diag}");
+    assert!(
+        ds.iter()
+            .any(|d| d["severity"] == 1 && d["code"] == "E0301"),
+        "expected a type error diagnostic: {diag}"
+    );
     let td = json!({"uri": URI});
-    let hover = l.request("textDocument/hover", json!({"textDocument": td, "position": position_of(DOC, "add(1", 0)}));
-    assert!(hover["result"]["contents"]["value"].as_str().unwrap().contains("fn add(a: int, b: int) -> int"), "{hover}");
-    let comp = l.request("textDocument/completion", json!({"textDocument": td, "position": position_of(DOC, "println", 0)}));
-    let labels: Vec<&str> = comp["result"]["items"].as_array().unwrap().iter().map(|i| i["label"].as_str().unwrap()).collect();
-    assert!(labels.contains(&"add") && labels.contains(&"r"), "{labels:?}");
-    let rename = l.request("textDocument/rename", json!({"textDocument": td, "position": position_of(DOC, "add(1", 0), "newName": "plus"}));
+    let hover = l.request(
+        "textDocument/hover",
+        json!({"textDocument": td, "position": position_of(DOC, "add(1", 0)}),
+    );
+    assert!(
+        hover["result"]["contents"]["value"]
+            .as_str()
+            .unwrap()
+            .contains("fn add(a: int, b: int) -> int"),
+        "{hover}"
+    );
+    let comp = l.request(
+        "textDocument/completion",
+        json!({"textDocument": td, "position": position_of(DOC, "println", 0)}),
+    );
+    let labels: Vec<&str> = comp["result"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["label"].as_str().unwrap())
+        .collect();
+    assert!(
+        labels.contains(&"add") && labels.contains(&"r"),
+        "{labels:?}"
+    );
+    let rename = l.request(
+        "textDocument/rename",
+        json!({"textDocument": td, "position": position_of(DOC, "add(1", 0), "newName": "plus"}),
+    );
     let edits = &rename["result"]["changes"][URI];
     assert_eq!(edits.as_array().unwrap().len(), 2, "{rename}");
     let renamed = common::apply_lsp_edits(DOC, edits);
@@ -208,7 +266,10 @@ fn session(l: &mut Lsp) -> Value {
     let ugly = "fn main(){let x=1;   println(to_str(x));}\n";
     let u2 = "file:///stdio/ugly.peb";
     l.open(u2, ugly);
-    let fmt = l.request("textDocument/formatting", json!({"textDocument": {"uri": u2}, "options": {"tabSize": 4, "insertSpaces": true}}));
+    let fmt = l.request(
+        "textDocument/formatting",
+        json!({"textDocument": {"uri": u2}, "options": {"tabSize": 4, "insertSpaces": true}}),
+    );
     let formatted = common::apply_lsp_edits(ugly, &fmt["result"]);
     assert_eq!(formatted, pebble_tools::fmt::format(ugly).unwrap());
     let symbols = l.request("textDocument/documentSymbol", json!({"textDocument": td}));
@@ -281,14 +342,22 @@ fn partial_reads_at_arbitrary_byte_boundaries_and_coalesced_writes() {
     assert_eq!(baseline.len(), 4);
     // Byte by byte: every possible split point (inside headers, bodies, and between frames).
     let (r, code) = replay(bytes.iter().map(|b| vec![*b]).collect());
-    assert_eq!((r, code), (baseline.clone(), Some(0)), "byte-at-a-time framing");
+    assert_eq!(
+        (r, code),
+        (baseline.clone(), Some(0)),
+        "byte-at-a-time framing"
+    );
     // Random chunk sizes, several seeds (chunks of 1..40 bytes, sometimes huge and covering several frames).
     for seed in 0..12u64 {
         let mut rng = Rng::new(seed + 1);
         let mut chunks = Vec::new();
         let mut at = 0;
         while at < bytes.len() {
-            let n = if rng.chance(10) { 1 + rng.below(bytes.len()) } else { 1 + rng.below(40) };
+            let n = if rng.chance(10) {
+                1 + rng.below(bytes.len())
+            } else {
+                1 + rng.below(40)
+            };
             let end = (at + n).min(bytes.len());
             chunks.push(bytes[at..end].to_vec());
             at = end;
@@ -298,7 +367,13 @@ fn partial_reads_at_arbitrary_byte_boundaries_and_coalesced_writes() {
     }
     // Split exactly inside the header name, and inside the `\r\n\r\n` separator.
     let first = frame(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}));
-    for cut in [3, 15, 17, first.iter().position(|b| *b == b'{').unwrap() - 2, first.iter().position(|b| *b == b'{').unwrap() - 1] {
+    for cut in [
+        3,
+        15,
+        17,
+        first.iter().position(|b| *b == b'{').unwrap() - 2,
+        first.iter().position(|b| *b == b'{').unwrap() - 1,
+    ] {
         let mut l = Lsp::start();
         l.send_bytes(first[..cut].to_vec());
         std::thread::sleep(Duration::from_millis(20)); // let the server block mid-header
@@ -313,8 +388,14 @@ fn two_messages_in_one_write_both_answered_in_order() {
     let mut l = Lsp::start();
     l.initialize();
     l.open(URI, DOC);
-    let (a, ma) = l.request_msg("textDocument/hover", json!({"textDocument": {"uri": URI}, "position": position_of(DOC, "add(1", 0)}));
-    let (b, mb) = l.request_msg("textDocument/documentSymbol", json!({"textDocument": {"uri": URI}}));
+    let (a, ma) = l.request_msg(
+        "textDocument/hover",
+        json!({"textDocument": {"uri": URI}, "position": position_of(DOC, "add(1", 0)}),
+    );
+    let (b, mb) = l.request_msg(
+        "textDocument/documentSymbol",
+        json!({"textDocument": {"uri": URI}}),
+    );
     let mut both = frame(&ma);
     both.extend(frame(&mb));
     l.send_bytes(both);
@@ -340,7 +421,10 @@ fn huge_payloads_in_both_directions() {
     text.push_str(&"x".repeat(6_000_000));
     text.push('\n');
     l.open(URI, &text);
-    let r = l.request("textDocument/documentSymbol", json!({"textDocument": {"uri": URI}}));
+    let r = l.request(
+        "textDocument/documentSymbol",
+        json!({"textDocument": {"uri": URI}}),
+    );
     assert_eq!(r["result"].as_array().unwrap().len(), 1);
     // A big RESPONSE: semantic tokens for 20k lines of code.
     let mut big = String::new();
@@ -349,12 +433,21 @@ fn huge_payloads_in_both_directions() {
     }
     let u2 = "file:///stdio/big.peb";
     l.open(u2, &big);
-    let r = l.request("textDocument/semanticTokens/full", json!({"textDocument": {"uri": u2}}));
-    assert!(r["result"]["data"].as_array().unwrap().len() >= 20_000 * 5 * 8, "big response");
+    let r = l.request(
+        "textDocument/semanticTokens/full",
+        json!({"textDocument": {"uri": u2}}),
+    );
+    assert!(
+        r["result"]["data"].as_array().unwrap().len() >= 20_000 * 5 * 8,
+        "big response"
+    );
     // Many requests pipelined without waiting for answers.
     let ids: Vec<i64> = (0..200)
         .map(|_| {
-            let (id, m) = l.request_msg("textDocument/documentSymbol", json!({"textDocument": {"uri": URI}}));
+            let (id, m) = l.request_msg(
+                "textDocument/documentSymbol",
+                json!({"textDocument": {"uri": URI}}),
+            );
             l.send(&m);
             id
         })
@@ -379,8 +472,13 @@ fn malformed_json_body_is_an_error_response_and_the_session_continues() {
     let m = l.next();
     assert_eq!(m["error"]["code"], -32600, "{m}");
     // Extra headers and a lower-case name are accepted.
-    let body = serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": 77, "method": "shutdown"})).unwrap();
-    let mut msg = format!("content-length: {}\r\nContent-Type: application/vscode-jsonrpc; charset=utf-8\r\n\r\n", body.len()).into_bytes();
+    let body =
+        serde_json::to_vec(&json!({"jsonrpc": "2.0", "id": 77, "method": "shutdown"})).unwrap();
+    let mut msg = format!(
+        "content-length: {}\r\nContent-Type: application/vscode-jsonrpc; charset=utf-8\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
     msg.extend(body);
     l.send_bytes(msg);
     assert_eq!(l.wait_response(77)["result"], Value::Null);
@@ -403,7 +501,12 @@ fn malformed_headers_end_the_session_without_hanging() {
         l.send_bytes(case.to_vec());
         l.close_stdin();
         let code = l.wait_exit();
-        assert_eq!(code, Some(1), "case {i} ({:?}) must end the server with exit code 1", String::from_utf8_lossy(case));
+        assert_eq!(
+            code,
+            Some(1),
+            "case {i} ({:?}) must end the server with exit code 1",
+            String::from_utf8_lossy(case)
+        );
     }
     // Garbage before any header.
     let mut l = Lsp::start();

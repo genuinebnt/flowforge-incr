@@ -151,7 +151,9 @@ fn test_primes() {
     assert!(is_prime((1 << 61) - 1)); // Mersenne prime
     assert!(is_prime(18_446_744_073_709_551_557)); // 2^64 - 59, the largest u64 prime
     assert!(!is_prime(u64::MAX));
-    println!("miller-rabin: agrees with sieve for all n < {N}; Carmichael/pseudoprimes rejected; 2^64-59 accepted");
+    println!(
+        "miller-rabin: agrees with sieve for all n < {N}; Carmichael/pseudoprimes rejected; 2^64-59 accepted"
+    );
 }
 
 fn test_arith() {
@@ -187,7 +189,10 @@ fn safe_prime_from(start: u64) -> (u64, u64) {
 
 /// Generator of the order-q subgroup: any square (other than 1) has order q because |Z_p*| = 2q.
 fn subgroup_generator(p: u64, q: u64) -> u64 {
-    (2..).map(|h| mulmod(h, h, p)).find(|&g| g != 1 && powmod(g, q, p) == 1).unwrap()
+    (2..)
+        .map(|h| mulmod(h, h, p))
+        .find(|&g| g != 1 && powmod(g, q, p) == 1)
+        .unwrap()
 }
 
 fn test_dh() {
@@ -215,8 +220,15 @@ fn test_dh() {
     let recovered_a = steps; // x = g^steps
     let eve_secret = powmod(pb, recovered_a, p);
     assert_eq!(eve_secret, secret);
-    println!("brute-force dlog on a {}-bit group: {} steps -> eavesdropper derives the shared secret {}", 64 - p.leading_zeros(), steps, eve_secret);
-    println!("  (real DH uses >= 2048-bit groups, e.g. RFC 7919 ffdhe2048, or elliptic curves like X25519)");
+    println!(
+        "brute-force dlog on a {}-bit group: {} steps -> eavesdropper derives the shared secret {}",
+        64 - p.leading_zeros(),
+        steps,
+        eve_secret
+    );
+    println!(
+        "  (real DH uses >= 2048-bit groups, e.g. RFC 7919 ffdhe2048, or elliptic curves like X25519)"
+    );
 }
 
 // ---------------------------------------------------------------- RSA
@@ -232,7 +244,13 @@ struct RsaKey {
 fn rsa_from_primes(p: u64, q: u64, e: u64) -> Option<RsaKey> {
     let lambda = (p - 1) / gcd(p - 1, q - 1) * (q - 1); // Carmichael lambda(n) = lcm(p-1, q-1)
     let d = modinv(e, lambda)?;
-    Some(RsaKey { n: p * q, e, d, p, q })
+    Some(RsaKey {
+        n: p * q,
+        e,
+        d,
+        p,
+        q,
+    })
 }
 
 fn rsa_keygen(rng: &mut Rng) -> RsaKey {
@@ -286,12 +304,22 @@ fn test_rsa() {
     assert_eq!(c, 2790);
     assert_eq!(powmod(c, 2753, 3233), 65);
     assert_eq!(rsa_dec(c, &k), 65);
-    println!("textbook RSA n=3233 e=17: 65 -> {c} -> 65 (d=2753 via phi, d=413 via lambda: both work)");
+    println!(
+        "textbook RSA n=3233 e=17: 65 -> {c} -> 65 (d=2753 via phi, d=413 via lambda: both work)"
+    );
 
     let mut rng = Rng(0xdead_beef_cafe_f00d);
     let k = rsa_keygen(&mut rng);
     assert!(k.n >> 60 != 0, "modulus should be ~62 bits");
-    println!("keygen: p={} q={} n={} ({} bits) e={} d={}", k.p, k.q, k.n, 64 - k.n.leading_zeros(), k.e, k.d);
+    println!(
+        "keygen: p={} q={} n={} ({} bits) e={} d={}",
+        k.p,
+        k.q,
+        k.n,
+        64 - k.n.leading_zeros(),
+        k.e,
+        k.d
+    );
     for _ in 0..200 {
         let m = rng.below(k.n);
         let c = rsa_enc(m, k.n, k.e);
@@ -319,8 +347,12 @@ fn test_rsa() {
     assert_eq!(rsa_dec(forged, &k), mulmod(m1, m2, k.n));
     let doubled = mulmod(c1, rsa_enc(2, k.n, k.e), k.n); // attacker doubles a hidden amount
     assert_eq!(rsa_dec(doubled, &k), 2 * m1);
-    println!("textbook RSA: deterministic (guess-and-check works) and malleable (E(m1)*E(m2) decrypts to m1*m2, E(m1)*E(2) to 2*m1)");
-    println!("  fix: OAEP padding (randomised, integrity-checked) for encryption, PSS for signatures");
+    println!(
+        "textbook RSA: deterministic (guess-and-check works) and malleable (E(m1)*E(m2) decrypts to m1*m2, E(m1)*E(2) to 2*m1)"
+    );
+    println!(
+        "  fix: OAEP padding (randomised, integrity-checked) for encryption, PSS for signatures"
+    );
 }
 
 // ---------------------------------------------------------------- Shamir secret sharing over GF(2^61 - 1)
@@ -328,7 +360,9 @@ fn test_rsa() {
 const P: u64 = (1 << 61) - 1;
 
 fn eval_poly(coef: &[u64], x: u64) -> u64 {
-    coef.iter().rev().fold(0, |acc, &c| addmod(mulmod(acc, x, P), c, P)) // Horner
+    coef.iter()
+        .rev()
+        .fold(0, |acc, &c| addmod(mulmod(acc, x, P), c, P)) // Horner
 }
 
 fn split(secret: u64, k: usize, n: usize, rng: &mut Rng) -> Vec<(u64, u64)> {
@@ -348,7 +382,11 @@ fn lagrange(points: &[(u64, u64)], x: u64) -> u64 {
                 den = mulmod(den, submod(xi, xj, P), P);
             }
         }
-        total = addmod(total, mulmod(yi, mulmod(num, modinv(den, P).unwrap(), P), P), P);
+        total = addmod(
+            total,
+            mulmod(yi, mulmod(num, modinv(den, P).unwrap(), P), P),
+            P,
+        );
     }
     total
 }
@@ -380,11 +418,16 @@ fn test_shamir() {
     }
     // Naively "reconstructing" from 2 shares gives a wrong value (with overwhelming probability).
     assert_ne!(lagrange(&two, 0), secret);
-    println!("with only {} shares every guessed secret fits some polynomial: no information leaks", k - 1);
+    println!(
+        "with only {} shares every guessed secret fits some polynomial: no information leaks",
+        k - 1
+    );
 }
 
 fn main() {
-    println!("EDUCATIONAL ONLY: toy sizes, not constant-time, not for production. Use RustCrypto / ring.\n");
+    println!(
+        "EDUCATIONAL ONLY: toy sizes, not constant-time, not for production. Use RustCrypto / ring.\n"
+    );
     test_arith();
     test_primes();
     test_dh();

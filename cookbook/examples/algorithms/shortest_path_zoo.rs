@@ -55,7 +55,15 @@ fn adjacency(n: usize, edges: &[Edge]) -> Vec<Vec<(usize, i64)>> {
 }
 
 fn random_edges(rng: &mut Rng, n: usize, m: usize, max_w: u64) -> Vec<Edge> {
-    (0..m).map(|_| (rng.below(n as u64) as usize, rng.below(n as u64) as usize, rng.below(max_w + 1) as i64)).collect()
+    (0..m)
+        .map(|_| {
+            (
+                rng.below(n as u64) as usize,
+                rng.below(n as u64) as usize,
+                rng.below(max_w + 1) as i64,
+            )
+        })
+        .collect()
 }
 
 // ---------- Bellman-Ford ----------
@@ -85,7 +93,11 @@ fn bellman_ford(n: usize, edges: &[Edge], src: usize) -> Result<Vec<Option<i64>>
         }
     }
     // A shortest simple path has <= n-1 edges, so any further improvement proves a negative cycle.
-    if relax_pass(&mut dist) { Err(NegativeCycle) } else { Ok(dist) }
+    if relax_pass(&mut dist) {
+        Err(NegativeCycle)
+    } else {
+        Ok(dist)
+    }
 }
 
 // ---------- Floyd-Warshall ----------
@@ -172,7 +184,11 @@ fn zero_one_bfs(adj: &[Vec<(usize, i64)>], src: usize) -> Vec<Option<i64>> {
             debug_assert!(w == 0 || w == 1);
             if dist[v].is_none_or(|dv| du + w < dv) {
                 dist[v] = Some(du + w);
-                if w == 0 { dq.push_front(v) } else { dq.push_back(v) }
+                if w == 0 {
+                    dq.push_front(v)
+                } else {
+                    dq.push_back(v)
+                }
             }
         }
     }
@@ -206,7 +222,11 @@ fn bidirectional_bfs(adj: &[Vec<usize>], s: usize, t: usize) -> Option<usize> {
     dist[0][s] = 0;
     dist[1][t] = 0;
     while !frontier[0].is_empty() && !frontier[1].is_empty() {
-        let side = if frontier[0].len() <= frontier[1].len() { 0 } else { 1 };
+        let side = if frontier[0].len() <= frontier[1].len() {
+            0
+        } else {
+            1
+        };
         let mut best = usize::MAX;
         let mut next = vec![];
         for &u in &frontier[side] {
@@ -234,7 +254,9 @@ fn bidirectional_bfs(adj: &[Vec<usize>], s: usize, t: usize) -> Option<usize> {
 type Grid = Vec<Vec<bool>>; // true = wall
 
 fn random_maze(rng: &mut Rng, h: usize, w: usize, wall_pct: u64) -> Grid {
-    let mut g: Grid = (0..h).map(|_| (0..w).map(|_| rng.below(100) < wall_pct).collect()).collect();
+    let mut g: Grid = (0..h)
+        .map(|_| (0..w).map(|_| rng.below(100) < wall_pct).collect())
+        .collect();
     g[0][0] = false;
     g[h - 1][w - 1] = false;
     g
@@ -242,10 +264,13 @@ fn random_maze(rng: &mut Rng, h: usize, w: usize, wall_pct: u64) -> Grid {
 
 fn neighbors4(g: &Grid, (r, c): (usize, usize)) -> impl Iterator<Item = (usize, usize)> + '_ {
     let (h, w) = (g.len() as i64, g[0].len() as i64);
-    [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)].into_iter().filter_map(move |(dr, dc)| {
-        let (nr, nc) = (r as i64 + dr, c as i64 + dc);
-        (nr >= 0 && nc >= 0 && nr < h && nc < w && !g[nr as usize][nc as usize]).then_some((nr as usize, nc as usize))
-    })
+    [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)]
+        .into_iter()
+        .filter_map(move |(dr, dc)| {
+            let (nr, nc) = (r as i64 + dr, c as i64 + dc);
+            (nr >= 0 && nc >= 0 && nr < h && nc < w && !g[nr as usize][nc as usize])
+                .then_some((nr as usize, nc as usize))
+        })
 }
 
 fn manhattan(a: (usize, usize), b: (usize, usize)) -> usize {
@@ -347,7 +372,10 @@ fn main() {
         let n = 2 + rng.below(20) as usize;
         let pot: Vec<i64> = (0..n).map(|_| rng.below(30) as i64).collect();
         let base = random_edges(&mut rng, n, n * 3, 10);
-        let edges: Vec<Edge> = base.iter().map(|&(u, v, w)| (u, v, w + pot[u] - pot[v])).collect();
+        let edges: Vec<Edge> = base
+            .iter()
+            .map(|&(u, v, w)| (u, v, w + pot[u] - pot[v]))
+            .collect();
         saw_negative |= edges.iter().any(|e| e.2 < 0);
         let adj0 = adjacency(n, &base);
         let fw = floyd_warshall(n, &edges);
@@ -403,12 +431,17 @@ fn main() {
         let (ca, ea) = astar(&g, (0, 0), goal);
         let (cb, eb) = grid_bfs(&g, (0, 0), goal);
         assert_eq!(ca, cb);
-        assert!(ea <= eb, "A* may never expand more than BFS here: {ea} vs {eb}");
+        assert!(
+            ea <= eb,
+            "A* may never expand more than BFS here: {ea} vs {eb}"
+        );
         tot_astar += ea;
         tot_bfs += eb;
         solved += ca.is_some() as usize;
     }
     assert!(solved > 50 && tot_astar < tot_bfs);
-    println!("A* == BFS cost on 200 mazes ({solved} solvable); expansions A* {tot_astar} vs BFS {tot_bfs}");
+    println!(
+        "A* == BFS cost on 200 mazes ({solved} solvable); expansions A* {tot_astar} vs BFS {tot_bfs}"
+    );
     println!("OK");
 }

@@ -220,7 +220,9 @@ fn main() {
         ("RPIT capture + use<>", rpit_capture),
         ("if-let temporaries", if_let_scope),
         ("tail-expr temporaries", temp_scopes),
-        ("unsafe fn bodies", || assert_eq!(unsafe { read_byte(&3) }, 3)),
+        ("unsafe fn bodies", || {
+            assert_eq!(unsafe { read_byte(&3) }, 3)
+        }),
         ("unsafe extern / static mut", ffi_and_statics),
         ("gen keyword", gen_keyword),
         ("never-type fallback", never_fallback),

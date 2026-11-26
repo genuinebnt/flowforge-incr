@@ -62,7 +62,11 @@ struct Scheme {
 
 fn letter(i: usize) -> String {
     let c = (b'a' + (i % 26) as u8) as char;
-    if i < 26 { c.to_string() } else { format!("{c}{}", i / 26) }
+    if i < 26 {
+        c.to_string()
+    } else {
+        format!("{c}{}", i / 26)
+    }
 }
 
 /// Names for unresolved variables, assigned by first appearance so messages read `a`, `b`, ... not `t4711`.
@@ -129,7 +133,11 @@ struct TypeError {
 }
 type Res<T> = Result<T, TypeError>;
 fn err<T>(msg: impl Into<String>, lo: usize, hi: usize) -> Res<T> {
-    Err(TypeError { msg: msg.into(), lo, hi })
+    Err(TypeError {
+        msg: msg.into(),
+        lo,
+        hi,
+    })
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -139,7 +147,9 @@ enum Tok {
     Sym(&'static str),
     Eof,
 }
-const SYMS: [&str; 15] = ["::", "==", "[]", "\\", ".", "=", "(", ")", ",", "+", "-", "*", "<", "[", "]"];
+const SYMS: [&str; 15] = [
+    "::", "==", "[]", "\\", ".", "=", "(", ")", ",", "+", "-", "*", "<", "[", "]",
+];
 const KEYWORDS: [&str; 8] = ["let", "rec", "in", "if", "then", "else", "true", "false"];
 
 fn lex(src: &str) -> Res<Vec<(Tok, usize, usize)>> {
@@ -157,7 +167,9 @@ fn lex(src: &str) -> Res<Vec<(Tok, usize, usize)>> {
             out.push((Tok::Int(src[s..i].parse().unwrap_or(i64::MAX)), s, i));
         } else if ch.is_ascii_alphabetic() || ch == '_' {
             let s = i;
-            while i < b.len() && ((b[i] as char).is_ascii_alphanumeric() || b[i] == b'_' || b[i] == b'\'') {
+            while i < b.len()
+                && ((b[i] as char).is_ascii_alphanumeric() || b[i] == b'_' || b[i] == b'\'')
+            {
                 i += 1;
             }
             out.push((Tok::Id(src[s..i].to_string()), s, i));
@@ -229,7 +241,11 @@ impl Parser {
             self.expect(".")?;
             let mut body = self.expr()?;
             for p in params.into_iter().rev() {
-                body = Expr { lo, hi: body.hi, k: K::Lam(p, Box::new(body)) };
+                body = Expr {
+                    lo,
+                    hi: body.hi,
+                    k: K::Lam(p, Box::new(body)),
+                };
             }
             Ok(body)
         } else if self.eat("let") {
@@ -241,22 +257,46 @@ impl Parser {
             let body = self.expr()?;
             let hi = body.hi;
             let (name, body) = (name, Box::new(body));
-            Ok(Expr { lo, hi, k: if rec { K::LetRec(name, rhs, body) } else { K::Let(name, rhs, body) } })
+            Ok(Expr {
+                lo,
+                hi,
+                k: if rec {
+                    K::LetRec(name, rhs, body)
+                } else {
+                    K::Let(name, rhs, body)
+                },
+            })
         } else if self.eat("if") {
             let c = self.expr()?;
             self.expect("then")?;
             let t = self.expr()?;
             self.expect("else")?;
             let e = self.expr()?;
-            Ok(Expr { lo, hi: e.hi, k: K::If(Box::new(c), Box::new(t), Box::new(e)) })
+            Ok(Expr {
+                lo,
+                hi: e.hi,
+                k: K::If(Box::new(c), Box::new(t), Box::new(e)),
+            })
         } else {
             self.cmp()
         }
     }
     fn binary(&mut self, op: &'static str, l: Expr, r: Expr, op_lo: usize, op_hi: usize) -> Expr {
-        let f = Expr { lo: op_lo, hi: op_hi, k: K::Var(op.into()) };
-        let inner = Expr { lo: l.lo, hi: op_hi, k: K::App(Box::new(f), Box::new(l.clone())) };
-        Expr { lo: l.lo, hi: r.hi, k: K::App(Box::new(inner), Box::new(r)) }
+        let f = Expr {
+            lo: op_lo,
+            hi: op_hi,
+            k: K::Var(op.into()),
+        };
+        let inner = Expr {
+            lo: l.lo,
+            hi: op_hi,
+            k: K::App(Box::new(f), Box::new(l.clone())),
+        };
+        Expr {
+            lo: l.lo,
+            hi: r.hi,
+            k: K::App(Box::new(inner), Box::new(r)),
+        }
     }
     fn cmp(&mut self) -> Res<Expr> {
         let l = self.cons()?;
@@ -283,7 +323,13 @@ impl Parser {
     fn add(&mut self) -> Res<Expr> {
         let mut l = self.mul()?;
         loop {
-            let op = if self.is_sym("+") { "+" } else if self.is_sym("-") { "-" } else { return Ok(l) };
+            let op = if self.is_sym("+") {
+                "+"
+            } else if self.is_sym("-") {
+                "-"
+            } else {
+                return Ok(l);
+            };
             let (lo, hi) = self.span();
             self.pos += 1;
             let r = self.mul()?;
@@ -312,7 +358,11 @@ impl Parser {
         let mut f = self.atom()?;
         while self.starts_atom() {
             let a = self.atom()?;
-            f = Expr { lo: f.lo, hi: a.hi, k: K::App(Box::new(f), Box::new(a)) };
+            f = Expr {
+                lo: f.lo,
+                hi: a.hi,
+                k: K::App(Box::new(f), Box::new(a)),
+            };
         }
         Ok(f)
     }
@@ -339,7 +389,11 @@ impl Parser {
                 let inner = if self.eat(",") {
                     let b = self.expr()?;
                     self.expect(")")?;
-                    Expr { lo, hi: self.prev_hi(), k: K::Pair(Box::new(a), Box::new(b)) }
+                    Expr {
+                        lo,
+                        hi: self.prev_hi(),
+                        k: K::Pair(Box::new(a), Box::new(b)),
+                    }
                 } else {
                     self.expect(")")?;
                     a
@@ -351,7 +405,10 @@ impl Parser {
     }
 }
 fn parse(src: &str) -> Res<Expr> {
-    let mut p = Parser { toks: lex(src)?, pos: 0 };
+    let mut p = Parser {
+        toks: lex(src)?,
+        pos: 0,
+    };
     let e = p.expr()?;
     if *p.peek() != Tok::Eof {
         let (lo, hi) = p.span();
@@ -407,7 +464,17 @@ impl Infer {
         let prims = vec![
             ("fst", 2, fun(pair(a.clone(), b.clone()), a.clone())),
             ("snd", 2, fun(pair(a.clone(), b.clone()), b.clone())),
-            ("uncons", 2, fun(list(a.clone()), fun(b.clone(), fun(fun(a.clone(), fun(list(a.clone()), b.clone())), b.clone())))),
+            (
+                "uncons",
+                2,
+                fun(
+                    list(a.clone()),
+                    fun(
+                        b.clone(),
+                        fun(fun(a.clone(), fun(list(a.clone()), b.clone())), b.clone()),
+                    ),
+                ),
+            ),
             ("not", 0, fun(Ty::Bool, Ty::Bool)),
             ("+", 0, ints(Ty::Int)),
             ("-", 0, ints(Ty::Int)),
@@ -416,8 +483,17 @@ impl Infer {
             ("==", 0, ints(Ty::Bool)),
             ("::", 1, fun(a.clone(), fun(list(a.clone()), list(a)))),
         ];
-        let env = prims.into_iter().map(|(n, k, ty)| (n.to_string(), Scheme { n: k, ty })).collect();
-        Infer { binding: vec![], level: vec![], cur: 0, env, unifications: 0 }
+        let env = prims
+            .into_iter()
+            .map(|(n, k, ty)| (n.to_string(), Scheme { n: k, ty }))
+            .collect();
+        Infer {
+            binding: vec![],
+            level: vec![],
+            cur: 0,
+            env,
+            unifications: 0,
+        }
     }
     fn fresh(&mut self) -> Ty {
         self.binding.push(None);
@@ -450,7 +526,9 @@ impl Infer {
                 self.level[y] = self.level[y].min(lvl);
                 false
             }
-            Ty::Fun(a, b) | Ty::Pair(a, b) => self.occurs_adjust(x, lvl, &a) || self.occurs_adjust(x, lvl, &b),
+            Ty::Fun(a, b) | Ty::Pair(a, b) => {
+                self.occurs_adjust(x, lvl, &a) || self.occurs_adjust(x, lvl, &b)
+            }
             Ty::List(a) => self.occurs_adjust(x, lvl, &a),
             _ => false,
         }
@@ -479,18 +557,42 @@ impl Infer {
         }
     }
     /// Unify and turn a failure into a message that names the conflicting types.
-    fn expect_eq(&mut self, expected: &Ty, found: &Ty, what: &str, lo: usize, hi: usize) -> Res<()> {
-        let Err(ue) = self.unify(expected, found) else { return Ok(()) };
+    fn expect_eq(
+        &mut self,
+        expected: &Ty,
+        found: &Ty,
+        what: &str,
+        lo: usize,
+        hi: usize,
+    ) -> Res<()> {
+        let Err(ue) = self.unify(expected, found) else {
+            return Ok(());
+        };
         let (e, f) = (self.zonk(expected), self.zonk(found));
         let mut n = Names::default();
-        let head = format!("{what}: expected `{}`, found `{}`", show_ty(&e, &mut n, 0), show_ty(&f, &mut n, 0));
+        let head = format!(
+            "{what}: expected `{}`, found `{}`",
+            show_ty(&e, &mut n, 0),
+            show_ty(&f, &mut n, 0)
+        );
         let msg = match ue {
-            UErr::Mismatch(x, y) if (x.clone(), y.clone()) != (e.clone(), f.clone()) && (y.clone(), x.clone()) != (e, f) => {
-                format!("{head} (cannot unify `{}` with `{}`)", show_ty(&x, &mut n, 0), show_ty(&y, &mut n, 0))
+            UErr::Mismatch(x, y)
+                if (x.clone(), y.clone()) != (e.clone(), f.clone())
+                    && (y.clone(), x.clone()) != (e, f) =>
+            {
+                format!(
+                    "{head} (cannot unify `{}` with `{}`)",
+                    show_ty(&x, &mut n, 0),
+                    show_ty(&y, &mut n, 0)
+                )
             }
             UErr::Mismatch(..) => head,
             UErr::Occurs(v, t) => {
-                format!("{what}: infinite type, `{}` occurs in `{}` (occurs check)", show_ty(&v, &mut n, 0), show_ty(&t, &mut n, 0))
+                format!(
+                    "{what}: infinite type, `{}` occurs in `{}` (occurs check)",
+                    show_ty(&v, &mut n, 0),
+                    show_ty(&t, &mut n, 0)
+                )
             }
         };
         err(msg, lo, hi)
@@ -526,7 +628,12 @@ impl Infer {
         }
         go(&s.ty, &vars)
     }
-    fn with_binding<T>(&mut self, name: &str, s: Scheme, f: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
+    fn with_binding<T>(
+        &mut self,
+        name: &str,
+        s: Scheme,
+        f: impl FnOnce(&mut Self) -> Res<T>,
+    ) -> Res<T> {
         self.env.push((name.to_string(), s));
         let r = f(self);
         self.env.pop();
@@ -537,13 +644,26 @@ impl Infer {
             K::Int(_) => Ok(Ty::Int),
             K::Bool(_) => Ok(Ty::Bool),
             K::Nil => Ok(list(self.fresh())),
-            K::Var(x) => match self.env.iter().rev().find(|(n, _)| n == x).map(|(_, s)| s.clone()) {
+            K::Var(x) => match self
+                .env
+                .iter()
+                .rev()
+                .find(|(n, _)| n == x)
+                .map(|(_, s)| s.clone())
+            {
                 Some(s) => Ok(self.instantiate(&s)),
                 None => err(format!("unbound variable `{x}`"), e.lo, e.hi),
             },
             K::Lam(x, body) => {
                 let a = self.fresh();
-                let r = self.with_binding(x, Scheme { n: 0, ty: a.clone() }, |s| s.infer(body))?;
+                let r = self.with_binding(
+                    x,
+                    Scheme {
+                        n: 0,
+                        ty: a.clone(),
+                    },
+                    |s| s.infer(body),
+                )?;
                 Ok(fun(a, r))
             }
             K::App(f, arg) => {
@@ -571,12 +691,26 @@ impl Infer {
             }
             K::LetRec(x, rhs, body) => {
                 if !matches!(rhs.k, K::Lam(..)) {
-                    return err("the right-hand side of `let rec` must be a function", rhs.lo, rhs.hi);
+                    return err(
+                        "the right-hand side of `let rec` must be a function",
+                        rhs.lo,
+                        rhs.hi,
+                    );
                 }
                 self.cur += 1;
                 let tv = self.fresh(); // monomorphic inside its own definition, polymorphic afterwards
-                let t = self.with_binding(x, Scheme { n: 0, ty: tv.clone() }, |s| s.infer(rhs));
-                let unified = t.and_then(|t| self.expect_eq(&tv, &t, "recursive definition", rhs.lo, rhs.hi).map(|_| t));
+                let t = self.with_binding(
+                    x,
+                    Scheme {
+                        n: 0,
+                        ty: tv.clone(),
+                    },
+                    |s| s.infer(rhs),
+                );
+                let unified = t.and_then(|t| {
+                    self.expect_eq(&tv, &t, "recursive definition", rhs.lo, rhs.hi)
+                        .map(|_| t)
+                });
                 self.cur -= 1;
                 let scheme = self.generalise(&unified?);
                 self.with_binding(x, scheme, |s| s.infer(body))
@@ -586,7 +720,13 @@ impl Infer {
                 self.expect_eq(&Ty::Bool, &tc, "`if` condition", c.lo, c.hi)?;
                 let tt = self.infer(t)?;
                 let tf = self.infer(f)?;
-                self.expect_eq(&tt, &tf, "`else` branch must match the `then` branch", f.lo, f.hi)?;
+                self.expect_eq(
+                    &tt,
+                    &tf,
+                    "`else` branch must match the `then` branch",
+                    f.lo,
+                    f.hi,
+                )?;
                 Ok(tt)
             }
             K::Pair(a, b) => Ok(pair(self.infer(a)?, self.infer(b)?)),
@@ -606,7 +746,12 @@ fn principal(source: &str) -> Res<Scheme> {
 
 fn render_error(source: &str, e: &TypeError) -> String {
     let hi = e.hi.max(e.lo + 1);
-    format!("error: {}\n   | {source}\n   | {}{}", e.msg, " ".repeat(e.lo), "^".repeat(hi - e.lo))
+    format!(
+        "error: {}\n   | {source}\n   | {}{}",
+        e.msg,
+        " ".repeat(e.lo),
+        "^".repeat(hi - e.lo)
+    )
 }
 
 /// One-way matching: is `specific` an instance of `general` (whose Gen variables may be bound consistently)?
@@ -624,7 +769,9 @@ fn instance_of(general: &Ty, specific: &Ty, bind: &mut Vec<Option<Ty>>) -> bool 
                 }
             }
         }
-        (Ty::Fun(a, b), Ty::Fun(c, d)) | (Ty::Pair(a, b), Ty::Pair(c, d)) => instance_of(a, c, bind) && instance_of(b, d, bind),
+        (Ty::Fun(a, b), Ty::Fun(c, d)) | (Ty::Pair(a, b), Ty::Pair(c, d)) => {
+            instance_of(a, c, bind) && instance_of(b, d, bind)
+        }
         (Ty::List(a), Ty::List(b)) => instance_of(a, b, bind),
         (x, y) => x == y,
     }
@@ -649,8 +796,18 @@ struct Closure {
     rec_name: Option<String>,
 }
 
-const PRIMS: [(&str, usize); 10] =
-    [("fst", 1), ("snd", 1), ("not", 1), ("uncons", 3), ("+", 2), ("-", 2), ("*", 2), ("<", 2), ("==", 2), ("::", 2)];
+const PRIMS: [(&str, usize); 10] = [
+    ("fst", 1),
+    ("snd", 1),
+    ("not", 1),
+    ("uncons", 3),
+    ("+", 2),
+    ("-", 2),
+    ("*", 2),
+    ("<", 2),
+    ("==", 2),
+    ("::", 2),
+];
 
 impl std::fmt::Display for Val {
     fn fmt(&self, w: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -689,7 +846,12 @@ fn eval(e: &Expr, env: &Vec<(String, Val)>, fuel: &mut u64) -> Stuck<Val> {
                 None => return Err(format!("STUCK: unbound `{x}`")),
             },
         },
-        K::Lam(x, b) => Val::Clo(Rc::new(Closure { param: x.clone(), body: (**b).clone(), env: env.clone(), rec_name: None })),
+        K::Lam(x, b) => Val::Clo(Rc::new(Closure {
+            param: x.clone(),
+            body: (**b).clone(),
+            env: env.clone(),
+            rec_name: None,
+        })),
         K::App(f, a) => {
             let (fv, av) = (eval(f, env, fuel)?, eval(a, env, fuel)?);
             apply(fv, av, fuel)?
@@ -701,8 +863,15 @@ fn eval(e: &Expr, env: &Vec<(String, Val)>, fuel: &mut u64) -> Stuck<Val> {
             eval(b, &env2, fuel)?
         }
         K::LetRec(x, a, b) => {
-            let K::Lam(p, body) = &a.k else { return Err("STUCK: let rec of a non-function".into()) };
-            let clo = Val::Clo(Rc::new(Closure { param: p.clone(), body: (**body).clone(), env: env.clone(), rec_name: Some(x.clone()) }));
+            let K::Lam(p, body) = &a.k else {
+                return Err("STUCK: let rec of a non-function".into());
+            };
+            let clo = Val::Clo(Rc::new(Closure {
+                param: p.clone(),
+                body: (**body).clone(),
+                env: env.clone(),
+                rec_name: Some(x.clone()),
+            }));
             let mut env2 = env.clone();
             env2.push((x.clone(), clo));
             eval(b, &env2, fuel)?
@@ -732,7 +901,11 @@ fn apply(f: Val, a: Val, fuel: &mut u64) -> Stuck<Val> {
             if args.len() < arity {
                 return Ok(Val::Prim(name, args));
             }
-            let bad = || Err(format!("STUCK: primitive `{name}` applied to ill-typed arguments"));
+            let bad = || {
+                Err(format!(
+                    "STUCK: primitive `{name}` applied to ill-typed arguments"
+                ))
+            };
             match (name, args.as_slice()) {
                 ("fst", [Val::Pair(x, _)]) => Ok((**x).clone()),
                 ("snd", [Val::Pair(_, y)]) => Ok((**y).clone()),
@@ -742,7 +915,9 @@ fn apply(f: Val, a: Val, fuel: &mut u64) -> Stuck<Val> {
                 ("*", [Val::Int(x), Val::Int(y)]) => Ok(Val::Int(x.wrapping_mul(*y))),
                 ("<", [Val::Int(x), Val::Int(y)]) => Ok(Val::Bool(x < y)),
                 ("==", [Val::Int(x), Val::Int(y)]) => Ok(Val::Bool(x == y)),
-                ("::", [h, t]) if matches!(t, Val::Nil | Val::Cons(..)) => Ok(Val::Cons(Rc::new(h.clone()), Rc::new(t.clone()))),
+                ("::", [h, t]) if matches!(t, Val::Nil | Val::Cons(..)) => {
+                    Ok(Val::Cons(Rc::new(h.clone()), Rc::new(t.clone())))
+                }
                 ("uncons", [Val::Nil, n, _]) => Ok(n.clone()),
                 ("uncons", [Val::Cons(h, t), _, c]) => {
                     let partial = apply(c.clone(), (**h).clone(), fuel)?;
@@ -807,7 +982,11 @@ fn call(name: &str, a: Expr) -> Expr {
 
 impl TermGen<'_> {
     fn ground_type(&mut self, depth: usize) -> Ty {
-        match if depth == 0 { self.rng.below(2) } else { self.rng.below(6) } {
+        match if depth == 0 {
+            self.rng.below(2)
+        } else {
+            self.rng.below(6)
+        } {
             0 => Ty::Int,
             1 => Ty::Bool,
             2 => pair(self.ground_type(depth - 1), self.ground_type(depth - 1)),
@@ -834,7 +1013,11 @@ impl TermGen<'_> {
         out
     }
     fn build(&mut self, t: &Ty, d: usize) -> Option<Expr> {
-        let mut opts: Vec<u8> = if d == 0 { vec![0, 1] } else { vec![0, 1, 2, 3, 4, 5, 5] };
+        let mut opts: Vec<u8> = if d == 0 {
+            vec![0, 1]
+        } else {
+            vec![0, 1, 2, 3, 4, 5, 5]
+        };
         for i in (1..opts.len()).rev() {
             opts.swap(i, self.rng.below(i + 1));
         }
@@ -845,7 +1028,11 @@ impl TermGen<'_> {
         match (o, t) {
             (0, _) => {
                 let c = self.from_env(t);
-                if c.is_empty() { None } else { Some(c[self.rng.below(c.len())].clone()) }
+                if c.is_empty() {
+                    None
+                } else {
+                    Some(c[self.rng.below(c.len())].clone())
+                }
             }
             (1, Ty::Int) => Some(mk(K::Int(self.rng.below(10) as i64))),
             (1, Ty::Bool) => Some(mk(K::Bool(self.rng.chance(50)))),
@@ -857,7 +1044,10 @@ impl TermGen<'_> {
                 self.env.pop();
                 Some(mk(K::Lam(x, Box::new(body?))))
             }
-            (1, Ty::Pair(a, b)) => Some(mk(K::Pair(Box::new(self.build(a, d1)?), Box::new(self.build(b, d1)?)))),
+            (1, Ty::Pair(a, b)) => Some(mk(K::Pair(
+                Box::new(self.build(a, d1)?),
+                Box::new(self.build(b, d1)?),
+            ))),
             (1, Ty::List(a)) => {
                 if d > 0 && self.rng.chance(60) {
                     Some(op("::", self.build(a, d1)?, self.build(t, d1)?))
@@ -865,11 +1055,23 @@ impl TermGen<'_> {
                     Some(mk(K::Nil))
                 }
             }
-            (2, Ty::Int) => Some(op(["+", "-", "*"][self.rng.below(3)], self.build(&Ty::Int, d1)?, self.build(&Ty::Int, d1)?)),
-            (2, Ty::Bool) => Some(op(["<", "=="][self.rng.below(2)], self.build(&Ty::Int, d1)?, self.build(&Ty::Int, d1)?)),
+            (2, Ty::Int) => Some(op(
+                ["+", "-", "*"][self.rng.below(3)],
+                self.build(&Ty::Int, d1)?,
+                self.build(&Ty::Int, d1)?,
+            )),
+            (2, Ty::Bool) => Some(op(
+                ["<", "=="][self.rng.below(2)],
+                self.build(&Ty::Int, d1)?,
+                self.build(&Ty::Int, d1)?,
+            )),
             (3, _) => {
                 let c = self.build(&Ty::Bool, d1)?;
-                Some(mk(K::If(Box::new(c), Box::new(self.build(t, d1)?), Box::new(self.build(t, d1)?))))
+                Some(mk(K::If(
+                    Box::new(c),
+                    Box::new(self.build(t, d1)?),
+                    Box::new(self.build(t, d1)?),
+                )))
             }
             (4, _) => {
                 let u = self.ground_type(1);
@@ -890,7 +1092,11 @@ impl TermGen<'_> {
                         in_scope.extend([(**x).clone(), (**y).clone()]);
                     }
                 }
-                let q = if !in_scope.is_empty() && self.rng.chance(60) { in_scope[self.rng.below(in_scope.len())].clone() } else { self.ground_type(1) };
+                let q = if !in_scope.is_empty() && self.rng.chance(60) {
+                    in_scope[self.rng.below(in_scope.len())].clone()
+                } else {
+                    self.ground_type(1)
+                };
                 let f = self.build(&fun(q.clone(), t.clone()), d1)?;
                 Some(mk(K::App(Box::new(f), Box::new(self.build(&q, d1)?))))
             }
@@ -920,26 +1126,48 @@ fn main() {
     let accepted: Vec<(&str, &str)> = vec![
         ("\\x. x", "forall a. a -> a"),
         ("\\x y. x", "forall a b. a -> b -> a"),
-        ("\\f g x. f (g x)", "forall a b c. (a -> b) -> (c -> a) -> c -> b"),
-        ("\\f x y. f y x", "forall a b c. (a -> b -> c) -> b -> a -> c"),
+        (
+            "\\f g x. f (g x)",
+            "forall a b c. (a -> b) -> (c -> a) -> c -> b",
+        ),
+        (
+            "\\f x y. f y x",
+            "forall a b c. (a -> b -> c) -> b -> a -> c",
+        ),
         ("\\f x. f (f x)", "forall a. (a -> a) -> a -> a"),
         ("\\p. (snd p, fst p)", "forall a b. (a, b) -> (b, a)"),
         ("let id = \\x. x in (id 1, id true)", "(int, bool)"),
-        ("let twice = \\f x. f (f x) in (twice (\\n. n + 1) 0, twice not true)", "(int, bool)"),
+        (
+            "let twice = \\f x. f (f x) in (twice (\\n. n + 1) 0, twice not true)",
+            "(int, bool)",
+        ),
         ("\\y. let f = \\x. y in f", "forall a b. a -> b -> a"),
-        ("\\y. let f = \\x. y in (f 1, f true)", "forall a. a -> (a, a)"),
+        (
+            "\\y. let f = \\x. y in (f 1, f true)",
+            "forall a. a -> (a, a)",
+        ),
         ("1 :: 2 :: []", "[int]"),
         ("[]", "forall a. [a]"),
         (map, "forall a b. (a -> b) -> [a] -> [b]"),
         (foldr, "forall a b. (a -> b -> b) -> b -> [a] -> b"),
         (length, "forall a. [a] -> int"),
-        ("let rec fact = \\n. if n < 2 then 1 else n * fact (n - 1) in fact", "int -> int"),
+        (
+            "let rec fact = \\n. if n < 2 then 1 else n * fact (n - 1) in fact",
+            "int -> int",
+        ),
         ("let rec y = \\f. f (y f) in y", "forall a. (a -> a) -> a"),
     ];
     println!("principal types:");
     for (s, want) in &accepted {
         let got = show_scheme(&principal(s).unwrap_or_else(|e| panic!("{s}: {}", e.msg)));
-        println!("  {:<44} : {got}", if s.len() > 44 { format!("{}...", &s[..41]) } else { s.to_string() });
+        println!(
+            "  {:<44} : {got}",
+            if s.len() > 44 {
+                format!("{}...", &s[..41])
+            } else {
+                s.to_string()
+            }
+        );
         assert_eq!(&got, want, "principal type of {s}");
     }
 
@@ -947,29 +1175,54 @@ fn main() {
     let rejected: Vec<(&str, &str, &str)> = vec![
         ("\\x. x x", "infinite type", "x x"),
         ("\\f. (\\x. f (x x)) (\\x. f (x x))", "infinite type", "x x"), // the Y combinator
-        ("(\\id. (id 1, id true)) (\\x. x)", "expected `int`, found `bool`", "true"),
+        (
+            "(\\id. (id 1, id true)) (\\x. x)",
+            "expected `int`, found `bool`",
+            "true",
+        ),
         ("1 + true", "expected `int`, found `bool`", "true"),
-        ("if 1 then 2 else 3", "`if` condition: expected `bool`, found `int`", "1"),
+        (
+            "if 1 then 2 else 3",
+            "`if` condition: expected `bool`, found `int`",
+            "1",
+        ),
         ("if true then 1 else false", "`else` branch", "false"),
         ("foo 1", "unbound variable `foo`", "foo"),
-        ("1 :: true :: []", "expected `[int]`, found `[bool]`", "true :: []"),
+        (
+            "1 :: true :: []",
+            "expected `[int]`, found `[bool]`",
+            "true :: []",
+        ),
         ("let rec k = 5 in k", "must be a function", "5"),
         ("fst 3", "expected `(a, b)`", "3"),
     ];
     println!("\nrejected (error, with source span):");
     for (s, needle, frag) in &rejected {
         let e = principal(s).expect_err(s);
-        assert!(e.msg.contains(needle), "{s}: message `{}` lacks `{needle}`", e.msg);
+        assert!(
+            e.msg.contains(needle),
+            "{s}: message `{}` lacks `{needle}`",
+            e.msg
+        );
         assert_eq!(&s[e.lo..e.hi], *frag, "span of the error in {s}");
         println!("{}\n", render_error(s, &e));
     }
 
     // Programs run to the expected values (and the typed ones never get stuck).
     for (s, want) in [
-        ("let rec fact = \\n. if n < 2 then 1 else n * fact (n - 1) in fact 5", "120"),
+        (
+            "let rec fact = \\n. if n < 2 then 1 else n * fact (n - 1) in fact 5",
+            "120",
+        ),
         ("let id = \\x. x in (id 1, id true)", "(1, true)"),
-        (&format!("({map}) (\\x. x * 2) (1 :: 2 :: 3 :: [])"), "[2, 4, 6]"),
-        (&format!("({foldr}) (\\a b. a + b) 0 (1 :: 2 :: 3 :: 4 :: [])"), "10"),
+        (
+            &format!("({map}) (\\x. x * 2) (1 :: 2 :: 3 :: [])"),
+            "[2, 4, 6]",
+        ),
+        (
+            &format!("({foldr}) (\\a b. a + b) 0 (1 :: 2 :: 3 :: 4 :: [])"),
+            "10",
+        ),
         (&format!("({length}) (true :: false :: [])"), "2"),
     ] {
         assert_eq!(run(s).unwrap().to_string(), want);
@@ -985,20 +1238,37 @@ fn main() {
         fun(list(a.clone()), list(a.clone())),
         fun(pair(fun(a.clone(), b.clone()), a.clone()), b.clone()),
         fun(pair(a.clone(), b.clone()), pair(b.clone(), a.clone())),
-        fun(fun(a.clone(), fun(b.clone(), Ty::Int)), fun(b.clone(), fun(a.clone(), Ty::Int))),
+        fun(
+            fun(a.clone(), fun(b.clone(), Ty::Int)),
+            fun(b.clone(), fun(a.clone(), Ty::Int)),
+        ),
     ];
-    let (mut generic_sizes, mut strictly_more_general, mut evaluated, mut total_unifs) = (0usize, 0usize, 0usize, 0usize);
+    let (mut generic_sizes, mut strictly_more_general, mut evaluated, mut total_unifs) =
+        (0usize, 0usize, 0usize, 0usize);
     for i in 0..200 {
-        let mut g = TermGen { rng: &mut rng, env: vec![], fresh: 0 };
+        let mut g = TermGen {
+            rng: &mut rng,
+            env: vec![],
+            fresh: 0,
+        };
         // (1) polymorphic target type: the principal type must be at least as general as the requested one.
         let t = rigid_pool[i % rigid_pool.len()].clone();
         // Some random choices dead-end (e.g. no way to get an `a`), so retry: the pool types are all inhabited.
-        let e = (0..500).find_map(|_| g.build(&t, 4)).expect("rigid targets in the pool are inhabited");
+        let e = (0..500)
+            .find_map(|_| g.build(&t, 4))
+            .expect("rigid targets in the pool are inhabited");
         let s = src(&e);
         generic_sizes += s.len();
-        let p = principal(&s).unwrap_or_else(|er| panic!("generated well-typed term rejected: {s}\n{}", er.msg));
-        assert!(instance_of(&p.ty, &t, &mut vec![]), "`{}` is not an instance of principal `{}` for {s}", show_ty(&t, &mut Names::default(), 0), show_scheme(&p));
-        strictly_more_general += (show_ty(&p.ty, &mut Names::default(), 0) != show_ty(&t, &mut Names::default(), 0)) as usize;
+        let p = principal(&s)
+            .unwrap_or_else(|er| panic!("generated well-typed term rejected: {s}\n{}", er.msg));
+        assert!(
+            instance_of(&p.ty, &t, &mut vec![]),
+            "`{}` is not an instance of principal `{}` for {s}",
+            show_ty(&t, &mut Names::default(), 0),
+            show_scheme(&p)
+        );
+        strictly_more_general += (show_ty(&p.ty, &mut Names::default(), 0)
+            != show_ty(&t, &mut Names::default(), 0)) as usize;
         let v = run(&s).unwrap_or_else(|m| panic!("{m} in {s}"));
         assert!(conforms(&v, &ground(&t)));
 
@@ -1011,22 +1281,40 @@ fn main() {
             text = format!("({text} {})", src(&arg));
             rest = *pr;
         }
-        let p = principal(&text).unwrap_or_else(|er| panic!("generated well-typed term rejected: {text}\n{}", er.msg));
-        assert!(instance_of(&p.ty, &rest, &mut vec![]), "principal `{}` vs expected `{}` for {text}", show_scheme(&p), show_ty(&rest, &mut Names::default(), 0));
+        let p = principal(&text)
+            .unwrap_or_else(|er| panic!("generated well-typed term rejected: {text}\n{}", er.msg));
+        assert!(
+            instance_of(&p.ty, &rest, &mut vec![]),
+            "principal `{}` vs expected `{}` for {text}",
+            show_scheme(&p),
+            show_ty(&rest, &mut Names::default(), 0)
+        );
         let v = run(&text).unwrap_or_else(|m| panic!("{m} in {text}"));
-        assert!(conforms(&v, &rest), "value {v} does not conform to its type for {text}");
+        assert!(
+            conforms(&v, &rest),
+            "value {v} does not conform to its type for {text}"
+        );
         evaluated += 1;
         let mut inf = Infer::new();
         let _ = inf.infer(&parse(&text).unwrap());
         total_unifs += inf.unifications;
     }
-    println!("fuzz: 200 polymorphic-target terms inferred (avg {} chars) with the requested type an instance of the principal type", generic_sizes / 200);
-    println!("      {evaluated} ground-typed programs ({total_unifs} unifications) evaluated without getting stuck, value shape matches type");
+    println!(
+        "fuzz: 200 polymorphic-target terms inferred (avg {} chars) with the requested type an instance of the principal type",
+        generic_sizes / 200
+    );
+    println!(
+        "      {evaluated} ground-typed programs ({total_unifs} unifications) evaluated without getting stuck, value shape matches type"
+    );
 
     // Ill-typed terms must be rejected: a well-typed term of type T used where an int is required.
     let (mut rejected_n, mut tried) = (0, 0);
     while tried < 200 {
-        let mut g = TermGen { rng: &mut rng, env: vec![], fresh: 0 };
+        let mut g = TermGen {
+            rng: &mut rng,
+            env: vec![],
+            fresh: 0,
+        };
         let t = g.ground_type(2);
         if t == Ty::Int {
             continue;
@@ -1035,11 +1323,21 @@ fn main() {
         let text = src(&op("+", e, mk(K::Int(1))));
         tried += 1;
         let er = principal(&text).expect_err(&text);
-        assert!(er.msg.contains("expected `int`") || er.msg.contains("infinite type") || er.msg.contains("expected"), "{}", er.msg);
+        assert!(
+            er.msg.contains("expected `int`")
+                || er.msg.contains("infinite type")
+                || er.msg.contains("expected"),
+            "{}",
+            er.msg
+        );
         assert!(er.lo < er.hi && er.hi <= text.len());
         rejected_n += 1;
     }
-    println!("      {rejected_n}/200 ill-typed terms (`t + 1` with t not an int) rejected with a source span");
-    println!("      polymorphic results strictly more general than the requested type: {strictly_more_general}/200");
+    println!(
+        "      {rejected_n}/200 ill-typed terms (`t + 1` with t not an int) rejected with a source span"
+    );
+    println!(
+        "      polymorphic results strictly more general than the requested type: {strictly_more_general}/200"
+    );
     println!("all assertions passed");
 }

@@ -123,10 +123,25 @@ pub enum Callee {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Terminator {
     Goto(BlockId),
-    Branch { cond: Operand, then_bb: BlockId, else_bb: BlockId },
+    Branch {
+        cond: Operand,
+        then_bb: BlockId,
+        else_bb: BlockId,
+    },
     /// Jump on an integer value (used with `Tag`); `default` when no case matches.
-    Switch { value: Operand, cases: Vec<(i64, BlockId)>, default: BlockId },
-    Call { callee: Callee, args: Vec<Operand>, dest: LocalId, target: BlockId, scope: u32, span: Span },
+    Switch {
+        value: Operand,
+        cases: Vec<(i64, BlockId)>,
+        default: BlockId,
+    },
+    Call {
+        callee: Callee,
+        args: Vec<Operand>,
+        dest: LocalId,
+        target: BlockId,
+        scope: u32,
+        span: Span,
+    },
     Return(Operand),
     Unreachable,
 }
@@ -148,7 +163,11 @@ pub struct Phi {
 
 impl Block {
     pub fn new(stmts: Vec<Stmt>, term: Terminator) -> Block {
-        Block { phis: Vec::new(), stmts, term }
+        Block {
+            phis: Vec::new(),
+            stmts,
+            term,
+        }
     }
 }
 
@@ -235,7 +254,12 @@ pub struct MirProgram {
 impl Rvalue {
     pub fn for_each_operand(&self, f: &mut dyn FnMut(&Operand)) {
         match self {
-            Rvalue::Use(a) | Rvalue::Unary(_, a) | Rvalue::Field(a, _) | Rvalue::Len(a) | Rvalue::Tag(a) | Rvalue::Cast(a) => f(a),
+            Rvalue::Use(a)
+            | Rvalue::Unary(_, a)
+            | Rvalue::Field(a, _)
+            | Rvalue::Len(a)
+            | Rvalue::Tag(a)
+            | Rvalue::Cast(a) => f(a),
             Rvalue::Binary(_, a, b) | Rvalue::Index(a, b, _) | Rvalue::WithField(a, _, b) => {
                 f(a);
                 f(b)
@@ -245,7 +269,12 @@ impl Rvalue {
     }
     pub fn for_each_operand_mut(&mut self, f: &mut dyn FnMut(&mut Operand)) {
         match self {
-            Rvalue::Use(a) | Rvalue::Unary(_, a) | Rvalue::Field(a, _) | Rvalue::Len(a) | Rvalue::Tag(a) | Rvalue::Cast(a) => f(a),
+            Rvalue::Use(a)
+            | Rvalue::Unary(_, a)
+            | Rvalue::Field(a, _)
+            | Rvalue::Len(a)
+            | Rvalue::Tag(a)
+            | Rvalue::Cast(a) => f(a),
             Rvalue::Binary(_, a, b) | Rvalue::Index(a, b, _) | Rvalue::WithField(a, _, b) => {
                 f(a);
                 f(b)
@@ -258,7 +287,10 @@ impl Rvalue {
         match self {
             // Conservative: string `+` never traps, but that needs operand types
             // (see `Func::rvalue_is_pure`).
-            Rvalue::Binary(op, ..) => matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem),
+            Rvalue::Binary(op, ..) => matches!(
+                op,
+                BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem
+            ),
             Rvalue::Unary(UnOp::Neg, _) => true,
             Rvalue::Index(_, _, checked) => *checked,
             Rvalue::Builtin(b, _) => !matches!(b, Builtin::ToStr | Builtin::Chars),
@@ -273,7 +305,11 @@ impl Rvalue {
 
 impl Stmt {
     pub fn new(kind: StmtKind, scope: u32) -> Stmt {
-        Stmt { kind, scope, span: Span::default() }
+        Stmt {
+            kind,
+            scope,
+            span: Span::default(),
+        }
     }
     pub fn at(kind: StmtKind, scope: u32, span: Span) -> Stmt {
         Stmt { kind, scope, span }
@@ -324,8 +360,12 @@ impl Terminator {
     pub fn successors(&self) -> Vec<BlockId> {
         match self {
             Terminator::Goto(t) => vec![*t],
-            Terminator::Branch { then_bb, else_bb, .. } => vec![*then_bb, *else_bb],
-            Terminator::Switch { cases, default, .. } => cases.iter().map(|c| c.1).chain([*default]).collect(),
+            Terminator::Branch {
+                then_bb, else_bb, ..
+            } => vec![*then_bb, *else_bb],
+            Terminator::Switch { cases, default, .. } => {
+                cases.iter().map(|c| c.1).chain([*default]).collect()
+            }
             Terminator::Call { target, .. } => vec![*target],
             Terminator::Return(_) | Terminator::Unreachable => vec![],
         }
@@ -333,7 +373,9 @@ impl Terminator {
     pub fn for_each_succ_mut(&mut self, f: &mut dyn FnMut(&mut BlockId)) {
         match self {
             Terminator::Goto(t) => f(t),
-            Terminator::Branch { then_bb, else_bb, .. } => {
+            Terminator::Branch {
+                then_bb, else_bb, ..
+            } => {
                 f(then_bb);
                 f(else_bb)
             }
@@ -443,7 +485,10 @@ impl Func {
     }
     /// Number of statements plus terminators in reachable blocks (inlining cost).
     pub fn size(&self) -> usize {
-        self.reachable().iter().map(|&b| self.blocks[b as usize].stmts.len() + 1).sum()
+        self.reachable()
+            .iter()
+            .map(|&b| self.blocks[b as usize].stmts.len() + 1)
+            .sum()
     }
     /// Is the rvalue free of traps and effects, given operand types?
     pub fn rvalue_is_pure(&self, rv: &Rvalue) -> bool {

@@ -87,14 +87,20 @@ fn gcd(a: u64, b: u64) -> u64 {
 }
 /// Extended Euclid on i128: returns (g, x, y) with a*x + b*y = g.
 fn ext_gcd(a: i128, b: i128) -> (i128, i128, i128) {
-    if b == 0 { (a, 1, 0) } else {
+    if b == 0 {
+        (a, 1, 0)
+    } else {
         let (g, x, y) = ext_gcd(b, a % b);
         (g, y, x - (a / b) * y)
     }
 }
 fn modinv(a: u64, m: u64) -> Option<u64> {
     let (g, x, _) = ext_gcd(a as i128, m as i128);
-    if g != 1 { None } else { Some(x.rem_euclid(m as i128) as u64) }
+    if g != 1 {
+        None
+    } else {
+        Some(x.rem_euclid(m as i128) as u64)
+    }
 }
 
 // ---------------------------------------------------------------- 1. sieves
@@ -146,8 +152,20 @@ fn sieve_wheel6_count(n: usize) -> usize {
     if n < 5 {
         return base;
     }
-    let idx = |x: usize| if x % 6 == 5 { 2 * (x / 6) } else { 2 * (x / 6) - 1 };
-    let num = |i: usize| if i % 2 == 0 { 6 * (i / 2 + 1) - 1 } else { 6 * (i / 2 + 1) + 1 };
+    let idx = |x: usize| {
+        if x % 6 == 5 {
+            2 * (x / 6)
+        } else {
+            2 * (x / 6) - 1
+        }
+    };
+    let num = |i: usize| {
+        if i % 2 == 0 {
+            6 * (i / 2 + 1) - 1
+        } else {
+            6 * (i / 2 + 1) + 1
+        }
+    };
     let mut size = idx(if n % 6 == 0 { n - 1 } else { n }) + 1;
     // n % 6 in {2,3,4} : largest candidate <= n is 6k-1 or 6k+1 just below; fix up by trimming
     while size > 0 && num(size - 1) > n {
@@ -199,7 +217,9 @@ fn segmented_primes(lo: u64, hi: u64) -> Vec<u64> {
             j += p64;
         }
     }
-    (lo..hi).filter(|&x| x >= 2 && seg[(x - lo) as usize]).collect()
+    (lo..hi)
+        .filter(|&x| x >= 2 && seg[(x - lo) as usize])
+        .collect()
 }
 
 // ---------------------------------------------------------------- 2. linear sieve
@@ -238,7 +258,12 @@ fn linear_sieve(n: usize) -> Linear {
             }
         }
     }
-    Linear { spf, phi, mu, primes }
+    Linear {
+        spf,
+        phi,
+        mu,
+        primes,
+    }
 }
 fn trial_factor(mut n: u64) -> Vec<(u64, u32)> {
     let mut f = vec![];
@@ -480,7 +505,8 @@ fn fib_matrix(n: u64, m: u64) -> u64 {
         }
         r
     };
-    let (mut res, mut base, mut e): (M, M, u64) = ([[1 % m, 0], [0, 1 % m]], [[1 % m, 1 % m], [1 % m, 0]], n);
+    let (mut res, mut base, mut e): (M, M, u64) =
+        ([[1 % m, 0], [0, 1 % m]], [[1 % m, 1 % m], [1 % m, 0]], n);
     while e > 0 {
         if e & 1 == 1 {
             res = mul(&res, &base);
@@ -615,7 +641,9 @@ fn main() {
     let wheel = sieve_wheel6_count(n);
     println!("  wheel-6   {wheel} in {:?}", t.elapsed());
     assert_eq!((plain, odd, wheel), (664_579, 664_579, 664_579));
-    for lim in [0usize, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 24, 25, 29, 30, 31, 97, 100, 1000, 9999] {
+    for lim in [
+        0usize, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 24, 25, 29, 30, 31, 97, 100, 1000, 9999,
+    ] {
         let want = sieve_plain(lim).iter().filter(|&&b| b).count();
         assert_eq!(sieve_odd_count(lim), want, "odd {lim}");
         assert_eq!(sieve_wheel6_count(lim), want, "wheel {lim}");
@@ -623,20 +651,34 @@ fn main() {
     let (lo, len) = (1_000_000_000_000u64, 100_000u64);
     let t = Instant::now();
     let seg = segmented_primes(lo, lo + len);
-    println!("  segmented [10^12, 10^12+{len}): {} primes in {:?}, first {:?}", seg.len(), t.elapsed(), &seg[..3]);
+    println!(
+        "  segmented [10^12, 10^12+{len}): {} primes in {:?}, first {:?}",
+        seg.len(),
+        t.elapsed(),
+        &seg[..3]
+    );
     assert_eq!(seg[0], 1_000_000_000_039); // first prime after 10^12
     assert!(seg.iter().all(|&p| is_prime(p)));
     assert_eq!(seg.len(), (lo..lo + len).filter(|&x| is_prime(x)).count());
 
     // ---- 2. linear sieve
     let ls = linear_sieve(1_000_000);
-    println!("== linear sieve: {} primes <= 10^6 (expected 78498)", ls.primes.len());
+    println!(
+        "== linear sieve: {} primes <= 10^6 (expected 78498)",
+        ls.primes.len()
+    );
     assert_eq!(ls.primes.len(), 78_498);
     for n in 1..=10_000usize {
         let defn = (1..=n as u64).filter(|&k| gcd(k, n as u64) == 1).count() as u32;
         assert_eq!(ls.phi[n], defn, "phi({n})");
         let f = trial_factor(n as u64);
-        let mu = if f.iter().any(|&(_, e)| e > 1) { 0 } else if f.len() % 2 == 0 { 1 } else { -1 };
+        let mu = if f.iter().any(|&(_, e)| e > 1) {
+            0
+        } else if f.len() % 2 == 0 {
+            1
+        } else {
+            -1
+        };
         assert_eq!(ls.mu[n], mu, "mu({n})");
         if n > 1 {
             assert_eq!(ls.spf[n] as u64, f[0].0);
@@ -644,16 +686,26 @@ fn main() {
     }
     // sum over d | n of phi(d) = n; sum over d | n of mu(d) = [n == 1]
     for n in 1..=2000usize {
-        let (sp, sm) = (1..=n).filter(|d| n % d == 0).fold((0u64, 0i32), |(a, b), d| (a + ls.phi[d] as u64, b + ls.mu[d] as i32));
+        let (sp, sm) = (1..=n)
+            .filter(|d| n % d == 0)
+            .fold((0u64, 0i32), |(a, b), d| {
+                (a + ls.phi[d] as u64, b + ls.mu[d] as i32)
+            });
         assert_eq!(sp, n as u64);
         assert_eq!(sm, (n == 1) as i32);
     }
-    println!("  phi, mu, spf match the definitions for n <= 10^4; Gauss and Moebius divisor-sum identities hold");
+    println!(
+        "  phi, mu, spf match the definitions for n <= 10^4; Gauss and Moebius divisor-sum identities hold"
+    );
 
     // ---- 3. Pollard-Brent
     println!("== Miller-Rabin + Pollard-Brent");
     for n in 0..20_000u64 {
-        assert_eq!(is_prime(n), n >= 2 && trial_factor(n).len() == 1 && trial_factor(n)[0].1 == 1, "prime {n}");
+        assert_eq!(
+            is_prime(n),
+            n >= 2 && trial_factor(n).len() == 1 && trial_factor(n)[0].1 == 1,
+            "prime {n}"
+        );
     }
     assert!(!is_prime(561) && !is_prime(3_215_031_751) && is_prime((1u64 << 61) - 1));
     let t = Instant::now();
@@ -665,10 +717,17 @@ fn main() {
         let f = factorize(n);
         assert_eq!(f.iter().product::<u64>(), n);
         assert!(f.iter().all(|&x| is_prime(x)));
-        assert_eq!(f, { let mut e = vec![p, q]; e.sort(); e });
+        assert_eq!(f, {
+            let mut e = vec![p, q];
+            e.sort();
+            e
+        });
         worst = worst.max(n);
     }
-    println!("  200 random ~60-bit semiprimes split in {:?} (largest {worst})", t.elapsed());
+    println!(
+        "  200 random ~60-bit semiprimes split in {:?} (largest {worst})",
+        t.elapsed()
+    );
     let big = 2u64.pow(20) * 3u64.pow(10) * 1_000_003 * 999_983;
     assert_eq!(factorize(big).iter().product::<u64>(), big);
     assert_eq!(factorize(1_000_000_007 * 998_244_353).len(), 2);
@@ -680,7 +739,12 @@ fn main() {
     assert_eq!(crt(&[(3, 4), (5, 6)]), Some((11, 12)));
     let mut solvable = 0;
     for _ in 0..2000 {
-        let eqs: Vec<(u64, u64)> = (0..3).map(|_| { let m = 1 + rng.below(30); (rng.below(m), m) }).collect();
+        let eqs: Vec<(u64, u64)> = (0..3)
+            .map(|_| {
+                let m = 1 + rng.below(30);
+                (rng.below(m), m)
+            })
+            .collect();
         let l = eqs.iter().fold(1, |l, &(_, m)| l / gcd(l, m) * m);
         let brute = (0..l).find(|x| eqs.iter().all(|&(a, m)| x % m == a));
         let got = crt(&eqs);
@@ -695,7 +759,9 @@ fn main() {
     // ---- 5. BSGS
     println!("== baby-step giant-step");
     for &p in &[101u64, 1009, 10007, 65537] {
-        let g = (2..p).find(|&g| (1..p).all(|k| (p - 1) % k != 0 || k == p - 1 || powmod(g, k, p) != 1)).unwrap();
+        let g = (2..p)
+            .find(|&g| (1..p).all(|k| (p - 1) % k != 0 || k == p - 1 || powmod(g, k, p) != 1))
+            .unwrap();
         for h in 1..p.min(400) {
             let want = (0..p - 1).find(|&x| powmod(g, x, p) == h);
             assert_eq!(bsgs(g, h, p), want, "p {p} g {g} h {h}");
@@ -766,7 +832,10 @@ fn main() {
             assert_eq!(fib_doubling(n, m).0, fib_matrix(n, m));
         }
     }
-    println!("  F(10^18) mod 10^9+7 = {}", fib_doubling(1_000_000_000_000_000_000, 1_000_000_007).0);
+    println!(
+        "  F(10^18) mod 10^9+7 = {}",
+        fib_doubling(1_000_000_000_000_000_000, 1_000_000_007).0
+    );
     assert_eq!(fib_doubling(90, u64::MAX).0, 2_880_067_194_370_816_120);
 
     // ---- 8. Josephus
@@ -778,7 +847,11 @@ fn main() {
         }
     }
     assert_eq!(josephus2_closed(41), 19); // the classic: 41 people, every 2nd
-    println!("  J(41,2) = {} (the historical 'Josephus' seat), J(10^12, 2) = {}", josephus2_closed(41), josephus2_closed(1_000_000_000_000));
+    println!(
+        "  J(41,2) = {} (the historical 'Josephus' seat), J(10^12, 2) = {}",
+        josephus2_closed(41),
+        josephus2_closed(1_000_000_000_000)
+    );
 
     // ---- 9. Pell
     println!("== Pell x^2 - D y^2 = 1");
@@ -809,17 +882,31 @@ fn main() {
             sigma[m] += d as u64;
         }
     }
-    let naive: Vec<usize> = (2..=100_000).filter(|&n| sigma[n] == 2 * n as u64).collect();
-    let euclid: Vec<u64> = (2..20u64).filter(|&p| is_prime(p) && lucas_lehmer(p)).map(|p| (1u64 << (p - 1)) * ((1u64 << p) - 1)).filter(|&x| x <= 100_000).collect();
+    let naive: Vec<usize> = (2..=100_000)
+        .filter(|&n| sigma[n] == 2 * n as u64)
+        .collect();
+    let euclid: Vec<u64> = (2..20u64)
+        .filter(|&p| is_prime(p) && lucas_lehmer(p))
+        .map(|p| (1u64 << (p - 1)) * ((1u64 << p) - 1))
+        .filter(|&x| x <= 100_000)
+        .collect();
     assert_eq!(naive, vec![6, 28, 496, 8128]);
     assert_eq!(naive.iter().map(|&x| x as u64).collect::<Vec<_>>(), euclid);
-    let mersenne_exps: Vec<u64> = (2..62u64).filter(|&p| is_prime(p) && lucas_lehmer(p)).collect();
+    let mersenne_exps: Vec<u64> = (2..62u64)
+        .filter(|&p| is_prime(p) && lucas_lehmer(p))
+        .collect();
     println!("  perfect numbers <= 10^5: {naive:?}; Mersenne exponents < 62: {mersenne_exps:?}");
     assert_eq!(mersenne_exps, vec![2, 3, 5, 7, 13, 17, 19, 31, 61]);
     let t = Instant::now();
     let table = collatz_table(1_000_000);
-    let (arg, best) = (1..1_000_000usize).map(|i| (i, table[i])).max_by_key(|&(_, s)| s).unwrap();
-    println!("  longest Collatz start < 10^6: {arg} with {best} steps ({:?})", t.elapsed());
+    let (arg, best) = (1..1_000_000usize)
+        .map(|i| (i, table[i]))
+        .max_by_key(|&(_, s)| s)
+        .unwrap();
+    println!(
+        "  longest Collatz start < 10^6: {arg} with {best} steps ({:?})",
+        t.elapsed()
+    );
     assert_eq!((arg, best), (837_799, 524));
     for n in 1..10_000usize {
         assert_eq!(table[n], collatz_steps_naive(n as u64));
@@ -828,18 +915,30 @@ fn main() {
     // ---- 11. Lucas
     println!("== Lucas' theorem");
     for &p in &[2u64, 3, 5, 7, 11, 13] {
-        let fact: Vec<u64> = (0..p).scan(1u64, |f, i| { if i > 0 { *f = *f * i % p; } Some(*f) }).collect();
+        let fact: Vec<u64> = (0..p)
+            .scan(1u64, |f, i| {
+                if i > 0 {
+                    *f = *f * i % p;
+                }
+                Some(*f)
+            })
+            .collect();
         let rows = 260usize;
         let mut pascal = vec![vec![0u64; rows + 1]; rows + 1];
         for n in 0..=rows {
             pascal[n][0] = 1 % p;
             for k in 1..=n {
-                pascal[n][k] = (pascal[n - 1][k - 1] + if k <= n - 1 { pascal[n - 1][k] } else { 0 }) % p;
+                pascal[n][k] =
+                    (pascal[n - 1][k - 1] + if k <= n - 1 { pascal[n - 1][k] } else { 0 }) % p;
             }
         }
         for n in 0..=rows {
             for k in 0..=n {
-                assert_eq!(binom_lucas(n as u64, k as u64, p, &fact), pascal[n][k], "C({n},{k}) mod {p}");
+                assert_eq!(
+                    binom_lucas(n as u64, k as u64, p, &fact),
+                    pascal[n][k],
+                    "C({n},{k}) mod {p}"
+                );
             }
         }
     }

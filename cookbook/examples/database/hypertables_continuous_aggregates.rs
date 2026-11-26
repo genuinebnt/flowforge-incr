@@ -92,7 +92,13 @@ struct AggRow {
 }
 impl AggRow {
     fn first(r: &Row) -> AggRow {
-        AggRow { count: 1, sum: r.val(), min: r.val(), max: r.val(), last: (r.ts, r.bits) }
+        AggRow {
+            count: 1,
+            sum: r.val(),
+            min: r.val(),
+            max: r.val(),
+            last: (r.ts, r.bits),
+        }
     }
     fn add(&mut self, r: &Row) {
         self.count += 1;
@@ -164,7 +170,14 @@ impl Segment {
             }
             (pt, pv) = (t, v);
         }
-        Segment { dev, mint: sorted[0].0, maxt: sorted[sorted.len() - 1].0, n: sorted.len(), ts_col, val_col }
+        Segment {
+            dev,
+            mint: sorted[0].0,
+            maxt: sorted[sorted.len() - 1].0,
+            n: sorted.len(),
+            ts_col,
+            val_col,
+        }
     }
     fn decode(&self) -> Vec<Row> {
         let (mut tp, mut vp) = (0, 0);
@@ -172,13 +185,21 @@ impl Segment {
         (0..self.n)
             .map(|i| {
                 let d = get_varint(&self.ts_col, &mut tp);
-                t = if i == 0 { ((d >> 1) as i64) ^ -((d & 1) as i64) } else { t + d as i64 };
+                t = if i == 0 {
+                    ((d >> 1) as i64) ^ -((d & 1) as i64)
+                } else {
+                    t + d as i64
+                };
                 let c = self.val_col[vp];
                 vp += 1;
                 if c != 0 {
                     v ^= get_varint(&self.val_col, &mut vp) << (c - 1);
                 }
-                Row { ts: t, dev: self.dev, bits: v }
+                Row {
+                    ts: t,
+                    dev: self.dev,
+                    bits: v,
+                }
             })
             .collect()
     }
@@ -211,7 +232,8 @@ impl Chunk {
         }
         for (dev, mut pts) in by_dev {
             pts.sort();
-            self.segments.extend(pts.chunks(SEGMENT_ROWS).map(|c| Segment::encode(dev, c)));
+            self.segments
+                .extend(pts.chunks(SEGMENT_ROWS).map(|c| Segment::encode(dev, c)));
         }
     }
 }
@@ -235,7 +257,14 @@ struct Hypertable {
 }
 impl Hypertable {
     fn new(interval: i64, space: u32) -> Self {
-        Hypertable { interval, space, chunks: BTreeMap::new(), floor: NEG, stats: ScanStats::default(), decompress_on_delete: 0 }
+        Hypertable {
+            interval,
+            space,
+            chunks: BTreeMap::new(),
+            floor: NEG,
+            stats: ScanStats::default(),
+            decompress_on_delete: 0,
+        }
     }
     fn space_of(&self, dev: u32) -> u32 {
         (((dev as u64).wrapping_mul(0x9E3779B97F4A7C15) >> 33) % self.space as u64) as u32
@@ -252,14 +281,22 @@ impl Hypertable {
         if lo >= hi {
             return out;
         }
-        let (s_lo, s_hi) = (lo.div_euclid(self.interval), (hi - 1).div_euclid(self.interval));
+        let (s_lo, s_hi) = (
+            lo.div_euclid(self.interval),
+            (hi - 1).div_euclid(self.interval),
+        );
         let want_space = dev.map(|d| self.space_of(d));
         for (&(_, sp), chunk) in self.chunks.range((s_lo, 0)..=(s_hi, u32::MAX)) {
             if want_space.is_some_and(|w| w != sp) {
                 continue;
             }
             self.stats.chunks_scanned += 1;
-            out.extend(chunk.rows.iter().filter(|r| r.ts >= lo && r.ts < hi && dev.is_none_or(|d| d == r.dev)));
+            out.extend(
+                chunk
+                    .rows
+                    .iter()
+                    .filter(|r| r.ts >= lo && r.ts < hi && dev.is_none_or(|d| d == r.dev)),
+            );
             for s in &chunk.segments {
                 self.stats.segments_seen += 1;
                 if s.maxt < lo || s.mint >= hi || dev.is_some_and(|d| d != s.dev) {
@@ -277,15 +314,24 @@ impl Hypertable {
         if lo >= hi {
             return 0;
         }
-        let (s_lo, s_hi) = (lo.div_euclid(self.interval), (hi - 1).div_euclid(self.interval));
+        let (s_lo, s_hi) = (
+            lo.div_euclid(self.interval),
+            (hi - 1).div_euclid(self.interval),
+        );
         let mut removed = 0;
         for (_, chunk) in self.chunks.range_mut((s_lo, 0)..=(s_hi, u32::MAX)) {
-            if chunk.segments.iter().any(|s| s.maxt >= lo && s.mint < hi && dev.is_none_or(|d| d == s.dev)) {
+            if chunk
+                .segments
+                .iter()
+                .any(|s| s.maxt >= lo && s.mint < hi && dev.is_none_or(|d| d == s.dev))
+            {
                 chunk.decompress();
                 self.decompress_on_delete += 1;
             }
             let before = chunk.rows.len();
-            chunk.rows.retain(|r| !(r.ts >= lo && r.ts < hi && dev.is_none_or(|d| d == r.dev)));
+            chunk
+                .rows
+                .retain(|r| !(r.ts >= lo && r.ts < hi && dev.is_none_or(|d| d == r.dev)));
             removed += before - chunk.rows.len();
         }
         removed
@@ -311,7 +357,11 @@ impl Hypertable {
     }
     fn storage(&self) -> (usize, usize) {
         let raw = self.chunks.values().map(|c| c.row_count() * 20).sum();
-        let stored = self.chunks.values().map(|c| c.rows.len() * 20 + c.segments.iter().map(|s| s.bytes()).sum::<usize>()).sum();
+        let stored = self
+            .chunks
+            .values()
+            .map(|c| c.rows.len() * 20 + c.segments.iter().map(|s| s.bytes()).sum::<usize>())
+            .sum();
         (raw, stored)
     }
 }
@@ -331,13 +381,19 @@ struct CaggStats {
 struct Cagg {
     w: i64,
     mat: Buckets,
-    wm: i64,                // buckets starting below this are materialised
+    wm: i64,                  // buckets starting below this are materialised
     pending: Vec<(i64, i64)>, // bucket-aligned half-open ranges awaiting re-materialisation
     stats: CaggStats,
 }
 impl Cagg {
     fn new(w: i64) -> Self {
-        Cagg { w, mat: BTreeMap::new(), wm: NEG, pending: vec![], stats: CaggStats::default() }
+        Cagg {
+            w,
+            mat: BTreeMap::new(),
+            wm: NEG,
+            pending: vec![],
+            stats: CaggStats::default(),
+        }
     }
     fn compute(&self, ht: &mut Hypertable, lo: i64, hi: i64, dev: Option<u32>) -> Buckets {
         let mut b = Buckets::new();
@@ -352,7 +408,10 @@ impl Cagg {
         if lo > hi_incl {
             return;
         }
-        self.pending.push((time_bucket(self.w, lo), time_bucket(self.w, hi_incl) + self.w));
+        self.pending.push((
+            time_bucket(self.w, lo),
+            time_bucket(self.w, hi_incl) + self.w,
+        ));
         self.stats.invalidations += 1;
     }
     fn merged_pending(&self) -> Vec<(i64, i64)> {
@@ -399,7 +458,15 @@ impl Cagg {
         assert!(lo.rem_euclid(self.w) == 0 && hi.rem_euclid(self.w) == 0);
         let keep = |k: &(i64, u32)| dev.is_none_or(|d| d == k.1);
         let upto = hi.min(self.wm);
-        let mut out: Buckets = if lo < upto { self.mat.range((lo, 0)..(upto, 0)).filter(|(k, _)| keep(k)).map(|(k, v)| (*k, *v)).collect() } else { Buckets::new() };
+        let mut out: Buckets = if lo < upto {
+            self.mat
+                .range((lo, 0)..(upto, 0))
+                .filter(|(k, _)| keep(k))
+                .map(|(k, v)| (*k, *v))
+                .collect()
+        } else {
+            Buckets::new()
+        };
         if mode == Mode::Fresh {
             for (a, b) in self.merged_pending() {
                 let (a, b) = (a.max(lo).max(ht.floor), b.min(hi).min(self.wm));
@@ -428,12 +495,21 @@ struct Db {
 }
 impl Db {
     fn new(interval: i64, space: u32, widths: &[i64]) -> Db {
-        assert!(widths.iter().all(|w| interval % w == 0), "a bucket must not straddle a chunk boundary");
-        Db { ht: Hypertable::new(interval, space), caggs: widths.iter().map(|&w| Cagg::new(w)).collect() }
+        assert!(
+            widths.iter().all(|w| interval % w == 0),
+            "a bucket must not straddle a chunk boundary"
+        );
+        Db {
+            ht: Hypertable::new(interval, space),
+            caggs: widths.iter().map(|&w| Cagg::new(w)).collect(),
+        }
     }
     fn insert(&mut self, rows: &[Row]) -> Result<(), DbError> {
         if let Some(r) = rows.iter().find(|r| r.ts < self.ht.floor) {
-            return Err(DbError::TooOld { ts: r.ts, floor: self.ht.floor });
+            return Err(DbError::TooOld {
+                ts: r.ts,
+                floor: self.ht.floor,
+            });
         }
         for r in rows {
             self.ht.insert(*r);
@@ -476,7 +552,13 @@ fn lerp(vp: f64, vn: f64, bp: i64, bn: i64, b: i64) -> f64 {
 }
 /// `sparse` = (bucket, value) sorted by bucket with unique buckets and may include buckets outside [start, end) (the neighbours
 /// that LOCF and interpolation need). Output one entry per bucket start in [start, end).
-fn gapfill(sparse: &[(i64, f64)], start: i64, end: i64, w: i64, fill: Fill) -> Vec<(i64, Option<f64>)> {
+fn gapfill(
+    sparse: &[(i64, f64)],
+    start: i64,
+    end: i64,
+    w: i64,
+    fill: Fill,
+) -> Vec<(i64, Option<f64>)> {
     let mut out = vec![];
     let mut b = start;
     while b < end {
@@ -498,22 +580,32 @@ fn gapfill(sparse: &[(i64, f64)], start: i64, end: i64, w: i64, fill: Fill) -> V
     }
     out
 }
-fn gapfill_oracle(sparse: &[(i64, f64)], start: i64, end: i64, w: i64, fill: Fill) -> Vec<(i64, Option<f64>)> {
-    (0..).map(|k| start + k * w).take_while(|&b| b < end).map(|b| {
-        let exact = sparse.iter().find(|p| p.0 == b).map(|p| p.1);
-        let prev = sparse.iter().filter(|p| p.0 < b).last();
-        let next = sparse.iter().find(|p| p.0 > b);
-        let v = exact.or(match fill {
-            Fill::Null => None,
-            Fill::Zero => Some(0.0),
-            Fill::Locf => prev.map(|p| p.1),
-            Fill::Linear => match (prev, next) {
-                (Some(p), Some(n)) => Some(lerp(p.1, n.1, p.0, n.0, b)),
-                _ => None,
-            },
-        });
-        (b, v)
-    }).collect()
+fn gapfill_oracle(
+    sparse: &[(i64, f64)],
+    start: i64,
+    end: i64,
+    w: i64,
+    fill: Fill,
+) -> Vec<(i64, Option<f64>)> {
+    (0..)
+        .map(|k| start + k * w)
+        .take_while(|&b| b < end)
+        .map(|b| {
+            let exact = sparse.iter().find(|p| p.0 == b).map(|p| p.1);
+            let prev = sparse.iter().filter(|p| p.0 < b).last();
+            let next = sparse.iter().find(|p| p.0 > b);
+            let v = exact.or(match fill {
+                Fill::Null => None,
+                Fill::Zero => Some(0.0),
+                Fill::Locf => prev.map(|p| p.1),
+                Fill::Linear => match (prev, next) {
+                    (Some(p), Some(n)) => Some(lerp(p.1, n.1, p.0, n.0, b)),
+                    _ => None,
+                },
+            });
+            (b, v)
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------- oracle
@@ -525,7 +617,10 @@ struct Oracle {
 impl Oracle {
     fn insert(&mut self, rows: &[Row]) -> Result<(), DbError> {
         if let Some(r) = rows.iter().find(|r| r.ts < self.floor) {
-            return Err(DbError::TooOld { ts: r.ts, floor: self.floor });
+            return Err(DbError::TooOld {
+                ts: r.ts,
+                floor: self.floor,
+            });
         }
         self.hist.extend_from_slice(rows);
         Ok(())
@@ -533,20 +628,30 @@ impl Oracle {
     fn delete(&mut self, lo: i64, hi: i64, dev: Option<u32>) -> usize {
         let lo = lo.max(self.floor);
         let before = self.hist.len();
-        self.hist.retain(|r| !(r.ts >= lo && r.ts < hi && dev.is_none_or(|d| d == r.dev)));
+        self.hist
+            .retain(|r| !(r.ts >= lo && r.ts < hi && dev.is_none_or(|d| d == r.dev)));
         before - self.hist.len()
     }
     fn drop_chunks(&mut self, cutoff: i64) {
         self.floor = self.floor.max(time_bucket(self.interval, cutoff));
     }
     fn raw(&self, lo: i64, hi: i64, dev: Option<u32>) -> Vec<Row> {
-        let mut v: Vec<Row> = self.hist.iter().copied().filter(|r| r.ts >= lo.max(self.floor) && r.ts < hi && dev.is_none_or(|d| d == r.dev)).collect();
+        let mut v: Vec<Row> = self
+            .hist
+            .iter()
+            .copied()
+            .filter(|r| r.ts >= lo.max(self.floor) && r.ts < hi && dev.is_none_or(|d| d == r.dev))
+            .collect();
         v.sort();
         v
     }
     fn cagg(&self, w: i64, lo: i64, hi: i64, dev: Option<u32>) -> Buckets {
         let mut b = Buckets::new();
-        for r in self.hist.iter().filter(|r| time_bucket(w, r.ts) >= lo && time_bucket(w, r.ts) < hi && dev.is_none_or(|d| d == r.dev)) {
+        for r in self.hist.iter().filter(|r| {
+            time_bucket(w, r.ts) >= lo
+                && time_bucket(w, r.ts) < hi
+                && dev.is_none_or(|d| d == r.dev)
+        }) {
             accumulate(&mut b, w, r);
         }
         b
@@ -584,10 +689,17 @@ fn run_workload(seed: u64, t: &mut Totals) {
     let mut rng = Rng(seed.wrapping_mul(0x9E3779B97F4A7C15) | 1);
     let interval = 100;
     let widths_pool = [5i64, 10, 20, 25, 50, 100];
-    let widths = [widths_pool[rng.below(6) as usize], widths_pool[rng.below(6) as usize]];
+    let widths = [
+        widths_pool[rng.below(6) as usize],
+        widths_pool[rng.below(6) as usize],
+    ];
     let space = [1u32, 3][rng.below(2) as usize];
     let mut db = Db::new(interval, space, &widths);
-    let mut o = Oracle { hist: vec![], floor: NEG, interval };
+    let mut o = Oracle {
+        hist: vec![],
+        floor: NEG,
+        interval,
+    };
     let mut now = 0i64;
     for i in 0..rng.range(30, 120) {
         t.ops += 1;
@@ -599,8 +711,16 @@ fn run_workload(seed: u64, t: &mut Totals) {
                     .map(|_| {
                         let late = rng.chance(25);
                         t.late_inserts += late as u64;
-                        let ts = if late { now - rng.range(0, 500) } else { now + rng.range(0, 10) };
-                        Row { ts, dev: rng.below(8) as u32, bits: val(&mut rng) }
+                        let ts = if late {
+                            now - rng.range(0, 500)
+                        } else {
+                            now + rng.range(0, 10)
+                        };
+                        Row {
+                            ts,
+                            dev: rng.below(8) as u32,
+                            bits: val(&mut rng),
+                        }
                     })
                     .collect();
                 let (a, b) = (db.insert(&rows), o.insert(&rows));
@@ -610,7 +730,11 @@ fn run_workload(seed: u64, t: &mut Totals) {
             45..=50 => {
                 let (a, b) = (now - rng.range(0, 500), now - rng.range(-20, 400));
                 let dev = rng.chance(50).then(|| rng.below(8) as u32);
-                assert_eq!(db.delete(a.min(b), a.max(b), dev), o.delete(a.min(b), a.max(b), dev), "{ctx}: rows deleted");
+                assert_eq!(
+                    db.delete(a.min(b), a.max(b), dev),
+                    o.delete(a.min(b), a.max(b), dev),
+                    "{ctx}: rows deleted"
+                );
                 t.deletes += 1;
             }
             51..=60 => {
@@ -620,7 +744,11 @@ fn run_workload(seed: u64, t: &mut Totals) {
                 for c in &db.caggs {
                     let (lo, hi) = (time_bucket(c.w, NEG), time_bucket(c.w, now + 1000) + c.w);
                     let got = c.read(&mut db.ht, lo, hi, None, Mode::RealTime);
-                    assert_eq!(got, o.cagg(c.w, lo, hi, None), "{ctx}: after refresh RealTime must equal the oracle exactly");
+                    assert_eq!(
+                        got,
+                        o.cagg(c.w, lo, hi, None),
+                        "{ctx}: after refresh RealTime must equal the oracle exactly"
+                    );
                 }
             }
             61..=68 => {
@@ -637,18 +765,38 @@ fn run_workload(seed: u64, t: &mut Totals) {
                 let (a, b) = (now - rng.range(0, 600), now + rng.range(-100, 30));
                 let (lo, hi) = (a.min(b), a.max(b));
                 let dev = rng.chance(40).then(|| rng.below(8) as u32);
-                assert_eq!(sorted_rows(db.ht.scan(lo, hi, dev)), o.raw(lo, hi, dev), "{ctx}: raw scan [{lo},{hi}) {dev:?}");
+                assert_eq!(
+                    sorted_rows(db.ht.scan(lo, hi, dev)),
+                    o.raw(lo, hi, dev),
+                    "{ctx}: raw scan [{lo},{hi}) {dev:?}"
+                );
                 for c in &db.caggs {
                     let (blo, bhi) = (time_bucket(c.w, lo), time_bucket(c.w, hi) + c.w);
                     let want = o.cagg(c.w, blo, bhi, dev);
-                    assert_eq!(c.read(&mut db.ht, blo, bhi, dev, Mode::Fresh), want, "{ctx}: Fresh read w={}", c.w);
+                    assert_eq!(
+                        c.read(&mut db.ht, blo, bhi, dev, Mode::Fresh),
+                        want,
+                        "{ctx}: Fresh read w={}",
+                        c.w
+                    );
                     t.fresh_checks += 1;
                     // RealTime may only differ inside buckets with pending invalidations
                     let pend = c.merged_pending();
-                    let masked = |m: &Buckets| -> Buckets { m.iter().filter(|(k, _)| !pend.iter().any(|&(a, b)| k.0 >= a && k.0 < b)).map(|(k, v)| (*k, *v)).collect() };
+                    let masked = |m: &Buckets| -> Buckets {
+                        m.iter()
+                            .filter(|(k, _)| !pend.iter().any(|&(a, b)| k.0 >= a && k.0 < b))
+                            .map(|(k, v)| (*k, *v))
+                            .collect()
+                    };
                     let rt = c.read(&mut db.ht, blo, bhi, dev, Mode::RealTime);
-                    assert_eq!(masked(&rt), masked(&want), "{ctx}: RealTime read outside pending ranges, w={}", c.w);
-                    t.stale_buckets_masked += (want.len() as i64 - masked(&want).len() as i64).max(0) as u64;
+                    assert_eq!(
+                        masked(&rt),
+                        masked(&want),
+                        "{ctx}: RealTime read outside pending ranges, w={}",
+                        c.w
+                    );
+                    t.stale_buckets_masked +=
+                        (want.len() as i64 - masked(&want).len() as i64).max(0) as u64;
                     t.realtime_checks += 1;
                 }
             }
@@ -658,9 +806,17 @@ fn run_workload(seed: u64, t: &mut Totals) {
     db.refresh_all(now + 500);
     db.ht.compress_policy(now + 10_000);
     let all = sorted_rows(db.ht.scan(NEG, now + 10_000, None));
-    assert_eq!(all, o.raw(NEG, now + 10_000, None), "seed {seed}: final full scan after compressing everything");
+    assert_eq!(
+        all,
+        o.raw(NEG, now + 10_000, None),
+        "seed {seed}: final full scan after compressing everything"
+    );
     t.invalidations += db.caggs.iter().map(|c| c.stats.invalidations).sum::<u64>();
-    t.rematerialised += db.caggs.iter().map(|c| c.stats.rematerialised_ranges).sum::<u64>();
+    t.rematerialised += db
+        .caggs
+        .iter()
+        .map(|c| c.stats.rematerialised_ranges)
+        .sum::<u64>();
     t.decompress_on_delete += db.ht.decompress_on_delete;
     let s = &db.ht.stats;
     t.scan.scans += s.scans;
@@ -677,24 +833,72 @@ fn test_gapfill(rng: &mut Rng) {
         let mut present: Vec<i64> = (0..n).map(|_| rng.range(-5, 40) * w).collect();
         present.sort();
         present.dedup();
-        let sparse: Vec<(i64, f64)> = present.into_iter().map(|b| (b, rng.range(-20, 20) as f64 * 0.5)).collect();
+        let sparse: Vec<(i64, f64)> = present
+            .into_iter()
+            .map(|b| (b, rng.range(-20, 20) as f64 * 0.5))
+            .collect();
         let (start, end) = (rng.range(-3, 20) * w, rng.range(0, 45) * w);
         for fill in [Fill::Null, Fill::Zero, Fill::Locf, Fill::Linear] {
-            assert_eq!(gapfill(&sparse, start, end, w, fill), gapfill_oracle(&sparse, start, end, w, fill), "case {case} {fill:?}");
+            assert_eq!(
+                gapfill(&sparse, start, end, w, fill),
+                gapfill_oracle(&sparse, start, end, w, fill),
+                "case {case} {fill:?}"
+            );
         }
     }
     // worked example: values at buckets 10 and 40 (width 10), window [0, 60)
     let sparse = [(10, 1.0), (40, 4.0)];
-    let show = |f| gapfill(&sparse, 0, 60, 10, f).iter().map(|&(_, v)| v).collect::<Vec<_>>();
-    assert_eq!(show(Fill::Null), [None, Some(1.0), None, None, Some(4.0), None]);
-    assert_eq!(show(Fill::Zero), [Some(0.0), Some(1.0), Some(0.0), Some(0.0), Some(4.0), Some(0.0)]);
-    assert_eq!(show(Fill::Locf), [None, Some(1.0), Some(1.0), Some(1.0), Some(4.0), Some(4.0)]);
-    assert_eq!(show(Fill::Linear), [None, Some(1.0), Some(2.0), Some(3.0), Some(4.0), None]);
+    let show = |f| {
+        gapfill(&sparse, 0, 60, 10, f)
+            .iter()
+            .map(|&(_, v)| v)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        show(Fill::Null),
+        [None, Some(1.0), None, None, Some(4.0), None]
+    );
+    assert_eq!(
+        show(Fill::Zero),
+        [
+            Some(0.0),
+            Some(1.0),
+            Some(0.0),
+            Some(0.0),
+            Some(4.0),
+            Some(0.0)
+        ]
+    );
+    assert_eq!(
+        show(Fill::Locf),
+        [None, Some(1.0), Some(1.0), Some(1.0), Some(4.0), Some(4.0)]
+    );
+    assert_eq!(
+        show(Fill::Linear),
+        [None, Some(1.0), Some(2.0), Some(3.0), Some(4.0), None]
+    );
     // LOCF may reach before the window: the carried value comes from outside it
-    assert_eq!(gapfill(&sparse, 20, 40, 10, Fill::Locf), vec![(20, Some(1.0)), (30, Some(1.0))]);
+    assert_eq!(
+        gapfill(&sparse, 20, 40, 10, Fill::Locf),
+        vec![(20, Some(1.0)), (30, Some(1.0))]
+    );
     println!("gapfill (null/zero/locf/linear) vs O(n*m) oracle on 3000 random sparse series: ok");
-    println!("  window [0,60) over buckets {{10: 1.0, 40: 4.0}}: null {:?}\n  locf {:?}\n  linear {:?}", show(Fill::Null), show(Fill::Locf), show(Fill::Linear));
-    assert_eq!((time_bucket(10, -1), time_bucket(10, -10), time_bucket(10, -11), time_bucket(10, 9), time_bucket(10, 10)), (-10, -10, -20, 0, 10));
+    println!(
+        "  window [0,60) over buckets {{10: 1.0, 40: 4.0}}: null {:?}\n  locf {:?}\n  linear {:?}",
+        show(Fill::Null),
+        show(Fill::Locf),
+        show(Fill::Linear)
+    );
+    assert_eq!(
+        (
+            time_bucket(10, -1),
+            time_bucket(10, -10),
+            time_bucket(10, -11),
+            time_bucket(10, 9),
+            time_bucket(10, 10)
+        ),
+        (-10, -10, -20, 0, 10)
+    );
 }
 
 fn demo_pruning_and_compression(rng: &mut Rng) {
@@ -706,7 +910,11 @@ fn demo_pruning_and_compression(rng: &mut Rng) {
             for k in 0..40 {
                 // slowly varying sensor with two decimals-ish steps (Gorilla-friendly)
                 let v = 20.0 + dev as f64 * 0.5 + ((slot * 40 + k) as f64 / 7.0).sin() * 0.25;
-                ht.insert(Row { ts: slot * 1000 + k * 25, dev, bits: ((v * 4.0).round() / 4.0).to_bits() });
+                ht.insert(Row {
+                    ts: slot * 1000 + k * 25,
+                    dev,
+                    bits: ((v * 4.0).round() / 4.0).to_bits(),
+                });
             }
         }
     }
@@ -716,29 +924,47 @@ fn demo_pruning_and_compression(rng: &mut Rng) {
     // time predicate: 1 hour of 200
     ht.stats = ScanStats::default();
     let a = ht.scan(50_000, 52_000, None);
-    println!("  time range covering 2 slots:   chunks scanned {}/{}", ht.stats.chunks_scanned, ht.stats.chunks_total);
-    assert_eq!((ht.stats.chunks_scanned, ht.stats.chunks_total), (8, 800), "2 slots x 4 space partitions of 200 slots x 4");
+    println!(
+        "  time range covering 2 slots:   chunks scanned {}/{}",
+        ht.stats.chunks_scanned, ht.stats.chunks_total
+    );
+    assert_eq!(
+        (ht.stats.chunks_scanned, ht.stats.chunks_total),
+        (8, 800),
+        "2 slots x 4 space partitions of 200 slots x 4"
+    );
     // time + device predicate: space partition prunes too
     ht.stats = ScanStats::default();
     let b = ht.scan(50_000, 52_000, Some(7));
-    println!("  + device = 7 (space prune):    chunks scanned {}/{}", ht.stats.chunks_scanned, ht.stats.chunks_total);
+    println!(
+        "  + device = 7 (space prune):    chunks scanned {}/{}",
+        ht.stats.chunks_scanned, ht.stats.chunks_total
+    );
     assert_eq!(ht.stats.chunks_scanned, 2);
     assert!(b.iter().all(|r| r.dev == 7) && b.len() == 80 && a.len() == 30 * 80);
     // compress everything older than slot 190
     let n = ht.compress_policy(190_000);
     let (raw, stored) = ht.storage();
-    println!("  compressed {n} chunks: {raw} B raw-equivalent -> {stored} B stored ({:.1}x); {rows_total} rows", raw as f64 / stored as f64);
+    println!(
+        "  compressed {n} chunks: {raw} B raw-equivalent -> {stored} B stored ({:.1}x); {rows_total} rows",
+        raw as f64 / stored as f64
+    );
     assert!(raw as f64 / stored as f64 > 1.8);
     // segment-by / segment metadata: a device + narrow time predicate on a compressed chunk skips most segments
     ht.stats = ScanStats::default();
     let c = ht.scan(10_000, 10_100, Some(3));
-    println!("  device=3, 100ms window on a compressed chunk: segments skipped {}/{}", ht.stats.segments_skipped, ht.stats.segments_seen);
+    println!(
+        "  device=3, 100ms window on a compressed chunk: segments skipped {}/{}",
+        ht.stats.segments_skipped, ht.stats.segments_seen
+    );
     assert_eq!(c.len(), 4);
     assert!(ht.stats.segments_skipped * 2 >= ht.stats.segments_seen);
     // retention
     let before = ht.chunks.len();
     let dropped = ht.drop_chunks_below(150_000);
-    println!("  drop_chunks below slot 150: {dropped} of {before} chunks removed in O(chunks), no per-row work");
+    println!(
+        "  drop_chunks below slot 150: {dropped} of {before} chunks removed in O(chunks), no per-row work"
+    );
     assert_eq!(dropped, 150 * 4);
     let _ = rng.next();
 }
@@ -746,7 +972,14 @@ fn demo_pruning_and_compression(rng: &mut Rng) {
 fn demo_cagg() {
     println!("\ncontinuous aggregate demo (bucket 10, chunk 100):");
     let mut db = Db::new(100, 1, &[10]);
-    let ins = |db: &mut Db, ts: i64, v: f64| db.insert(&[Row { ts, dev: 1, bits: v.to_bits() }]).unwrap();
+    let ins = |db: &mut Db, ts: i64, v: f64| {
+        db.insert(&[Row {
+            ts,
+            dev: 1,
+            bits: v.to_bits(),
+        }])
+        .unwrap()
+    };
     for ts in (0..100).step_by(5) {
         ins(&mut db, ts, 1.0);
     }
@@ -758,7 +991,11 @@ fn demo_cagg() {
     // late arrival into bucket 30 (materialised): invalidation logged, RealTime still stale, Fresh and refresh correct
     ins(&mut db, 33, 100.0);
     assert_eq!(db.caggs[0].merged_pending(), vec![(30, 40)]);
-    assert_eq!(read(&mut db, Mode::RealTime)[&(30, 1)].count, 2, "stale until refresh (materialised part only)");
+    assert_eq!(
+        read(&mut db, Mode::RealTime)[&(30, 1)].count,
+        2,
+        "stale until refresh (materialised part only)"
+    );
     assert_eq!(read(&mut db, Mode::Fresh)[&(30, 1)].count, 3);
     // arrival in the tail (>= watermark): needs no invalidation, real-time part sees it at once
     ins(&mut db, 71, 7.0);
@@ -766,14 +1003,26 @@ fn demo_cagg() {
     assert_eq!(read(&mut db, Mode::RealTime)[&(70, 1)].count, 3);
     db.refresh_all(60);
     assert!(db.caggs[0].pending.is_empty());
-    assert_eq!(read(&mut db, Mode::RealTime)[&(30, 1)], read(&mut db, Mode::Fresh)[&(30, 1)]);
-    println!("  late row at t=33 -> invalidation (30,40); RealTime stale (count 2), Fresh/refresh see count 3; tail row t=71 needs no log entry");
+    assert_eq!(
+        read(&mut db, Mode::RealTime)[&(30, 1)],
+        read(&mut db, Mode::Fresh)[&(30, 1)]
+    );
+    println!(
+        "  late row at t=33 -> invalidation (30,40); RealTime stale (count 2), Fresh/refresh see count 3; tail row t=71 needs no log entry"
+    );
     // retention keeps the rollup: drop raw chunks, buckets stay
     let kept = read(&mut db, Mode::Fresh)[&(0, 1)];
     db.drop_chunks(100);
     assert_eq!(db.ht.scan(0, 100, None).len(), 0, "raw rows are gone");
-    assert_eq!(read(&mut db, Mode::Fresh)[&(0, 1)], kept, "rollup survives retention");
-    println!("  after drop_chunks(100): raw rows 0 but bucket 0 still {{count {}, sum {}}}", kept.count, kept.sum);
+    assert_eq!(
+        read(&mut db, Mode::Fresh)[&(0, 1)],
+        kept,
+        "rollup survives retention"
+    );
+    println!(
+        "  after drop_chunks(100): raw rows 0 but bucket 0 still {{count {}, sum {}}}",
+        kept.count, kept.sum
+    );
 }
 
 fn main() {
@@ -787,11 +1036,42 @@ fn main() {
         run_workload(seed, &mut t);
     }
     println!("\n2000 random hypertable workloads vs brute-force oracle: all equal");
-    println!("  ops {} (late inserts {}, rejected inserts {}, deletes {}, refreshes {}, compress runs {}, chunks dropped {})", t.ops, t.late_inserts, t.inserts_rejected, t.deletes, t.refreshes, t.compress_runs, t.chunks_dropped);
-    println!("  cagg: fresh checks {}, real-time checks {}, stale buckets masked {}, invalidations {}, re-materialised ranges {}", t.fresh_checks, t.realtime_checks, t.stale_buckets_masked, t.invalidations, t.rematerialised);
+    println!(
+        "  ops {} (late inserts {}, rejected inserts {}, deletes {}, refreshes {}, compress runs {}, chunks dropped {})",
+        t.ops,
+        t.late_inserts,
+        t.inserts_rejected,
+        t.deletes,
+        t.refreshes,
+        t.compress_runs,
+        t.chunks_dropped
+    );
+    println!(
+        "  cagg: fresh checks {}, real-time checks {}, stale buckets masked {}, invalidations {}, re-materialised ranges {}",
+        t.fresh_checks,
+        t.realtime_checks,
+        t.stale_buckets_masked,
+        t.invalidations,
+        t.rematerialised
+    );
     println!("  decompress-on-delete events {}", t.decompress_on_delete);
-    println!("  pruning over all scans: chunks scanned {} of {} visited-or-skipped ({:.1}%), segments skipped {} of {}", t.scan.chunks_scanned, t.scan.chunks_total, 100.0 * t.scan.chunks_scanned as f64 / t.scan.chunks_total.max(1) as f64, t.scan.segments_skipped, t.scan.segments_seen);
-    assert!(t.scan.chunks_scanned < t.scan.chunks_total, "time predicates must exclude chunks");
-    assert!(t.stale_buckets_masked > 0 && t.invalidations > 1000 && t.decompress_on_delete > 0 && t.chunks_dropped > 0);
+    println!(
+        "  pruning over all scans: chunks scanned {} of {} visited-or-skipped ({:.1}%), segments skipped {} of {}",
+        t.scan.chunks_scanned,
+        t.scan.chunks_total,
+        100.0 * t.scan.chunks_scanned as f64 / t.scan.chunks_total.max(1) as f64,
+        t.scan.segments_skipped,
+        t.scan.segments_seen
+    );
+    assert!(
+        t.scan.chunks_scanned < t.scan.chunks_total,
+        "time predicates must exclude chunks"
+    );
+    assert!(
+        t.stale_buckets_masked > 0
+            && t.invalidations > 1000
+            && t.decompress_on_delete > 0
+            && t.chunks_dropped > 0
+    );
     println!("\nall hypertables_continuous_aggregates checks passed");
 }

@@ -29,14 +29,20 @@ use std::fmt;
 type Name = Vec<Vec<u8>>; // labels, root = []
 
 fn name(s: &str) -> Name {
-    s.split('.').filter(|l| !l.is_empty()).map(|l| l.as_bytes().to_vec()).collect()
+    s.split('.')
+        .filter(|l| !l.is_empty())
+        .map(|l| l.as_bytes().to_vec())
+        .collect()
 }
 
 fn show(n: &Name) -> String {
     if n.is_empty() {
         return ".".into();
     }
-    n.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect::<Vec<_>>().join(".")
+    n.iter()
+        .map(|l| String::from_utf8_lossy(l).into_owned())
+        .collect::<Vec<_>>()
+        .join(".")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,10 +222,19 @@ impl Encoder {
 }
 
 fn encode(m: &Message, compress: bool) -> Result<Vec<u8>, DnsError> {
-    let mut e = Encoder { out: Vec::new(), seen: HashMap::new(), compress };
+    let mut e = Encoder {
+        out: Vec::new(),
+        seen: HashMap::new(),
+        compress,
+    };
     e.put_u16(m.id);
     e.put_u16(m.flags.to_u16());
-    for n in [m.questions.len(), m.answers.len(), m.authority.len(), m.additional.len()] {
+    for n in [
+        m.questions.len(),
+        m.answers.len(),
+        m.authority.len(),
+        m.additional.len(),
+    ] {
         e.put_u16(u16::try_from(n).map_err(|_| DnsError::TooManyRecords)?);
     }
     for q in &m.questions {
@@ -236,7 +251,12 @@ fn encode(m: &Message, compress: bool) -> Result<Vec<u8>, DnsError> {
 // ---------------------------------------------------------------- decoder
 
 fn u16_at(b: &[u8], p: usize) -> Result<u16, DnsError> {
-    Ok(u16::from_be_bytes(b.get(p..p + 2).ok_or(DnsError::Truncated)?.try_into().unwrap()))
+    Ok(u16::from_be_bytes(
+        b.get(p..p + 2)
+            .ok_or(DnsError::Truncated)?
+            .try_into()
+            .unwrap(),
+    ))
 }
 
 /// Decode a possibly-compressed name at `pos`; returns (labels, position just after the name IN THE ORIGINAL STREAM).
@@ -258,7 +278,8 @@ fn decode_name(buf: &[u8], pos: usize) -> Result<(Name, usize), DnsError> {
                 p += 1 + l;
             }
             0xC0 => {
-                let ptr = ((len as usize & 0x3f) << 8) | *buf.get(p + 1).ok_or(DnsError::Truncated)? as usize;
+                let ptr = ((len as usize & 0x3f) << 8)
+                    | *buf.get(p + 1).ok_or(DnsError::Truncated)? as usize;
                 end.get_or_insert(p + 2);
                 if ptr >= p {
                     return Err(DnsError::ForwardPointer); // self or forward: the loop/overread guard
@@ -278,13 +299,22 @@ fn decode_record(buf: &[u8], pos: usize) -> Result<(Record, usize), DnsError> {
     let (name, p) = decode_name(buf, pos)?;
     let ty = u16_at(buf, p)?;
     let class = u16_at(buf, p + 2)?;
-    let ttl = u32::from_be_bytes(buf.get(p + 4..p + 8).ok_or(DnsError::Truncated)?.try_into().unwrap());
+    let ttl = u32::from_be_bytes(
+        buf.get(p + 4..p + 8)
+            .ok_or(DnsError::Truncated)?
+            .try_into()
+            .unwrap(),
+    );
     let rdlen = u16_at(buf, p + 8)? as usize;
     let (start, end) = (p + 10, p + 10 + rdlen);
     let rd = buf.get(start..end).ok_or(DnsError::Truncated)?;
     let name_exact = |at: usize| -> Result<Name, DnsError> {
         let (n, e) = decode_name(&buf[..end], at)?; // names inside RDATA may not read past RDATA...
-        if e != end { Err(DnsError::BadRdata) } else { Ok(n) } // ...and must consume it exactly
+        if e != end {
+            Err(DnsError::BadRdata)
+        } else {
+            Ok(n)
+        } // ...and must consume it exactly
     };
     let data = match ty {
         1 => RData::A(rd.try_into().map_err(|_| DnsError::BadRdata)?),
@@ -295,7 +325,10 @@ fn decode_record(buf: &[u8], pos: usize) -> Result<(Record, usize), DnsError> {
             if rdlen < 3 {
                 return Err(DnsError::BadRdata);
             }
-            RData::Mx { pref: u16_at(buf, start)?, exchange: name_exact(start + 2)? }
+            RData::Mx {
+                pref: u16_at(buf, start)?,
+                exchange: name_exact(start + 2)?,
+            }
         }
         16 => {
             let (mut parts, mut i) = (Vec::new(), 0);
@@ -308,7 +341,15 @@ fn decode_record(buf: &[u8], pos: usize) -> Result<(Record, usize), DnsError> {
         }
         t => RData::Other(t, rd.to_vec()),
     };
-    Ok((Record { name, class, ttl, data }, end))
+    Ok((
+        Record {
+            name,
+            class,
+            ttl,
+            data,
+        },
+        end,
+    ))
 }
 
 fn decode(buf: &[u8]) -> Result<Message, DnsError> {
@@ -317,7 +358,9 @@ fn decode(buf: &[u8]) -> Result<Message, DnsError> {
     }
     let id = u16_at(buf, 0)?;
     let flags = Flags::from_u16(u16_at(buf, 2)?);
-    let counts: Vec<usize> = (0..4).map(|i| u16_at(buf, 4 + 2 * i).unwrap() as usize).collect();
+    let counts: Vec<usize> = (0..4)
+        .map(|i| u16_at(buf, 4 + 2 * i).unwrap() as usize)
+        .collect();
     // Smallest question = 5 bytes, smallest record = 11: a count that cannot fit is a lie.
     if counts[0] * 5 + (counts[1] + counts[2] + counts[3]) * 11 > buf.len() - 12 {
         return Err(DnsError::Truncated);
@@ -326,7 +369,11 @@ fn decode(buf: &[u8]) -> Result<Message, DnsError> {
     let mut questions = Vec::new();
     for _ in 0..counts[0] {
         let (name, p) = decode_name(buf, pos)?;
-        questions.push(Question { name, qtype: u16_at(buf, p)?, qclass: u16_at(buf, p + 2)? });
+        questions.push(Question {
+            name,
+            qtype: u16_at(buf, p)?,
+            qclass: u16_at(buf, p + 2)?,
+        });
         pos = p + 4;
     }
     let mut sections: [Vec<Record>; 3] = Default::default();
@@ -338,7 +385,14 @@ fn decode(buf: &[u8]) -> Result<Message, DnsError> {
         }
     }
     let [answers, authority, additional] = sections;
-    Ok(Message { id, flags, questions, answers, authority, additional })
+    Ok(Message {
+        id,
+        flags,
+        questions,
+        answers,
+        authority,
+        additional,
+    })
 }
 
 // ---------------------------------------------------------------- tests / fuzz support
@@ -359,7 +413,13 @@ impl Rng {
 fn random_name(r: &mut Rng) -> Name {
     // A small pool of base domains makes suffix sharing (and so compression) common.
     const BASES: [&str; 3] = ["example.com", "mail.example.com", "a.b.test"];
-    let mut n: Name = (0..r.below(3)).map(|_| (0..1 + r.below(6)).map(|_| b'a' + r.below(26) as u8).collect()).collect();
+    let mut n: Name = (0..r.below(3))
+        .map(|_| {
+            (0..1 + r.below(6))
+                .map(|_| b'a' + r.below(26) as u8)
+                .collect()
+        })
+        .collect();
     if r.below(4) != 0 {
         n.extend(name(BASES[r.below(3)]));
     }
@@ -376,20 +436,42 @@ fn random_record(r: &mut Rng) -> Record {
         }
         2 => RData::Cname(random_name(r)),
         3 => RData::Ns(random_name(r)),
-        4 => RData::Mx { pref: r.next() as u16, exchange: random_name(r) },
-        5 => RData::Txt((0..r.below(4)).map(|_| (0..r.below(40)).map(|_| r.next() as u8).collect()).collect()),
+        4 => RData::Mx {
+            pref: r.next() as u16,
+            exchange: random_name(r),
+        },
+        5 => RData::Txt(
+            (0..r.below(4))
+                .map(|_| (0..r.below(40)).map(|_| r.next() as u8).collect())
+                .collect(),
+        ),
         _ => RData::Other(99, (0..r.below(10)).map(|_| r.next() as u8).collect()),
     };
-    Record { name: random_name(r), class: 1, ttl: r.next() as u32, data }
+    Record {
+        name: random_name(r),
+        class: 1,
+        ttl: r.next() as u32,
+        data,
+    }
 }
 
 fn random_message(r: &mut Rng) -> Message {
     let flags = Flags::from_u16(r.next() as u16 & 0xFF8F | (r.next() as u16 & 0x7800)); // keep Z bits zero
-    let recs = |r: &mut Rng| (0..r.below(5)).map(|_| random_record(r)).collect::<Vec<_>>();
+    let recs = |r: &mut Rng| {
+        (0..r.below(5))
+            .map(|_| random_record(r))
+            .collect::<Vec<_>>()
+    };
     Message {
         id: r.next() as u16,
         flags,
-        questions: (0..r.below(3)).map(|_| Question { name: random_name(r), qtype: 1 + r.below(30) as u16, qclass: 1 }).collect(),
+        questions: (0..r.below(3))
+            .map(|_| Question {
+                name: random_name(r),
+                qtype: 1 + r.below(30) as u16,
+                qclass: 1,
+            })
+            .collect(),
         answers: recs(r),
         authority: recs(r),
         additional: recs(r),
@@ -409,9 +491,18 @@ fn main() {
     assert!(m.flags.qr && m.flags.rd && m.flags.ra && m.flags.rcode == 0);
     assert_eq!(show(&m.questions[0].name), "www.example.com");
     assert_eq!(m.answers[0].data, RData::Cname(name("web.example.com")));
-    assert_eq!((show(&m.answers[1].name), m.answers[1].ttl), ("web.example.com".to_string(), 60));
+    assert_eq!(
+        (show(&m.answers[1].name), m.answers[1].ttl),
+        ("web.example.com".to_string(), 60)
+    );
     assert_eq!(m.answers[1].data, RData::A([93, 184, 216, 34]));
-    println!("hand-built {}-byte response: {} -> {} -> {:?}", pkt.len(), show(&m.answers[0].name), show(&m.answers[1].name), m.answers[1].data);
+    println!(
+        "hand-built {}-byte response: {} -> {} -> {:?}",
+        pkt.len(),
+        show(&m.answers[0].name),
+        show(&m.answers[1].name),
+        m.answers[1].data
+    );
     // Re-encoding with compression reproduces a packet that decodes to the same message.
     assert_eq!(decode(&encode(&m, true).unwrap()).unwrap(), m);
 
@@ -419,24 +510,43 @@ fn main() {
     let mut r = Rng(0xD15EA5E);
     let q = Message {
         id: 7,
-        flags: Flags { rd: true, ..Default::default() },
-        questions: vec![Question { name: name("example.com"), qtype: 15, qclass: 1 }],
+        flags: Flags {
+            rd: true,
+            ..Default::default()
+        },
+        questions: vec![Question {
+            name: name("example.com"),
+            qtype: 15,
+            qclass: 1,
+        }],
         answers: (1..4)
             .map(|i| Record {
                 name: name("example.com"),
                 class: 1,
                 ttl: 300,
-                data: RData::Mx { pref: i * 10, exchange: name(&format!("mx{i}.example.com")) },
+                data: RData::Mx {
+                    pref: i * 10,
+                    exchange: name(&format!("mx{i}.example.com")),
+                },
             })
             .collect(),
         authority: vec![],
-        additional: vec![Record { name: name("mx1.example.com"), class: 1, ttl: 60, data: RData::Txt(vec![b"v=spf1 -all".to_vec()]) }],
+        additional: vec![Record {
+            name: name("mx1.example.com"),
+            class: 1,
+            ttl: 60,
+            data: RData::Txt(vec![b"v=spf1 -all".to_vec()]),
+        }],
     };
     let (plain, packed) = (encode(&q, false).unwrap(), encode(&q, true).unwrap());
     assert!(packed.len() < plain.len());
     assert_eq!(decode(&packed).unwrap(), q);
     assert_eq!(decode(&plain).unwrap(), q);
-    println!("compression: {} bytes -> {} bytes", plain.len(), packed.len());
+    println!(
+        "compression: {} bytes -> {} bytes",
+        plain.len(),
+        packed.len()
+    );
 
     // 3. Random-message round trips (both modes) and every truncation is an error.
     let mut truncs = 0;
@@ -448,7 +558,11 @@ fn main() {
         }
         let bytes = encode(&m, true).unwrap();
         for cut in 0..bytes.len() {
-            assert!(decode(&bytes[..cut]).is_err(), "truncation at {cut} of {} decoded", bytes.len());
+            assert!(
+                decode(&bytes[..cut]).is_err(),
+                "truncation at {cut} of {} decoded",
+                bytes.len()
+            );
             truncs += 1;
         }
     }
@@ -470,7 +584,21 @@ fn main() {
     assert_eq!(attack(&[0x80, 0]), DnsError::BadLabelType);
     assert_eq!(attack(&[5, b'a']), DnsError::Truncated);
     let long: Name = vec![vec![b'a'; 63]; 4]; // 4*64+1 = 257 > 255
-    assert_eq!(encode(&Message { questions: vec![Question { name: long, qtype: 1, qclass: 1 }], ..q.clone() }, true).unwrap_err(), DnsError::NameTooLong);
+    assert_eq!(
+        encode(
+            &Message {
+                questions: vec![Question {
+                    name: long,
+                    qtype: 1,
+                    qclass: 1
+                }],
+                ..q.clone()
+            },
+            true
+        )
+        .unwrap_err(),
+        DnsError::NameTooLong
+    );
     assert_eq!(put_check(vec![vec![b'a'; 64]]), DnsError::LabelTooLong);
     let mut lying = head(0);
     lying[7] = 255; // claims 255 answers in a 12-byte packet
@@ -487,7 +615,11 @@ fn main() {
             for _ in 0..1 + r.below(4) {
                 if !b.is_empty() {
                     let at = r.below(b.len());
-                    b[at] = if r.below(3) == 0 { 0xc0 } else { r.next() as u8 };
+                    b[at] = if r.below(3) == 0 {
+                        0xc0
+                    } else {
+                        r.next() as u8
+                    };
                 }
             }
             b
@@ -508,7 +640,11 @@ fn put_check(n: Name) -> DnsError {
     let m = Message {
         id: 1,
         flags: Flags::default(),
-        questions: vec![Question { name: n, qtype: 1, qclass: 1 }],
+        questions: vec![Question {
+            name: n,
+            qtype: 1,
+            qclass: 1,
+        }],
         answers: vec![],
         authority: vec![],
         additional: vec![],

@@ -37,7 +37,13 @@ fn suggest<'a>(typo: &str, candidates: &[&'a str]) -> Option<&'a str> {
 }
 
 fn main() {
-    for (a, b) in [("kitten", "sitting"), ("flaw", "lawn"), ("", "abc"), ("same", "same"), ("héllo", "hello")] {
+    for (a, b) in [
+        ("kitten", "sitting"),
+        ("flaw", "lawn"),
+        ("", "abc"),
+        ("same", "same"),
+        ("héllo", "hello"),
+    ] {
         println!("{a:>8} -> {b:<8} = {}", edit_distance(a, b));
     }
     assert_eq!(edit_distance("kitten", "sitting"), 3);

@@ -33,8 +33,8 @@
 //! Read: https://tokio.rs/tokio/tutorial/framing and https://doc.rust-lang.org/std/net/struct.TcpStream.html
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -52,7 +52,11 @@ struct Cfg {
     max_frame: usize,
 }
 impl Cfg {
-    const DEFAULT: Cfg = Cfg { max_conns: 256, idle: Duration::from_secs(5), max_frame: 64 * 1024 };
+    const DEFAULT: Cfg = Cfg {
+        max_conns: 256,
+        idle: Duration::from_secs(5),
+        max_frame: 64 * 1024,
+    };
 }
 
 // ---------- shared protocol logic (no IO) ----------
@@ -64,7 +68,11 @@ fn encode_frame(payload: &[u8]) -> Vec<u8> {
 }
 fn parse_len(hdr: [u8; 4], max: usize) -> Result<usize, String> {
     let n = u32::from_be_bytes(hdr) as usize;
-    if n > max { Err(format!("frame of {n} bytes exceeds max {max}")) } else { Ok(n) }
+    if n > max {
+        Err(format!("frame of {n} bytes exceeds max {max}"))
+    } else {
+        Ok(n)
+    }
 }
 fn reply(status: u8, data: &[u8]) -> Vec<u8> {
     let mut p = vec![status];
@@ -104,7 +112,13 @@ enum Rd {
 
 /// Fill `buf` completely, surviving read timeouts without losing progress.
 /// `boundary`: we are between frames (zero bytes read so far means clean EOF / may stop).
-fn read_full(s: &mut TcpStream, buf: &mut [u8], boundary: bool, idle: Duration, stop: &AtomicBool) -> io::Result<Rd> {
+fn read_full(
+    s: &mut TcpStream,
+    buf: &mut [u8],
+    boundary: bool,
+    idle: Duration,
+    stop: &AtomicBool,
+) -> io::Result<Rd> {
     let (mut got, mut last) = (0, Instant::now());
     while got < buf.len() {
         match s.read(&mut buf[got..]) {
@@ -147,7 +161,10 @@ fn serve_conn_sync(mut s: TcpStream, cfg: Cfg, stop: &AtomicBool) -> io::Result<
             }
         };
         let mut payload = vec![0u8; len];
-        if !matches!(read_full(&mut s, &mut payload, false, cfg.idle, stop)?, Rd::Ok) {
+        if !matches!(
+            read_full(&mut s, &mut payload, false, cfg.idle, stop)?,
+            Rd::Ok
+        ) {
             return Ok(()); // slowloris mid-frame: drop
         }
         s.write_all(&handle_request(&payload))?;
@@ -188,7 +205,9 @@ fn start_threaded(cfg: Cfg) -> Handle {
                     }));
                     conns.retain(|h| !h.is_finished());
                 }
-                Err(e) if e.kind() == ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(2)),
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(2))
+                }
                 Err(_) => break,
             }
         }
@@ -197,11 +216,19 @@ fn start_threaded(cfg: Cfg) -> Handle {
             let _ = h.join(); // drain
         }
     });
-    Handle { addr, stop, join: Box::new(move || accept.join().unwrap()) }
+    Handle {
+        addr,
+        stop,
+        join: Box::new(move || accept.join().unwrap()),
+    }
 }
 
 // ---------- model 2: tokio tasks ----------
-async fn serve_conn_async(mut s: tokio::net::TcpStream, cfg: Cfg, stop: Arc<AtomicBool>) -> io::Result<()> {
+async fn serve_conn_async(
+    mut s: tokio::net::TcpStream,
+    cfg: Cfg,
+    stop: Arc<AtomicBool>,
+) -> io::Result<()> {
     s.set_nodelay(true)?;
     let timed_out = || io::Error::from(ErrorKind::TimedOut);
     let mut idle_since = Instant::now();
@@ -219,17 +246,25 @@ async fn serve_conn_async(mut s: tokio::net::TcpStream, cfg: Cfg, stop: Arc<Atom
             Ok(Ok(_)) => {}
             Ok(Err(e)) => return Err(e),
         }
-        timeout(cfg.idle, s.read_exact(&mut hdr[1..])).await.map_err(|_| timed_out())??;
+        timeout(cfg.idle, s.read_exact(&mut hdr[1..]))
+            .await
+            .map_err(|_| timed_out())??;
         let len = match parse_len(hdr, cfg.max_frame) {
             Ok(n) => n,
             Err(msg) => {
-                timeout(IO_TIMEOUT, s.write_all(&reply(1, msg.as_bytes()))).await.map_err(|_| timed_out())??;
+                timeout(IO_TIMEOUT, s.write_all(&reply(1, msg.as_bytes())))
+                    .await
+                    .map_err(|_| timed_out())??;
                 return Ok(());
             }
         };
         let mut payload = vec![0u8; len];
-        timeout(cfg.idle, s.read_exact(&mut payload)).await.map_err(|_| timed_out())??;
-        timeout(IO_TIMEOUT, s.write_all(&handle_request(&payload))).await.map_err(|_| timed_out())??;
+        timeout(cfg.idle, s.read_exact(&mut payload))
+            .await
+            .map_err(|_| timed_out())??;
+        timeout(IO_TIMEOUT, s.write_all(&handle_request(&payload)))
+            .await
+            .map_err(|_| timed_out())??;
         idle_since = Instant::now();
     }
 }
@@ -245,7 +280,9 @@ fn start_tokio(rt: &Arc<tokio::runtime::Runtime>, cfg: Cfg) -> Handle {
         let permits = Arc::new(Semaphore::new(cfg.max_conns));
         let mut set = JoinSet::new();
         while !stop2.load(Ordering::SeqCst) {
-            let Ok(Ok((mut s, _))) = timeout(TICK, listener.accept()).await else { continue };
+            let Ok(Ok((mut s, _))) = timeout(TICK, listener.accept()).await else {
+                continue;
+            };
             match permits.clone().try_acquire_owned() {
                 Ok(permit) => {
                     let stop3 = stop2.clone();
@@ -264,7 +301,11 @@ fn start_tokio(rt: &Arc<tokio::runtime::Runtime>, cfg: Cfg) -> Handle {
         while set.join_next().await.is_some() {} // drain
     });
     let rt2 = rt.clone();
-    Handle { addr, stop, join: Box::new(move || rt2.block_on(task).unwrap()) }
+    Handle {
+        addr,
+        stop,
+        join: Box::new(move || rt2.block_on(task).unwrap()),
+    }
 }
 
 // ---------- client side (blocking, every op has a timeout) ----------
@@ -306,10 +347,16 @@ fn hammer(addr: SocketAddr, clients: usize, msgs: usize, size: usize) {
             thread::spawn(move || {
                 let mut s = connect(addr);
                 for m in 0..msgs {
-                    let data: Vec<u8> = (0..(m * 7 + c) % size).map(|i| b'a' + ((i + m + c) % 26) as u8).collect();
+                    let data: Vec<u8> = (0..(m * 7 + c) % size)
+                        .map(|i| b'a' + ((i + m + c) % 26) as u8)
+                        .collect();
                     let (st, got) = call(&mut s, (m % 2) as u8, &data).unwrap();
                     assert_eq!(st, 0);
-                    let want = if m % 2 == 0 { data.clone() } else { data.to_ascii_uppercase() };
+                    let want = if m % 2 == 0 {
+                        data.clone()
+                    } else {
+                        data.to_ascii_uppercase()
+                    };
                     assert_eq!(got, want, "client {c} msg {m}");
                 }
             })
@@ -322,7 +369,10 @@ fn hammer(addr: SocketAddr, clients: usize, msgs: usize, size: usize) {
 
 fn suite(label: &str, start: &dyn Fn(Cfg) -> Handle) {
     // 50 clients x 100 messages
-    let h = start(Cfg { max_frame: 1024, ..Cfg::DEFAULT });
+    let h = start(Cfg {
+        max_frame: 1024,
+        ..Cfg::DEFAULT
+    });
     hammer(h.addr, 50, 100, 200);
     // exactly max_frame is accepted; one more byte is rejected with an error frame, then close
     let mut s = connect(h.addr);
@@ -353,21 +403,33 @@ fn suite(label: &str, start: &dyn Fn(Cfg) -> Handle) {
     let addr = h.addr;
     h.shutdown();
     expect_closed(&mut idle_client);
-    assert!(TcpStream::connect_timeout(&addr, Duration::from_secs(1)).is_err(), "listener must be closed");
+    assert!(
+        TcpStream::connect_timeout(&addr, Duration::from_secs(1)).is_err(),
+        "listener must be closed"
+    );
 
     // slowloris and silent clients are timed out by the idle limit
-    let h = start(Cfg { idle: Duration::from_millis(200), ..Cfg::DEFAULT });
+    let h = start(Cfg {
+        idle: Duration::from_millis(200),
+        ..Cfg::DEFAULT
+    });
     let mut slow = connect(h.addr);
     slow.write_all(&[0, 0]).unwrap(); // half a header, then silence
     let mut silent = connect(h.addr);
     let t1 = expect_closed(&mut slow);
     let t2 = expect_closed(&mut silent);
-    assert!(t1 >= Duration::from_millis(150) && t1 < Duration::from_secs(3), "slowloris dropped after {t1:?}");
+    assert!(
+        t1 >= Duration::from_millis(150) && t1 < Duration::from_secs(3),
+        "slowloris dropped after {t1:?}"
+    );
     assert!(t2 < Duration::from_secs(3));
     h.shutdown();
 
     // connection cap: the 3rd concurrent client is told "busy"
-    let h = start(Cfg { max_conns: 2, ..Cfg::DEFAULT });
+    let h = start(Cfg {
+        max_conns: 2,
+        ..Cfg::DEFAULT
+    });
     let mut a = connect(h.addr);
     let mut b = connect(h.addr);
     call(&mut a, 0, b"1").unwrap();
@@ -377,7 +439,9 @@ fn suite(label: &str, start: &dyn Fn(Cfg) -> Handle) {
     assert_eq!((st, &msg[..]), (1, &b"busy"[..]));
     drop((a, b, c));
     h.shutdown();
-    println!("[{label}] 50x100 echoes, max frame, half-close, idle timeout, conn cap, graceful shutdown: all ok");
+    println!(
+        "[{label}] 50x100 echoes, max frame, half-close, idle timeout, conn cap, graceful shutdown: all ok"
+    );
 }
 
 fn bench(label: &str, h: Handle) {
@@ -386,7 +450,11 @@ fn bench(label: &str, h: Handle) {
     hammer(h.addr, clients, msgs, 128);
     let dt = t.elapsed();
     let n = (clients * msgs) as f64;
-    println!("[{label}] {} round trips in {dt:?} = {:.0} req/s", clients * msgs, n / dt.as_secs_f64());
+    println!(
+        "[{label}] {} round trips in {dt:?} = {:.0} req/s",
+        clients * msgs,
+        n / dt.as_secs_f64()
+    );
     h.shutdown();
 }
 
@@ -397,7 +465,13 @@ fn main() {
         eprintln!("watchdog: timed out");
         std::process::exit(2);
     });
-    let rt = Arc::new(tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap());
+    let rt = Arc::new(
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap(),
+    );
 
     suite("threads", &start_threaded);
     suite("tokio  ", &|cfg| start_tokio(&rt, cfg));

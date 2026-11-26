@@ -50,53 +50,96 @@ trait Replacer {
 #[derive(Default)]
 struct Fifo(VecDeque<u64>);
 impl Replacer for Fifo {
-    fn name(&self) -> &'static str { "FIFO" }
-    fn on_load(&mut self, p: u64, _t: usize) { self.0.push_back(p) }
-    fn victim(&mut self, _r: &[u64], _t: usize) -> u64 { *self.0.front().unwrap() }
-    fn on_evict(&mut self, p: u64) { self.0.retain(|&x| x != p) }
+    fn name(&self) -> &'static str {
+        "FIFO"
+    }
+    fn on_load(&mut self, p: u64, _t: usize) {
+        self.0.push_back(p)
+    }
+    fn victim(&mut self, _r: &[u64], _t: usize) -> u64 {
+        *self.0.front().unwrap()
+    }
+    fn on_evict(&mut self, p: u64) {
+        self.0.retain(|&x| x != p)
+    }
 }
 
 #[derive(Default)]
 struct Lru(HashMap<u64, usize>);
 impl Replacer for Lru {
-    fn name(&self) -> &'static str { "LRU" }
-    fn on_hit(&mut self, p: u64, t: usize) { self.0.insert(p, t); }
-    fn on_load(&mut self, p: u64, t: usize) { self.0.insert(p, t); }
-    fn victim(&mut self, r: &[u64], _t: usize) -> u64 { *r.iter().min_by_key(|p| self.0[p]).unwrap() }
-    fn on_evict(&mut self, p: u64) { self.0.remove(&p); }
+    fn name(&self) -> &'static str {
+        "LRU"
+    }
+    fn on_hit(&mut self, p: u64, t: usize) {
+        self.0.insert(p, t);
+    }
+    fn on_load(&mut self, p: u64, t: usize) {
+        self.0.insert(p, t);
+    }
+    fn victim(&mut self, r: &[u64], _t: usize) -> u64 {
+        *r.iter().min_by_key(|p| self.0[p]).unwrap()
+    }
+    fn on_evict(&mut self, p: u64) {
+        self.0.remove(&p);
+    }
 }
 
 /// Second-chance / CLOCK: a ring of (page, referenced) and a hand that clears bits until it finds a 0.
 #[derive(Default)]
-struct Clock { ring: Vec<(u64, bool)>, hand: usize, free_slot: Option<usize> }
+struct Clock {
+    ring: Vec<(u64, bool)>,
+    hand: usize,
+    free_slot: Option<usize>,
+}
 impl Replacer for Clock {
-    fn name(&self) -> &'static str { "CLOCK" }
+    fn name(&self) -> &'static str {
+        "CLOCK"
+    }
     fn on_hit(&mut self, p: u64, _t: usize) {
-        if let Some(e) = self.ring.iter_mut().find(|e| e.0 == p) { e.1 = true; }
+        if let Some(e) = self.ring.iter_mut().find(|e| e.0 == p) {
+            e.1 = true;
+        }
     }
     fn on_load(&mut self, p: u64, _t: usize) {
         match self.free_slot.take() {
-            Some(i) => { self.ring[i] = (p, true); self.hand = (i + 1) % self.ring.len(); }
+            Some(i) => {
+                self.ring[i] = (p, true);
+                self.hand = (i + 1) % self.ring.len();
+            }
             None => self.ring.push((p, true)),
         }
     }
     fn victim(&mut self, _r: &[u64], _t: usize) -> u64 {
         loop {
             let h = self.hand % self.ring.len();
-            if self.ring[h].1 { self.ring[h].1 = false; self.hand = (h + 1) % self.ring.len(); } else { return self.ring[h].0; }
+            if self.ring[h].1 {
+                self.ring[h].1 = false;
+                self.hand = (h + 1) % self.ring.len();
+            } else {
+                return self.ring[h].0;
+            }
         }
     }
-    fn on_evict(&mut self, p: u64) { self.free_slot = self.ring.iter().position(|e| e.0 == p); }
+    fn on_evict(&mut self, p: u64) {
+        self.free_slot = self.ring.iter().position(|e| e.0 == p);
+    }
 }
 
 /// Belady's OPT/MIN: evict the page whose next use is farthest in the future. Needs the whole trace, so it is only
 /// a yardstick, never implementable in a real kernel.
 struct Opt(Vec<u64>);
 impl Replacer for Opt {
-    fn name(&self) -> &'static str { "OPT" }
+    fn name(&self) -> &'static str {
+        "OPT"
+    }
     fn on_load(&mut self, _p: u64, _t: usize) {}
     fn victim(&mut self, r: &[u64], t: usize) -> u64 {
-        let next = |p: u64| self.0[t + 1..].iter().position(|&x| x == p).unwrap_or(usize::MAX);
+        let next = |p: u64| {
+            self.0[t + 1..]
+                .iter()
+                .position(|&x| x == p)
+                .unwrap_or(usize::MAX)
+        };
         *r.iter().max_by_key(|&&p| next(p)).unwrap()
     }
 }
@@ -105,7 +148,10 @@ fn simulate(policy: &mut dyn Replacer, refs: &[u64], frames: usize) -> usize {
     let mut resident: Vec<u64> = Vec::new();
     let mut faults = 0;
     for (t, &page) in refs.iter().enumerate() {
-        if resident.contains(&page) { policy.on_hit(page, t); continue; }
+        if resident.contains(&page) {
+            policy.on_hit(page, t);
+            continue;
+        }
         faults += 1;
         if resident.len() == frames {
             let v = policy.victim(&resident, t);
@@ -139,21 +185,55 @@ fn split(va: u64) -> ([usize; 4], usize) {
     ([idx(39), idx(30), idx(21), idx(12)], (va & 0xfff) as usize)
 }
 fn join(idx: [usize; 4], off: usize) -> u64 {
-    ((idx[0] as u64) << 39) | ((idx[1] as u64) << 30) | ((idx[2] as u64) << 21) | ((idx[3] as u64) << 12) | off as u64
+    ((idx[0] as u64) << 39)
+        | ((idx[1] as u64) << 30)
+        | ((idx[2] as u64) << 21)
+        | ((idx[3] as u64) << 12)
+        | off as u64
 }
 
 #[derive(Clone, Copy)]
-struct TlbEntry { vpn: u64, frame: usize, writable: bool, dirty: bool, stamp: u64 }
-struct Tlb { sets: Vec<Vec<TlbEntry>>, ways: usize, clock: u64, hits: u64, misses: u64 }
+struct TlbEntry {
+    vpn: u64,
+    frame: usize,
+    writable: bool,
+    dirty: bool,
+    stamp: u64,
+}
+struct Tlb {
+    sets: Vec<Vec<TlbEntry>>,
+    ways: usize,
+    clock: u64,
+    hits: u64,
+    misses: u64,
+}
 impl Tlb {
-    fn new(sets: usize, ways: usize) -> Self { Tlb { sets: vec![Vec::new(); sets], ways, clock: 0, hits: 0, misses: 0 } }
+    fn new(sets: usize, ways: usize) -> Self {
+        Tlb {
+            sets: vec![Vec::new(); sets],
+            ways,
+            clock: 0,
+            hits: 0,
+            misses: 0,
+        }
+    }
     fn lookup(&mut self, vpn: u64) -> Option<TlbEntry> {
         self.clock += 1;
         let n = self.sets.len();
         let clock = self.clock;
-        match self.sets[vpn as usize % n].iter_mut().find(|e| e.vpn == vpn) {
-            Some(e) => { e.stamp = clock; self.hits += 1; Some(*e) }
-            None => { self.misses += 1; None }
+        match self.sets[vpn as usize % n]
+            .iter_mut()
+            .find(|e| e.vpn == vpn)
+        {
+            Some(e) => {
+                e.stamp = clock;
+                self.hits += 1;
+                Some(*e)
+            }
+            None => {
+                self.misses += 1;
+                None
+            }
         }
     }
     fn insert(&mut self, mut e: TlbEntry) {
@@ -174,16 +254,39 @@ impl Tlb {
     }
     fn set_dirty(&mut self, vpn: u64) {
         let n = self.sets.len();
-        if let Some(e) = self.sets[vpn as usize % n].iter_mut().find(|e| e.vpn == vpn) { e.dirty = true; }
+        if let Some(e) = self.sets[vpn as usize % n]
+            .iter_mut()
+            .find(|e| e.vpn == vpn)
+        {
+            e.dirty = true;
+        }
     }
-    fn hit_rate(&self) -> f64 { self.hits as f64 / (self.hits + self.misses).max(1) as f64 }
+    fn hit_rate(&self) -> f64 {
+        self.hits as f64 / (self.hits + self.misses).max(1) as f64
+    }
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]
-enum Fault { Segv, Protection, NonCanonical }
+enum Fault {
+    Segv,
+    Protection,
+    NonCanonical,
+}
 #[derive(Default, Debug)]
-struct Stats { walks: u64, faults: u64, disk_reads: u64, disk_writes: u64, zero_fills: u64, evictions: u64, prot: u64 }
-struct Vma { start: u64, end: u64, writable: bool } // page numbers, [start, end)
+struct Stats {
+    walks: u64,
+    faults: u64,
+    disk_reads: u64,
+    disk_writes: u64,
+    zero_fills: u64,
+    evictions: u64,
+    prot: u64,
+}
+struct Vma {
+    start: u64,
+    end: u64,
+    writable: bool,
+} // page numbers, [start, end)
 
 struct Mmu {
     nodes: Vec<Box<[u64; 512]>>, // arena of page-table pages; node 0 is the root (CR3)
@@ -200,13 +303,24 @@ struct Mmu {
 impl Mmu {
     fn new(nframes: usize, policy: Box<dyn Replacer>) -> Self {
         Mmu {
-            nodes: vec![Box::new([0; 512])], tlb: Tlb::new(16, 4), vmas: vec![],
-            frames: vec![vec![0; PAGE]; nframes], free: (0..nframes).rev().collect(), resident: vec![],
-            disk: HashMap::new(), policy, t: 0, stats: Stats::default(),
+            nodes: vec![Box::new([0; 512])],
+            tlb: Tlb::new(16, 4),
+            vmas: vec![],
+            frames: vec![vec![0; PAGE]; nframes],
+            free: (0..nframes).rev().collect(),
+            resident: vec![],
+            disk: HashMap::new(),
+            policy,
+            t: 0,
+            stats: Stats::default(),
         }
     }
     fn map(&mut self, start_va: u64, pages: u64, writable: bool) {
-        self.vmas.push(Vma { start: start_va >> 12, end: (start_va >> 12) + pages, writable });
+        self.vmas.push(Vma {
+            start: start_va >> 12,
+            end: (start_va >> 12) + pages,
+            writable,
+        });
     }
     /// Walk the 3 upper levels; returns (node, index) of the leaf PTE. With `alloc` missing tables are created.
     fn walk(&mut self, vpn: u64, alloc: bool) -> Option<(usize, usize)> {
@@ -215,7 +329,9 @@ impl Mmu {
         for &i in &idx[..3] {
             let e = self.nodes[node][i];
             if e & P == 0 {
-                if !alloc { return None; }
+                if !alloc {
+                    return None;
+                }
                 self.nodes.push(Box::new([0; 512]));
                 self.nodes[node][i] = P | (((self.nodes.len() - 1) as u64) << 12);
                 node = self.nodes.len() - 1;
@@ -226,12 +342,17 @@ impl Mmu {
         Some((node, idx[3]))
     }
     fn access(&mut self, va: u64, write: bool) -> Result<usize, Fault> {
-        if va >> 48 != 0 { return Err(Fault::NonCanonical); }
+        if va >> 48 != 0 {
+            return Err(Fault::NonCanonical);
+        }
         let t = self.t;
         self.t += 1;
         let (vpn, off) = (va >> 12, (va & 0xfff) as usize);
         if let Some(e) = self.tlb.lookup(vpn) {
-            if write && !e.writable { self.stats.prot += 1; return Err(Fault::Protection); }
+            if write && !e.writable {
+                self.stats.prot += 1;
+                return Err(Fault::Protection);
+            }
             if write && !e.dirty {
                 let (n, i) = self.walk(vpn, false).unwrap();
                 self.nodes[n][i] |= D;
@@ -246,12 +367,23 @@ impl Mmu {
             if let Some((n, i)) = self.walk(vpn, false) {
                 let pte = self.nodes[n][i];
                 if pte & P != 0 {
-                    if write && pte & W == 0 { self.stats.prot += 1; return Err(Fault::Protection); }
+                    if write && pte & W == 0 {
+                        self.stats.prot += 1;
+                        return Err(Fault::Protection);
+                    }
                     let new = pte | A | if write { D } else { 0 };
                     self.nodes[n][i] = new;
                     let frame = (new >> 12) as usize;
-                    self.tlb.insert(TlbEntry { vpn, frame, writable: new & W != 0, dirty: new & D != 0, stamp: 0 });
-                    if !faulted { self.policy.on_hit(vpn, t); }
+                    self.tlb.insert(TlbEntry {
+                        vpn,
+                        frame,
+                        writable: new & W != 0,
+                        dirty: new & D != 0,
+                        stamp: 0,
+                    });
+                    if !faulted {
+                        self.policy.on_hit(vpn, t);
+                    }
                     return Ok(frame * PAGE + off);
                 }
             }
@@ -260,9 +392,16 @@ impl Mmu {
         }
     }
     fn page_fault(&mut self, vpn: u64, write: bool, t: usize) -> Result<(), Fault> {
-        let vma = self.vmas.iter().find(|v| v.start <= vpn && vpn < v.end).ok_or(Fault::Segv)?;
+        let vma = self
+            .vmas
+            .iter()
+            .find(|v| v.start <= vpn && vpn < v.end)
+            .ok_or(Fault::Segv)?;
         let writable = vma.writable;
-        if write && !writable { self.stats.prot += 1; return Err(Fault::Protection); }
+        if write && !writable {
+            self.stats.prot += 1;
+            return Err(Fault::Protection);
+        }
         self.stats.faults += 1;
         let frame = match self.free.pop() {
             Some(f) => f,
@@ -273,7 +412,10 @@ impl Mmu {
                 let (n, i) = self.walk(v, false).unwrap();
                 let pte = self.nodes[n][i];
                 let f = (pte >> 12) as usize;
-                if pte & D != 0 { self.disk.insert(v, self.frames[f].clone()); self.stats.disk_writes += 1; }
+                if pte & D != 0 {
+                    self.disk.insert(v, self.frames[f].clone());
+                    self.stats.disk_writes += 1;
+                }
                 self.nodes[n][i] = 0; // not present any more
                 self.tlb.invalidate(v); // otherwise the TLB would keep translating to a reused frame
                 self.stats.evictions += 1;
@@ -281,8 +423,14 @@ impl Mmu {
             }
         };
         match self.disk.get(&vpn) {
-            Some(d) => { self.frames[frame].copy_from_slice(d); self.stats.disk_reads += 1; }
-            None => { self.frames[frame].fill(0); self.stats.zero_fills += 1; }
+            Some(d) => {
+                self.frames[frame].copy_from_slice(d);
+                self.stats.disk_reads += 1;
+            }
+            None => {
+                self.frames[frame].fill(0);
+                self.stats.zero_fills += 1;
+            }
         }
         let (n, i) = self.walk(vpn, true).unwrap();
         self.nodes[n][i] = P | if writable { W } else { 0 } | ((frame as u64) << 12);
@@ -290,8 +438,15 @@ impl Mmu {
         self.resident.push(vpn);
         Ok(())
     }
-    fn read(&mut self, va: u64) -> Result<u8, Fault> { let pa = self.access(va, false)?; Ok(self.frames[pa / PAGE][pa % PAGE]) }
-    fn write(&mut self, va: u64, v: u8) -> Result<(), Fault> { let pa = self.access(va, true)?; self.frames[pa / PAGE][pa % PAGE] = v; Ok(()) }
+    fn read(&mut self, va: u64) -> Result<u8, Fault> {
+        let pa = self.access(va, false)?;
+        Ok(self.frames[pa / PAGE][pa % PAGE])
+    }
+    fn write(&mut self, va: u64, v: u8) -> Result<(), Fault> {
+        let pa = self.access(va, true)?;
+        self.frames[pa / PAGE][pa % PAGE] = v;
+        Ok(())
+    }
 }
 
 fn part_a() {
@@ -308,8 +463,13 @@ fn part_a() {
 
     // 2. Belady's anomaly
     let classic = [1, 2, 3, 4, 1, 2, 5, 1, 2, 3, 4, 5];
-    let (f3, f4) = (simulate(&mut Fifo::default(), &classic, 3), simulate(&mut Fifo::default(), &classic, 4));
-    println!("FIFO classic string: 3 frames -> {f3} faults, 4 frames -> {f4} faults (Belady's anomaly)");
+    let (f3, f4) = (
+        simulate(&mut Fifo::default(), &classic, 3),
+        simulate(&mut Fifo::default(), &classic, 4),
+    );
+    println!(
+        "FIFO classic string: 3 frames -> {f3} faults, 4 frames -> {f4} faults (Belady's anomaly)"
+    );
     assert_eq!((f3, f4), (9, 10));
     assert_eq!(simulate(&mut Opt(classic.to_vec()), &classic, 3), 7);
 
@@ -318,18 +478,47 @@ fn part_a() {
     let mut fifo_anomalies = 0;
     for _ in 0..60 {
         let len = 150;
-        let refs: Vec<u64> = (0..len).map(|_| if rng.below(10) < 7 { rng.below(6) } else { rng.below(14) }).collect();
+        let refs: Vec<u64> = (0..len)
+            .map(|_| {
+                if rng.below(10) < 7 {
+                    rng.below(6)
+                } else {
+                    rng.below(14)
+                }
+            })
+            .collect();
         let mut prev = [usize::MAX; 4];
         for frames in 1..=10 {
-            let r: Vec<usize> = POLICIES.iter().map(|n| simulate(&mut *make(n, &refs), &refs, frames)).collect();
-            assert!(r[3] <= r[0] && r[3] <= r[1] && r[3] <= r[2], "OPT must be a lower bound");
-            for k in [1, 3] { assert!(r[k] <= prev[k], "{} is a stack algorithm: no anomaly", POLICIES[k]); }
-            if r[0] > prev[0] && prev[0] != usize::MAX { fifo_anomalies += 1; }
-            if frames == 4 { for k in 0..4 { totals[k] += r[k]; } }
+            let r: Vec<usize> = POLICIES
+                .iter()
+                .map(|n| simulate(&mut *make(n, &refs), &refs, frames))
+                .collect();
+            assert!(
+                r[3] <= r[0] && r[3] <= r[1] && r[3] <= r[2],
+                "OPT must be a lower bound"
+            );
+            for k in [1, 3] {
+                assert!(
+                    r[k] <= prev[k],
+                    "{} is a stack algorithm: no anomaly",
+                    POLICIES[k]
+                );
+            }
+            if r[0] > prev[0] && prev[0] != usize::MAX {
+                fifo_anomalies += 1;
+            }
+            if frames == 4 {
+                for k in 0..4 {
+                    totals[k] += r[k];
+                }
+            }
             prev = [r[0], r[1], r[2], r[3]];
         }
     }
-    println!("faults at 4 frames summed over 60 random strings: FIFO {} LRU {} CLOCK {} OPT {}", totals[0], totals[1], totals[2], totals[3]);
+    println!(
+        "faults at 4 frames summed over 60 random strings: FIFO {} LRU {} CLOCK {} OPT {}",
+        totals[0], totals[1], totals[2], totals[3]
+    );
     println!("FIFO anomalies seen in random strings (more frames, more faults): {fifo_anomalies}");
 
     // 4. MMU: sparse address space, demand paging, data survives eviction
@@ -341,7 +530,11 @@ fn part_a() {
     let mut model: HashMap<u64, u8> = HashMap::new();
     for _ in 0..30_000 {
         // 80% of accesses hit 6 hot pages, the rest wander over the whole heap
-        let page = if rng.below(10) < 8 { rng.below(6) } else { rng.below(64) };
+        let page = if rng.below(10) < 8 {
+            rng.below(6)
+        } else {
+            rng.below(64)
+        };
         let va = heap + page * 4096 + rng.below(4096);
         if rng.below(3) == 0 {
             let v = rng.next() as u8;
@@ -355,9 +548,22 @@ fn part_a() {
     mmu.read(code + 5).unwrap();
     let mut kv: Vec<_> = model.iter().collect();
     kv.sort();
-    for (&va, &v) in kv { assert_eq!(mmu.read(va).unwrap(), v, "value must survive eviction to disk and back"); }
-    println!("page-table pages allocated for 3 far-apart regions: {} (a flat table would need 2^36 entries)", mmu.nodes.len());
-    println!("TLB hit rate {:.1}% ; {:?}", mmu.tlb.hit_rate() * 100.0, mmu.stats);
+    for (&va, &v) in kv {
+        assert_eq!(
+            mmu.read(va).unwrap(),
+            v,
+            "value must survive eviction to disk and back"
+        );
+    }
+    println!(
+        "page-table pages allocated for 3 far-apart regions: {} (a flat table would need 2^36 entries)",
+        mmu.nodes.len()
+    );
+    println!(
+        "TLB hit rate {:.1}% ; {:?}",
+        mmu.tlb.hit_rate() * 100.0,
+        mmu.stats
+    );
     assert!(mmu.stats.evictions > 0 && mmu.stats.disk_writes > 0 && mmu.stats.disk_reads > 0);
 
     // 5. translation consistency: physical address maps back to the PTE frame
@@ -375,14 +581,26 @@ fn part_a() {
     assert_eq!(m2.write(0x1800, 1), Err(Fault::Protection)); // still read-only, now via TLB hit
     assert_eq!(m2.read(0x9000), Err(Fault::Segv));
     assert_eq!(m2.read(1 << 48), Err(Fault::NonCanonical));
-    println!("write to read-only page -> Protection, unmapped -> Segv, non-canonical -> NonCanonical");
+    println!(
+        "write to read-only page -> Protection, unmapped -> Segv, non-canonical -> NonCanonical"
+    );
 
     // 7. MMU fault counts equal the trace-driven simulator (reads of one byte per page)
-    let refs: Vec<u64> = (0..400).map(|_| if rng.below(10) < 7 { rng.below(5) } else { rng.below(20) }).collect();
+    let refs: Vec<u64> = (0..400)
+        .map(|_| {
+            if rng.below(10) < 7 {
+                rng.below(5)
+            } else {
+                rng.below(20)
+            }
+        })
+        .collect();
     for name in POLICIES {
         let mut m = Mmu::new(6, make(name, &refs));
         m.map(0, 64, true);
-        for &p in &refs { m.read(p * 4096).unwrap(); }
+        for &p in &refs {
+            m.read(p * 4096).unwrap();
+        }
         let sim = simulate(&mut *make(name, &refs), &refs, 6);
         println!("{name:5} faults MMU={} sim={sim}", m.stats.faults);
         assert_eq!(m.stats.faults as usize, sim);
@@ -411,51 +629,110 @@ mod real {
             unsafe {
                 let mut ti: libc::proc_taskinfo = std::mem::zeroed();
                 let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
-                let n = libc::proc_pidinfo(libc::getpid(), libc::PROC_PIDTASKINFO, 0, &mut ti as *mut _ as *mut libc::c_void, size);
-                if n == size { Some(ti.pti_resident_size as usize) } else { None }
+                let n = libc::proc_pidinfo(
+                    libc::getpid(),
+                    libc::PROC_PIDTASKINFO,
+                    0,
+                    &mut ti as *mut _ as *mut libc::c_void,
+                    size,
+                );
+                if n == size {
+                    Some(ti.pti_resident_size as usize)
+                } else {
+                    None
+                }
             }
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        { None }
+        {
+            None
+        }
     }
     pub fn max_rss_bytes() -> usize {
         // SAFETY: rusage is POD and getrusage fills it for RUSAGE_SELF.
         unsafe {
             let mut ru: libc::rusage = std::mem::zeroed();
             libc::getrusage(libc::RUSAGE_SELF, &mut ru);
-            if cfg!(target_os = "macos") { ru.ru_maxrss as usize } else { ru.ru_maxrss as usize * 1024 }
+            if cfg!(target_os = "macos") {
+                ru.ru_maxrss as usize
+            } else {
+                ru.ru_maxrss as usize * 1024
+            }
         }
     }
 
     /// An owned anonymous mapping, unmapped on drop. Optionally flanked by PROT_NONE guard pages.
-    pub struct Mapping { base: *mut u8, len: usize, data: *mut u8, data_len: usize }
+    pub struct Mapping {
+        base: *mut u8,
+        len: usize,
+        data: *mut u8,
+        data_len: usize,
+    }
     impl Mapping {
         pub fn anon(len: usize, prot: libc::c_int) -> Mapping {
             // SAFETY: anonymous private mapping with no address hint; result is checked against MAP_FAILED.
-            let p = unsafe { libc::mmap(ptr::null_mut(), len, prot, libc::MAP_PRIVATE | libc::MAP_ANON, -1, 0) };
-            assert_ne!(p, libc::MAP_FAILED, "mmap failed: {}", std::io::Error::last_os_error());
-            Mapping { base: p.cast(), len, data: p.cast(), data_len: len }
+            let p = unsafe {
+                libc::mmap(
+                    ptr::null_mut(),
+                    len,
+                    prot,
+                    libc::MAP_PRIVATE | libc::MAP_ANON,
+                    -1,
+                    0,
+                )
+            };
+            assert_ne!(
+                p,
+                libc::MAP_FAILED,
+                "mmap failed: {}",
+                std::io::Error::last_os_error()
+            );
+            Mapping {
+                base: p.cast(),
+                len,
+                data: p.cast(),
+                data_len: len,
+            }
         }
         /// `pages` usable pages with one PROT_NONE guard page before and after (stack-overflow style).
         pub fn guarded(pages: usize) -> Mapping {
             let ps = page_size();
             let m = Mapping::anon((pages + 2) * ps, libc::PROT_NONE);
             // SAFETY: the range [base+ps, base+ps+pages*ps) lies inside our own mapping.
-            let r = unsafe { libc::mprotect(m.base.add(ps).cast(), pages * ps, libc::PROT_READ | libc::PROT_WRITE) };
+            let r = unsafe {
+                libc::mprotect(
+                    m.base.add(ps).cast(),
+                    pages * ps,
+                    libc::PROT_READ | libc::PROT_WRITE,
+                )
+            };
             assert_eq!(r, 0);
             // SAFETY: still inside the mapping. `m` is forgotten so only the returned value unmaps (once).
-            let g = Mapping { base: m.base, len: m.len, data: unsafe { m.base.add(ps) }, data_len: pages * ps };
+            let g = Mapping {
+                base: m.base,
+                len: m.len,
+                data: unsafe { m.base.add(ps) },
+                data_len: pages * ps,
+            };
             std::mem::forget(m);
             g
         }
-        pub fn ptr(&self) -> *mut u8 { self.data }
-        pub fn len(&self) -> usize { self.data_len }
+        pub fn ptr(&self) -> *mut u8 {
+            self.data
+        }
+        pub fn len(&self) -> usize {
+            self.data_len
+        }
         pub fn protect(&self, off: usize, len: usize, prot: libc::c_int) -> i32 {
             assert!(off + len <= self.data_len);
             // SAFETY: range is within the mapping we own; offsets are page aligned by callers.
             unsafe { libc::mprotect(self.data.add(off).cast(), len, prot) }
         }
-        pub fn forget(self) -> (*mut u8, usize) { let r = (self.base, self.len); std::mem::forget(self); r }
+        pub fn forget(self) -> (*mut u8, usize) {
+            let r = (self.base, self.len);
+            std::mem::forget(self);
+            r
+        }
     }
     impl Drop for Mapping {
         fn drop(&mut self) {
@@ -465,7 +742,10 @@ mod real {
     }
 
     #[derive(Debug, PartialEq)]
-    pub enum Outcome { Exited(i32), Signaled(i32) }
+    pub enum Outcome {
+        Exited(i32),
+        Signaled(i32),
+    }
     /// Fork, run `f` in the child, and report how it ended. The child must only do async-signal-safe things.
     pub fn in_child(f: impl FnOnce()) -> Outcome {
         // SAFETY: the process is single-threaded here; the child only runs `f` and `_exit`s without unwinding
@@ -474,7 +754,10 @@ mod real {
             let pid = libc::fork();
             assert!(pid >= 0);
             if pid == 0 {
-                let lim = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+                let lim = libc::rlimit {
+                    rlim_cur: 0,
+                    rlim_max: 0,
+                };
                 libc::setrlimit(libc::RLIMIT_CORE, &lim); // no core dumps for our deliberate crashes
                 libc::signal(libc::SIGSEGV, libc::SIG_DFL);
                 libc::signal(libc::SIGBUS, libc::SIG_DFL);
@@ -483,7 +766,11 @@ mod real {
             }
             let mut status = 0;
             assert_eq!(libc::waitpid(pid, &mut status, 0), pid);
-            if libc::WIFSIGNALED(status) { Outcome::Signaled(libc::WTERMSIG(status)) } else { Outcome::Exited(libc::WEXITSTATUS(status)) }
+            if libc::WIFSIGNALED(status) {
+                Outcome::Signaled(libc::WTERMSIG(status))
+            } else {
+                Outcome::Exited(libc::WEXITSTATUS(status))
+            }
         }
     }
     extern "C" fn on_segv(_sig: libc::c_int) {
@@ -507,21 +794,39 @@ mod real {
         let after_map = rss();
         let touched = 8 << 20;
         // SAFETY: we write inside our own RW mapping, one byte per page.
-        unsafe { for off in (0..touched).step_by(ps) { *m.ptr().add(off) = 1; } }
+        unsafe {
+            for off in (0..touched).step_by(ps) {
+                *m.ptr().add(off) = 1;
+            }
+        }
         let after_touch = rss();
-        println!("RSS before {:?} after mmap(64MiB) {:?} after touching 8MiB {:?}", before, after_map, after_touch);
-        println!("ru_maxrss (high-water mark, bytes) = {}  [macOS reports bytes, Linux KiB; we normalise]", max_rss_bytes());
+        println!(
+            "RSS before {:?} after mmap(64MiB) {:?} after touching 8MiB {:?}",
+            before, after_map, after_touch
+        );
+        println!(
+            "ru_maxrss (high-water mark, bytes) = {}  [macOS reports bytes, Linux KiB; we normalise]",
+            max_rss_bytes()
+        );
         if let (Some(b), Some(a), Some(t)) = (before, after_map, after_touch) {
             assert!(a < b + (8 << 20), "mmap alone must not commit memory");
             assert!(t >= a + touched / 2, "touching pages must raise RSS");
-        } else { println!("(no RSS probe on this OS; skipping lazy-commit asserts)"); }
+        } else {
+            println!("(no RSS probe on this OS; skipping lazy-commit asserts)");
+        }
 
         // madvise
         // SAFETY: first page of our own mapping.
-        unsafe { *m.ptr() = 7; let r = libc::madvise(m.ptr().cast(), ps, libc::MADV_DONTNEED); assert_eq!(r, 0); }
+        unsafe {
+            *m.ptr() = 7;
+            let r = libc::madvise(m.ptr().cast(), ps, libc::MADV_DONTNEED);
+            assert_eq!(r, 0);
+        }
         // SAFETY: mapping still valid; MADV_DONTNEED on private anon memory leaves it mapped.
         let v = unsafe { *m.ptr() };
-        println!("after MADV_DONTNEED first byte = {v} (Linux: 0, pages dropped; macOS: advisory, may stay 7)");
+        println!(
+            "after MADV_DONTNEED first byte = {v} (Linux: 0, pages dropped; macOS: advisory, may stay 7)"
+        );
         #[cfg(target_os = "linux")]
         assert_eq!(v, 0);
         drop(m);
@@ -530,7 +835,9 @@ mod real {
         let r = Mapping::anon(4 * ps, libc::PROT_NONE);
         assert_eq!(r.protect(0, ps, libc::PROT_READ | libc::PROT_WRITE), 0);
         // SAFETY: the first page is now RW and inside the mapping.
-        unsafe { *r.ptr() = 99; }
+        unsafe {
+            *r.ptr() = 99;
+        }
         assert_eq!(r.protect(0, ps, libc::PROT_READ), 0);
         // SAFETY: read-only reads are fine; contents survive mprotect.
         assert_eq!(unsafe { *r.ptr() }, 99);
@@ -539,13 +846,19 @@ mod real {
         // guard pages
         let g = Mapping::guarded(2);
         // SAFETY: last byte of the usable region.
-        unsafe { *g.ptr().add(g.len() - 1) = 5; }
+        unsafe {
+            *g.ptr().add(g.len() - 1) = 5;
+        }
         let below = g.ptr().wrapping_sub(1) as usize;
         let above = (g.ptr() as usize + g.len()) as *const u8;
         let first = in_child(|| touch(below as *const u8));
         let second = in_child(|| touch(above));
         let segv = |o: &Outcome| matches!(o, Outcome::Signaled(s) if *s == libc::SIGSEGV || *s == libc::SIGBUS);
-        println!("under-run into guard page: {first:?}; over-run: {second:?} (SIGSEGV={}, SIGBUS={})", libc::SIGSEGV, libc::SIGBUS);
+        println!(
+            "under-run into guard page: {first:?}; over-run: {second:?} (SIGSEGV={}, SIGBUS={})",
+            libc::SIGSEGV,
+            libc::SIGBUS
+        );
         assert!(segv(&first) && segv(&second));
 
         // PROT_NONE and read-only writes die
@@ -571,7 +884,9 @@ mod real {
             }
             touch(r.ptr().wrapping_add(ps));
         });
-        println!("sigaction handler in child: {o:?} (a handler can only exit/longjmp: returning re-executes the fault forever)");
+        println!(
+            "sigaction handler in child: {o:?} (a handler can only exit/longjmp: returning re-executes the fault forever)"
+        );
         assert_eq!(o, Outcome::Exited(42));
 
         // use after munmap
@@ -581,7 +896,9 @@ mod real {
         assert_eq!(unsafe { libc::munmap(p.cast(), len) }, 0);
         let addr = p as usize;
         let o = in_child(|| touch(addr as *const u8));
-        println!("read after munmap: {o:?}. In real programs the range may already be reused by another mapping, so the\n  access silently reads/corrupts someone else's data: never keep a pointer past munmap (Rust: tie lifetimes to the owner).");
+        println!(
+            "read after munmap: {o:?}. In real programs the range may already be reused by another mapping, so the\n  access silently reads/corrupts someone else's data: never keep a pointer past munmap (Rust: tie lifetimes to the owner)."
+        );
         assert!(segv(&o));
     }
 }
@@ -591,6 +908,8 @@ fn main() {
     #[cfg(unix)]
     real::demo();
     #[cfg(not(unix))]
-    println!("Part B (real mmap/mprotect) is Unix-only; on Windows the equivalents are VirtualAlloc/VirtualProtect (see r241).");
+    println!(
+        "Part B (real mmap/mprotect) is Unix-only; on Windows the equivalents are VirtualAlloc/VirtualProtect (see r241)."
+    );
     println!("\nOK");
 }

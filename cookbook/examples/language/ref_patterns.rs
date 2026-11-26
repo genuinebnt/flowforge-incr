@@ -76,19 +76,36 @@ fn main() {
     assert_eq!(boxed.as_deref(), Some(&4));
 
     // struct patterns and partial moves
-    let p = Person { name: "Bo".into(), nick: Some("bobo".into()), age: 30 };
+    let p = Person {
+        name: "Bo".into(),
+        nick: Some("bobo".into()),
+        age: 30,
+    };
     let Person { ref name, .. } = p; // borrow one field, p still whole
     assert_eq!(name, "Bo");
-    let Person { nick, ref name, age } = p; // MOVE nick, borrow name, copy age
-    assert_eq!((nick.as_deref(), name.as_str(), age), (Some("bobo"), "Bo", 30));
+    let Person {
+        nick,
+        ref name,
+        age,
+    } = p; // MOVE nick, borrow name, copy age
+    assert_eq!(
+        (nick.as_deref(), name.as_str(), age),
+        (Some("bobo"), "Bo", 30)
+    );
     // println!("{:?}", p);        // ERROR: borrow of partially moved value `p` (nick moved)
     assert_eq!(p.name, "Bo"); // OK: the unmoved fields are still usable
     assert_eq!(p.age, 30);
     // let q = p;                  // ERROR: use of partially moved value
 
     // default binding modes on a reference to a struct
-    let pr = &Person { name: "Cy".into(), nick: None, age: 5 };
-    let Person { name: n, age: a, .. } = pr; // n: &String, a: &u32
+    let pr = &Person {
+        name: "Cy".into(),
+        nick: None,
+        age: 5,
+    };
+    let Person {
+        name: n, age: a, ..
+    } = pr; // n: &String, a: &u32
     assert_eq!((n.as_str(), *a), ("Cy", 5));
 
     // @ bindings

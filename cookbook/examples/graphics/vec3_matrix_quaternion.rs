@@ -50,11 +50,19 @@ impl Rng {
         lo + (hi - lo) * self.f()
     }
     fn vec(&mut self) -> Vec3 {
-        Vec3::new(self.range(-5.0, 5.0), self.range(-5.0, 5.0), self.range(-5.0, 5.0))
+        Vec3::new(
+            self.range(-5.0, 5.0),
+            self.range(-5.0, 5.0),
+            self.range(-5.0, 5.0),
+        )
     }
     fn unit(&mut self) -> Vec3 {
         loop {
-            let v = Vec3::new(self.range(-1.0, 1.0), self.range(-1.0, 1.0), self.range(-1.0, 1.0));
+            let v = Vec3::new(
+                self.range(-1.0, 1.0),
+                self.range(-1.0, 1.0),
+                self.range(-1.0, 1.0),
+            );
             let l = v.length();
             if l > 1e-3 && l <= 1.0 {
                 return v / l;
@@ -78,7 +86,11 @@ impl Vec3 {
         self.x * o.x + self.y * o.y + self.z * o.z
     }
     fn cross(self, o: Vec3) -> Vec3 {
-        Vec3::new(self.y * o.z - self.z * o.y, self.z * o.x - self.x * o.z, self.x * o.y - self.y * o.x)
+        Vec3::new(
+            self.y * o.z - self.z * o.y,
+            self.z * o.x - self.x * o.z,
+            self.x * o.y - self.y * o.x,
+        )
     }
     fn length(self) -> f64 {
         self.dot(self).sqrt()
@@ -95,9 +107,17 @@ impl Vec3 {
     }
     /// `self` unit incoming, `n` unit normal, `eta` = n1/n2. None = total internal reflection.
     fn refract(self, n: Vec3, eta: f64) -> Option<Vec3> {
-        let (n, c) = if self.dot(n) < 0.0 { (n, -self.dot(n)) } else { (-n, self.dot(n)) };
+        let (n, c) = if self.dot(n) < 0.0 {
+            (n, -self.dot(n))
+        } else {
+            (-n, self.dot(n))
+        };
         let k = 1.0 - eta * eta * (1.0 - c * c);
-        if k < 0.0 { None } else { Some(self * eta + n * (eta * c - k.sqrt())) }
+        if k < 0.0 {
+            None
+        } else {
+            Some(self * eta + n * (eta * c - k.sqrt()))
+        }
     }
     fn near(self, o: Vec3, tol: f64) -> bool {
         (self - o).length() <= tol
@@ -173,9 +193,24 @@ impl Mat4 {
         let (s, c) = angle.sin_cos();
         let t = 1.0 - c;
         let mut r = Mat4::identity();
-        r.m[0] = [t * a.x * a.x + c, t * a.x * a.y - s * a.z, t * a.x * a.z + s * a.y, 0.0];
-        r.m[1] = [t * a.x * a.y + s * a.z, t * a.y * a.y + c, t * a.y * a.z - s * a.x, 0.0];
-        r.m[2] = [t * a.x * a.z - s * a.y, t * a.y * a.z + s * a.x, t * a.z * a.z + c, 0.0];
+        r.m[0] = [
+            t * a.x * a.x + c,
+            t * a.x * a.y - s * a.z,
+            t * a.x * a.z + s * a.y,
+            0.0,
+        ];
+        r.m[1] = [
+            t * a.x * a.y + s * a.z,
+            t * a.y * a.y + c,
+            t * a.y * a.z - s * a.x,
+            0.0,
+        ];
+        r.m[2] = [
+            t * a.x * a.z - s * a.y,
+            t * a.y * a.z + s * a.x,
+            t * a.z * a.z + c,
+            0.0,
+        ];
         r
     }
     fn mul(&self, o: &Mat4) -> Mat4 {
@@ -198,7 +233,8 @@ impl Mat4 {
     }
     fn det3(&self) -> f64 {
         let m = &self.m;
-        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
             + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
     }
     /// Gauss-Jordan with partial pivoting. None if singular.
@@ -206,7 +242,8 @@ impl Mat4 {
         let mut a = self.m;
         let mut inv = Mat4::identity().m;
         for col in 0..4 {
-            let piv = (col..4).max_by(|&i, &j| a[i][col].abs().partial_cmp(&a[j][col].abs()).unwrap())?;
+            let piv =
+                (col..4).max_by(|&i, &j| a[i][col].abs().partial_cmp(&a[j][col].abs()).unwrap())?;
             if a[piv][col].abs() < 1e-12 {
                 return None;
             }
@@ -236,7 +273,11 @@ impl Mat4 {
         let y = m[1][0] * p.x + m[1][1] * p.y + m[1][2] * p.z + m[1][3];
         let z = m[2][0] * p.x + m[2][1] * p.y + m[2][2] * p.z + m[2][3];
         let w = m[3][0] * p.x + m[3][1] * p.y + m[3][2] * p.z + m[3][3];
-        if (w - 1.0).abs() > EPS && w.abs() > EPS { Vec3::new(x / w, y / w, z / w) } else { Vec3::new(x, y, z) }
+        if (w - 1.0).abs() > EPS && w.abs() > EPS {
+            Vec3::new(x / w, y / w, z / w)
+        } else {
+            Vec3::new(x, y, z)
+        }
     }
     /// Direction: w = 0, translation ignored.
     fn transform_dir(&self, d: Vec3) -> Vec3 {
@@ -301,7 +342,12 @@ impl Quat {
     fn from_axis_angle(axis: Vec3, angle: f64) -> Quat {
         let a = axis.normalize();
         let (s, c) = (angle / 2.0).sin_cos();
-        Quat { w: c, x: a.x * s, y: a.y * s, z: a.z * s }
+        Quat {
+            w: c,
+            x: a.x * s,
+            y: a.y * s,
+            z: a.z * s,
+        }
     }
     fn mul(self, o: Quat) -> Quat {
         Quat {
@@ -312,35 +358,70 @@ impl Quat {
         }
     }
     fn conj(self) -> Quat {
-        Quat { w: self.w, x: -self.x, y: -self.y, z: -self.z }
+        Quat {
+            w: self.w,
+            x: -self.x,
+            y: -self.y,
+            z: -self.z,
+        }
     }
     fn norm(self) -> f64 {
         (self.w * self.w + self.x * self.x + self.y * self.y + self.z * self.z).sqrt()
     }
     fn normalize(self) -> Quat {
         let n = self.norm();
-        Quat { w: self.w / n, x: self.x / n, y: self.y / n, z: self.z / n }
+        Quat {
+            w: self.w / n,
+            x: self.x / n,
+            y: self.y / n,
+            z: self.z / n,
+        }
     }
     fn dot(self, o: Quat) -> f64 {
         self.w * o.w + self.x * o.x + self.y * o.y + self.z * o.z
     }
     fn rotate(self, v: Vec3) -> Vec3 {
-        let p = Quat { w: 0.0, x: v.x, y: v.y, z: v.z };
+        let p = Quat {
+            w: 0.0,
+            x: v.x,
+            y: v.y,
+            z: v.z,
+        };
         let r = self.mul(p).mul(self.conj());
         Vec3::new(r.x, r.y, r.z)
     }
     fn to_mat4(self) -> Mat4 {
         let Quat { w, x, y, z } = self.normalize();
         let mut r = Mat4::identity();
-        r.m[0] = [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y), 0.0];
-        r.m[1] = [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x), 0.0];
-        r.m[2] = [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y), 0.0];
+        r.m[0] = [
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y - w * z),
+            2.0 * (x * z + w * y),
+            0.0,
+        ];
+        r.m[1] = [
+            2.0 * (x * y + w * z),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z - w * x),
+            0.0,
+        ];
+        r.m[2] = [
+            2.0 * (x * z - w * y),
+            2.0 * (y * z + w * x),
+            1.0 - 2.0 * (x * x + y * y),
+            0.0,
+        ];
         r
     }
     fn slerp(self, mut b: Quat, t: f64) -> Quat {
         let mut d = self.dot(b);
         if d < 0.0 {
-            b = Quat { w: -b.w, x: -b.x, y: -b.y, z: -b.z };
+            b = Quat {
+                w: -b.w,
+                x: -b.x,
+                y: -b.y,
+                z: -b.z,
+            };
             d = -d;
         }
         let (ka, kb) = if d > 0.9995 {
@@ -349,8 +430,13 @@ impl Quat {
             let w = d.acos();
             (((1.0 - t) * w).sin() / w.sin(), (t * w).sin() / w.sin())
         };
-        Quat { w: ka * self.w + kb * b.w, x: ka * self.x + kb * b.x, y: ka * self.y + kb * b.y, z: ka * self.z + kb * b.z }
-            .normalize()
+        Quat {
+            w: ka * self.w + kb * b.w,
+            x: ka * self.x + kb * b.x,
+            y: ka * self.y + kb * b.y,
+            z: ka * self.z + kb * b.z,
+        }
+        .normalize()
     }
 }
 
@@ -368,7 +454,12 @@ fn euler_from_matrix(r: &Mat4) -> (f64, f64, f64, bool) {
         let yaw = (-r.m[0][1]).atan2(r.m[1][1]);
         (yaw, pitch, 0.0, true)
     } else {
-        (r.m[1][0].atan2(r.m[0][0]), sp.asin(), r.m[2][1].atan2(r.m[2][2]), false)
+        (
+            r.m[1][0].atan2(r.m[0][0]),
+            sp.asin(),
+            r.m[2][1].atan2(r.m[2][2]),
+            false,
+        )
     }
 }
 
@@ -416,13 +507,19 @@ fn ray_sphere(o: Vec3, d: Vec3, c: Vec3, r: f64, tmin: f64) -> Option<f64> {
         return None;
     }
     let sq = disc.sqrt();
-    [(-hb - sq) / a, (-hb + sq) / a].into_iter().find(|&t| t > tmin)
+    [(-hb - sq) / a, (-hb + sq) / a]
+        .into_iter()
+        .find(|&t| t > tmin)
 }
 
 /// Slab method: intersect the ray with three pairs of axis planes, keep the overlap of the t-intervals.
 fn ray_aabb(o: Vec3, d: Vec3, lo: Vec3, hi: Vec3) -> Option<(f64, f64)> {
     let (mut t0, mut t1) = (0.0_f64, f64::INFINITY);
-    for (oo, dd, l, h) in [(o.x, d.x, lo.x, hi.x), (o.y, d.y, lo.y, hi.y), (o.z, d.z, lo.z, hi.z)] {
+    for (oo, dd, l, h) in [
+        (o.x, d.x, lo.x, hi.x),
+        (o.y, d.y, lo.y, hi.y),
+        (o.z, d.z, lo.z, hi.z),
+    ] {
         let inv = 1.0 / dd; // dd == 0 gives +-inf, which the min/max below handle correctly
         let (mut a, mut b) = ((l - oo) * inv, (h - oo) * inv);
         if a > b {
@@ -454,7 +551,11 @@ fn main() {
     let pi = std::f64::consts::PI;
 
     // --- Vec3 basics
-    let (x, y, z) = (Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 0.0, 1.0));
+    let (x, y, z) = (
+        Vec3::new(1.0, 0.0, 0.0),
+        Vec3::new(0.0, 1.0, 0.0),
+        Vec3::new(0.0, 0.0, 1.0),
+    );
     assert_eq!(x.cross(y), z);
     assert_eq!(Vec3::new(3.0, 4.0, 0.0).length(), 5.0);
     assert!(x.lerp(y, 0.5).near(Vec3::new(0.5, 0.5, 0.0), 1e-12));
@@ -465,82 +566,205 @@ fn main() {
     // --- refraction: Snell's law, and total internal reflection leaving glass at a steep angle
     let theta_i = 30f64.to_radians();
     let inc = Vec3::new(theta_i.sin(), -theta_i.cos(), 0.0);
-    let t = inc.refract(y, 1.0 / 1.5).expect("air->glass always refracts");
+    let t = inc
+        .refract(y, 1.0 / 1.5)
+        .expect("air->glass always refracts");
     let theta_t = (t.x / t.length()).asin();
-    assert!((1.0 * theta_i.sin() - 1.5 * theta_t.sin()).abs() < 1e-12, "Snell");
+    assert!(
+        (1.0 * theta_i.sin() - 1.5 * theta_t.sin()).abs() < 1e-12,
+        "Snell"
+    );
     let steep = Vec3::new(60f64.to_radians().sin(), -60f64.to_radians().cos(), 0.0);
-    assert!(steep.refract(y, 1.5).is_none(), "glass->air at 60 deg exceeds the 41.8 deg critical angle");
+    assert!(
+        steep.refract(y, 1.5).is_none(),
+        "glass->air at 60 deg exceeds the 41.8 deg critical angle"
+    );
     assert!(inc.refract(y, 1.5).is_some());
     let r_normal = schlick(1.0, 1.0, 1.5);
-    assert!((r_normal - 0.04).abs() < 1e-12, "glass reflects 4% at normal incidence");
-    assert!(schlick(0.01, 1.0, 1.5) > 0.9, "grazing angles are nearly mirrors");
-    println!("refract/Schlick ok: R(0 deg) = {r_normal:.3}, R(89.4 deg) = {:.3}", schlick(0.01, 1.0, 1.5));
+    assert!(
+        (r_normal - 0.04).abs() < 1e-12,
+        "glass reflects 4% at normal incidence"
+    );
+    assert!(
+        schlick(0.01, 1.0, 1.5) > 0.9,
+        "grazing angles are nearly mirrors"
+    );
+    println!(
+        "refract/Schlick ok: R(0 deg) = {r_normal:.3}, R(89.4 deg) = {:.3}",
+        schlick(0.01, 1.0, 1.5)
+    );
 
     // --- Mat4: point vs direction, composition order, inverse
     let tr = Mat4::translate(Vec3::new(1.0, 2.0, 3.0));
-    assert!(tr.transform_point(Vec3::new(1.0, 1.0, 1.0)).near(Vec3::new(2.0, 3.0, 4.0), 1e-12));
-    assert!(tr.transform_dir(Vec3::new(1.0, 1.0, 1.0)).near(Vec3::new(1.0, 1.0, 1.0), 1e-12));
+    assert!(
+        tr.transform_point(Vec3::new(1.0, 1.0, 1.0))
+            .near(Vec3::new(2.0, 3.0, 4.0), 1e-12)
+    );
+    assert!(
+        tr.transform_dir(Vec3::new(1.0, 1.0, 1.0))
+            .near(Vec3::new(1.0, 1.0, 1.0), 1e-12)
+    );
     // rotate-then-translate is M = T * R (rightmost applied first)
     let m = tr.mul(&Mat4::rotate(z, pi / 2.0));
     assert!(m.transform_point(x).near(Vec3::new(1.0, 3.0, 3.0), 1e-12));
-    assert!(Mat4::scale(Vec3::new(2.0, 3.0, 4.0)).transform_point(Vec3::new(1.0, 1.0, 1.0)).near(Vec3::new(2.0, 3.0, 4.0), 1e-12));
-    assert!(Mat4 { m: [[1.0; 4]; 4] }.inverse().is_none(), "singular matrix has no inverse");
+    assert!(
+        Mat4::scale(Vec3::new(2.0, 3.0, 4.0))
+            .transform_point(Vec3::new(1.0, 1.0, 1.0))
+            .near(Vec3::new(2.0, 3.0, 4.0), 1e-12)
+    );
+    assert!(
+        Mat4 { m: [[1.0; 4]; 4] }.inverse().is_none(),
+        "singular matrix has no inverse"
+    );
 
     // --- view + projection: frustum corners map to the NDC cube corners
     let (fov, aspect, n, f) = (90f64.to_radians(), 2.0, 0.5, 50.0);
     let p = Mat4::perspective(fov, aspect, n, f);
     let tt = n * (fov / 2.0).tan();
     let rr = tt * aspect;
-    assert!(p.transform_point(Vec3::new(rr, tt, -n)).near(Vec3::new(1.0, 1.0, -1.0), 1e-9), "near corner");
+    assert!(
+        p.transform_point(Vec3::new(rr, tt, -n))
+            .near(Vec3::new(1.0, 1.0, -1.0), 1e-9),
+        "near corner"
+    );
     let k = f / n;
-    assert!(p.transform_point(Vec3::new(rr * k, tt * k, -f)).near(Vec3::new(1.0, 1.0, 1.0), 1e-9), "far corner");
-    assert!(p.transform_point(Vec3::new(-rr * k, -tt * k, -f)).near(Vec3::new(-1.0, -1.0, 1.0), 1e-9));
+    assert!(
+        p.transform_point(Vec3::new(rr * k, tt * k, -f))
+            .near(Vec3::new(1.0, 1.0, 1.0), 1e-9),
+        "far corner"
+    );
+    assert!(
+        p.transform_point(Vec3::new(-rr * k, -tt * k, -f))
+            .near(Vec3::new(-1.0, -1.0, 1.0), 1e-9)
+    );
     let o = Mat4::orthographic(-4.0, 4.0, -3.0, 3.0, 1.0, 10.0);
-    assert!(o.transform_point(Vec3::new(4.0, 3.0, -1.0)).near(Vec3::new(1.0, 1.0, -1.0), 1e-12));
-    assert!(o.transform_point(Vec3::new(-4.0, -3.0, -10.0)).near(Vec3::new(-1.0, -1.0, 1.0), 1e-12));
+    assert!(
+        o.transform_point(Vec3::new(4.0, 3.0, -1.0))
+            .near(Vec3::new(1.0, 1.0, -1.0), 1e-12)
+    );
+    assert!(
+        o.transform_point(Vec3::new(-4.0, -3.0, -10.0))
+            .near(Vec3::new(-1.0, -1.0, 1.0), 1e-12)
+    );
     let view = Mat4::look_at(Vec3::new(0.0, 0.0, 5.0), Vec3::new(0.0, 0.0, 0.0), y);
-    assert!(view.transform_point(Vec3::new(0.0, 0.0, 0.0)).near(Vec3::new(0.0, 0.0, -5.0), 1e-12), "target is 5 units down -z");
+    assert!(
+        view.transform_point(Vec3::new(0.0, 0.0, 0.0))
+            .near(Vec3::new(0.0, 0.0, -5.0), 1e-12),
+        "target is 5 units down -z"
+    );
     let clip = p.mul(&view).transform_point(Vec3::new(0.0, 0.0, 0.0));
     assert!(clip.x.abs() < 1e-12 && clip.y.abs() < 1e-12 && clip.z > -1.0 && clip.z < 1.0);
-    println!("projection ok: frustum corners -> NDC +-1; target depth in NDC = {:.4}", clip.z);
+    println!(
+        "projection ok: frustum corners -> NDC +-1; target depth in NDC = {:.4}",
+        clip.z
+    );
 
     // --- quaternions
     let q = Quat::from_axis_angle(z, pi / 2.0);
     assert!(q.rotate(x).near(y, 1e-12));
-    let (qa, qb) = (Quat::from_axis_angle(x, 0.3), Quat::from_axis_angle(Vec3::new(1.0, 2.0, 3.0), 2.5));
-    assert!((qa.slerp(qb, 0.0).dot(qa) - 1.0).abs() < 1e-12 && (qa.slerp(qb, 1.0).dot(qb).abs() - 1.0).abs() < 1e-12);
+    let (qa, qb) = (
+        Quat::from_axis_angle(x, 0.3),
+        Quat::from_axis_angle(Vec3::new(1.0, 2.0, 3.0), 2.5),
+    );
+    assert!(
+        (qa.slerp(qb, 0.0).dot(qa) - 1.0).abs() < 1e-12
+            && (qa.slerp(qb, 1.0).dot(qb).abs() - 1.0).abs() < 1e-12
+    );
     let half = Quat::from_axis_angle(z, 0.0).slerp(Quat::from_axis_angle(z, pi / 2.0), 0.5);
-    assert!(half.rotate(x).near(Vec3::new(0.5f64.sqrt(), 0.5f64.sqrt(), 0.0), 1e-12), "halfway = 45 degrees");
+    assert!(
+        half.rotate(x)
+            .near(Vec3::new(0.5f64.sqrt(), 0.5f64.sqrt(), 0.0), 1e-12),
+        "halfway = 45 degrees"
+    );
     println!("quaternion basics ok");
 
     // --- gimbal lock
     let a = euler_matrix(0.7, pi / 2.0, 0.2);
     let b = euler_matrix(0.7 + 0.4, pi / 2.0, 0.2 + 0.4); // shift yaw and roll together
-    assert!(a.max_abs_diff(&b) < 1e-12, "at pitch 90 only yaw-roll matters");
+    assert!(
+        a.max_abs_diff(&b) < 1e-12,
+        "at pitch 90 only yaw-roll matters"
+    );
     let c = euler_matrix(0.7, 0.4, 0.2);
     let d = euler_matrix(0.7 + 0.4, 0.4, 0.2 + 0.4);
-    assert!(c.max_abs_diff(&d) > 0.1, "away from the pole the same shift changes the rotation");
+    assert!(
+        c.max_abs_diff(&d) > 0.1,
+        "away from the pole the same shift changes the rotation"
+    );
     let (yw, pt, rl, locked) = euler_from_matrix(&a);
     assert!(locked && rl == 0.0);
-    assert!(euler_matrix(yw, pt, rl).max_abs_diff(&a) < 1e-9, "rotation survives, the (yaw, roll) split is lost");
+    assert!(
+        euler_matrix(yw, pt, rl).max_abs_diff(&a) < 1e-9,
+        "rotation survives, the (yaw, roll) split is lost"
+    );
     let (_, _, _, locked2) = euler_from_matrix(&c);
     assert!(!locked2);
-    println!("gimbal lock: (yaw,roll) = (0.7,0.2) and (1.1,0.6) give the identical matrix at pitch 90 degrees");
+    println!(
+        "gimbal lock: (yaw,roll) = (0.7,0.2) and (1.1,0.6) give the identical matrix at pitch 90 degrees"
+    );
 
     // --- barycentric, ray tests
-    let (ta, tb, tc) = (Vec3::new(0.0, 0.0, 0.0), Vec3::new(4.0, 0.0, 0.0), Vec3::new(0.0, 4.0, 0.0));
+    let (ta, tb, tc) = (
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(4.0, 0.0, 0.0),
+        Vec3::new(0.0, 4.0, 0.0),
+    );
     let (l0, l1, l2) = barycentric(Vec3::new(1.0, 1.0, 0.0), ta, tb, tc);
     assert!((l0 - 0.5).abs() < 1e-12 && (l1 - 0.25).abs() < 1e-12 && (l2 - 0.25).abs() < 1e-12);
     let (t, u, v) = ray_triangle(Vec3::new(1.0, 1.0, 5.0), -z, ta, tb, tc).unwrap();
     assert!((t - 5.0).abs() < 1e-12 && (u - 0.25).abs() < 1e-12 && (v - 0.25).abs() < 1e-12);
-    assert!(ray_triangle(Vec3::new(3.0, 3.0, 5.0), -z, ta, tb, tc).is_none(), "outside the hypotenuse");
-    assert!(ray_triangle(Vec3::new(1.0, 1.0, 5.0), z, ta, tb, tc).is_none(), "behind the ray");
-    assert!(ray_triangle(Vec3::new(1.0, 1.0, 5.0), x, ta, tb, tc).is_none(), "parallel");
-    assert!((ray_sphere(Vec3::new(0.0, 0.0, 5.0), -z, Vec3::new(0.0, 0.0, 0.0), 1.0, 0.0).unwrap() - 4.0).abs() < 1e-12);
-    assert!(ray_sphere(Vec3::new(0.0, 2.0, 5.0), -z, Vec3::new(0.0, 0.0, 0.0), 1.0, 0.0).is_none());
-    let (t0, t1) = ray_aabb(Vec3::new(-5.0, 0.5, 0.5), x, Vec3::new(0.0, 0.0, 0.0), Vec3::new(1.0, 1.0, 1.0)).unwrap();
+    assert!(
+        ray_triangle(Vec3::new(3.0, 3.0, 5.0), -z, ta, tb, tc).is_none(),
+        "outside the hypotenuse"
+    );
+    assert!(
+        ray_triangle(Vec3::new(1.0, 1.0, 5.0), z, ta, tb, tc).is_none(),
+        "behind the ray"
+    );
+    assert!(
+        ray_triangle(Vec3::new(1.0, 1.0, 5.0), x, ta, tb, tc).is_none(),
+        "parallel"
+    );
+    assert!(
+        (ray_sphere(
+            Vec3::new(0.0, 0.0, 5.0),
+            -z,
+            Vec3::new(0.0, 0.0, 0.0),
+            1.0,
+            0.0
+        )
+        .unwrap()
+            - 4.0)
+            .abs()
+            < 1e-12
+    );
+    assert!(
+        ray_sphere(
+            Vec3::new(0.0, 2.0, 5.0),
+            -z,
+            Vec3::new(0.0, 0.0, 0.0),
+            1.0,
+            0.0
+        )
+        .is_none()
+    );
+    let (t0, t1) = ray_aabb(
+        Vec3::new(-5.0, 0.5, 0.5),
+        x,
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(1.0, 1.0, 1.0),
+    )
+    .unwrap();
     assert!((t0 - 5.0).abs() < 1e-12 && (t1 - 6.0).abs() < 1e-12);
-    assert!(ray_aabb(Vec3::new(-5.0, 2.0, 0.5), x, Vec3::new(0.0, 0.0, 0.0), Vec3::new(1.0, 1.0, 1.0)).is_none());
+    assert!(
+        ray_aabb(
+            Vec3::new(-5.0, 2.0, 0.5),
+            x,
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(1.0, 1.0, 1.0)
+        )
+        .is_none()
+    );
     println!("barycentric and ray tests ok");
 
     // --- property tests (seeded)
@@ -553,7 +777,13 @@ fn main() {
         worst_orth = worst_orth.max(prod.max_abs_diff(&Mat4::identity()));
         assert!((rm.det3() - 1.0).abs() < 1e-12, "det = 1");
         // general affine matrix: T * R * S
-        let g = Mat4::translate(rng.vec()).mul(&rm).mul(&Mat4::scale(Vec3::new(rng.range(0.5, 3.0), rng.range(0.5, 3.0), rng.range(0.5, 3.0))));
+        let g = Mat4::translate(rng.vec())
+            .mul(&rm)
+            .mul(&Mat4::scale(Vec3::new(
+                rng.range(0.5, 3.0),
+                rng.range(0.5, 3.0),
+                rng.range(0.5, 3.0),
+            )));
         worst_inv = worst_inv.max(g.mul(&g.inverse().unwrap()).max_abs_diff(&Mat4::identity()));
         // cross product orthogonality
         let (va, vb) = (rng.vec(), rng.vec());
@@ -565,14 +795,20 @@ fn main() {
         // quaternion == matrix, and unit length is preserved by products
         let qq = Quat::from_axis_angle(axis, ang);
         let vq = qq.rotate(va);
-        worst_q = worst_q.max(vq.near(rm.transform_dir(va), 1e-9).then_some(0.0).unwrap_or(1.0));
+        worst_q = worst_q.max(
+            vq.near(rm.transform_dir(va), 1e-9)
+                .then_some(0.0)
+                .unwrap_or(1.0),
+        );
         assert!((vq.length() - va.length()).abs() < 1e-9);
         let prodq = qq.mul(Quat::from_axis_angle(rng.unit(), rng.range(-pi, pi)));
         assert!((prodq.norm() - 1.0).abs() < 1e-12);
         assert!(qq.to_mat4().max_abs_diff(&rm) < 1e-12);
     }
     assert!(worst_q == 0.0);
-    println!("500 random trials: worst |R R^T - I| = {worst_orth:.2e}, worst |M M^-1 - I| = {worst_inv:.2e}, quat == matrix");
+    println!(
+        "500 random trials: worst |R R^T - I| = {worst_orth:.2e}, worst |M M^-1 - I| = {worst_inv:.2e}, quat == matrix"
+    );
 
     // --- shadow acne: start rays exactly on the surface, point them away from it, count false self-hits
     let (mut acne, mut fixed) = (0, 0);
@@ -591,7 +827,9 @@ fn main() {
             fixed += 1;
         }
     }
-    println!("shadow acne: {acne}/20000 outward rays falsely hit their own sphere with t_min = 0; with t_min = 1e-3: {fixed}");
+    println!(
+        "shadow acne: {acne}/20000 outward rays falsely hit their own sphere with t_min = 0; with t_min = 1e-3: {fixed}"
+    );
     assert_eq!(fixed, 0);
     assert!(acne > 0, "f32 rounding makes self-intersection visible");
     println!("all checks passed");

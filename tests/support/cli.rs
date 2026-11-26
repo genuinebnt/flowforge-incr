@@ -61,7 +61,12 @@ impl Engine for CliEngine {
         if raw.code != Some(0) {
             return Err(classify(&raw));
         }
-        Ok(raw.stdout.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect())
+        Ok(raw
+            .stdout
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect())
     }
 }
 
@@ -76,5 +81,8 @@ fn classify(raw: &Raw) -> Failure {
     } else {
         FailureKind::Other
     };
-    Failure { kind, message: format!("exit={:?} stderr={:?}", raw.code, raw.stderr) }
+    Failure {
+        kind,
+        message: format!("exit={:?} stderr={:?}", raw.code, raw.stderr),
+    }
 }

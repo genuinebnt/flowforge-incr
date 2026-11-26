@@ -75,8 +75,14 @@ fn apply_op(text: &mut String, op: &Op) {
 /// the op that cancels `op` when applied to the document AFTER it (needs the pre-edit text to restore deleted characters)
 fn inverse(before: &str, op: &Op) -> Op {
     match op {
-        Op::Insert { pos, text } => Op::Delete { pos: *pos, len: text.len() },
-        Op::Delete { pos, len } => Op::Insert { pos: *pos, text: before[*pos..*pos + *len].to_owned() },
+        Op::Insert { pos, text } => Op::Delete {
+            pos: *pos,
+            len: text.len(),
+        },
+        Op::Delete { pos, len } => Op::Insert {
+            pos: *pos,
+            text: before[*pos..*pos + *len].to_owned(),
+        },
     }
 }
 
@@ -133,7 +139,11 @@ struct Model {
 
 impl Model {
     fn new(initial: &str) -> Model {
-        Model { states: vec![initial.to_owned()], cur: 0, co: Coalescer::default() }
+        Model {
+            states: vec![initial.to_owned()],
+            cur: 0,
+            co: Coalescer::default(),
+        }
     }
     fn text(&self) -> &str {
         &self.states[self.cur]
@@ -183,7 +193,12 @@ struct CommandEditor {
 
 impl CommandEditor {
     fn new(initial: &str) -> Self {
-        CommandEditor { text: initial.into(), undo: vec![], redo: vec![], co: Coalescer::default() }
+        CommandEditor {
+            text: initial.into(),
+            undo: vec![],
+            redo: vec![],
+            co: Coalescer::default(),
+        }
     }
 }
 
@@ -195,27 +210,42 @@ impl Editor for CommandEditor {
         let inv = inverse(&self.text, op);
         if self.co.merges(op) {
             // extend the top command instead of pushing a new one: one undo now removes the whole burst
-            let top = self.undo.last_mut().expect("a burst continues an existing command");
-            if let (Op::Insert { text: t, .. }, Op::Delete { len, .. }, Op::Insert { text: add, .. }) = (&mut top.op, &mut top.inv, op) {
+            let top = self
+                .undo
+                .last_mut()
+                .expect("a burst continues an existing command");
+            if let (
+                Op::Insert { text: t, .. },
+                Op::Delete { len, .. },
+                Op::Insert { text: add, .. },
+            ) = (&mut top.op, &mut top.inv, op)
+            {
                 t.push_str(add);
                 *len += add.len();
             }
         } else {
-            self.undo.push(Cmd { op: op.clone(), inv });
+            self.undo.push(Cmd {
+                op: op.clone(),
+                inv,
+            });
         }
         self.redo.clear();
         apply_op(&mut self.text, op);
     }
     fn undo(&mut self) -> bool {
         self.co.reset();
-        let Some(c) = self.undo.pop() else { return false };
+        let Some(c) = self.undo.pop() else {
+            return false;
+        };
         apply_op(&mut self.text, &c.inv);
         self.redo.push(c);
         true
     }
     fn redo(&mut self) -> bool {
         self.co.reset();
-        let Some(c) = self.redo.pop() else { return false };
+        let Some(c) = self.redo.pop() else {
+            return false;
+        };
         apply_op(&mut self.text, &c.op);
         self.undo.push(c);
         true
@@ -227,8 +257,19 @@ impl Editor for CommandEditor {
         self.undo.len() + self.redo.len()
     }
     fn history_bytes(&self) -> usize {
-        let op_bytes = |o: &Op| size_of::<Op>() + if let Op::Insert { text, .. } = o { text.len() } else { 0 };
-        self.undo.iter().chain(&self.redo).map(|c| op_bytes(&c.op) + op_bytes(&c.inv)).sum()
+        let op_bytes = |o: &Op| {
+            size_of::<Op>()
+                + if let Op::Insert { text, .. } = o {
+                    text.len()
+                } else {
+                    0
+                }
+        };
+        self.undo
+            .iter()
+            .chain(&self.redo)
+            .map(|c| op_bytes(&c.op) + op_bytes(&c.inv))
+            .sum()
     }
 }
 
@@ -254,13 +295,17 @@ impl Editor for MementoEditor {
     }
     fn undo(&mut self) -> bool {
         self.co.reset();
-        let Some(prev) = self.undo.pop() else { return false };
+        let Some(prev) = self.undo.pop() else {
+            return false;
+        };
         self.redo.push(std::mem::replace(&mut self.text, prev));
         true
     }
     fn redo(&mut self) -> bool {
         self.co.reset();
-        let Some(next) = self.redo.pop() else { return false };
+        let Some(next) = self.redo.pop() else {
+            return false;
+        };
         self.undo.push(std::mem::replace(&mut self.text, next));
         true
     }
@@ -271,7 +316,11 @@ impl Editor for MementoEditor {
         self.undo.len() + self.redo.len()
     }
     fn history_bytes(&self) -> usize {
-        self.undo.iter().chain(&self.redo).map(|s| size_of::<String>() + s.len()).sum()
+        self.undo
+            .iter()
+            .chain(&self.redo)
+            .map(|s| size_of::<String>() + s.len())
+            .sum()
     }
 }
 
@@ -279,7 +328,12 @@ impl Editor for MementoEditor {
 
 enum Node {
     Leaf(String),
-    Branch { left: Arc<Node>, right: Arc<Node>, len: usize, depth: u32 },
+    Branch {
+        left: Arc<Node>,
+        right: Arc<Node>,
+        len: usize,
+        depth: u32,
+    },
 }
 
 type Rope = Option<Arc<Node>>; // None = empty document
@@ -300,15 +354,27 @@ fn depth(n: &Node) -> u32 {
 }
 
 fn leaf(s: &str) -> Rope {
-    if s.is_empty() { None } else { Some(Arc::new(Node::Leaf(s.to_owned()))) }
+    if s.is_empty() {
+        None
+    } else {
+        Some(Arc::new(Node::Leaf(s.to_owned())))
+    }
 }
 
 fn join(a: Rope, b: Rope) -> Rope {
     match (a, b) {
         (None, x) | (x, None) => x,
         (Some(l), Some(r)) => {
-            let (len, d) = (rlen(&Some(l.clone())) + rlen(&Some(r.clone())), 1 + depth(&l).max(depth(&r)));
-            Some(Arc::new(Node::Branch { left: l, right: r, len, depth: d }))
+            let (len, d) = (
+                rlen(&Some(l.clone())) + rlen(&Some(r.clone())),
+                1 + depth(&l).max(depth(&r)),
+            );
+            Some(Arc::new(Node::Branch {
+                left: l,
+                right: r,
+                len,
+                depth: d,
+            }))
         }
     }
 }
@@ -423,7 +489,12 @@ struct PersistentEditor {
 
 impl PersistentEditor {
     fn new(initial: &str) -> Self {
-        PersistentEditor { doc: leaf(initial), undo: vec![], redo: vec![], co: Coalescer::default() }
+        PersistentEditor {
+            doc: leaf(initial),
+            undo: vec![],
+            redo: vec![],
+            co: Coalescer::default(),
+        }
     }
 }
 
@@ -440,13 +511,17 @@ impl Editor for PersistentEditor {
     }
     fn undo(&mut self) -> bool {
         self.co.reset();
-        let Some(prev) = self.undo.pop() else { return false };
+        let Some(prev) = self.undo.pop() else {
+            return false;
+        };
         self.redo.push(std::mem::replace(&mut self.doc, prev));
         true
     }
     fn redo(&mut self) -> bool {
         self.co.reset();
-        let Some(next) = self.redo.pop() else { return false };
+        let Some(next) = self.redo.pop() else {
+            return false;
+        };
         self.undo.push(std::mem::replace(&mut self.doc, next));
         true
     }
@@ -484,14 +559,33 @@ struct PieceEditor {
 
 impl PieceEditor {
     fn new(initial: &str) -> Self {
-        let pieces = if initial.is_empty() { vec![] } else { vec![Piece { add: false, start: 0, len: initial.len() }] };
-        PieceEditor { orig: initial.into(), add: String::new(), pieces, undo: vec![], redo: vec![], co: Coalescer::default() }
+        let pieces = if initial.is_empty() {
+            vec![]
+        } else {
+            vec![Piece {
+                add: false,
+                start: 0,
+                len: initial.len(),
+            }]
+        };
+        PieceEditor {
+            orig: initial.into(),
+            add: String::new(),
+            pieces,
+            undo: vec![],
+            redo: vec![],
+            co: Coalescer::default(),
+        }
     }
 
     fn insert(&mut self, pos: usize, text: &str) {
         let start = self.add.len();
         self.add.push_str(text);
-        let new = Piece { add: true, start, len: text.len() };
+        let new = Piece {
+            add: true,
+            start,
+            len: text.len(),
+        };
         let mut out = Vec::with_capacity(self.pieces.len() + 2);
         let mut at = 0;
         let mut placed = false;
@@ -502,7 +596,11 @@ impl PieceEditor {
                     out.push(Piece { len: cut, ..p });
                 }
                 out.push(new);
-                out.push(Piece { start: p.start + cut, len: p.len - cut, ..p });
+                out.push(Piece {
+                    start: p.start + cut,
+                    len: p.len - cut,
+                    ..p
+                });
                 placed = true;
             } else {
                 out.push(p);
@@ -522,11 +620,18 @@ impl PieceEditor {
             let (a, b) = (at, at + p.len);
             at = b;
             if a < pos {
-                out.push(Piece { len: (pos.min(b)) - a, ..p }); // left remainder
+                out.push(Piece {
+                    len: (pos.min(b)) - a,
+                    ..p
+                }); // left remainder
             }
             if b > end {
                 let from = end.max(a);
-                out.push(Piece { start: p.start + (from - a), len: b - from, ..p }); // right remainder
+                out.push(Piece {
+                    start: p.start + (from - a),
+                    len: b - from,
+                    ..p
+                }); // right remainder
             }
         }
         self.pieces = out;
@@ -549,13 +654,17 @@ impl Editor for PieceEditor {
     }
     fn undo(&mut self) -> bool {
         self.co.reset();
-        let Some(prev) = self.undo.pop() else { return false };
+        let Some(prev) = self.undo.pop() else {
+            return false;
+        };
         self.redo.push(std::mem::replace(&mut self.pieces, prev));
         true
     }
     fn redo(&mut self) -> bool {
         self.co.reset();
-        let Some(next) = self.redo.pop() else { return false };
+        let Some(next) = self.redo.pop() else {
+            return false;
+        };
         self.undo.push(std::mem::replace(&mut self.pieces, next));
         true
     }
@@ -571,7 +680,12 @@ impl Editor for PieceEditor {
         self.undo.len() + self.redo.len()
     }
     fn history_bytes(&self) -> usize {
-        let lists: usize = self.undo.iter().chain(&self.redo).map(|l| size_of::<Vec<Piece>>() + l.len() * size_of::<Piece>()).sum();
+        let lists: usize = self
+            .undo
+            .iter()
+            .chain(&self.redo)
+            .map(|l| size_of::<Vec<Piece>>() + l.len() * size_of::<Piece>())
+            .sum();
         lists + self.add.len() // the append-only buffer is part of what history costs
     }
 }
@@ -595,8 +709,19 @@ struct TreeEditor {
 
 impl TreeEditor {
     fn new(initial: &str) -> Self {
-        let root = TNode { parent: 0, op: Op::Delete { pos: 0, len: 0 }, inv: Op::Delete { pos: 0, len: 0 }, children: vec![], redo: None };
-        TreeEditor { text: initial.into(), nodes: vec![root], cur: 0, co: Coalescer::default() }
+        let root = TNode {
+            parent: 0,
+            op: Op::Delete { pos: 0, len: 0 },
+            inv: Op::Delete { pos: 0, len: 0 },
+            children: vec![],
+            redo: None,
+        };
+        TreeEditor {
+            text: initial.into(),
+            nodes: vec![root],
+            cur: 0,
+            co: Coalescer::default(),
+        }
     }
 
     fn step_up(&mut self) -> bool {
@@ -643,14 +768,25 @@ impl Editor for TreeEditor {
         let inv = inverse(&self.text, op);
         if self.co.merges(op) {
             let top = &mut self.nodes[self.cur];
-            if let (Op::Insert { text: t, .. }, Op::Delete { len, .. }, Op::Insert { text: add, .. }) = (&mut top.op, &mut top.inv, op) {
+            if let (
+                Op::Insert { text: t, .. },
+                Op::Delete { len, .. },
+                Op::Insert { text: add, .. },
+            ) = (&mut top.op, &mut top.inv, op)
+            {
                 t.push_str(add);
                 *len += add.len();
             }
         } else {
             // never truncate: the old redo line stays as a sibling branch
             let id = self.nodes.len();
-            self.nodes.push(TNode { parent: self.cur, op: op.clone(), inv, children: vec![], redo: None });
+            self.nodes.push(TNode {
+                parent: self.cur,
+                op: op.clone(),
+                inv,
+                children: vec![],
+                redo: None,
+            });
             self.nodes[self.cur].children.push(id);
             self.nodes[self.cur].redo = Some(id);
             self.cur = id;
@@ -678,8 +814,17 @@ impl Editor for TreeEditor {
         self.nodes.len() - 1
     }
     fn history_bytes(&self) -> usize {
-        let t = |o: &Op| if let Op::Insert { text, .. } = o { text.len() } else { 0 };
-        self.nodes.iter().map(|n| size_of::<TNode>() + t(&n.op) + t(&n.inv) + n.children.len() * 8).sum()
+        let t = |o: &Op| {
+            if let Op::Insert { text, .. } = o {
+                text.len()
+            } else {
+                0
+            }
+        };
+        self.nodes
+            .iter()
+            .map(|n| size_of::<TNode>() + t(&n.op) + t(&n.inv) + n.children.len() * 8)
+            .sum()
     }
 }
 
@@ -690,7 +835,12 @@ const INITIAL: &str = "the quick brown fox";
 fn make(kind: usize, initial: &str) -> Box<dyn Editor> {
     match kind {
         0 => Box::new(CommandEditor::new(initial)),
-        1 => Box::new(MementoEditor { text: initial.into(), undo: vec![], redo: vec![], co: Coalescer::default() }),
+        1 => Box::new(MementoEditor {
+            text: initial.into(),
+            undo: vec![],
+            redo: vec![],
+            co: Coalescer::default(),
+        }),
         2 => Box::new(PersistentEditor::new(initial)),
         3 => Box::new(PieceEditor::new(initial)),
         _ => Box::new(TreeEditor::new(initial)),
@@ -701,11 +851,20 @@ const KINDS: usize = 5;
 fn random_edit(rng: &mut Rng, len: usize, typing_at: &mut usize) -> Op {
     if len > 0 && rng.chance(30) {
         let pos = rng.below(len);
-        return Op::Delete { pos, len: 1 + rng.below(5.min(len - pos)) };
+        return Op::Delete {
+            pos,
+            len: 1 + rng.below(5.min(len - pos)),
+        };
     }
     // half of the inserts continue where the last one ended, which produces realistic typing bursts
-    let pos = if *typing_at <= len && rng.chance(60) { *typing_at } else { rng.below(len + 1) };
-    let text: String = (0..1 + rng.below(3)).map(|_| (b'a' + rng.below(26) as u8) as char).collect();
+    let pos = if *typing_at <= len && rng.chance(60) {
+        *typing_at
+    } else {
+        rng.below(len + 1)
+    };
+    let text: String = (0..1 + rng.below(3))
+        .map(|_| (b'a' + rng.below(26) as u8) as char)
+        .collect();
     *typing_at = pos + text.len();
     Op::Insert { pos, text }
 }
@@ -730,7 +889,11 @@ fn gen_sequence(rng: &mut Rng, n: usize, initial: &str) -> (Vec<Action>, Vec<(St
                 if ok {
                     model.redo();
                 }
-                assert_eq!(model.text(), before, "model: undo then redo is the identity");
+                assert_eq!(
+                    model.text(),
+                    before,
+                    "model: undo then redo is the identity"
+                );
                 (Action::Probe, ok)
             }
         };
@@ -755,11 +918,21 @@ fn run_actions(ed: &mut dyn Editor, actions: &[Action], expected: &[(String, boo
                 if ok {
                     assert!(ed.redo(), "{}: redo after undo must succeed", ed.name());
                 }
-                assert_eq!(ed.text(), before, "{}: undo;redo must be the identity", ed.name());
+                assert_eq!(
+                    ed.text(),
+                    before,
+                    "{}: undo;redo must be the identity",
+                    ed.name()
+                );
                 ok
             }
         };
-        assert_eq!((&ed.text(), ok), (want_text, *want_ok), "{} diverged from the model at step {i} ({a:?})", ed.name());
+        assert_eq!(
+            (&ed.text(), ok),
+            (want_text, *want_ok),
+            "{} diverged from the model at step {i} ({a:?})",
+            ed.name()
+        );
     }
 }
 
@@ -771,13 +944,28 @@ fn check_undo_all(ed: &mut dyn Editor, initial: &str) {
     while ed.undo() {
         undone += 1;
     }
-    assert_eq!(ed.text(), initial, "{}: undoing everything must restore the initial text", ed.name());
+    assert_eq!(
+        ed.text(),
+        initial,
+        "{}: undoing everything must restore the initial text",
+        ed.name()
+    );
     let mut redone = 0;
     while ed.redo() {
         redone += 1;
     }
-    assert_eq!(redone, undone, "{}: redo count mirrors undo count", ed.name());
-    assert_eq!(ed.text(), final_text, "{}: redoing everything must restore the final text", ed.name());
+    assert_eq!(
+        redone,
+        undone,
+        "{}: redo count mirrors undo count",
+        ed.name()
+    );
+    assert_eq!(
+        ed.text(),
+        final_text,
+        "{}: redoing everything must restore the final text",
+        ed.name()
+    );
 }
 
 fn property_tests() {
@@ -792,13 +980,21 @@ fn property_tests() {
             check_undo_all(ed.as_mut(), INITIAL);
         }
         // coalescing really happened: fewer undo steps than edits
-        let edits = actions.iter().filter(|a| matches!(a, Action::Edit(_))).count();
+        let edits = actions
+            .iter()
+            .filter(|a| matches!(a, Action::Edit(_)))
+            .count();
         let mut cmd = CommandEditor::new(INITIAL);
         run_actions(&mut cmd, &actions, &expected);
         coalesced_runs += (cmd.undo.len() + cmd.redo.len() < edits) as usize;
     }
-    println!("20000 sequences x 5 designs ({total_actions} actions per design): all equal to the model, undo/redo identity holds");
-    assert!(coalesced_runs > 5000, "typing bursts must coalesce in many sequences");
+    println!(
+        "20000 sequences x 5 designs ({total_actions} actions per design): all equal to the model, undo/redo identity holds"
+    );
+    assert!(
+        coalesced_runs > 5000,
+        "typing bursts must coalesce in many sequences"
+    );
 }
 
 /// the tree keeps EVERY state: record the text of each node when created, then visit all of them in random order
@@ -837,11 +1033,17 @@ fn tree_never_loses_states() {
         }
         for n in order {
             t.goto(n);
-            assert_eq!(t.text(), recorded[n], "state of node {n} was lost (seed {seed})");
+            assert_eq!(
+                t.text(),
+                recorded[n],
+                "state of node {n} was lost (seed {seed})"
+            );
             checked += 1;
         }
     }
-    println!("undo tree: {checked} states revisited across 2000 histories ({branches} branch points): none lost");
+    println!(
+        "undo tree: {checked} states revisited across 2000 histories ({branches} branch points): none lost"
+    );
     assert!(branches > 500, "undo-then-edit must create branches");
 }
 
@@ -849,26 +1051,54 @@ fn tree_never_loses_states() {
 
 fn demo_sharing() {
     // a 2000-leaf document: chunks of 32 chars joined into a balanced rope
-    let chunks: Vec<Arc<Node>> = (0..2000).map(|i| Arc::new(Node::Leaf(format!("{:032}", i)))).collect();
+    let chunks: Vec<Arc<Node>> = (0..2000)
+        .map(|i| Arc::new(Node::Leaf(format!("{:032}", i))))
+        .collect();
     let doc = build(&chunks);
     let snapshot = doc.clone(); // the "undo entry": one pointer copy
     assert_eq!(Arc::strong_count(doc.as_ref().unwrap()), 2);
 
-    let edited = rope_apply(&doc, &Op::Insert { pos: 31_990, text: "XYZ".into() });
+    let edited = rope_apply(
+        &doc,
+        &Op::Insert {
+            pos: 31_990,
+            text: "XYZ".into(),
+        },
+    );
     let mut before = vec![];
     leaves(doc.as_ref().unwrap(), &mut before);
     let mut after = vec![];
     leaves(edited.as_ref().unwrap(), &mut after);
-    let shared = after.iter().filter(|a| before.iter().any(|b| Arc::ptr_eq(a, b))).count();
-    println!("one insert into a {}-leaf rope: {} of {} leaves are shared with the snapshot", before.len(), shared, after.len());
-    assert!(shared >= before.len() - 2, "only the leaf that was split may differ");
-    assert!(Arc::ptr_eq(&before[0], &after[0]) && Arc::ptr_eq(&before[1999], after.last().unwrap()));
+    let shared = after
+        .iter()
+        .filter(|a| before.iter().any(|b| Arc::ptr_eq(a, b)))
+        .count();
+    println!(
+        "one insert into a {}-leaf rope: {} of {} leaves are shared with the snapshot",
+        before.len(),
+        shared,
+        after.len()
+    );
+    assert!(
+        shared >= before.len() - 2,
+        "only the leaf that was split may differ"
+    );
+    assert!(
+        Arc::ptr_eq(&before[0], &after[0]) && Arc::ptr_eq(&before[1999], after.last().unwrap())
+    );
     // an untouched leaf is now held by both versions (plus our two vectors, hence the offset)
     assert!(Arc::strong_count(&before[1000]) >= 2 + 2);
     let both = unique_node_bytes(&[&snapshot, &edited]);
     let one = unique_node_bytes(&[&snapshot]);
-    println!("memory of snapshot alone: {one} B; snapshot + edited version: {both} B (+{} B, {:.2}%)", both - one, (both - one) as f64 * 100.0 / one as f64);
-    assert!(both - one < one / 20, "a second version must cost a small fraction of the first");
+    println!(
+        "memory of snapshot alone: {one} B; snapshot + edited version: {both} B (+{} B, {:.2}%)",
+        both - one,
+        (both - one) as f64 * 100.0 / one as f64
+    );
+    assert!(
+        both - one < one / 20,
+        "a second version must cost a small fraction of the first"
+    );
 }
 
 fn memory_report() {
@@ -876,8 +1106,15 @@ fn memory_report() {
     let initial: String = (0..4000).map(|i| (b'a' + (i % 26) as u8) as char).collect();
     let mut rng = Rng::new(99);
     let (actions, expected) = gen_sequence(&mut rng, 3000, &initial);
-    println!("\nmemory per history entry ({} actions on a {}-char document):", actions.len(), initial.len());
-    println!("{:<12} {:>8} {:>12} {:>14}", "design", "entries", "total bytes", "bytes/entry");
+    println!(
+        "\nmemory per history entry ({} actions on a {}-char document):",
+        actions.len(),
+        initial.len()
+    );
+    println!(
+        "{:<12} {:>8} {:>12} {:>14}",
+        "design", "entries", "total bytes", "bytes/entry"
+    );
     let mut per_entry = vec![];
     for kind in 0..KINDS {
         let mut ed = make(kind, &initial);
@@ -886,14 +1123,23 @@ fn memory_report() {
         println!("{:<12} {:>8} {:>12} {:>14}", ed.name(), n, bytes, bytes / n);
         per_entry.push(bytes / n);
     }
-    assert!(per_entry[1] > 4000, "memento pays the whole document per entry");
+    assert!(
+        per_entry[1] > 4000,
+        "memento pays the whole document per entry"
+    );
     assert!(per_entry[0] < 200, "command entries are tiny");
-    assert!(per_entry[2] * 3 < per_entry[1], "structural sharing beats whole-document copies");
+    assert!(
+        per_entry[2] * 3 < per_entry[1],
+        "structural sharing beats whole-document copies"
+    );
 }
 
 fn demo_tree_branching() {
     let mut t = TreeEditor::new("ab");
-    t.edit(&Op::Insert { pos: 2, text: "c".into() }); // abc
+    t.edit(&Op::Insert {
+        pos: 2,
+        text: "c".into(),
+    }); // abc
     t.undo(); // ab
     t.edit(&Op::Delete { pos: 0, len: 1 }); // b   <- a branch; a linear editor would have dropped "abc"
     assert_eq!(t.text(), "b");
@@ -902,7 +1148,10 @@ fn demo_tree_branching() {
     assert_eq!(t.text(), "abc");
     t.goto(2);
     assert_eq!(t.text(), "b");
-    println!("undo tree: after undo + new edit both 'abc' and 'b' stay reachable (nodes: {})", t.nodes.len());
+    println!(
+        "undo tree: after undo + new edit both 'abc' and 'b' stay reachable (nodes: {})",
+        t.nodes.len()
+    );
 }
 
 fn main() {
@@ -913,10 +1162,17 @@ fn main() {
     for kind in 0..KINDS {
         let mut ed = make(kind, "");
         for (i, c) in "hello".chars().enumerate() {
-            ed.edit(&Op::Insert { pos: i, text: c.to_string() });
+            ed.edit(&Op::Insert {
+                pos: i,
+                text: c.to_string(),
+            });
         }
         assert_eq!(ed.text(), "hello");
-        assert!(ed.undo() && ed.text().is_empty(), "{}: one undo removes the whole burst", ed.name());
+        assert!(
+            ed.undo() && ed.text().is_empty(),
+            "{}: one undo removes the whole burst",
+            ed.name()
+        );
         assert!(!ed.undo());
         assert!(ed.redo() && ed.text() == "hello");
     }

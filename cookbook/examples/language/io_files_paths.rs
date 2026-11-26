@@ -70,9 +70,21 @@ fn main() -> io::Result<()> {
 
     // paths
     let p = Path::new("/data/videos/clip.final.mp4");
-    println!("{:?} {:?} {:?} {:?}", p.file_name(), p.extension(), p.file_stem(), p.parent());
-    println!("{:?} {}", p.with_extension("webm"), Path::new("a").join("b").join("c.txt").display());
-    let mut names: Vec<_> = fs::read_dir(&dir)?.map(|e| e.map(|e| e.file_name())).collect::<Result<_, _>>()?;
+    println!(
+        "{:?} {:?} {:?} {:?}",
+        p.file_name(),
+        p.extension(),
+        p.file_stem(),
+        p.parent()
+    );
+    println!(
+        "{:?} {}",
+        p.with_extension("webm"),
+        Path::new("a").join("b").join("c.txt").display()
+    );
+    let mut names: Vec<_> = fs::read_dir(&dir)?
+        .map(|e| e.map(|e| e.file_name()))
+        .collect::<Result<_, _>>()?;
     names.sort(); // read_dir order is unspecified: sort for deterministic output
     println!("{names:?}");
     fs::remove_dir_all(&dir)

@@ -28,5 +28,8 @@ fn main() {
     println!("stop {:?} is {}", stop, names.get(stop));
     println!("line {:?} exists but cannot index Names", line);
     // names.get(line); // <- does not compile: expected `StopId`, found `LineId`. Try uncommenting.
-    println!("size_of::<StopId>() = {} (same as u32)", std::mem::size_of::<StopId>());
+    println!(
+        "size_of::<StopId>() = {} (same as u32)",
+        std::mem::size_of::<StopId>()
+    );
 }

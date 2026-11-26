@@ -46,17 +46,24 @@ fn mix(mut z: u64) -> u64 {
 }
 
 fn fnv(s: &str) -> u64 {
-    s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
+    s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
+    })
 }
 
 /// Text -> token hashes (lowercased words).
 fn tokenize(text: &str) -> Vec<u64> {
-    text.split_whitespace().map(|w| fnv(&w.to_lowercase())).collect()
+    text.split_whitespace()
+        .map(|w| fnv(&w.to_lowercase()))
+        .collect()
 }
 
 /// Order-sensitive k-word shingles, each hashed to u64.
 fn shingles(tokens: &[u64], k: usize) -> HashSet<u64> {
-    tokens.windows(k).map(|w| w.iter().fold(0, |a, &t| mix(a ^ t))).collect()
+    tokens
+        .windows(k)
+        .map(|w| w.iter().fold(0, |a, &t| mix(a ^ t)))
+        .collect()
 }
 
 fn jaccard(a: &HashSet<u64>, b: &HashSet<u64>) -> f64 {
@@ -68,11 +75,16 @@ struct MinHash {
 }
 impl MinHash {
     fn new(n: usize, rng: &mut Rng) -> Self {
-        MinHash { seeds: (0..n).map(|_| rng.next()).collect() }
+        MinHash {
+            seeds: (0..n).map(|_| rng.next()).collect(),
+        }
     }
     /// Seeded XOR before a strong mixer stands in for n independent permutations.
     fn signature(&self, set: &HashSet<u64>) -> Vec<u64> {
-        self.seeds.iter().map(|&s| set.iter().map(|&x| mix(x ^ s)).min().unwrap()).collect()
+        self.seeds
+            .iter()
+            .map(|&s| set.iter().map(|&x| mix(x ^ s)).min().unwrap())
+            .collect()
     }
 }
 
@@ -85,7 +97,10 @@ fn s_curve(s: f64, bands: usize, rows: usize) -> f64 {
 }
 
 fn band_keys(sig: &[u64], rows: usize) -> Vec<u64> {
-    sig.chunks(rows).enumerate().map(|(i, c)| c.iter().fold(mix(i as u64), |a, &v| mix(a ^ v))).collect()
+    sig.chunks(rows)
+        .enumerate()
+        .map(|(i, c)| c.iter().fold(mix(i as u64), |a, &v| mix(a ^ v)))
+        .collect()
 }
 
 /// Bucket docs by (band index, band hash); any shared bucket makes a candidate pair.
@@ -115,7 +130,10 @@ fn simhash(tokens: &[u64]) -> u64 {
             *s += if (h >> bit) & 1 == 1 { 1 } else { -1 };
         }
     }
-    sums.iter().enumerate().fold(0u64, |fp, (bit, &s)| if s > 0 { fp | (1 << bit) } else { fp })
+    sums.iter().enumerate().fold(
+        0u64,
+        |fp, (bit, &s)| if s > 0 { fp | (1 << bit) } else { fp },
+    )
 }
 
 fn hamming(a: u64, b: u64) -> u32 {
@@ -129,7 +147,15 @@ fn random_doc(rng: &mut Rng, len: usize) -> Vec<u64> {
 
 /// Copy of `doc` where each token is independently replaced with probability `rate_pct`%.
 fn near_duplicate(rng: &mut Rng, doc: &[u64], rate_pct: u64) -> Vec<u64> {
-    doc.iter().map(|&t| if rng.below(100) < rate_pct { mix(rng.below(100_000) + 7) } else { t }).collect()
+    doc.iter()
+        .map(|&t| {
+            if rng.below(100) < rate_pct {
+                mix(rng.below(100_000) + 7)
+            } else {
+                t
+            }
+        })
+        .collect()
 }
 
 fn main() {
@@ -141,20 +167,30 @@ fn main() {
     let t1 = tokenize("the quick brown fox jumps over the lazy dog near the river bank today");
     let t2 = tokenize("the quick brown fox jumps over the lazy cat near the river bank today");
     let (s1, s2) = (shingles(&t1, 2), shingles(&t2, 2));
-    println!("demo text: exact Jaccard {:.2}, simhash hamming {}", jaccard(&s1, &s2), hamming(simhash(&t1), simhash(&t2)));
+    println!(
+        "demo text: exact Jaccard {:.2}, simhash hamming {}",
+        jaccard(&s1, &s2),
+        hamming(simhash(&t1), simhash(&t2))
+    );
 
     // 1) MinHash estimate vs exact Jaccard on documents with controlled overlap.
     let base = random_doc(&mut rng, 300);
     for rate in [2, 10, 30, 60] {
         let other = near_duplicate(&mut rng, &base, rate);
         let (a, b) = (shingles(&base, 3), shingles(&other, 3));
-        let (exact, est) = (jaccard(&a, &b), estimate_jaccard(&mh.signature(&a), &mh.signature(&b)));
+        let (exact, est) = (
+            jaccard(&a, &b),
+            estimate_jaccard(&mh.signature(&a), &mh.signature(&b)),
+        );
         println!("edit rate {rate:>2}%: exact J={exact:.3} minhash est={est:.3}");
         assert!((exact - est).abs() < 0.15, "minhash off by too much");
     }
 
     // 2) S-curve: theory vs measured candidate rate on random set pairs of known Jaccard.
-    println!("S-curve for b={bands}, r={rows} (threshold ~ {:.2})", (1.0 / bands as f64).powf(1.0 / rows as f64));
+    println!(
+        "S-curve for b={bands}, r={rows} (threshold ~ {:.2})",
+        (1.0 / bands as f64).powf(1.0 / rows as f64)
+    );
     let mut next_id = 1_000_000u64; // unique element ids so overlaps are exactly controlled
     for target in [0.2, 0.4, 0.6, 0.8] {
         let shared = (200.0f64 * target / (1.0 + target)).round() as u64; // |A|=|B|=100
@@ -163,10 +199,14 @@ fn main() {
         let mut hits = 0;
         for _ in 0..trials {
             let a: HashSet<u64> = (0..100).map(|i| next_id + i).collect();
-            let b: HashSet<u64> = (0..shared).map(|i| next_id + i).chain((0..100 - shared).map(|i| next_id + 100 + i)).collect();
+            let b: HashSet<u64> = (0..shared)
+                .map(|i| next_id + i)
+                .chain((0..100 - shared).map(|i| next_id + 100 + i))
+                .collect();
             next_id += 200;
             let (sa, sb) = (mh.signature(&a), mh.signature(&b));
-            hits += (0..bands).any(|i| sa[i * rows..(i + 1) * rows] == sb[i * rows..(i + 1) * rows]) as usize;
+            hits += (0..bands).any(|i| sa[i * rows..(i + 1) * rows] == sb[i * rows..(i + 1) * rows])
+                as usize;
         }
         let (measured, theory) = (hits as f64 / trials as f64, s_curve(exact_j, bands, rows));
         println!("  J={exact_j:.2}: P(candidate) theory {theory:.3} measured {measured:.3}");
@@ -185,12 +225,23 @@ fn main() {
     let expected: BTreeSet<_> = (0..5).map(|i| (i, 12 + i)).collect();
     println!("LSH candidates: {found:?}");
     assert!(expected.is_subset(&found), "missed a near-duplicate");
-    assert!(found.iter().all(|&(a, b)| jaccard(&sets[a], &sets[b]) > 0.3), "unrelated pair became a candidate");
+    assert!(
+        found
+            .iter()
+            .all(|&(a, b)| jaccard(&sets[a], &sets[b]) > 0.3),
+        "unrelated pair became a candidate"
+    );
 
     // 4) SimHash: near-duplicates are close in Hamming distance, unrelated docs are ~32 bits apart.
     let fps: Vec<u64> = docs.iter().map(|d| simhash(d)).collect();
     let near_max = (0..5).map(|i| hamming(fps[i], fps[12 + i])).max().unwrap();
-    let far_min = (0..12).flat_map(|a| (a + 1..12).map(move |b| (a, b))).map(|(a, b)| hamming(fps[a], fps[b])).min().unwrap();
-    println!("simhash: worst near-duplicate distance {near_max}, closest unrelated pair {far_min} (of 64 bits)");
+    let far_min = (0..12)
+        .flat_map(|a| (a + 1..12).map(move |b| (a, b)))
+        .map(|(a, b)| hamming(fps[a], fps[b]))
+        .min()
+        .unwrap();
+    println!(
+        "simhash: worst near-duplicate distance {near_max}, closest unrelated pair {far_min} (of 64 bits)"
+    );
     assert!(near_max <= 12 && far_min >= 16 && near_max < far_min);
 }

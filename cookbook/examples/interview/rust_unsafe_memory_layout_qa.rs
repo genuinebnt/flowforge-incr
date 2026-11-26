@@ -143,7 +143,10 @@ struct Buf {
 }
 impl Buf {
     fn new(cap: usize) -> Self {
-        Buf { data: (0..cap).map(|_| MaybeUninit::uninit()).collect(), len: 0 }
+        Buf {
+            data: (0..cap).map(|_| MaybeUninit::uninit()).collect(),
+            len: 0,
+        }
     }
     fn push(&mut self, v: u32) -> Result<(), u32> {
         if self.len == self.data.len() {
@@ -198,7 +201,11 @@ fn q3_raw_pointers_maybeuninit() {
     let null: *const i32 = std::ptr::null();
     assert!(null.is_null());
     assert_eq!(size_of::<*const u8>(), size_of::<usize>());
-    assert_eq!(size_of::<*const [u8]>(), 2 * size_of::<usize>(), "raw slice pointers are fat too");
+    assert_eq!(
+        size_of::<*const [u8]>(),
+        2 * size_of::<usize>(),
+        "raw slice pointers are fat too"
+    );
 
     // MaybeUninit: build an array element by element.
     let mut arr: [MaybeUninit<String>; 3] = [const { MaybeUninit::uninit() }; 3];
@@ -241,12 +248,47 @@ enum WithData {
 fn q4_sizes_and_niches() {
     let w = size_of::<usize>();
     assert_eq!(w, 8, "this recipe assumes a 64-bit target");
-    assert_eq!((size_of::<u8>(), size_of::<u16>(), size_of::<u32>(), size_of::<u64>()), (1, 2, 4, 8));
-    assert_eq!((size_of::<bool>(), size_of::<char>(), size_of::<f64>()), (1, 4, 8));
-    assert_eq!((size_of::<()>(), size_of::<[u8; 0]>(), size_of::<[(); 100]>()), (0, 0, 0));
-    assert_eq!((size_of::<&u8>(), size_of::<Box<u8>>(), size_of::<fn()>()), (8, 8, 8));
-    assert_eq!((size_of::<&str>(), size_of::<&[u8]>(), size_of::<&dyn std::fmt::Debug>()), (16, 16, 16));
-    assert_eq!((size_of::<String>(), size_of::<Vec<u8>>(), size_of::<Vec<u64>>()), (24, 24, 24));
+    assert_eq!(
+        (
+            size_of::<u8>(),
+            size_of::<u16>(),
+            size_of::<u32>(),
+            size_of::<u64>()
+        ),
+        (1, 2, 4, 8)
+    );
+    assert_eq!(
+        (size_of::<bool>(), size_of::<char>(), size_of::<f64>()),
+        (1, 4, 8)
+    );
+    assert_eq!(
+        (
+            size_of::<()>(),
+            size_of::<[u8; 0]>(),
+            size_of::<[(); 100]>()
+        ),
+        (0, 0, 0)
+    );
+    assert_eq!(
+        (size_of::<&u8>(), size_of::<Box<u8>>(), size_of::<fn()>()),
+        (8, 8, 8)
+    );
+    assert_eq!(
+        (
+            size_of::<&str>(),
+            size_of::<&[u8]>(),
+            size_of::<&dyn std::fmt::Debug>()
+        ),
+        (16, 16, 16)
+    );
+    assert_eq!(
+        (
+            size_of::<String>(),
+            size_of::<Vec<u8>>(),
+            size_of::<Vec<u64>>()
+        ),
+        (24, 24, 24)
+    );
     // niches:
     assert_eq!(size_of::<Option<Box<u8>>>(), 8);
     assert_eq!(size_of::<Option<&u8>>(), 8);
@@ -255,14 +297,26 @@ fn q4_sizes_and_niches() {
     assert_eq!(size_of::<Option<Option<bool>>>(), 1);
     assert_eq!(size_of::<Option<char>>(), 4);
     assert_eq!(size_of::<Option<String>>(), 24);
-    assert_eq!(size_of::<Option<u32>>(), 8, "u32 has no niche: needs a tag + padding");
+    assert_eq!(
+        size_of::<Option<u32>>(),
+        8,
+        "u32 has no niche: needs a tag + padding"
+    );
     assert_eq!(size_of::<Option<u8>>(), 2);
     // enums:
     assert_eq!(size_of::<Three>(), 1);
     assert_eq!(size_of::<WithData>(), 8); // tag + u32 payload, aligned to 4
     assert_eq!(size_of::<Option<Three>>(), 1);
     // alignment:
-    assert_eq!((align_of::<u8>(), align_of::<u32>(), align_of::<u64>(), align_of::<&u8>()), (1, 4, 8, 8));
+    assert_eq!(
+        (
+            align_of::<u8>(),
+            align_of::<u32>(),
+            align_of::<u64>(),
+            align_of::<&u8>()
+        ),
+        (1, 4, 8, 8)
+    );
     assert_eq!(align_of::<[u8; 7]>(), 1);
     assert_eq!(size_of::<(u8, u32)>() % align_of::<(u8, u32)>(), 0);
     assert_eq!(size_of::<[u32; 5]>(), 20);
@@ -310,7 +364,11 @@ enum Color {
 #[repr(align(64))]
 struct CacheLine(u8);
 fn q5_layout_and_repr() {
-    assert_eq!(size_of::<RustLayout>(), 8, "reordered: b, a, c + 2 padding bytes");
+    assert_eq!(
+        size_of::<RustLayout>(),
+        8,
+        "reordered: b, a, c + 2 padding bytes"
+    );
     assert_eq!(size_of::<CLayout>(), 12, "a(1)+pad(3)+b(4)+c(1)+pad(3)");
     assert_eq!(align_of::<CLayout>(), 4);
     assert_eq!(mem::offset_of!(CLayout, a), 0);
@@ -318,16 +376,26 @@ fn q5_layout_and_repr() {
     assert_eq!(mem::offset_of!(CLayout, c), 8);
     assert_eq!(size_of::<Packed>(), 6);
     assert_eq!(align_of::<Packed>(), 1);
-    let p = Packed { a: 1, b: 0xdead_beef, c: 3 };
+    let p = Packed {
+        a: 1,
+        b: 0xdead_beef,
+        c: 3,
+    };
     // let r = &p.b;                    // error[E0793]: reference to packed field is unaligned
     let copy = p.b; // copying the field out is fine
     assert_eq!((copy, p.a, p.c), (0xdead_beef, 1, 3));
     assert_eq!(size_of::<Meters>(), size_of::<f64>());
     assert_eq!(align_of::<Meters>(), align_of::<f64>());
     assert_eq!(size_of::<Color>(), 1);
-    assert_eq!((Color::Red as u8, Color::Green as u8, Color::Blue as u8), (1, 2, 4));
+    assert_eq!(
+        (Color::Red as u8, Color::Green as u8, Color::Blue as u8),
+        (1, 2, 4)
+    );
     assert_eq!((size_of::<CacheLine>(), align_of::<CacheLine>()), (64, 64));
-    let _ = (RustLayout { a: 1, b: 2, c: 3 }.a, CLayout { a: 0, b: 0, c: 0 }.c);
+    let _ = (
+        RustLayout { a: 1, b: 2, c: 3 }.a,
+        CLayout { a: 0, b: 0, c: 0 }.c,
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -347,8 +415,16 @@ fn q6_stack_vs_heap() {
     let local = 1u64;
     let boxed = Box::new(2u64);
     let v = vec![0u8; 1_000_000];
-    assert_eq!(size_of_val(&v), 24, "stack header size is independent of len");
-    assert_eq!(v.len() * size_of::<u8>(), 1_000_000, "the elements are on the heap");
+    assert_eq!(
+        size_of_val(&v),
+        24,
+        "stack header size is independent of len"
+    );
+    assert_eq!(
+        v.len() * size_of::<u8>(),
+        1_000_000,
+        "the elements are on the heap"
+    );
     let moved = v; // moves 24 bytes
     assert_eq!(moved.as_ptr() as usize % align_of::<u8>(), 0);
     let stack_addr = &local as *const u64 as usize;
@@ -381,7 +457,11 @@ fn q6_stack_vs_heap() {
 /// FOLLOW-UP: why `Vec::with_capacity` in hot loops? Avoids log n reallocations and copies.
 fn q7_vec_growth() {
     let mut v: Vec<u32> = Vec::new();
-    assert_eq!((v.len(), v.capacity()), (0, 0), "no allocation until first push");
+    assert_eq!(
+        (v.len(), v.capacity()),
+        (0, 0),
+        "no allocation until first push"
+    );
     let mut caps = vec![v.capacity()];
     for i in 0..1000 {
         v.push(i);
@@ -393,7 +473,11 @@ fn q7_vec_growth() {
     for w in caps.windows(2).skip(1) {
         assert!(w[1] >= 2 * w[0], "geometric growth: {} -> {}", w[0], w[1]);
     }
-    assert!(caps.len() <= 12, "1000 pushes needed only {} allocations", caps.len() - 1);
+    assert!(
+        caps.len() <= 12,
+        "1000 pushes needed only {} allocations",
+        caps.len() - 1
+    );
     assert!(v.capacity() >= 1000);
 
     let mut w: Vec<u32> = Vec::with_capacity(1000);
@@ -418,7 +502,10 @@ fn q7_vec_growth() {
             copies += vv.len() - 1; // elements moved to the new buffer
         }
     }
-    assert!(copies < 2 * n, "total copies {copies} < 2n for n = {n}: amortised O(1) per push");
+    assert!(
+        copies < 2 * n,
+        "total copies {copies} < 2n for n = {n}: amortised O(1) per push"
+    );
     // Zero-sized elements never allocate:
     let mut z: Vec<()> = Vec::new();
     z.push(());
@@ -450,12 +537,21 @@ fn q8_string_utf8() {
     assert!(!s.is_char_boundary(2));
     let r = quiet(|| panic::catch_unwind(|| s[..black_box(2)].len()));
     assert!(r.is_err(), "slicing in the middle of `é` panics at runtime");
-    assert!(s.get(0..2).is_none(), "`get` returns None instead of panicking");
-    assert_eq!(s.char_indices().map(|(i, _)| i).collect::<Vec<_>>(), [0, 1, 3, 4, 5]);
+    assert!(
+        s.get(0..2).is_none(),
+        "`get` returns None instead of panicking"
+    );
+    assert_eq!(
+        s.char_indices().map(|(i, _)| i).collect::<Vec<_>>(),
+        [0, 1, 3, 4, 5]
+    );
     // grapheme cluster: 1 visible character, 2 chars, 3 bytes
     let decomposed = "e\u{301}";
     assert_eq!((decomposed.chars().count(), decomposed.len()), (2, 3));
-    assert_ne!(decomposed, "\u{e9}", "visually identical, different code points (needs normalisation)");
+    assert_ne!(
+        decomposed, "\u{e9}",
+        "visually identical, different code points (needs normalisation)"
+    );
     // from_utf8 validates; bytes are not text until validated
     assert!(String::from_utf8(vec![0xff, 0xfe]).is_err());
     assert_eq!(String::from_utf8_lossy(&[b'a', 0xff]), "a\u{fffd}");
@@ -485,7 +581,10 @@ fn q9_integer_overflow() {
     assert_eq!(i32::MIN.checked_abs(), None);
     assert_eq!(5u32.checked_sub(6), None);
     assert_eq!(5u32.abs_diff(6), 1);
-    assert_eq!(std::num::Wrapping(250u8) + std::num::Wrapping(10), std::num::Wrapping(4));
+    assert_eq!(
+        std::num::Wrapping(250u8) + std::num::Wrapping(10),
+        std::num::Wrapping(4)
+    );
     assert_eq!((-128i8).wrapping_neg(), -128);
     assert_eq!(200u8.saturating_mul(2), 255);
     assert_eq!(i64::MAX.wrapping_add(1), i64::MIN);
@@ -529,7 +628,10 @@ fn q10_as_casts() {
     assert_eq!(1e20f64 as i32, i32::MAX, "saturates");
     assert_eq!(-1e20f64 as i32, i32::MIN);
     assert_eq!(-5.0f64 as u8, 0);
-    assert_eq!(16_777_217i32 as f32, 16_777_216.0, "f32 cannot represent 2^24 + 1");
+    assert_eq!(
+        16_777_217i32 as f32, 16_777_216.0,
+        "f32 cannot represent 2^24 + 1"
+    );
     assert_eq!(true as i32 + false as i32, 1);
     assert_eq!(97u8 as char, 'a');
     assert_eq!('€' as u32, 0x20AC);
@@ -605,7 +707,11 @@ struct SelfRef {
 }
 impl SelfRef {
     fn new(s: &str) -> Pin<Box<SelfRef>> {
-        let mut b = Box::pin(SelfRef { data: s.to_string(), ptr: std::ptr::null(), _pin: PhantomPinned });
+        let mut b = Box::pin(SelfRef {
+            data: s.to_string(),
+            ptr: std::ptr::null(),
+            _pin: PhantomPinned,
+        });
         let p: *const String = &b.data;
         // SAFETY: we only write the `ptr` field, and we never move the value out of the pinned box.
         unsafe { b.as_mut().get_unchecked_mut().ptr = p };
@@ -623,7 +729,10 @@ fn q12_pin_self_referential() {
     let holder = vec![a];
     let a = holder.into_iter().next().unwrap();
     assert_eq!(a.data_via_ptr(), "hello");
-    assert!(std::ptr::eq(a.ptr, &a.data), "self-pointer still points at the field");
+    assert!(
+        std::ptr::eq(a.ptr, &a.data),
+        "self-pointer still points at the field"
+    );
     // FAILING (E0133/E0596 style): you cannot get `&mut SelfRef` from `Pin<Box<SelfRef>>` safely
     //   let r: &mut SelfRef = a.as_mut().get_mut();   // error[E0277]: `PhantomPinned` cannot be unpinned
     //   mem::swap(&mut *a1, &mut *a2);                // would move the data and leave both pointers dangling
@@ -715,7 +824,11 @@ fn q14_drop_forget_leak() {
     }
     assert_eq!(drops.get(), 1, "dropped at scope end");
     mem::forget(Noisy(&drops));
-    assert_eq!(drops.get(), 1, "forget skipped the destructor (and is a safe function)");
+    assert_eq!(
+        drops.get(),
+        1,
+        "forget skipped the destructor (and is a safe function)"
+    );
     drop(Noisy(&drops));
     assert_eq!(drops.get(), 2);
     let md = ManuallyDrop::new(Noisy(&drops));
@@ -770,7 +883,11 @@ fn q15_static_const_tls() {
     assert_eq!(HITS.load(Ordering::SeqCst), 2);
     // const with interior mutability: every use is a fresh value => the "counter" never counts
     assert_eq!(BAD_COUNTER.fetch_add(1, Ordering::SeqCst), 0);
-    assert_eq!(BAD_COUNTER.fetch_add(1, Ordering::SeqCst), 0, "a brand-new atomic each time");
+    assert_eq!(
+        BAD_COUNTER.fetch_add(1, Ordering::SeqCst),
+        0,
+        "a brand-new atomic each time"
+    );
     assert_eq!(NAME, "global");
     // static initialised once at runtime:
     assert_eq!(CONFIG.get_or_init(|| "cfg".to_string()), "cfg");
@@ -797,7 +914,12 @@ fn q15_static_const_tls() {
 unsafe extern "C" {
     safe fn abs(x: c_int) -> c_int;
     unsafe fn strlen(s: *const c_char) -> usize;
-    unsafe fn qsort(base: *mut c_void, n: usize, size: usize, cmp: extern "C" fn(*const c_void, *const c_void) -> c_int);
+    unsafe fn qsort(
+        base: *mut c_void,
+        n: usize,
+        size: usize,
+        cmp: extern "C" fn(*const c_void, *const c_void) -> c_int,
+    );
 }
 extern "C" fn cmp_i32(a: *const c_void, b: *const c_void) -> c_int {
     // SAFETY: qsort passes pointers to elements of the i32 array we handed it; they are valid and aligned.
@@ -829,7 +951,14 @@ fn q16_ffi() {
     assert_eq!(c.as_bytes_with_nul().len(), 6);
     let mut v = [5i32, 1, 4, 2, 3];
     // SAFETY: base/size/n describe exactly `v`; the callback only reads two i32 elements.
-    unsafe { qsort(v.as_mut_ptr() as *mut c_void, v.len(), size_of::<i32>(), cmp_i32) };
+    unsafe {
+        qsort(
+            v.as_mut_ptr() as *mut c_void,
+            v.len(),
+            size_of::<i32>(),
+            cmp_i32,
+        )
+    };
     assert_eq!(v, [1, 2, 3, 4, 5]);
     assert_eq!(rust_add(i32::MAX, 1), i32::MIN);
     // Ownership across the boundary: into_raw gives C a pointer; from_raw takes it back to free it.
@@ -866,7 +995,11 @@ fn q17_data_race_vs_race_condition() {
         })
         .collect();
     hs.into_iter().for_each(|h| h.join().unwrap());
-    assert_eq!(x.load(Ordering::SeqCst), 1, "two increments, one lost: a race CONDITION without any data race");
+    assert_eq!(
+        x.load(Ordering::SeqCst),
+        1,
+        "two increments, one lost: a race CONDITION without any data race"
+    );
 
     // Fix: one atomic read-modify-write.
     let y = Arc::new(AtomicUsize::new(0));

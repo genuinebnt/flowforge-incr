@@ -14,14 +14,18 @@ fn returns_result_unchanged(f: &Func, mut block: BlockId, mut value: LocalId) ->
         let blk = &f.blocks[block as usize];
         for s in &blk.stmts {
             match &s.kind {
-                StmtKind::Assign(d, Rvalue::Use(Operand::Local(src))) if *src == value => value = *d,
+                StmtKind::Assign(d, Rvalue::Use(Operand::Local(src))) if *src == value => {
+                    value = *d
+                }
                 _ => return false,
             }
         }
         match &blk.term {
             Terminator::Goto(next) => block = *next,
             Terminator::Return(Operand::Local(l)) => return *l == value,
-            Terminator::Return(Operand::Const(Const::Unit)) => return f.ret == crate::sema::Ty::Unit,
+            Terminator::Return(Operand::Const(Const::Unit)) => {
+                return f.ret == crate::sema::Ty::Unit;
+            }
             _ => return false,
         }
     }
@@ -34,21 +38,42 @@ fn returns_result_unchanged(f: &Func, mut block: BlockId, mut value: LocalId) ->
 /// inside the loop report one frame instead of one per iteration.
 pub fn tail_calls(f: &mut Func, self_id: FuncId) -> bool {
     let is_tail = |f: &Func, b: usize| -> bool {
-        let Terminator::Call { callee: Callee::Direct(c), dest, target, .. } = &f.blocks[b].term else { return false };
+        let Terminator::Call {
+            callee: Callee::Direct(c),
+            dest,
+            target,
+            ..
+        } = &f.blocks[b].term
+        else {
+            return false;
+        };
         *c == self_id && !f.is_const && returns_result_unchanged(f, *target, *dest)
     };
-    let cands: Vec<usize> = f.reachable().into_iter().map(|b| b as usize).filter(|&b| is_tail(f, b)).collect();
+    let cands: Vec<usize> = f
+        .reachable()
+        .into_iter()
+        .map(|b| b as usize)
+        .filter(|&b| is_tail(f, b))
+        .collect();
     if cands.is_empty() {
         return false;
     }
     // Give the old entry block a new id so the loop header is a normal block.
     let header = f.blocks.len() as BlockId;
-    let old_entry = std::mem::replace(&mut f.blocks[0], Block::new(vec![], Terminator::Goto(header)));
+    let old_entry = std::mem::replace(
+        &mut f.blocks[0],
+        Block::new(vec![], Terminator::Goto(header)),
+    );
     f.blocks.push(old_entry);
     for b in cands {
         // Blocks that were the entry are now at `header`.
         let b = if b == 0 { header as usize } else { b };
-        let Terminator::Call { args, scope, span, .. } = std::mem::replace(&mut f.blocks[b].term, Terminator::Goto(header)) else { continue };
+        let Terminator::Call {
+            args, scope, span, ..
+        } = std::mem::replace(&mut f.blocks[b].term, Terminator::Goto(header))
+        else {
+            continue;
+        };
         let mut moves = Vec::new();
         let mut final_assign = Vec::new();
         for (i, a) in args.into_iter().enumerate() {
@@ -62,7 +87,11 @@ pub fn tail_calls(f: &mut Func, self_id: FuncId) -> bool {
                 Operand::Local(l) if (*l as usize) < f.params => {
                     let ty = f.local_ty(*l).clone();
                     let t = f.new_local(ty);
-                    moves.push(Stmt::at(StmtKind::Assign(t, Rvalue::Use(a.clone())), scope, span));
+                    moves.push(Stmt::at(
+                        StmtKind::Assign(t, Rvalue::Use(a.clone())),
+                        scope,
+                        span,
+                    ));
                     Operand::Local(t)
                 }
                 _ => a,
@@ -93,7 +122,10 @@ struct St {
 impl St {
     fn meet(&mut self, o: &St) -> bool {
         let before = self.clone();
-        self.nonneg.iter_mut().zip(&o.nonneg).for_each(|(a, b)| *a &= *b);
+        self.nonneg
+            .iter_mut()
+            .zip(&o.nonneg)
+            .for_each(|(a, b)| *a &= *b);
         self.lens.retain(|k, v| o.lens.get(k) == Some(v));
         self.cmps.retain(|k, v| o.cmps.get(k) == Some(v));
         self.facts.retain(|k| o.facts.contains(k));
@@ -124,12 +156,17 @@ fn step(st: &mut St, s: &Stmt) {
         StmtKind::Assign(d, rv) => {
             let nn = match rv {
                 Rvalue::Use(o) => st.is_nonneg(o),
-                Rvalue::Binary(BinOp::Add | BinOp::Mul | BinOp::Div, a, b) => st.is_nonneg(a) && st.is_nonneg(b),
+                Rvalue::Binary(BinOp::Add | BinOp::Mul | BinOp::Div, a, b) => {
+                    st.is_nonneg(a) && st.is_nonneg(b)
+                }
                 Rvalue::Binary(BinOp::Rem, a, _) => st.is_nonneg(a),
                 Rvalue::Len(_) | Rvalue::Tag(_) | Rvalue::Cast(_) => true,
                 _ => false,
             };
-            if matches!(rv, Rvalue::Builtin(crate::sema::Builtin::Push | crate::sema::Builtin::Pop, _)) {
+            if matches!(
+                rv,
+                Rvalue::Builtin(crate::sema::Builtin::Push | crate::sema::Builtin::Pop, _)
+            ) {
                 st.forget_arrays();
             }
             st.kill(*d);
@@ -138,10 +175,14 @@ fn step(st: &mut St, s: &Stmt) {
                 Rvalue::Len(Operand::Local(a)) if a != d => {
                     st.lens.insert(*d, *a);
                 }
-                Rvalue::Binary(BinOp::Lt, Operand::Local(i), Operand::Local(n)) if i != d && n != d => {
+                Rvalue::Binary(BinOp::Lt, Operand::Local(i), Operand::Local(n))
+                    if i != d && n != d =>
+                {
                     st.cmps.insert(*d, (*i, *n));
                 }
-                Rvalue::Binary(BinOp::Gt, Operand::Local(n), Operand::Local(i)) if i != d && n != d => {
+                Rvalue::Binary(BinOp::Gt, Operand::Local(n), Operand::Local(i))
+                    if i != d && n != d =>
+                {
                     st.cmps.insert(*d, (*i, *n));
                 }
                 _ => {}
@@ -159,7 +200,10 @@ fn edge_state(f: &Func, b: usize, mut st: St, succ_index: usize) -> St {
             st.forget_arrays();
             st.kill(*dest);
         }
-        Terminator::Branch { cond: Operand::Local(t), .. } if succ_index == 0 => {
+        Terminator::Branch {
+            cond: Operand::Local(t),
+            ..
+        } if succ_index == 0 => {
             if let Some(&(i, n)) = st.cmps.get(t)
                 && st.nonneg[i as usize]
                 && let Some(&a) = st.lens.get(&n)
@@ -175,7 +219,12 @@ fn edge_state(f: &Func, b: usize, mut st: St, succ_index: usize) -> St {
 pub fn bounds_checks(f: &mut Func) -> bool {
     super::cfg::remove_unreachable(f);
     let nl = f.locals.len();
-    let mut start = St { nonneg: vec![false; nl], lens: HashMap::new(), cmps: HashMap::new(), facts: HashSet::new() };
+    let mut start = St {
+        nonneg: vec![false; nl],
+        lens: HashMap::new(),
+        cmps: HashMap::new(),
+        facts: HashSet::new(),
+    };
     start.nonneg.iter_mut().for_each(|x| *x = false);
     let mut entry: Vec<Option<St>> = vec![None; f.blocks.len()];
     entry[0] = Some(start);
@@ -184,9 +233,19 @@ pub fn bounds_checks(f: &mut Func) -> bool {
     while changed {
         changed = false;
         for &b in &order {
-            let Some(mut st) = entry[b as usize].clone() else { continue };
-            f.blocks[b as usize].stmts.iter().for_each(|s| step(&mut st, s));
-            for (k, s) in f.blocks[b as usize].term.successors().into_iter().enumerate() {
+            let Some(mut st) = entry[b as usize].clone() else {
+                continue;
+            };
+            f.blocks[b as usize]
+                .stmts
+                .iter()
+                .for_each(|s| step(&mut st, s));
+            for (k, s) in f.blocks[b as usize]
+                .term
+                .successors()
+                .into_iter()
+                .enumerate()
+            {
                 let es = edge_state(f, b as usize, st.clone(), k);
                 match &mut entry[s as usize] {
                     slot @ None => {
@@ -200,14 +259,21 @@ pub fn bounds_checks(f: &mut Func) -> bool {
     }
     let mut any = false;
     for &b in &order {
-        let Some(mut st) = entry[b as usize].clone() else { continue };
+        let Some(mut st) = entry[b as usize].clone() else {
+            continue;
+        };
         for s in &mut f.blocks[b as usize].stmts {
             match &mut s.kind {
-                StmtKind::Assign(_, Rvalue::Index(Operand::Local(a), Operand::Local(i), checked @ true)) if st.facts.contains(&(*i, *a)) => {
+                StmtKind::Assign(
+                    _,
+                    Rvalue::Index(Operand::Local(a), Operand::Local(i), checked @ true),
+                ) if st.facts.contains(&(*i, *a)) => {
                     *checked = false;
                     any = true;
                 }
-                StmtKind::SetIndex(Operand::Local(a), Operand::Local(i), _, checked @ true) if st.facts.contains(&(*i, *a)) => {
+                StmtKind::SetIndex(Operand::Local(a), Operand::Local(i), _, checked @ true)
+                    if st.facts.contains(&(*i, *a)) =>
+                {
                     *checked = false;
                     any = true;
                 }

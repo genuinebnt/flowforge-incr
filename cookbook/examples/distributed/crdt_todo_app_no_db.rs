@@ -2,7 +2,7 @@
 //! LEVEL: intermediate
 //! Use in: any app where every device keeps its own full copy and syncs peer to peer.   Run: cargo run --release --example crdt_todo_app_no_db
 //! COMMON USES: offline-first note/todo/task apps, local-first software (Automerge, Yjs, Ink & Switch research), collaborative lists in design tools.
-//! Course: Fugue paper (Weidner, Gentle, Kleppmann); Kleppmann "Designing Data-Intensive Applications" ch. 5 (leaderless replication).
+//! Course: Weidner & Kleppmann, "The Art of the Fugue: Minimizing Interleaving in Collaborative Text Editing"; Kleppmann "Designing Data-Intensive Applications" ch. 5 (leaderless replication).
 #![allow(dead_code)]
 //!
 //! WHAT: replicas keep ALL state in memory and sync over a simulated network that loses, duplicates, reorders and partitions
@@ -21,6 +21,8 @@
 //! (commutative, associative, idempotent) are tested directly on `Doc::merge`.
 //!  * Fugue (Weidner et al.): to insert after visible element L: if L has no right child, become L's right child, otherwise become
 //!    a LEFT child of the next node in the full (tombstones included) traversal. Siblings sort by id. This keeps one author's run contiguous.
+//!    This is BASIC Fugue, not FugueMax: FugueMax orders right-side siblings by their right origins (reverse order, ids break ties) and is the
+//!    variant the paper proves "maximally non-interleaving"; basic Fugue may interleave more than necessary where some interleaving is unavoidable.
 //!  * RGA: insert after L; siblings with the same origin sort newest-first by a Lamport timestamp. Typing BACKWARDS interleaves.
 //!  * Logoot/LSEQ: a position is a path of (digit, site, counter); allocate between neighbours with boundary strategies. Concurrent runs interleave.
 //! HOW (garbage collection): a tombstone is removable once its delete is CAUSALLY STABLE (every replica reported a version vector covering it) AND
@@ -30,7 +32,7 @@
 //! SNAPSHOT: `Replica::save`/`load` use a hand-written binary format (magic, LEB128 varints, length-prefixed strings, FNV checksum).
 //! Honest limits: snapshots do not contain the op log (restart only when your local ops are already replicated); GC'd state must not be
 //! state-merged with un-GC'd old states (tag removal assumes op-based delivery); only the happy path of Fugue's published proofs is exercised here.
-//! Read: Fugue paper https://arxiv.org/abs/2305.00583 ; CRDT survey https://arxiv.org/abs/1608.03960 ; https://crdt.tech
+//! Read: Fugue paper https://arxiv.org/abs/2305.00583 ; "A Conflict-Free Replicated JSON Datatype" https://arxiv.org/abs/1608.03960 ; https://crdt.tech
 //! TRY NEXT:
 //!   - [S] In `Policy::RemoveWins` a concurrent edit does not resurrect a deleted item. Add a third policy "last-writer-wins by Hlc" in `Item::alive` and extend `add_wins_vs_remove_wins` to show three outcomes.
 //!   - [S] Predict, then measure: change `Rng::chance` drop rate in `Sim::send` from 10% to 60%. How many extra drain rounds does `Sim::drain` need and why does the final state not change?
@@ -140,21 +142,37 @@ impl R<'_> {
         Ok((self.u()? as u32, self.u()?))
     }
     fn opt(&mut self) -> Res<Option<Id>> {
-        Ok(if self.u()? == 1 { Some(self.id()?) } else { None })
+        Ok(if self.u()? == 1 {
+            Some(self.id()?)
+        } else {
+            None
+        })
     }
     fn s(&mut self) -> Res<String> {
         let n = self.u()? as usize;
-        let end = self.p.checked_add(n).filter(|e| *e <= self.b.len()).ok_or("truncated string")?;
-        let s = std::str::from_utf8(&self.b[self.p..end]).map_err(|e| e.to_string())?.to_string();
+        let end = self
+            .p
+            .checked_add(n)
+            .filter(|e| *e <= self.b.len())
+            .ok_or("truncated string")?;
+        let s = std::str::from_utf8(&self.b[self.p..end])
+            .map_err(|e| e.to_string())?
+            .to_string();
         self.p = end;
         Ok(s)
     }
     fn hlc(&mut self) -> Res<Hlc> {
-        Ok(Hlc { wall: self.u()?, logical: self.u()? as u32, rep: self.u()? as u32 })
+        Ok(Hlc {
+            wall: self.u()?,
+            logical: self.u()? as u32,
+            rep: self.u()? as u32,
+        })
     }
 }
 fn fnv(b: &[u8]) -> u32 {
-    b.iter().fold(0x811c_9dc5u32, |h, x| (h ^ *x as u32).wrapping_mul(16_777_619))
+    b.iter().fold(0x811c_9dc5u32, |h, x| {
+        (h ^ *x as u32).wrapping_mul(16_777_619)
+    })
 }
 
 // ---------------------------------------------------------------- clocks and registers
@@ -229,10 +247,16 @@ impl Item {
         !self.live_tags().is_empty() && (p == Policy::AddWins || self.killed_by.is_none())
     }
     fn done_dots(&self) -> Vec<Id> {
-        self.done.keys().filter(|d| !self.done_rm.contains(d)).copied().collect()
+        self.done
+            .keys()
+            .filter(|d| !self.done_rm.contains(d))
+            .copied()
+            .collect()
     }
     fn is_done(&self) -> bool {
-        self.done.iter().any(|(d, v)| *v && !self.done_rm.contains(d))
+        self.done
+            .iter()
+            .any(|(d, v)| *v && !self.done_rm.contains(d))
     }
     fn merge(&mut self, o: &Item) {
         self.title.set(o.title.hlc, &o.title.val);
@@ -297,7 +321,10 @@ impl<const RGA: bool> Tree<RGA> {
     }
     /// In-order traversal including tombstones: left kids, node, right kids.
     fn full_order(&self) -> Vec<Id> {
-        let (mut out, mut st) = (Vec::with_capacity(self.nodes.len()), vec![Fr::Kids(ROOT, 1)]);
+        let (mut out, mut st) = (
+            Vec::with_capacity(self.nodes.len()),
+            vec![Fr::Kids(ROOT, 1)],
+        );
         while let Some(f) = st.pop() {
             match f {
                 Fr::Emit(id) => out.push(id),
@@ -342,10 +369,19 @@ impl<const RGA: bool> Seq for Tree<RGA> {
         } else {
             // Fugue: left has a right subtree, so go LEFT of the next node in the full traversal (it has no left kids).
             let full = self.full_order();
-            let next = if left == ROOT { full[0] } else { full[full.iter().position(|x| *x == left).unwrap() + 1] };
+            let next = if left == ROOT {
+                full[0]
+            } else {
+                full[full.iter().position(|x| *x == left).unwrap() + 1]
+            };
             (next, 0)
         };
-        let n = TNode { parent, side, ts: self.max_ts + 1, del: None };
+        let n = TNode {
+            parent,
+            side,
+            ts: self.max_ts + 1,
+            del: None,
+        };
         self.integrate(&(id, n.clone()));
         (id, n)
     }
@@ -353,7 +389,10 @@ impl<const RGA: bool> Seq for Tree<RGA> {
         if self.nodes.contains_key(id) {
             return;
         }
-        self.kids.entry((n.parent, n.side)).or_default().insert(Self::key(n, *id));
+        self.kids
+            .entry((n.parent, n.side))
+            .or_default()
+            .insert(Self::key(n, *id));
         self.max_ts = self.max_ts.max(n.ts);
         self.nodes.insert(*id, n.clone());
     }
@@ -367,7 +406,10 @@ impl<const RGA: bool> Seq for Tree<RGA> {
         }
     }
     fn visible(&self) -> Vec<Id> {
-        self.full_order().into_iter().filter(|i| self.nodes[i].del.is_none()).collect()
+        self.full_order()
+            .into_iter()
+            .filter(|i| self.nodes[i].del.is_none())
+            .collect()
     }
     fn contains(&self, id: Id) -> bool {
         self.nodes.contains_key(&id)
@@ -389,7 +431,9 @@ impl<const RGA: bool> Seq for Tree<RGA> {
             let dead: Vec<Id> = self
                 .nodes
                 .iter()
-                .filter(|(id, n)| n.del.is_some_and(stable) && !self.has_kids(**id, 0) && !self.has_kids(**id, 1))
+                .filter(|(id, n)| {
+                    n.del.is_some_and(stable) && !self.has_kids(**id, 0) && !self.has_kids(**id, 1)
+                })
                 .map(|(id, _)| *id)
                 .collect();
             if dead.is_empty() {
@@ -416,7 +460,12 @@ impl<const RGA: bool> Seq for Tree<RGA> {
         let mut t = Self::default();
         for _ in 0..r.u()? {
             let id = r.id()?;
-            let n = TNode { parent: r.id()?, side: r.u()? as u8, ts: r.u()?, del: r.opt()? };
+            let n = TNode {
+                parent: r.id()?,
+                side: r.u()? as u8,
+                ts: r.u()?,
+                del: r.opt()?,
+            };
             t.integrate(&(id, n));
         }
         Ok(t)
@@ -436,7 +485,11 @@ fn alloc(p: Option<&Pos>, q: Option<&Pos>, site: u32, ctr: u32, rng: &mut Rng) -
     let (mut pt, mut qt) = (p.is_some(), q.is_some());
     for level in 0.. {
         let base = 16u32 << level.min(20);
-        let pc = if pt { p.unwrap().get(level).copied() } else { None };
+        let pc = if pt {
+            p.unwrap().get(level).copied()
+        } else {
+            None
+        };
         if pc.is_none() {
             pt = false;
         }
@@ -444,7 +497,11 @@ fn alloc(p: Option<&Pos>, q: Option<&Pos>, site: u32, ctr: u32, rng: &mut Rng) -
         let (lo, hi) = (pc.map_or(0, |c| c.0), qc.map_or(base, |c| c.0));
         if hi > lo + 1 {
             let step = 1 + rng.below(((hi - lo - 1) as usize).min(10)) as u32;
-            out.push((if level % 2 == 0 { lo + step } else { hi - step }, site, ctr));
+            out.push((
+                if level % 2 == 0 { lo + step } else { hi - step },
+                site,
+                ctr,
+            ));
             return out;
         }
         let c = pc.unwrap_or((0, 0, 0)); // minimal padding component: never exceeds q's component
@@ -457,7 +514,12 @@ impl Seq for Logoot {
     type Node = (Id, Pos);
     const NAME: &'static str = "Logoot";
     fn local_insert(&mut self, id: Id, idx: usize, rng: &mut Rng) -> Self::Node {
-        let vis: Vec<&Pos> = self.by_pos.iter().filter(|(_, v)| v.1.is_none()).map(|(p, _)| p).collect();
+        let vis: Vec<&Pos> = self
+            .by_pos
+            .iter()
+            .filter(|(_, v)| v.1.is_none())
+            .map(|(p, _)| p)
+            .collect();
         assert!(idx <= vis.len());
         let p = if idx == 0 { None } else { Some(vis[idx - 1]) };
         let q = vis.get(idx).copied();
@@ -474,13 +536,19 @@ impl Seq for Logoot {
         self.pos_of.insert(*id, pos.clone());
     }
     fn tombstone(&mut self, id: Id, dot: Id) -> bool {
-        let Some(pos) = self.pos_of.get(&id) else { return false };
+        let Some(pos) = self.pos_of.get(&id) else {
+            return false;
+        };
         let e = self.by_pos.get_mut(pos).unwrap();
         e.1 = Some(e.1.map_or(dot, |d| d.min(dot)));
         true
     }
     fn visible(&self) -> Vec<Id> {
-        self.by_pos.values().filter(|v| v.1.is_none()).map(|v| v.0).collect()
+        self.by_pos
+            .values()
+            .filter(|v| v.1.is_none())
+            .map(|v| v.0)
+            .collect()
     }
     fn contains(&self, id: Id) -> bool {
         self.pos_of.contains_key(&id)
@@ -494,7 +562,12 @@ impl Seq for Logoot {
         }
     }
     fn gc(&mut self, stable: &dyn Fn(Id) -> bool, _barrier: bool) -> usize {
-        let dead: Vec<Pos> = self.by_pos.iter().filter(|(_, v)| v.1.is_some_and(stable)).map(|(p, _)| p.clone()).collect();
+        let dead: Vec<Pos> = self
+            .by_pos
+            .iter()
+            .filter(|(_, v)| v.1.is_some_and(stable))
+            .map(|(p, _)| p.clone())
+            .collect();
         for p in &dead {
             let (id, _) = self.by_pos.remove(p).unwrap();
             self.pos_of.remove(&id);
@@ -521,7 +594,9 @@ impl Seq for Logoot {
         let mut l = Self::default();
         for _ in 0..r.u()? {
             let (id, del) = (r.id()?, r.opt()?);
-            let pos: Pos = (0..r.u()?).map(|_| Ok((r.u()? as u32, r.u()? as u32, r.u()? as u32))).collect::<Res<_>>()?;
+            let pos: Pos = (0..r.u()?)
+                .map(|_| Ok((r.u()? as u32, r.u()? as u32, r.u()? as u32)))
+                .collect::<Res<_>>()?;
             l.integrate(&(id, pos));
             if let Some(d) = del {
                 l.tombstone(id, d);
@@ -534,12 +609,34 @@ impl Seq for Logoot {
 // ---------------------------------------------------------------- the todo document
 #[derive(Clone, Debug)]
 enum Body<N> {
-    Create { node: N, title: String, hlc: Hlc },
-    Title { item: Id, val: String, hlc: Hlc },
-    Due { item: Id, val: Option<u64>, hlc: Hlc },
-    Done { item: Id, val: bool, observed: Vec<Id>, delta: i8 },
-    Delete { item: Id, observed: Vec<Id> },
-    Purge { item: Id },
+    Create {
+        node: N,
+        title: String,
+        hlc: Hlc,
+    },
+    Title {
+        item: Id,
+        val: String,
+        hlc: Hlc,
+    },
+    Due {
+        item: Id,
+        val: Option<u64>,
+        hlc: Hlc,
+    },
+    Done {
+        item: Id,
+        val: bool,
+        observed: Vec<Id>,
+        delta: i8,
+    },
+    Delete {
+        item: Id,
+        observed: Vec<Id>,
+    },
+    Purge {
+        item: Id,
+    },
 }
 #[derive(Clone, Debug)]
 struct Op<N> {
@@ -580,7 +677,12 @@ impl<L: Seq> Doc<L> {
             }
             Body::Title { item, val, hlc } => self.edit(*item, dot, |it| it.title.set(*hlc, val)),
             Body::Due { item, val, hlc } => self.edit(*item, dot, |it| it.due.set(*hlc, val)),
-            Body::Done { item, val, observed, delta } => {
+            Body::Done {
+                item,
+                val,
+                observed,
+                delta,
+            } => {
                 self.edit(*item, dot, |it| {
                     it.done_rm.extend(observed);
                     it.done.insert(dot, *val);
@@ -625,8 +727,18 @@ impl<L: Seq> Doc<L> {
         self.list
             .visible()
             .iter()
-            .filter_map(|id| self.items.get(id).filter(|it| it.alive(p)).map(|it| (id, it)))
-            .map(|(id, it)| Row { id: *id, title: it.title.val.clone(), done: it.is_done(), due: it.due.val })
+            .filter_map(|id| {
+                self.items
+                    .get(id)
+                    .filter(|it| it.alive(p))
+                    .map(|it| (id, it))
+            })
+            .map(|(id, it)| Row {
+                id: *id,
+                title: it.title.val.clone(),
+                done: it.is_done(),
+                due: it.due.val,
+            })
             .collect()
     }
     fn completions(&self) -> i64 {
@@ -664,9 +776,18 @@ impl<L: Seq> Doc<L> {
         let mut d = Doc::<L>::default();
         for _ in 0..r.u()? {
             let id = r.id()?;
-            let mut it = Item { title: Lww { hlc: r.hlc()?, val: r.s()? }, ..Item::default() };
+            let mut it = Item {
+                title: Lww {
+                    hlc: r.hlc()?,
+                    val: r.s()?,
+                },
+                ..Item::default()
+            };
             let (h, v) = (r.hlc()?, r.u()?);
-            it.due = Lww { hlc: h, val: v.checked_sub(1) };
+            it.due = Lww {
+                hlc: h,
+                val: v.checked_sub(1),
+            };
             for _ in 0..r.u()? {
                 let (k, v) = (r.id()?, r.u()? == 1);
                 it.done.insert(k, v);
@@ -683,7 +804,9 @@ impl<L: Seq> Doc<L> {
             d.items.insert(id, it);
         }
         for which in 0..2 {
-            let m: BTreeMap<Rep, u64> = (0..r.u()?).map(|_| Ok((r.u()? as u32, r.u()?))).collect::<Res<_>>()?;
+            let m: BTreeMap<Rep, u64> = (0..r.u()?)
+                .map(|_| Ok((r.u()? as u32, r.u()?)))
+                .collect::<Res<_>>()?;
             if which == 0 { d.plus = m } else { d.minus = m }
         }
         d.list = L::decode(r)?;
@@ -709,7 +832,7 @@ struct Replica<L: Seq> {
     log: BTreeMap<Rep, BTreeMap<u64, Op<L::Node>>>,
     pending: Vec<Op<L::Node>>,
     rows: BTreeMap<Rep, Vv>, // last version vector each peer reported
-    w: Vv,                   // causal-stability watermark: everything <= w is delivered at every replica
+    w: Vv, // causal-stability watermark: everything <= w is delivered at every replica
     peers: Vec<Rep>,
     rng: Rng,
     now: u64,
@@ -722,7 +845,10 @@ impl<L: Seq> Replica<L> {
             id,
             doc: Doc::default(),
             vv: Vv::new(),
-            hlc: Hlc { rep: id, ..Hlc::default() },
+            hlc: Hlc {
+                rep: id,
+                ..Hlc::default()
+            },
             max_seen: Hlc::default(),
             policy,
             log: BTreeMap::new(),
@@ -741,12 +867,19 @@ impl<L: Seq> Replica<L> {
     }
     fn stamp(&mut self) -> Hlc {
         self.hlc.tick(self.now + self.skew);
-        assert!(self.hlc > self.max_seen, "HLC must exceed every stamp this replica has seen (causality)");
+        assert!(
+            self.hlc > self.max_seen,
+            "HLC must exceed every stamp this replica has seen (causality)"
+        );
         self.max_seen = self.hlc;
         self.hlc
     }
     fn commit(&mut self, body: Body<L::Node>) -> Id {
-        let op = Op { dot: self.next_dot(), deps: self.vv.clone(), body };
+        let op = Op {
+            dot: self.next_dot(),
+            deps: self.vv.clone(),
+            body,
+        };
         self.doc.apply(&op);
         self.vv.insert(self.id, op.dot.1);
         let dot = op.dot;
@@ -758,11 +891,19 @@ impl<L: Seq> Replica<L> {
         let item = self.next_dot();
         let node = self.doc.list.local_insert(item, idx, &mut self.rng);
         let hlc = self.stamp();
-        self.commit(Body::Create { node, title: title.into(), hlc })
+        self.commit(Body::Create {
+            node,
+            title: title.into(),
+            hlc,
+        })
     }
     fn set_title(&mut self, item: Id, val: &str) {
         let hlc = self.stamp();
-        self.commit(Body::Title { item, val: val.into(), hlc });
+        self.commit(Body::Title {
+            item,
+            val: val.into(),
+            hlc,
+        });
     }
     fn set_due(&mut self, item: Id, val: Option<u64>) {
         let hlc = self.stamp();
@@ -776,7 +917,12 @@ impl<L: Seq> Replica<L> {
             _ => 0,
         };
         let observed = it.done_dots();
-        self.commit(Body::Done { item, val, observed, delta });
+        self.commit(Body::Done {
+            item,
+            val,
+            observed,
+            delta,
+        });
     }
     fn delete(&mut self, item: Id) {
         let observed = self.doc.items[&item].live_tags();
@@ -789,7 +935,11 @@ impl<L: Seq> Replica<L> {
             .doc
             .items
             .iter()
-            .filter(|(id, it)| vis.contains(id) && !it.alive(self.policy) && it.killed_by.is_some_and(|d| vget(&w, d.0) >= d.1))
+            .filter(|(id, it)| {
+                vis.contains(id)
+                    && !it.alive(self.policy)
+                    && it.killed_by.is_some_and(|d| vget(&w, d.0) >= d.1)
+            })
             .map(|(id, _)| *id)
             .collect();
         for item in &dead {
@@ -817,7 +967,11 @@ impl<L: Seq> Replica<L> {
                 self.set_title(item, &t)
             }
             60..=71 => {
-                let d = if self.rng.chance(20) { None } else { Some(self.rng.below(30) as u64) };
+                let d = if self.rng.chance(20) {
+                    None
+                } else {
+                    Some(self.rng.below(30) as u64)
+                };
                 self.set_due(item, d)
             }
             72..=91 => self.set_done(item, !rows.iter().find(|r| r.id == item).unwrap().done),
@@ -828,13 +982,23 @@ impl<L: Seq> Replica<L> {
     fn make_msg(&self, to: Rep) -> Msg<L::Node> {
         let empty = Vv::new();
         let belief = self.rows.get(&to).unwrap_or(&empty);
-        let ops = self.log.iter().flat_map(|(o, m)| m.range(vget(belief, *o) + 1..).map(|(_, op)| op.clone())).collect();
-        Msg { from: self.id, to, ops, vv: self.vv.clone() }
+        let ops = self
+            .log
+            .iter()
+            .flat_map(|(o, m)| m.range(vget(belief, *o) + 1..).map(|(_, op)| op.clone()))
+            .collect();
+        Msg {
+            from: self.id,
+            to,
+            ops,
+            vv: self.vv.clone(),
+        }
     }
     fn receive(&mut self, m: &Msg<L::Node>) {
         vmax(self.rows.entry(m.from).or_default(), &m.vv);
         for op in &m.ops {
-            let dup = vget(&self.vv, op.dot.0) >= op.dot.1 || self.pending.iter().any(|p| p.dot == op.dot);
+            let dup = vget(&self.vv, op.dot.0) >= op.dot.1
+                || self.pending.iter().any(|p| p.dot == op.dot);
             if !dup {
                 self.pending.push(op.clone());
             }
@@ -843,7 +1007,11 @@ impl<L: Seq> Replica<L> {
     }
     /// The causal buffer: deliver any pending op whose origin predecessor and dependencies are all delivered.
     fn deliver_ready(&mut self) {
-        while let Some(i) = self.pending.iter().position(|op| op.dot.1 == vget(&self.vv, op.dot.0) + 1 && vle(&op.deps, &self.vv)) {
+        while let Some(i) = self
+            .pending
+            .iter()
+            .position(|op| op.dot.1 == vget(&self.vv, op.dot.0) + 1 && vle(&op.deps, &self.vv))
+        {
             let op = self.pending.swap_remove(i);
             if let Some(h) = hlc_of(&op.body) {
                 self.hlc.observe(h, self.now + self.skew);
@@ -857,15 +1025,26 @@ impl<L: Seq> Replica<L> {
     /// Update the stability watermark, then drop whatever it allows. Returns how many list tombstones were removed.
     fn gc(&mut self, barrier: bool) -> usize {
         let everyone: Vec<Rep> = self.peers.iter().copied().chain([self.id]).collect();
-        let rows_ok = everyone.iter().all(|r| *r == self.id || self.rows.get(r).is_some_and(|v| vle(v, &self.vv)));
+        let rows_ok = everyone
+            .iter()
+            .all(|r| *r == self.id || self.rows.get(r).is_some_and(|v| vle(v, &self.vv)));
         if rows_ok {
-            for r in &everyone {
-                let row = if *r == self.id { &self.vv } else { &self.rows[r] };
-                let _ = row;
-            }
             let mut w = Vv::new();
             for (origin, _) in self.vv.iter() {
-                let m = everyone.iter().map(|r| vget(if *r == self.id { &self.vv } else { &self.rows[r] }, *origin)).min().unwrap();
+                let m = everyone
+                    .iter()
+                    .map(|r| {
+                        vget(
+                            if *r == self.id {
+                                &self.vv
+                            } else {
+                                &self.rows[r]
+                            },
+                            *origin,
+                        )
+                    })
+                    .min()
+                    .unwrap();
                 w.insert(*origin, m);
             }
             vmax(&mut self.w, &w);
@@ -878,7 +1057,9 @@ impl<L: Seq> Replica<L> {
         let removed = self.doc.list.gc(&stable, barrier);
         let list = &self.doc.list;
         let policy = self.policy;
-        self.doc.items.retain(|id, it| it.alive(policy) || list.contains(*id));
+        self.doc
+            .items
+            .retain(|id, it| it.alive(policy) || list.contains(*id));
         for it in self.doc.items.values_mut() {
             let gone: Vec<Id> = it.tags_rm.iter().filter(|t| stable(**t)).copied().collect();
             for t in gone {
@@ -945,8 +1126,26 @@ struct Sim<L: Seq> {
 impl<L: Seq> Sim<L> {
     fn new(seed: u64, n: usize, policy: Policy) -> Self {
         let ids: Vec<Rep> = (1..=n as u32).collect();
-        let reps = ids.iter().map(|i| Replica::new(*i, ids.iter().copied().filter(|p| p != i).collect(), policy, seed)).collect();
-        Sim { reps, net: vec![], side: None, rng: Rng::new(seed ^ 0xABCD), runs: vec![], lost: 0, duplicated: 0 }
+        let reps = ids
+            .iter()
+            .map(|i| {
+                Replica::new(
+                    *i,
+                    ids.iter().copied().filter(|p| p != i).collect(),
+                    policy,
+                    seed,
+                )
+            })
+            .collect();
+        Sim {
+            reps,
+            net: vec![],
+            side: None,
+            rng: Rng::new(seed ^ 0xABCD),
+            runs: vec![],
+            lost: 0,
+            duplicated: 0,
+        }
     }
     fn blocked(&self, a: usize, b: usize) -> bool {
         self.side.as_ref().is_some_and(|s| s[a] != s[b])
@@ -991,7 +1190,11 @@ impl<L: Seq> Sim<L> {
             }
             79..=92 => self.deliver_one(),
             93..=95 => {
-                self.side = if self.side.is_some() { None } else { Some((0..n).map(|_| self.rng.chance(50)).collect()) };
+                self.side = if self.side.is_some() {
+                    None
+                } else {
+                    Some((0..n).map(|_| self.rng.chance(50)).collect())
+                };
             }
             96..=97 => {
                 self.reps[a].gc(false);
@@ -1015,7 +1218,12 @@ impl<L: Seq> Sim<L> {
                 }
             }
             let v0 = &self.reps[0].vv;
-            if round > 0 && self.reps.iter().all(|r| &r.vv == v0 && r.pending.is_empty()) {
+            if round > 0
+                && self
+                    .reps
+                    .iter()
+                    .all(|r| &r.vv == v0 && r.pending.is_empty())
+            {
                 return;
             }
         }
@@ -1024,30 +1232,61 @@ impl<L: Seq> Sim<L> {
     fn assert_converged(&self, what: &str) {
         let (r0, p) = (&self.reps[0], self.reps[0].policy);
         for r in &self.reps[1..] {
-            assert_eq!(r0.doc.view(p), r.doc.view(p), "{what}: views diverged between replica {} and {}", r0.id, r.id);
-            assert_eq!(r0.doc.list.visible(), r.doc.list.visible(), "{what}: list order diverged");
-            assert_eq!(r0.doc.completions(), r.doc.completions(), "{what}: counter diverged");
+            assert_eq!(
+                r0.doc.view(p),
+                r.doc.view(p),
+                "{what}: views diverged between replica {} and {}",
+                r0.id,
+                r.id
+            );
+            assert_eq!(
+                r0.doc.list.visible(),
+                r.doc.list.visible(),
+                "{what}: list order diverged"
+            );
+            assert_eq!(
+                r0.doc.completions(),
+                r.doc.completions(),
+                "{what}: counter diverged"
+            );
         }
         let vis = r0.doc.list.visible();
-        assert_eq!(vis.len(), vis.iter().collect::<BTreeSet<_>>().len(), "{what}: duplicate element in list");
+        assert_eq!(
+            vis.len(),
+            vis.iter().collect::<BTreeSet<_>>().len(),
+            "{what}: duplicate element in list"
+        );
     }
     /// Every replica's sequential typing run keeps its internal order in the final list (intention preservation).
     fn assert_runs_ordered(&self) {
         let vis = self.reps[0].doc.list.visible();
         for run in &self.runs {
-            let pos: Vec<usize> = run.iter().filter_map(|id| vis.iter().position(|x| x == id)).collect();
-            assert!(pos.windows(2).all(|w| w[0] < w[1]), "typing run order violated: {run:?} at {pos:?}");
+            let pos: Vec<usize> = run
+                .iter()
+                .filter_map(|id| vis.iter().position(|x| x == id))
+                .collect();
+            assert!(
+                pos.windows(2).all(|w| w[0] < w[1]),
+                "typing run order violated: {run:?} at {pos:?}"
+            );
         }
     }
     fn tombstones(&self) -> usize {
-        self.reps.iter().map(|r| r.doc.list.total() - r.doc.list.visible().len()).sum()
+        self.reps
+            .iter()
+            .map(|r| r.doc.list.total() - r.doc.list.visible().len())
+            .sum()
     }
 }
 
 fn scenario<L: Seq>(seed: u64) -> (usize, usize, usize) {
     let mut rng = Rng::new(seed);
     let n = 3 + rng.below(3);
-    let policy = if rng.chance(50) { Policy::AddWins } else { Policy::RemoveWins };
+    let policy = if rng.chance(50) {
+        Policy::AddWins
+    } else {
+        Policy::RemoveWins
+    };
     let mut s = Sim::<L>::new(seed, n, policy);
     for _ in 0..60 + rng.below(80) {
         s.step();
@@ -1070,6 +1309,15 @@ fn scenario<L: Seq>(seed: u64) -> (usize, usize, usize) {
         r.gc(true);
     });
     let after = s.tombstones();
+    // Replicas collected garbage at different times above; after a common barrier the WHOLE state (items, registers, tags, list nodes,
+    // counter slots), not just the rendered view, must be identical.
+    for r in &s.reps[1..] {
+        assert!(
+            r.doc == s.reps[0].doc,
+            "full state diverged after barrier GC (seed {seed}, replica {})",
+            r.id
+        );
+    }
     for _ in 0..40 {
         s.step();
     }
@@ -1080,23 +1328,46 @@ fn scenario<L: Seq>(seed: u64) -> (usize, usize, usize) {
     let snap = s.reps[0].doc.clone();
     for a in 1..n {
         let mut m = s.reps[a].make_msg(s.reps[0].id);
-        m.ops = s.reps[a].log.values().flat_map(|l| l.values().cloned()).collect();
+        m.ops = s.reps[a]
+            .log
+            .values()
+            .flat_map(|l| l.values().cloned())
+            .collect();
         s.reps[0].receive(&m);
     }
-    assert_eq!(snap, s.reps[0].doc, "replaying the whole log must be a no-op");
+    assert_eq!(
+        snap, s.reps[0].doc,
+        "replaying the whole log must be a no-op"
+    );
     (before, after, s.reps[0].doc.list.visible().len())
 }
 
 // ---------------------------------------------------------------- merge laws on whole documents
-fn law_trial<L: Seq>(seed: u64) {
+/// Returns how many list tombstones the three divergent documents held, so the caller can check the laws were not tested on delete-free lists.
+fn law_trial<L: Seq>(seed: u64) -> usize {
     let mut s = Sim::<L>::new(seed, 3, Policy::AddWins);
     for _ in 0..8 {
         s.reps[0].random_op();
     }
     s.drain();
+    // Make two deletes causally stable, so that the divergent replicas below can purge them (that is what creates list tombstones).
+    for _ in 0..2 {
+        let rows = s.reps[0].doc.view(Policy::AddWins);
+        if let Some(row) = rows.get(s.rng.below(rows.len())) {
+            s.reps[0].delete(row.id);
+        }
+    }
+    s.drain();
+    s.drain();
+    s.reps.iter_mut().for_each(|r| {
+        r.gc(false);
+    });
     for r in &mut s.reps {
         for _ in 0..3 + (r.rng.below(6)) {
             r.random_op();
+        }
+        if r.rng.chance(50) {
+            r.purge_stable_dead();
         }
     }
     let [a, b, c] = [0, 1, 2].map(|i| s.reps[i].doc.clone());
@@ -1107,11 +1378,28 @@ fn law_trial<L: Seq>(seed: u64) {
     };
     assert_eq!(join(&a, &a), a, "idempotent");
     assert_eq!(join(&a, &b), join(&b, &a), "commutative");
-    assert_eq!(join(&join(&a, &b), &c), join(&a, &join(&b, &c)), "associative");
+    assert_eq!(
+        join(&join(&a, &b), &c),
+        join(&a, &join(&b, &c)),
+        "associative"
+    );
     // state-merge agrees with op delivery: merged state equals the converged replica state
     let merged = join(&join(&a, &b), &c);
     s.drain();
-    assert_eq!(merged.view(Policy::AddWins), s.reps[0].doc.view(Policy::AddWins), "state join == op delivery");
+    assert_eq!(
+        merged.view(Policy::AddWins),
+        s.reps[0].doc.view(Policy::AddWins),
+        "state join == op delivery"
+    );
+    assert_eq!(
+        merged.list.visible(),
+        s.reps[0].doc.list.visible(),
+        "state join == op delivery (list order and tombstones)"
+    );
+    [a, b, c]
+        .iter()
+        .map(|d| d.list.total() - d.list.visible().len())
+        .sum()
 }
 
 // ---------------------------------------------------------------- interleaving experiment
@@ -1129,7 +1417,11 @@ fn interleave_trial<L: Seq>(seed: u64, backward: bool, len: usize) -> bool {
     }
     let run = |l: &mut L, rep: Rep, rng: &mut Rng| -> (Vec<Id>, Vec<L::Node>) {
         let ids: Vec<Id> = (0..len as u64).map(|k| (rep, k + 1)).collect();
-        let nodes = ids.iter().enumerate().map(|(k, id)| l.local_insert(*id, if backward { 1 } else { 1 + k }, rng)).collect();
+        let nodes = ids
+            .iter()
+            .enumerate()
+            .map(|(k, id)| l.local_insert(*id, if backward { 1 } else { 1 + k }, rng))
+            .collect();
         (ids, nodes)
     };
     let (ra, na) = run(&mut a, 1, &mut rng);
@@ -1139,7 +1431,10 @@ fn interleave_trial<L: Seq>(seed: u64, backward: bool, len: usize) -> bool {
     assert_eq!(a.visible(), b.visible(), "{}: replicas diverged", L::NAME);
     let vis = a.visible();
     let contiguous = |r: &Vec<Id>| {
-        let p: Vec<usize> = r.iter().map(|i| vis.iter().position(|x| x == i).unwrap()).collect();
+        let p: Vec<usize> = r
+            .iter()
+            .map(|i| vis.iter().position(|x| x == i).unwrap())
+            .collect();
         p.iter().max().unwrap() - p.iter().min().unwrap() == len - 1
     };
     !(contiguous(&ra) && contiguous(&rb))
@@ -1164,7 +1459,14 @@ fn add_wins_vs_remove_wins() {
         s.drain();
         s.assert_converged("add/remove");
         let alive = !s.reps[0].doc.view(policy).is_empty();
-        println!("  {policy:?}: concurrent delete + edit -> item {}", if alive { "SURVIVES (edit re-added it)" } else { "is DELETED" });
+        println!(
+            "  {policy:?}: concurrent delete + edit -> item {}",
+            if alive {
+                "SURVIVES (edit re-added it)"
+            } else {
+                "is DELETED"
+            }
+        );
         assert_eq!(alive, expect_alive);
     }
 }
@@ -1176,26 +1478,78 @@ fn done_register_and_counter() {
     s.reps[1].set_done(item, true); // both mark done concurrently
     s.drain();
     let done = s.reps[0].doc.view(Policy::AddWins)[0].done;
-    println!("  two concurrent 'done' toggles: done={done}, completion-event counter={} (events, not items!)", s.reps[0].doc.completions());
+    println!(
+        "  two concurrent 'done' toggles: done={done}, completion-event counter={} (events, not items!)",
+        s.reps[0].doc.completions()
+    );
     assert!(done);
     assert_eq!(s.reps[0].doc.completions(), 2);
     s.reps[0].set_done(item, false);
     s.reps[1].set_done(item, true);
     s.drain();
-    println!("  concurrent un-done vs done: multi-value register keeps both, read policy says done={}", s.reps[0].doc.view(Policy::AddWins)[0].done);
+    println!(
+        "  concurrent un-done vs done: multi-value register keeps both, read policy says done={}",
+        s.reps[0].doc.view(Policy::AddWins)[0].done
+    );
     assert!(s.reps[0].doc.view(Policy::AddWins)[0].done);
     s.assert_converged("done");
 }
 fn hlc_demo() {
-    let mut fast = Hlc { rep: 1, ..Hlc::default() };
-    let mut slow = Hlc { rep: 2, ..Hlc::default() };
+    let mut fast = Hlc {
+        rep: 1,
+        ..Hlc::default()
+    };
+    let mut slow = Hlc {
+        rep: 2,
+        ..Hlc::default()
+    };
     fast.tick(10_000);
     let sent = fast;
     slow.observe(sent, 100); // slow's wall clock is 9900 behind
     slow.tick(101);
-    assert!(slow > sent, "a causally later event must have a bigger HLC even with a lagging wall clock");
+    assert!(
+        slow > sent,
+        "a causally later event must have a bigger HLC even with a lagging wall clock"
+    );
     println!("  HLC: send={sent:?} -> later event on a lagging clock={slow:?} (still larger)");
 }
+/// The race that causal stability exists for: replica 1 purges X and collects garbage while replica 2, which has not seen the purge yet,
+/// types right after X. If the tombstone were dropped early, the new node would arrive naming an origin that no longer exists.
+fn gc_waits_for_stability<L: Seq>() {
+    let mut s = Sim::<L>::new(4, 2, Policy::AddWins);
+    let x = s.reps[0].add(0, "x");
+    s.drain();
+    s.reps[0].delete(x);
+    s.drain();
+    s.drain(); // second round: now every replica has REPORTED that it saw the delete
+    s.reps[0].gc(false);
+    assert_eq!(
+        s.reps[0].purge_stable_dead(),
+        1,
+        "the delete is stable, so X can be purged from the list"
+    );
+    assert_eq!(
+        s.reps[1].doc.list.visible(),
+        vec![x],
+        "replica 2 has not seen the purge"
+    );
+    let child = s.reps[1].add(1, "typed after x");
+    assert_eq!(
+        s.reps[0].gc(false),
+        0,
+        "{}: the purge is not stable yet, so the tombstone must be kept",
+        L::NAME
+    );
+    s.drain();
+    s.assert_converged("gc race");
+    assert_eq!(
+        s.reps[0].doc.list.visible(),
+        vec![child],
+        "{}: the concurrent insert must survive",
+        L::NAME
+    );
+}
+
 fn snapshot_demo() {
     let mut s = Sim::<Fugue>::new(9, 3, Policy::AddWins);
     for _ in 0..80 {
@@ -1209,8 +1563,15 @@ fn snapshot_demo() {
     let mut bad = bytes.clone();
     let mid = bad.len() / 2;
     bad[mid] ^= 0x40;
-    assert!(Replica::<Fugue>::load(&bad, 1, vec![2, 3], Policy::AddWins, 9).is_err(), "corruption must be detected");
-    assert!(Replica::<Fugue>::load(&bytes[..bytes.len() - 7], 1, vec![2, 3], Policy::AddWins, 9).is_err(), "truncation must be detected");
+    assert!(
+        Replica::<Fugue>::load(&bad, 1, vec![2, 3], Policy::AddWins, 9).is_err(),
+        "corruption must be detected"
+    );
+    assert!(
+        Replica::<Fugue>::load(&bytes[..bytes.len() - 7], 1, vec![2, 3], Policy::AddWins, 9)
+            .is_err(),
+        "truncation must be detected"
+    );
     // restart replica 1 from its snapshot (everything was replicated), keep working, converge.
     s.reps[0] = loaded;
     for _ in 0..60 {
@@ -1218,7 +1579,11 @@ fn snapshot_demo() {
     }
     s.drain();
     s.assert_converged("after restart from snapshot");
-    println!("  snapshot: {} bytes for {} items; round trip, corruption and truncation checks OK", bytes.len(), s.reps[0].doc.items.len());
+    println!(
+        "  snapshot: {} bytes for {} items; round trip, corruption and truncation checks OK",
+        bytes.len(),
+        s.reps[0].doc.items.len()
+    );
 }
 
 fn main() {
@@ -1231,6 +1596,11 @@ fn main() {
     done_register_and_counter();
     println!("Snapshot save/load");
     snapshot_demo();
+    println!("Garbage collection vs an in-flight insert");
+    gc_waits_for_stability::<Rga>();
+    gc_waits_for_stability::<Logoot>();
+    gc_waits_for_stability::<Fugue>();
+    println!("  tombstone kept until its purge is causally stable (RGA, Logoot, Fugue)");
 
     fn run_all<L: Seq>() {
         let t = std::time::Instant::now();
@@ -1241,9 +1611,11 @@ fn main() {
             after += a;
             len += l;
         }
-        for seed in 0..300 {
-            law_trial::<L>(seed + 5);
-        }
+        let law_tombstones: usize = (0..300).map(|seed| law_trial::<L>(seed + 5)).sum();
+        assert!(
+            law_tombstones > 100,
+            "merge laws must be exercised on lists that contain deletes, got {law_tombstones} tombstones"
+        );
         println!(
             "  {:<7} 1000 scenarios converged (3-5 replicas, loss/dup/reorder/partition); merge laws x300 OK; tombstones before/after barrier GC: {before}/{after}; avg list len {:.1}; {:?}",
             L::NAME,
@@ -1257,7 +1629,9 @@ fn main() {
     run_all::<Logoot>();
     run_all::<Fugue>();
 
-    println!("Interleaving of two concurrent typing runs (300 trials each, forward / backward typing)");
+    println!(
+        "Interleaving of two concurrent typing runs (300 trials each, forward / backward typing)"
+    );
     let (rf, rb) = interleave_stats::<Rga>();
     let (lf, lb) = interleave_stats::<Logoot>();
     let (ff, fb) = interleave_stats::<Fugue>();

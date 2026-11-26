@@ -139,14 +139,25 @@ impl WsPool {
             .into_iter()
             .map(|local| {
                 let sh = shared.clone();
-                thread::Builder::new().stack_size(16 << 20).spawn(move || ws_worker(sh, local)).unwrap()
+                thread::Builder::new()
+                    .stack_size(16 << 20)
+                    .spawn(move || ws_worker(sh, local))
+                    .unwrap()
             })
             .collect();
-        WsPool { handle: WsHandle(shared), threads }
+        WsPool {
+            handle: WsHandle(shared),
+            threads,
+        }
     }
 }
 fn ws_worker(sh: Arc<WsShared>, local: Worker<Job>) {
-    CTX.with(|c| *c.borrow_mut() = Some(WorkerCtx { pool_id: sh.id(), local }));
+    CTX.with(|c| {
+        *c.borrow_mut() = Some(WorkerCtx {
+            pool_id: sh.id(),
+            local,
+        })
+    });
     loop {
         let e = sh.epoch.load(SeqCst);
         let task = CTX.with(|c| find_task(c.borrow().as_ref().map(|x| &x.local), &sh));
@@ -159,7 +170,11 @@ fn ws_worker(sh: Arc<WsShared>, local: Worker<Job>) {
         }
         let g = sh.lock.lock().unwrap();
         sh.sleepers.fetch_add(1, SeqCst);
-        let g = if sh.epoch.load(SeqCst) == e && sh.shutdown.load(SeqCst) == 0 { sh.cv.wait_timeout(g, Duration::from_millis(100)).unwrap().0 } else { g };
+        let g = if sh.epoch.load(SeqCst) == e && sh.shutdown.load(SeqCst) == 0 {
+            sh.cv.wait_timeout(g, Duration::from_millis(100)).unwrap().0
+        } else {
+            g
+        };
         sh.sleepers.fetch_sub(1, SeqCst);
         drop(g);
     }
@@ -199,7 +214,11 @@ struct QPool {
 }
 impl QPool {
     fn new(n: usize) -> Self {
-        let sh = Arc::new(QShared { q: Mutex::new(VecDeque::new()), cv: Condvar::new(), shutdown: AtomicU64::new(0) });
+        let sh = Arc::new(QShared {
+            q: Mutex::new(VecDeque::new()),
+            cv: Condvar::new(),
+            shutdown: AtomicU64::new(0),
+        });
         let threads = (0..n)
             .map(|_| {
                 let sh = sh.clone();
@@ -222,7 +241,10 @@ impl QPool {
                     .unwrap()
             })
             .collect();
-        QPool { handle: QHandle(sh), threads }
+        QPool {
+            handle: QHandle(sh),
+            threads,
+        }
     }
 }
 impl Drop for QPool {
@@ -247,14 +269,24 @@ struct Batch<E: Exec> {
 }
 impl<E: Exec> Batch<E> {
     fn new(exec: &E) -> Self {
-        Batch { exec: exec.clone(), st: Arc::new(BatchState { pending: AtomicUsize::new(0), panics: Mutex::new(Vec::new()) }) }
+        Batch {
+            exec: exec.clone(),
+            st: Arc::new(BatchState {
+                pending: AtomicUsize::new(0),
+                panics: Mutex::new(Vec::new()),
+            }),
+        }
     }
     fn spawn(&self, f: impl FnOnce() + Send + 'static) {
         self.st.pending.fetch_add(1, SeqCst);
         let st = self.st.clone();
         self.exec.spawn_job(Box::new(move || {
             if let Err(p) = panic::catch_unwind(AssertUnwindSafe(f)) {
-                let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "non-string panic".into());
+                let msg = p
+                    .downcast_ref::<&str>()
+                    .map(|s| s.to_string())
+                    .or_else(|| p.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "non-string panic".into());
                 st.panics.lock().unwrap().push(msg);
             }
             st.pending.fetch_sub(1, SeqCst); // last: join may return as soon as this hits zero
@@ -268,7 +300,11 @@ impl<E: Exec> Batch<E> {
                 idle = 0;
             } else {
                 idle += 1;
-                if idle < 100 { thread::yield_now() } else { thread::sleep(Duration::from_micros(50)) }
+                if idle < 100 {
+                    thread::yield_now()
+                } else {
+                    thread::sleep(Duration::from_micros(50))
+                }
             }
         }
         let p = std::mem::take(&mut *self.st.panics.lock().unwrap());
@@ -280,7 +316,11 @@ impl<E: Exec> Batch<E> {
 static JOBS_RUN: AtomicUsize = AtomicUsize::new(0);
 
 fn fib_seq(n: u32) -> u64 {
-    if n < 2 { n as u64 } else { fib_seq(n - 1) + fib_seq(n - 2) }
+    if n < 2 {
+        n as u64
+    } else {
+        fib_seq(n - 1) + fib_seq(n - 2)
+    }
 }
 fn fib_par<E: Exec>(ex: &E, n: u32, cutoff: u32) -> u64 {
     if n < cutoff {
@@ -300,14 +340,24 @@ fn fib_par<E: Exec>(ex: &E, n: u32, cutoff: u32) -> u64 {
     slot.load(SeqCst) + right
 }
 fn fib_jobs(n: u32, cutoff: u32) -> usize {
-    if n < cutoff { 0 } else { 1 + fib_jobs(n - 1, cutoff) + fib_jobs(n - 2, cutoff) }
+    if n < cutoff {
+        0
+    } else {
+        1 + fib_jobs(n - 1, cutoff) + fib_jobs(n - 2, cutoff)
+    }
 }
 
 fn merge(a: Vec<u32>, b: Vec<u32>) -> Vec<u32> {
     let mut out = Vec::with_capacity(a.len() + b.len());
     let (mut i, mut j) = (0, 0);
     while i < a.len() && j < b.len() {
-        if a[i] <= b[j] { out.push(a[i]); i += 1 } else { out.push(b[j]); j += 1 }
+        if a[i] <= b[j] {
+            out.push(a[i]);
+            i += 1
+        } else {
+            out.push(b[j]);
+            j += 1
+        }
     }
     out.extend_from_slice(&a[i..]);
     out.extend_from_slice(&b[j..]);
@@ -334,7 +384,11 @@ fn sort_par<E: Exec>(ex: &E, mut v: Vec<u32>, cutoff: usize) -> Vec<u32> {
     merge(left, r)
 }
 fn sort_jobs(n: usize, cutoff: usize) -> usize {
-    if n <= cutoff { 0 } else { 1 + sort_jobs(n / 2, cutoff) + sort_jobs(n - n / 2, cutoff) }
+    if n <= cutoff {
+        0
+    } else {
+        1 + sort_jobs(n / 2, cutoff) + sort_jobs(n - n / 2, cutoff)
+    }
 }
 
 fn time<T>(f: impl FnOnce() -> T) -> (T, Duration) {
@@ -344,7 +398,9 @@ fn time<T>(f: impl FnOnce() -> T) -> (T, Duration) {
 }
 
 fn main() {
-    let n = thread::available_parallelism().map_or(4, |p| p.get()).clamp(2, 8);
+    let n = thread::available_parallelism()
+        .map_or(4, |p| p.get())
+        .clamp(2, 8);
     let ws = WsPool::new(n);
     let qp = QPool::new(n);
     println!("threads per pool: {n}");
@@ -357,10 +413,13 @@ fn main() {
         let (f, h) = (flags.clone(), ws.handle.clone());
         b.spawn(move || {
             f[i].fetch_add(1, SeqCst);
-            if i % 100 == 0 { // nested spawn from a worker goes to its local deque
+            if i % 100 == 0 {
+                // nested spawn from a worker goes to its local deque
                 let inner = Batch::new(&h);
                 let f2 = f.clone();
-                inner.spawn(move || { f2[i + 1].fetch_add(1, SeqCst); });
+                inner.spawn(move || {
+                    f2[i + 1].fetch_add(1, SeqCst);
+                });
                 inner.join().unwrap();
             }
         });
@@ -368,7 +427,13 @@ fn main() {
     b.join().unwrap();
     let total: usize = flags.iter().map(|f| f.load(SeqCst) as usize).sum();
     assert_eq!(total, N + N / 100, "job count");
-    assert!(flags.iter().enumerate().all(|(i, f)| f.load(SeqCst) == if i % 100 == 1 { 2 } else { 1 }), "some job ran 0 or 2+ times");
+    assert!(
+        flags
+            .iter()
+            .enumerate()
+            .all(|(i, f)| f.load(SeqCst) == if i % 100 == 1 { 2 } else { 1 }),
+        "some job ran 0 or 2+ times"
+    );
     println!("exactly-once: {N} jobs + {} nested all ran once", N / 100);
 
     // 2. panic isolation: the panic surfaces on join, workers survive
@@ -376,7 +441,11 @@ fn main() {
     panic::set_hook(Box::new(|_| {})); // keep the demo output clean
     let b = Batch::new(&ws.handle);
     for i in 0..20 {
-        b.spawn(move || if i == 7 { panic!("boom {i}") });
+        b.spawn(move || {
+            if i == 7 {
+                panic!("boom {i}")
+            }
+        });
     }
     let err = b.join().unwrap_err();
     panic::set_hook(prev);
@@ -385,7 +454,9 @@ fn main() {
     let b = Batch::new(&ws.handle);
     for _ in 0..1000 {
         let a = after.clone();
-        b.spawn(move || { a.fetch_add(1, SeqCst); });
+        b.spawn(move || {
+            a.fetch_add(1, SeqCst);
+        });
     }
     b.join().unwrap();
     assert_eq!(after.load(SeqCst), 1000);
@@ -397,23 +468,44 @@ fn main() {
     JOBS_RUN.store(0, SeqCst);
     let (r1, t_ws) = time(|| fib_par(&ws.handle, fn_, cutoff));
     assert_eq!(r1, expect);
-    assert_eq!(JOBS_RUN.load(SeqCst), fib_jobs(fn_, cutoff), "fib: every job ran exactly once");
+    assert_eq!(
+        JOBS_RUN.load(SeqCst),
+        fib_jobs(fn_, cutoff),
+        "fib: every job ran exactly once"
+    );
     JOBS_RUN.store(0, SeqCst);
     let (r2, t_q) = time(|| fib_par(&qp.handle, fn_, cutoff));
     assert_eq!(r2, expect);
     assert_eq!(JOBS_RUN.load(SeqCst), fib_jobs(fn_, cutoff));
     let (r3, t_rayon) = time(|| fib_rayon(fn_, cutoff));
     assert_eq!(r3, expect);
-    println!("fib({fn_}) cutoff {cutoff}: seq {t_seq:?} | work-stealing {t_ws:?} ({:.2}x) | shared-queue {t_q:?} ({:.2}x) | rayon join {t_rayon:?}", t_seq.as_secs_f64() / t_ws.as_secs_f64(), t_seq.as_secs_f64() / t_q.as_secs_f64());
+    println!(
+        "fib({fn_}) cutoff {cutoff}: seq {t_seq:?} | work-stealing {t_ws:?} ({:.2}x) | shared-queue {t_q:?} ({:.2}x) | rayon join {t_rayon:?}",
+        t_seq.as_secs_f64() / t_ws.as_secs_f64(),
+        t_seq.as_secs_f64() / t_q.as_secs_f64()
+    );
 
     // tiny cutoff = many tiny jobs: where the single lock hurts most
     let (small, c2) = (27u32, 8u32);
-    let ((a, t_ws2), (b2, t_q2)) = (time(|| fib_par(&ws.handle, small, c2)), time(|| fib_par(&qp.handle, small, c2)));
+    let ((a, t_ws2), (b2, t_q2)) = (
+        time(|| fib_par(&ws.handle, small, c2)),
+        time(|| fib_par(&qp.handle, small, c2)),
+    );
     assert_eq!((a, b2), (fib_seq(small), fib_seq(small)));
-    println!("fib({small}) cutoff {c2} ({} jobs): work-stealing {t_ws2:?} vs shared-queue {t_q2:?} (informational)", fib_jobs(small, c2));
+    println!(
+        "fib({small}) cutoff {c2} ({} jobs): work-stealing {t_ws2:?} vs shared-queue {t_q2:?} (informational)",
+        fib_jobs(small, c2)
+    );
 
     let mut x = 0x2545F4914F6CDD1Du64;
-    let data: Vec<u32> = (0..1_000_000).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x >> 16) as u32 }).collect();
+    let data: Vec<u32> = (0..1_000_000)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 16) as u32
+        })
+        .collect();
     let mut want = data.clone();
     want.sort_unstable();
     let sc = 16_384;
@@ -423,14 +515,22 @@ fn main() {
     assert_eq!(JOBS_RUN.load(SeqCst), sort_jobs(data.len(), sc));
     let (s2, t2) = time(|| sort_par(&qp.handle, data.clone(), sc));
     assert_eq!(s2, want);
-    let (s3, t3) = time(|| { let mut d = data.clone(); d.par_sort_unstable(); d });
+    let (s3, t3) = time(|| {
+        let mut d = data.clone();
+        d.par_sort_unstable();
+        d
+    });
     assert_eq!(s3, want);
-    println!("merge sort 1M u32: work-stealing {t1:?} | shared-queue {t2:?} | rayon par_sort_unstable {t3:?}");
+    println!(
+        "merge sort 1M u32: work-stealing {t1:?} | shared-queue {t2:?} | rayon par_sort_unstable {t3:?}"
+    );
 
     // 4. rayon equivalent of a whole batch of parallel work: one line
     let sum_sq: u64 = (0..1_000_000u64).into_par_iter().map(|v| v * v % 7).sum();
     assert_eq!(sum_sq, (0..1_000_000u64).map(|v| v * v % 7).sum::<u64>());
-    println!("rayon one-liner: (0..1_000_000u64).into_par_iter().map(|v| v * v % 7).sum() = {sum_sq}");
+    println!(
+        "rayon one-liner: (0..1_000_000u64).into_par_iter().map(|v| v * v % 7).sum() = {sum_sq}"
+    );
 
     // 5. graceful shutdown on Drop: queued jobs are drained, not lost
     let done = Arc::new(AtomicUsize::new(0));
@@ -438,7 +538,9 @@ fn main() {
         let pool = WsPool::new(3);
         for _ in 0..10_000 {
             let d = done.clone();
-            pool.handle.spawn_job(Box::new(move || { d.fetch_add(1, SeqCst); }));
+            pool.handle.spawn_job(Box::new(move || {
+                d.fetch_add(1, SeqCst);
+            }));
         }
     } // drop joins all workers
     assert_eq!(done.load(SeqCst), 10_000);
@@ -449,7 +551,9 @@ fn main() {
 }
 
 fn fib_rayon(n: u32, cutoff: u32) -> u64 {
-    if n < cutoff { return fib_seq(n) }
+    if n < cutoff {
+        return fib_seq(n);
+    }
     let (a, b) = rayon::join(|| fib_rayon(n - 1, cutoff), || fib_rayon(n - 2, cutoff));
     a + b
 }

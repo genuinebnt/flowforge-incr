@@ -42,9 +42,21 @@ pub struct Interest {
     pub edge: bool,
 }
 impl Interest {
-    pub const READ: Interest = Interest { readable: true, writable: false, edge: false };
-    pub const READ_EDGE: Interest = Interest { readable: true, writable: false, edge: true };
-    pub const RW_EDGE: Interest = Interest { readable: true, writable: true, edge: true };
+    pub const READ: Interest = Interest {
+        readable: true,
+        writable: false,
+        edge: false,
+    };
+    pub const READ_EDGE: Interest = Interest {
+        readable: true,
+        writable: false,
+        edge: true,
+    };
+    pub const RW_EDGE: Interest = Interest {
+        readable: true,
+        writable: true,
+        edge: true,
+    };
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -66,7 +78,11 @@ pub trait Poller: Sized {
 }
 
 fn cvt(rc: i32) -> io::Result<i32> {
-    if rc < 0 { Err(io::Error::last_os_error()) } else { Ok(rc) }
+    if rc < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(rc)
+    }
 }
 
 pub fn set_nonblocking(fd: RawFd) -> io::Result<()> {
@@ -102,7 +118,10 @@ mod sys {
             Ok(())
         }
         fn apply(&mut self, fd: RawFd, token: usize, i: Interest) -> io::Result<()> {
-            for (filter, want) in [(libc::EVFILT_READ, i.readable), (libc::EVFILT_WRITE, i.writable)] {
+            for (filter, want) in [
+                (libc::EVFILT_READ, i.readable),
+                (libc::EVFILT_WRITE, i.writable),
+            ] {
                 if want {
                     let clear = if i.edge { libc::EV_CLEAR } else { 0 };
                     self.change(fd, filter, libc::EV_ADD | libc::EV_ENABLE | clear, token)?;
@@ -134,17 +153,45 @@ mod sys {
             self.apply(fd, token, i)
         }
         fn delete(&mut self, fd: RawFd) -> io::Result<()> {
-            self.apply(fd, 0, Interest { readable: false, writable: false, edge: false })
+            self.apply(
+                fd,
+                0,
+                Interest {
+                    readable: false,
+                    writable: false,
+                    edge: false,
+                },
+            )
         }
-        fn wait(&mut self, events: &mut Vec<Event>, timeout: Option<Duration>) -> io::Result<usize> {
+        fn wait(
+            &mut self,
+            events: &mut Vec<Event>,
+            timeout: Option<Duration>,
+        ) -> io::Result<usize> {
             events.clear();
-            let ts = timeout.map(|d| libc::timespec { tv_sec: d.as_secs() as _, tv_nsec: d.subsec_nanos() as _ });
+            let ts = timeout.map(|d| libc::timespec {
+                tv_sec: d.as_secs() as _,
+                tv_nsec: d.subsec_nanos() as _,
+            });
             let ts_ptr = ts.as_ref().map_or(ptr::null(), |t| t as *const _);
             // SAFETY: no changelist; `buf` is a valid writable array of `len` kevents; ts_ptr is null or points at `ts`, alive for the call.
-            let n = unsafe { libc::kevent(self.kq, ptr::null(), 0, self.buf.as_mut_ptr(), self.buf.len() as i32, ts_ptr) };
+            let n = unsafe {
+                libc::kevent(
+                    self.kq,
+                    ptr::null(),
+                    0,
+                    self.buf.as_mut_ptr(),
+                    self.buf.len() as i32,
+                    ts_ptr,
+                )
+            };
             if n < 0 {
                 let e = io::Error::last_os_error();
-                return if e.kind() == ErrorKind::Interrupted { Ok(0) } else { Err(e) };
+                return if e.kind() == ErrorKind::Interrupted {
+                    Ok(0)
+                } else {
+                    Err(e)
+                };
             }
             for k in &self.buf[..n as usize] {
                 events.push(Event {
@@ -189,7 +236,10 @@ mod sys {
             if i.edge {
                 bits |= libc::EPOLLET as u32;
             }
-            let mut ev = libc::epoll_event { events: bits, u64: token as u64 };
+            let mut ev = libc::epoll_event {
+                events: bits,
+                u64: token as u64,
+            };
             // SAFETY: `ev` is a valid epoll_event for the duration of the call (DEL ignores it but needs non-null on old kernels).
             cvt(unsafe { libc::epoll_ctl(self.ep, op, fd, &mut ev) })?;
             Ok(())
@@ -200,7 +250,10 @@ mod sys {
         fn new() -> io::Result<Self> {
             // SAFETY: epoll_create1 takes only flags; the fd is owned by this struct and closed in Drop.
             let ep = cvt(unsafe { libc::epoll_create1(libc::EPOLL_CLOEXEC) })?;
-            Ok(Epoll { ep, buf: vec![libc::epoll_event { events: 0, u64: 0 }; 64] })
+            Ok(Epoll {
+                ep,
+                buf: vec![libc::epoll_event { events: 0, u64: 0 }; 64],
+            })
         }
         fn add(&mut self, fd: RawFd, token: usize, i: Interest) -> io::Result<()> {
             self.ctl(libc::EPOLL_CTL_ADD, fd, token, i)
@@ -211,15 +264,27 @@ mod sys {
         fn delete(&mut self, fd: RawFd) -> io::Result<()> {
             self.ctl(libc::EPOLL_CTL_DEL, fd, 0, Interest::READ)
         }
-        fn wait(&mut self, events: &mut Vec<Event>, timeout: Option<Duration>) -> io::Result<usize> {
+        fn wait(
+            &mut self,
+            events: &mut Vec<Event>,
+            timeout: Option<Duration>,
+        ) -> io::Result<usize> {
             events.clear();
             // round UP to whole milliseconds so a 100us timeout does not become a busy 0
-            let ms = timeout.map_or(-1, |d| d.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32);
+            let ms = timeout.map_or(-1, |d| {
+                d.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32
+            });
             // SAFETY: `buf` is a valid writable array of `len` epoll_events; the kernel fills at most that many.
-            let n = unsafe { libc::epoll_wait(self.ep, self.buf.as_mut_ptr(), self.buf.len() as i32, ms) };
+            let n = unsafe {
+                libc::epoll_wait(self.ep, self.buf.as_mut_ptr(), self.buf.len() as i32, ms)
+            };
             if n < 0 {
                 let e = io::Error::last_os_error();
-                return if e.kind() == ErrorKind::Interrupted { Ok(0) } else { Err(e) };
+                return if e.kind() == ErrorKind::Interrupted {
+                    Ok(0)
+                } else {
+                    Err(e)
+                };
             }
             for e in &self.buf[..n as usize] {
                 // epoll_event is `packed` on x86_64: copy fields out by value, never take references.
@@ -259,7 +324,10 @@ impl Pipe {
         cvt(unsafe { libc::pipe(fds.as_mut_ptr()) })?;
         set_nonblocking(fds[0])?;
         set_nonblocking(fds[1])?;
-        Ok(Pipe { r: fds[0], w: fds[1] })
+        Ok(Pipe {
+            r: fds[0],
+            w: fds[1],
+        })
     }
     fn write(&self, data: &[u8]) {
         // SAFETY: `data` is a valid readable buffer of the given length; w is our open fd.
@@ -286,7 +354,9 @@ impl Drop for Pipe {
 
 fn count_events<P: Poller>(p: &mut P, evs: &mut Vec<Event>, token: usize, wait: Duration) -> usize {
     p.wait(evs, Some(wait)).unwrap();
-    evs.iter().filter(|e| e.token == token && e.readable).count()
+    evs.iter()
+        .filter(|e| e.token == token && e.readable)
+        .count()
 }
 
 fn level_vs_edge<P: Poller>() {
@@ -294,43 +364,79 @@ fn level_vs_edge<P: Poller>() {
     // LEVEL: unread data is re-reported on every wait.
     let (mut p, pipe) = (P::new().unwrap(), Pipe::new().unwrap());
     p.add(pipe.r, 7, Interest::READ).unwrap();
-    assert_eq!(count_events(&mut p, &mut evs, 7, Duration::from_millis(30)), 0, "nothing yet");
+    assert_eq!(
+        count_events(&mut p, &mut evs, 7, Duration::from_millis(30)),
+        0,
+        "nothing yet"
+    );
     pipe.write(b"0123456789");
-    let counts: Vec<usize> = (0..3).map(|_| count_events(&mut p, &mut evs, 7, Duration::from_secs(1))).collect();
-    assert_eq!(counts, [1, 1, 1], "level: reported again and again while data remains");
+    let counts: Vec<usize> = (0..3)
+        .map(|_| count_events(&mut p, &mut evs, 7, Duration::from_secs(1)))
+        .collect();
+    assert_eq!(
+        counts,
+        [1, 1, 1],
+        "level: reported again and again while data remains"
+    );
     assert_eq!(pipe.read(4), 4); // partial drain: still readable
     assert_eq!(count_events(&mut p, &mut evs, 7, Duration::from_secs(1)), 1);
     assert_eq!(pipe.read(100), 6); // fully drained
-    assert_eq!(count_events(&mut p, &mut evs, 7, Duration::from_millis(30)), 0, "level: quiet once drained");
+    assert_eq!(
+        count_events(&mut p, &mut evs, 7, Duration::from_millis(30)),
+        0,
+        "level: quiet once drained"
+    );
     // delete: no more events even with data
     pipe.write(b"x");
     p.delete(pipe.r).unwrap();
-    assert_eq!(count_events(&mut p, &mut evs, 7, Duration::from_millis(30)), 0);
-    println!("level-triggered: events per wait with unread data = {counts:?}, then 0 after drain/delete");
+    assert_eq!(
+        count_events(&mut p, &mut evs, 7, Duration::from_millis(30)),
+        0
+    );
+    println!(
+        "level-triggered: events per wait with unread data = {counts:?}, then 0 after drain/delete"
+    );
 
     // EDGE: one report per arrival, even if you never read.
     let (mut p, pipe) = (P::new().unwrap(), Pipe::new().unwrap());
     p.add(pipe.r, 9, Interest::READ_EDGE).unwrap();
     pipe.write(b"0123456789");
     let first = count_events(&mut p, &mut evs, 9, Duration::from_secs(1));
-    let again: Vec<usize> = (0..3).map(|_| count_events(&mut p, &mut evs, 9, Duration::from_millis(30))).collect();
-    assert_eq!((first, again.as_slice()), (1, [0, 0, 0].as_slice()), "edge: reported once, data still unread");
+    let again: Vec<usize> = (0..3)
+        .map(|_| count_events(&mut p, &mut evs, 9, Duration::from_millis(30)))
+        .collect();
+    assert_eq!(
+        (first, again.as_slice()),
+        (1, [0, 0, 0].as_slice()),
+        "edge: reported once, data still unread"
+    );
     pipe.write(b"!"); // a NEW arrival is a new edge
     assert_eq!(count_events(&mut p, &mut evs, 9, Duration::from_secs(1)), 1);
     assert_eq!(pipe.read(100), 11);
-    println!("edge-triggered: first={first}, then {again:?} with the data unread; new write -> 1 more event");
+    println!(
+        "edge-triggered: first={first}, then {again:?} with the data unread; new write -> 1 more event"
+    );
 }
 
 fn timeouts<P: Poller>() {
     let mut p = P::new().unwrap();
     let mut evs = Vec::new();
     let t = Instant::now();
-    assert_eq!(p.wait(&mut evs, Some(Duration::from_millis(60))).unwrap(), 0);
+    assert_eq!(
+        p.wait(&mut evs, Some(Duration::from_millis(60))).unwrap(),
+        0
+    );
     let el = t.elapsed();
-    assert!(el >= Duration::from_millis(50) && el < Duration::from_secs(2), "slept {el:?}");
+    assert!(
+        el >= Duration::from_millis(50) && el < Duration::from_secs(2),
+        "slept {el:?}"
+    );
     let t = Instant::now();
     assert_eq!(p.wait(&mut evs, Some(Duration::ZERO)).unwrap(), 0);
-    assert!(t.elapsed() < Duration::from_millis(500), "zero timeout must not block");
+    assert!(
+        t.elapsed() < Duration::from_millis(500),
+        "zero timeout must not block"
+    );
     println!("timeouts: 60ms wait slept {el:?}; zero timeout returned immediately");
 }
 
@@ -357,8 +463,14 @@ struct Stats {
 
 fn serve<P: Poller>(p: &mut P, listener: TcpListener, expect: usize, deadline: Instant) -> Stats {
     listener.set_nonblocking(true).unwrap();
-    p.add(listener.as_raw_fd(), LISTENER, Interest::READ).unwrap(); // level: a missed accept is re-reported
-    let (mut conns, mut next, mut st, mut evs) = (HashMap::<usize, Conn>::new(), 1usize, Stats::default(), Vec::new());
+    p.add(listener.as_raw_fd(), LISTENER, Interest::READ)
+        .unwrap(); // level: a missed accept is re-reported
+    let (mut conns, mut next, mut st, mut evs) = (
+        HashMap::<usize, Conn>::new(),
+        1usize,
+        Stats::default(),
+        Vec::new(),
+    );
     while st.closed < expect {
         assert!(Instant::now() < deadline, "echo server timed out: {st:?}");
         p.wait(&mut evs, Some(Duration::from_millis(100))).unwrap();
@@ -371,7 +483,15 @@ fn serve<P: Poller>(p: &mut P, listener: TcpListener, expect: usize, deadline: I
                             s.set_nonblocking(true).unwrap();
                             s.set_nodelay(true).unwrap();
                             p.add(s.as_raw_fd(), next, Interest::READ_EDGE).unwrap();
-                            conns.insert(next, Conn { stream: s, out: Vec::new(), pos: 0, want_write: false });
+                            conns.insert(
+                                next,
+                                Conn {
+                                    stream: s,
+                                    out: Vec::new(),
+                                    pos: 0,
+                                    want_write: false,
+                                },
+                            );
                             next += 1;
                             st.accepted += 1;
                             st.max_open = st.max_open.max(conns.len());
@@ -383,7 +503,9 @@ fn serve<P: Poller>(p: &mut P, listener: TcpListener, expect: usize, deadline: I
                 }
                 continue;
             }
-            let Some(c) = conns.get_mut(&ev.token) else { continue };
+            let Some(c) = conns.get_mut(&ev.token) else {
+                continue;
+            };
             let (mut eof, mut buf) = (false, [0u8; 4096]);
             // edge-triggered: drain the socket completely
             loop {
@@ -427,7 +549,11 @@ fn serve<P: Poller>(p: &mut P, listener: TcpListener, expect: usize, deadline: I
                 st.closed += 1;
             } else if pending != c.want_write {
                 c.want_write = pending;
-                let i = if pending { Interest::RW_EDGE } else { Interest::READ_EDGE };
+                let i = if pending {
+                    Interest::RW_EDGE
+                } else {
+                    Interest::READ_EDGE
+                };
                 p.modify(c.stream.as_raw_fd(), ev.token, i).unwrap();
             }
         }
@@ -455,17 +581,32 @@ fn echo_demo<P: Poller>() {
         })
         .collect();
     let mut p = P::new().unwrap();
-    let st = serve(&mut p, listener, CLIENTS, Instant::now() + Duration::from_secs(12));
+    let st = serve(
+        &mut p,
+        listener,
+        CLIENTS,
+        Instant::now() + Duration::from_secs(12),
+    );
     for h in handles {
         h.join().unwrap();
     }
     assert_eq!((st.accepted, st.closed), (CLIENTS, CLIENTS));
     assert_eq!(st.bytes_echoed, CLIENTS * MSG_LEN);
-    println!("echo: {CLIENTS} clients, {} bytes echoed, max {} open at once, {} poller waits", st.bytes_echoed, st.max_open, st.waits);
+    println!(
+        "echo: {CLIENTS} clients, {} bytes echoed, max {} open at once, {} poller waits",
+        st.bytes_echoed, st.max_open, st.waits
+    );
 }
 
 fn main() {
-    println!("backend: {}", if cfg!(target_os = "linux") { "epoll" } else { "kqueue" });
+    println!(
+        "backend: {}",
+        if cfg!(target_os = "linux") {
+            "epoll"
+        } else {
+            "kqueue"
+        }
+    );
     level_vs_edge::<Os>();
     timeouts::<Os>();
     echo_demo::<Os>();

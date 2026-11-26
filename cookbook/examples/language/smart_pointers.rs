@@ -35,11 +35,18 @@ struct Node {
     children: RefCell<Vec<Rc<Node>>>,
 }
 fn node(name: &str) -> Rc<Node> {
-    Rc::new(Node { name: name.into(), parent: RefCell::new(Weak::new()), children: RefCell::new(vec![]) })
+    Rc::new(Node {
+        name: name.into(),
+        parent: RefCell::new(Weak::new()),
+        children: RefCell::new(vec![]),
+    })
 }
 
 fn main() {
-    let e = Expr::Add(Box::new(Expr::Num(2)), Box::new(Expr::Add(Box::new(Expr::Num(3)), Box::new(Expr::Num(4)))));
+    let e = Expr::Add(
+        Box::new(Expr::Num(2)),
+        Box::new(Expr::Add(Box::new(Expr::Num(3)), Box::new(Expr::Num(4)))),
+    );
     println!("{}", eval(&e));
 
     let shared = Rc::new(String::from("shared config"));
@@ -74,7 +81,17 @@ fn main() {
         Rc::weak_count(&root),
         Rc::strong_count(&leaf)
     );
-    println!("children of root: {:?}", root.children.borrow().iter().map(|c| c.name.clone()).collect::<Vec<_>>());
+    println!(
+        "children of root: {:?}",
+        root.children
+            .borrow()
+            .iter()
+            .map(|c| c.name.clone())
+            .collect::<Vec<_>>()
+    );
     drop(root);
-    println!("after root dropped, leaf's parent = {:?}", leaf.parent.borrow().upgrade().map(|p| p.name.clone()));
+    println!(
+        "after root dropped, leaf's parent = {:?}",
+        leaf.parent.borrow().upgrade().map(|p| p.name.clone())
+    );
 }

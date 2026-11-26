@@ -36,7 +36,13 @@ struct TokenBucket<C: Clock> {
 impl<C: Clock> TokenBucket<C> {
     fn new(clock: C, capacity: u32, refill_per_sec: f64) -> Self {
         let now = clock.now_ms();
-        TokenBucket { clock, capacity: capacity as f64, refill_per_sec, tokens: capacity as f64, last_ms: now }
+        TokenBucket {
+            clock,
+            capacity: capacity as f64,
+            refill_per_sec,
+            tokens: capacity as f64,
+            last_ms: now,
+        }
     }
     fn try_acquire(&mut self) -> bool {
         let now = self.clock.now_ms();

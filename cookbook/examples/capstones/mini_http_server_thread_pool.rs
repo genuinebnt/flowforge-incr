@@ -120,7 +120,10 @@ impl Histogram {
     }
     /// Number of samples whose bucket lies entirely at or below `le` (Prometheus cumulative bucket).
     fn cumulative_le(&self, le: u64) -> u64 {
-        (0..NB).filter(|&i| Self::upper(i) <= le).map(|i| self.buckets[i].load(SeqCst)).sum()
+        (0..NB)
+            .filter(|&i| Self::upper(i) <= le)
+            .map(|i| self.buckets[i].load(SeqCst))
+            .sum()
     }
 }
 
@@ -173,14 +176,19 @@ struct Request {
 
 impl Request {
     fn header(&self, name: &str) -> Option<&str> {
-        self.headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+        self.headers
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
     }
 }
 
 #[derive(Debug)]
 enum Parsed {
     /// Need more bytes; `expect_continue` = the head is complete, asks for 100-continue and the body is not yet here.
-    Incomplete { expect_continue: bool },
+    Incomplete {
+        expect_continue: bool,
+    },
     Done(Request, usize),
     Bad(HttpError),
 }
@@ -192,15 +200,25 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 /// Pure incremental parser: re-run it whenever more bytes arrive. Never panics on any input.
 fn parse_request(buf: &[u8], lim: &Limits) -> Parsed {
     use HttpError::*;
-    let incomplete = Parsed::Incomplete { expect_continue: false };
+    let incomplete = Parsed::Incomplete {
+        expect_continue: false,
+    };
     let Some(line_end) = find(buf, b"\r\n") else {
-        return if buf.len() > lim.max_request_line { Parsed::Bad(UriTooLong) } else { incomplete };
+        return if buf.len() > lim.max_request_line {
+            Parsed::Bad(UriTooLong)
+        } else {
+            incomplete
+        };
     };
     if line_end > lim.max_request_line {
         return Parsed::Bad(UriTooLong);
     }
     let Some(head_end) = find(buf, b"\r\n\r\n") else {
-        return if buf.len() > lim.max_header_bytes { Parsed::Bad(HeaderTooLarge) } else { incomplete };
+        return if buf.len() > lim.max_header_bytes {
+            Parsed::Bad(HeaderTooLarge)
+        } else {
+            incomplete
+        };
     };
     let head_len = head_end + 4;
     if head_len > lim.max_header_bytes {
@@ -242,7 +260,12 @@ fn parse_request(buf: &[u8], lim: &Limits) -> Parsed {
         }
         headers.push((name.to_ascii_lowercase(), value.trim().to_string()));
     }
-    let get = |n: &str| headers.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str());
+    let get = |n: &str| {
+        headers
+            .iter()
+            .find(|(k, _)| k == n)
+            .map(|(_, v)| v.as_str())
+    };
     if minor == 1 && get("host").is_none() {
         return Parsed::Bad(BadRequest("HTTP/1.1 requires a Host header"));
     }
@@ -253,7 +276,9 @@ fn parse_request(buf: &[u8], lim: &Limits) -> Parsed {
             if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
                 return Parsed::Bad(BadRequest("bad Content-Length"));
             }
-            let Ok(n) = v.parse::<usize>() else { return Parsed::Bad(BodyTooLarge) };
+            let Ok(n) = v.parse::<usize>() else {
+                return Parsed::Bad(BodyTooLarge);
+            };
             if cl.is_some_and(|p| p != n) {
                 return Parsed::Bad(BadRequest("conflicting Content-Length headers"));
             }
@@ -281,7 +306,9 @@ fn parse_request(buf: &[u8], lim: &Limits) -> Parsed {
     if chunked {
         return match parse_chunked(buf, head_len, lim.max_body) {
             Err(e) => Parsed::Bad(e),
-            Ok(None) => Parsed::Incomplete { expect_continue: expect },
+            Ok(None) => Parsed::Incomplete {
+                expect_continue: expect,
+            },
             Ok(Some((body, used))) => {
                 req.body = body;
                 Parsed::Done(req, used)
@@ -293,20 +320,31 @@ fn parse_request(buf: &[u8], lim: &Limits) -> Parsed {
         return Parsed::Bad(BodyTooLarge); // answered before the body is read; no 100-continue is sent
     }
     if buf.len() < head_len + n {
-        return Parsed::Incomplete { expect_continue: expect };
+        return Parsed::Incomplete {
+            expect_continue: expect,
+        };
     }
     req.body = buf[head_len..head_len + n].to_vec();
     Parsed::Done(req, head_len + n)
 }
 
 /// Decode a chunked body starting at `pos`. Ok(None) = need more bytes.
-fn parse_chunked(buf: &[u8], mut pos: usize, max: usize) -> Result<Option<(Vec<u8>, usize)>, HttpError> {
+fn parse_chunked(
+    buf: &[u8],
+    mut pos: usize,
+    max: usize,
+) -> Result<Option<(Vec<u8>, usize)>, HttpError> {
     let mut body = Vec::new();
     loop {
         let Some(e) = find(&buf[pos..], b"\r\n") else {
-            return if buf.len() - pos > 40 { Err(HttpError::BadRequest("chunk size line too long")) } else { Ok(None) };
+            return if buf.len() - pos > 40 {
+                Err(HttpError::BadRequest("chunk size line too long"))
+            } else {
+                Ok(None)
+            };
         };
-        let line = std::str::from_utf8(&buf[pos..pos + e]).map_err(|_| HttpError::BadRequest("bad chunk size"))?;
+        let line = std::str::from_utf8(&buf[pos..pos + e])
+            .map_err(|_| HttpError::BadRequest("bad chunk size"))?;
         let hex = line.split(';').next().unwrap_or("").trim(); // ignore chunk extensions
         if hex.is_empty() || hex.len() > 8 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(HttpError::BadRequest("bad chunk size"));
@@ -316,7 +354,9 @@ fn parse_chunked(buf: &[u8], mut pos: usize, max: usize) -> Result<Option<(Vec<u
         if size == 0 {
             loop {
                 // trailer section: skip lines until the empty one
-                let Some(e) = find(&buf[pos..], b"\r\n") else { return Ok(None) };
+                let Some(e) = find(&buf[pos..], b"\r\n") else {
+                    return Ok(None);
+                };
                 pos += e + 2;
                 if e == 0 {
                     return Ok(Some((body, pos)));
@@ -379,10 +419,16 @@ struct Response {
 
 impl Response {
     fn new(status: u16) -> Response {
-        Response { status, headers: Vec::new(), body: Body::Empty }
+        Response {
+            status,
+            headers: Vec::new(),
+            body: Body::Empty,
+        }
     }
     fn text(status: u16, s: impl Into<String>) -> Response {
-        Response::new(status).header("Content-Type", "text/plain; charset=utf-8").bytes(s.into().into_bytes())
+        Response::new(status)
+            .header("Content-Type", "text/plain; charset=utf-8")
+            .bytes(s.into().into_bytes())
     }
     fn bytes(mut self, b: Vec<u8>) -> Response {
         self.body = Body::Bytes(b);
@@ -417,13 +463,27 @@ fn reason(status: u16) -> &'static str {
 
 /// Serialise a response. `head_only` (HEAD) sends the same headers, including Content-Length, but no body.
 /// Works on any `Write`, so the tokio server reuses it with a `Vec<u8>`.
-fn write_response<W: Write>(w: &mut W, resp: Response, head_only: bool, keep_alive: bool) -> io::Result<u64> {
+fn write_response<W: Write>(
+    w: &mut W,
+    resp: Response,
+    head_only: bool,
+    keep_alive: bool,
+) -> io::Result<u64> {
     let mut out: Vec<u8> = Vec::with_capacity(256);
-    write!(out, "HTTP/1.1 {} {}\r\nServer: mini-http/1.0\r\n", resp.status, reason(resp.status))?;
+    write!(
+        out,
+        "HTTP/1.1 {} {}\r\nServer: mini-http/1.0\r\n",
+        resp.status,
+        reason(resp.status)
+    )?;
     for (k, v) in &resp.headers {
         write!(out, "{k}: {v}\r\n")?;
     }
-    write!(out, "Connection: {}\r\n", if keep_alive { "keep-alive" } else { "close" })?;
+    write!(
+        out,
+        "Connection: {}\r\n",
+        if keep_alive { "keep-alive" } else { "close" }
+    )?;
     let bodyless = resp.status / 100 == 1 || resp.status == 204 || resp.status == 304;
     match resp.body {
         Body::Stream(chunks) => {
@@ -445,7 +505,11 @@ fn write_response<W: Write>(w: &mut W, resp: Response, head_only: bool, keep_ali
             Ok(total)
         }
         other => {
-            let bytes = if let Body::Bytes(b) = other { b } else { Vec::new() };
+            let bytes = if let Body::Bytes(b) = other {
+                b
+            } else {
+                Vec::new()
+            };
             if !bodyless {
                 write!(out, "Content-Length: {}\r\n", bytes.len())?;
             }
@@ -460,7 +524,10 @@ fn write_response<W: Write>(w: &mut W, resp: Response, head_only: bool, keep_ali
 }
 
 fn error_response(e: &HttpError) -> Response {
-    Response::text(e.status(), format!("{} {}: {}\n", e.status(), reason(e.status()), e.message()))
+    Response::text(
+        e.status(),
+        format!("{} {}: {}\n", e.status(), reason(e.status()), e.message()),
+    )
 }
 
 // ======================================================================== router and middleware
@@ -469,7 +536,11 @@ struct Params(Vec<(String, String)>);
 
 impl Params {
     fn get(&self, k: &str) -> &str {
-        self.0.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str()).unwrap_or("")
+        self.0
+            .iter()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or("")
     }
 }
 
@@ -520,7 +591,12 @@ struct Router {
 
 impl Router {
     /// Patterns: `/users/:id/posts/:pid`, `/static/*path` (the rest of the path).
-    fn add(&mut self, method: &'static str, pattern: &str, f: impl Fn(&Request, &Params) -> Response + Send + Sync + 'static) {
+    fn add(
+        &mut self,
+        method: &'static str,
+        pattern: &str,
+        f: impl Fn(&Request, &Params) -> Response + Send + Sync + 'static,
+    ) {
         let segs = pattern
             .trim_start_matches('/')
             .split('/')
@@ -530,7 +606,11 @@ impl Router {
                 _ => Seg::Lit(s.to_string()),
             })
             .collect();
-        self.routes.push(Route { method, segs, handler: Arc::new(f) });
+        self.routes.push(Route {
+            method,
+            segs,
+            handler: Arc::new(f),
+        });
     }
 
     fn dispatch(&self, req: &Request) -> Response {
@@ -613,40 +693,104 @@ impl Metrics {
     fn render(&self) -> String {
         let mut s = String::new();
         let mut metric = |name: &str, help: &str, kind: &str, v: i64| {
-            s.push_str(&format!("# HELP {name} {help}\n# TYPE {name} {kind}\n{name} {v}\n"));
+            s.push_str(&format!(
+                "# HELP {name} {help}\n# TYPE {name} {kind}\n{name} {v}\n"
+            ));
         };
-        metric("http_connections_accepted_total", "Connections accepted.", "counter", self.accepted.load(SeqCst) as i64);
-        metric("http_connections_rejected_total", "Connections shed with 503 (queue full).", "counter", self.rejected.load(SeqCst) as i64);
-        metric("http_connections_active", "Connections currently open.", "gauge", self.active.load(SeqCst));
-        metric("http_queue_depth", "Connections waiting for a worker.", "gauge", self.queued.load(SeqCst));
-        metric("http_requests_total", "Requests answered.", "counter", self.requests.load(SeqCst) as i64);
-        metric("http_requests_reused_total", "Requests served on a reused keep-alive connection.", "counter", self.reused.load(SeqCst) as i64);
-        metric("http_handler_panics_total", "Handler panics turned into 500.", "counter", self.handler_panics.load(SeqCst) as i64);
-        metric("http_idle_closed_total", "Idle keep-alive connections closed.", "counter", self.idle_closed.load(SeqCst) as i64);
-        metric("http_response_bytes_total", "Bytes written.", "counter", self.bytes_out.load(SeqCst) as i64);
+        metric(
+            "http_connections_accepted_total",
+            "Connections accepted.",
+            "counter",
+            self.accepted.load(SeqCst) as i64,
+        );
+        metric(
+            "http_connections_rejected_total",
+            "Connections shed with 503 (queue full).",
+            "counter",
+            self.rejected.load(SeqCst) as i64,
+        );
+        metric(
+            "http_connections_active",
+            "Connections currently open.",
+            "gauge",
+            self.active.load(SeqCst),
+        );
+        metric(
+            "http_queue_depth",
+            "Connections waiting for a worker.",
+            "gauge",
+            self.queued.load(SeqCst),
+        );
+        metric(
+            "http_requests_total",
+            "Requests answered.",
+            "counter",
+            self.requests.load(SeqCst) as i64,
+        );
+        metric(
+            "http_requests_reused_total",
+            "Requests served on a reused keep-alive connection.",
+            "counter",
+            self.reused.load(SeqCst) as i64,
+        );
+        metric(
+            "http_handler_panics_total",
+            "Handler panics turned into 500.",
+            "counter",
+            self.handler_panics.load(SeqCst) as i64,
+        );
+        metric(
+            "http_idle_closed_total",
+            "Idle keep-alive connections closed.",
+            "counter",
+            self.idle_closed.load(SeqCst) as i64,
+        );
+        metric(
+            "http_response_bytes_total",
+            "Bytes written.",
+            "counter",
+            self.bytes_out.load(SeqCst) as i64,
+        );
         s.push_str("# HELP http_responses_total Responses by status class.\n# TYPE http_responses_total counter\n");
         for c in 1..=5 {
-            s.push_str(&format!("http_responses_total{{class=\"{c}xx\"}} {}\n", self.class[c].load(SeqCst)));
+            s.push_str(&format!(
+                "http_responses_total{{class=\"{c}xx\"}} {}\n",
+                self.class[c].load(SeqCst)
+            ));
         }
         s.push_str("# HELP http_request_duration_us Handler latency in microseconds.\n# TYPE http_request_duration_us histogram\n");
         for le in [100u64, 250, 500, 1000, 2500, 5000, 10_000, 50_000, 100_000] {
-            s.push_str(&format!("http_request_duration_us_bucket{{le=\"{le}\"}} {}\n", self.latency.cumulative_le(le)));
+            s.push_str(&format!(
+                "http_request_duration_us_bucket{{le=\"{le}\"}} {}\n",
+                self.latency.cumulative_le(le)
+            ));
         }
-        s.push_str(&format!("http_request_duration_us_bucket{{le=\"+Inf\"}} {}\n", self.latency.count()));
-        s.push_str(&format!("http_request_duration_us_sum {}\nhttp_request_duration_us_count {}\n", self.latency.sum.load(SeqCst), self.latency.count()));
+        s.push_str(&format!(
+            "http_request_duration_us_bucket{{le=\"+Inf\"}} {}\n",
+            self.latency.count()
+        ));
+        s.push_str(&format!(
+            "http_request_duration_us_sum {}\nhttp_request_duration_us_count {}\n",
+            self.latency.sum.load(SeqCst),
+            self.latency.count()
+        ));
         s
     }
 }
 
 /// Reads a metric line `name value` from Prometheus text (unlabelled series only).
 fn metric_value(text: &str, name: &str) -> Option<i64> {
-    text.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(' ')?.trim().parse().ok())
+    text.lines()
+        .find_map(|l| l.strip_prefix(name)?.strip_prefix(' ')?.trim().parse().ok())
 }
 
 // ======================================================================== static files
 
 fn http_date(t: SystemTime) -> String {
-    let secs = t.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    let secs = t
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0) as i64;
     let (days, rem) = (secs.div_euclid(86400), secs.rem_euclid(86400));
     // civil-from-days (Howard Hinnant): days since 1970-01-01 -> y/m/d
     let z = days + 719_468;
@@ -659,7 +803,9 @@ fn http_date(t: SystemTime) -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
     const WD: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    const MN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const MN: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
     format!(
         "{}, {:02} {} {} {:02}:{:02}:{:02} GMT",
         WD[((days + 4).rem_euclid(7)) as usize],
@@ -679,11 +825,15 @@ enum RangeSpec {
 }
 
 fn parse_range(h: &str, len: usize) -> RangeSpec {
-    let Some(spec) = h.trim().strip_prefix("bytes=") else { return RangeSpec::Ignore };
+    let Some(spec) = h.trim().strip_prefix("bytes=") else {
+        return RangeSpec::Ignore;
+    };
     if spec.contains(',') {
         return RangeSpec::Ignore; // multipart/byteranges is optional; serving the full body is allowed
     }
-    let Some((a, b)) = spec.split_once('-') else { return RangeSpec::Ignore };
+    let Some((a, b)) = spec.split_once('-') else {
+        return RangeSpec::Ignore;
+    };
     if a.is_empty() {
         // suffix range: the last n bytes
         return match b.parse::<usize>() {
@@ -693,7 +843,9 @@ fn parse_range(h: &str, len: usize) -> RangeSpec {
             Err(_) => RangeSpec::Ignore,
         };
     }
-    let Ok(start) = a.parse::<usize>() else { return RangeSpec::Ignore };
+    let Ok(start) = a.parse::<usize>() else {
+        return RangeSpec::Ignore;
+    };
     let end = if b.is_empty() {
         usize::MAX
     } else {
@@ -719,7 +871,9 @@ fn content_type(p: &Path) -> &'static str {
 
 fn serve_static(root: &Path, rest: &str, req: &Request) -> Response {
     let forbidden = || Response::text(403, "403 Forbidden\n");
-    let Some(decoded) = pct_decode(rest) else { return Response::text(400, "bad percent-encoding\n") };
+    let Some(decoded) = pct_decode(rest) else {
+        return Response::text(400, "bad percent-encoding\n");
+    };
     if decoded.contains('\0') || decoded.contains('\\') {
         return forbidden();
     }
@@ -731,24 +885,44 @@ fn serve_static(root: &Path, rest: &str, req: &Request) -> Response {
             s => p.push(s),
         }
     }
-    let Ok(canon) = fs::canonicalize(&p) else { return Response::text(404, "not found\n") };
+    let Ok(canon) = fs::canonicalize(&p) else {
+        return Response::text(404, "not found\n");
+    };
     if !canon.starts_with(root) {
         return forbidden(); // layer 2: symlinks that escape the root resolve outside it
     }
-    let Ok(meta) = fs::metadata(&canon) else { return Response::text(404, "not found\n") };
+    let Ok(meta) = fs::metadata(&canon) else {
+        return Response::text(404, "not found\n");
+    };
     if !meta.is_file() {
         return Response::text(404, "not found\n");
     }
-    let Ok(data) = fs::read(&canon) else { return Response::text(404, "not found\n") };
+    let Ok(data) = fs::read(&canon) else {
+        return Response::text(404, "not found\n");
+    };
     let mtime = meta.modified().unwrap_or(UNIX_EPOCH);
-    let etag = format!("\"{:x}-{:x}\"", data.len(), mtime.duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    let etag = format!(
+        "\"{:x}-{:x}\"",
+        data.len(),
+        mtime
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    );
     let last_modified = http_date(mtime);
     let base = |r: Response| {
-        r.header("ETag", etag.clone()).header("Last-Modified", last_modified.clone()).header("Accept-Ranges", "bytes")
+        r.header("ETag", etag.clone())
+            .header("Last-Modified", last_modified.clone())
+            .header("Accept-Ranges", "bytes")
     };
     // Conditional GET: If-None-Match wins over If-Modified-Since (RFC 9110 section 13.2.2).
     let not_modified = match req.header("if-none-match") {
-        Some(inm) => inm.trim() == "*" || inm.split(',').any(|t| t.trim().trim_start_matches("W/") == etag),
+        Some(inm) => {
+            inm.trim() == "*"
+                || inm
+                    .split(',')
+                    .any(|t| t.trim().trim_start_matches("W/") == etag)
+        }
         None => req.header("if-modified-since") == Some(last_modified.as_str()),
     };
     if not_modified {
@@ -760,10 +934,13 @@ fn serve_static(root: &Path, rest: &str, req: &Request) -> Response {
             .header("Content-Type", ct)
             .header("Content-Range", format!("bytes {s}-{e}/{}", data.len()))
             .bytes(data[s..=e].to_vec()),
-        Some(RangeSpec::Unsatisfiable) => {
-            base(Response::new(416)).header("Content-Range", format!("bytes */{}", data.len())).header("Content-Type", "text/plain").bytes(b"416 range not satisfiable\n".to_vec())
-        }
-        _ => base(Response::new(200)).header("Content-Type", ct).bytes(data),
+        Some(RangeSpec::Unsatisfiable) => base(Response::new(416))
+            .header("Content-Range", format!("bytes */{}", data.len()))
+            .header("Content-Type", "text/plain")
+            .bytes(b"416 range not satisfiable\n".to_vec()),
+        _ => base(Response::new(200))
+            .header("Content-Type", ct)
+            .bytes(data),
     }
 }
 
@@ -778,12 +955,19 @@ struct Gate {
 
 impl Gate {
     fn new() -> Gate {
-        Gate { open: Mutex::new(false), cv: Condvar::new(), entered: AtomicUsize::new(0) }
+        Gate {
+            open: Mutex::new(false),
+            cv: Condvar::new(),
+            entered: AtomicUsize::new(0),
+        }
     }
     fn wait(&self) {
         self.entered.fetch_add(1, SeqCst);
         let g = self.open.lock().unwrap();
-        let _ = self.cv.wait_timeout_while(g, Duration::from_secs(10), |o| !*o).unwrap(); // never blocks forever
+        let _ = self
+            .cv
+            .wait_timeout_while(g, Duration::from_secs(10), |o| !*o)
+            .unwrap(); // never blocks forever
     }
     fn open(&self) {
         *self.open.lock().unwrap() = true;
@@ -801,22 +985,44 @@ struct Ctl {
 fn build_app(site: &Path, ctl: Arc<Ctl>) -> App {
     let metrics = Arc::new(Metrics::new());
     let mut r = Router::default();
-    r.add("GET", "/", |_, _| Response::text(200, "mini-http: try /hello /echo/:word /static/index.txt /metrics\n"));
-    r.add("GET", "/hello", |_, _| Response::text(200, "hello"));
-    r.add("GET", "/echo/:word", |_, p| Response::text(200, format!("echo:{}", p.get("word"))));
-    r.add("GET", "/users/:id/posts/:post", |_, p| Response::text(200, format!("user={} post={}", p.get("id"), p.get("post"))));
-    r.add("POST", "/echo-body", |req, _| {
-        Response::new(200).header("Content-Type", "application/octet-stream").header("X-Body-Len", req.body.len().to_string()).bytes(req.body.clone())
+    r.add("GET", "/", |_, _| {
+        Response::text(
+            200,
+            "mini-http: try /hello /echo/:word /static/index.txt /metrics\n",
+        )
     });
-    r.add("POST", "/upload", |req, _| Response::text(200, format!("received {} bytes", req.body.len())));
+    r.add("GET", "/hello", |_, _| Response::text(200, "hello"));
+    r.add("GET", "/echo/:word", |_, p| {
+        Response::text(200, format!("echo:{}", p.get("word")))
+    });
+    r.add("GET", "/users/:id/posts/:post", |_, p| {
+        Response::text(200, format!("user={} post={}", p.get("id"), p.get("post")))
+    });
+    r.add("POST", "/echo-body", |req, _| {
+        Response::new(200)
+            .header("Content-Type", "application/octet-stream")
+            .header("X-Body-Len", req.body.len().to_string())
+            .bytes(req.body.clone())
+    });
+    r.add("POST", "/upload", |req, _| {
+        Response::text(200, format!("received {} bytes", req.body.len()))
+    });
     r.add("GET", "/stream/:n", |_, p| {
         let n: usize = p.get("n").parse().unwrap_or(0).min(1000);
-        Response::new(200).header("Content-Type", "text/plain").body_stream((0..n).map(|i| format!("line {i}\n").into_bytes()))
+        Response::new(200)
+            .header("Content-Type", "text/plain")
+            .body_stream((0..n).map(|i| format!("line {i}\n").into_bytes()))
     });
     let root = fs::canonicalize(site).expect("site dir");
-    r.add("GET", "/static/*path", move |req, p| serve_static(&root, p.get("path"), req));
+    r.add("GET", "/static/*path", move |req, p| {
+        serve_static(&root, p.get("path"), req)
+    });
     let m = metrics.clone();
-    r.add("GET", "/metrics", move |_, _| Response::new(200).header("Content-Type", "text/plain; version=0.0.4").bytes(m.render().into_bytes()));
+    r.add("GET", "/metrics", move |_, _| {
+        Response::new(200)
+            .header("Content-Type", "text/plain; version=0.0.4")
+            .bytes(m.render().into_bytes())
+    });
     r.add("GET", "/panic", |_, _| panic!("handler bug (intentional)"));
     let c = ctl.clone();
     r.add("GET", "/block", move |_, _| {
@@ -833,7 +1039,14 @@ fn build_app(site: &Path, ctl: Arc<Ctl>) -> App {
     let c = ctl.clone();
     let request_id: Middleware = Arc::new(move |req, next| {
         let id = match req.header("x-request-id") {
-            Some(v) if !v.is_empty() && v.len() <= 64 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') => v.to_string(),
+            Some(v)
+                if !v.is_empty()
+                    && v.len() <= 64
+                    && v.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') =>
+            {
+                v.to_string()
+            }
             _ => format!("req-{:06}", c.next_id.fetch_add(1, SeqCst)),
         };
         next(req).header("X-Request-Id", id)
@@ -846,7 +1059,13 @@ fn build_app(site: &Path, ctl: Arc<Ctl>) -> App {
         if log.len() == 64 {
             log.pop_front();
         }
-        log.push_back(format!("{} {} -> {} ({} us)", req.method, req.path, resp.status, t.elapsed().as_micros()));
+        log.push_back(format!(
+            "{} {} -> {} ({} us)",
+            req.method,
+            req.path,
+            resp.status,
+            t.elapsed().as_micros()
+        ));
         resp
     });
     let m = metrics.clone();
@@ -855,17 +1074,27 @@ fn build_app(site: &Path, ctl: Arc<Ctl>) -> App {
         let resp = next(req);
         let us = t.elapsed().as_micros() as u64;
         m.latency.record(us);
-        resp.header("Server-Timing", format!("app;dur={:.3}", us as f64 / 1000.0))
+        resp.header(
+            "Server-Timing",
+            format!("app;dur={:.3}", us as f64 / 1000.0),
+        )
     });
     let m = metrics.clone();
-    let catch_panic: Middleware = Arc::new(move |req, next| match catch_unwind(AssertUnwindSafe(|| next(req))) {
-        Ok(r) => r,
-        Err(_) => {
-            m.handler_panics.fetch_add(1, SeqCst);
-            Response::text(500, "500 Internal Server Error\n")
-        }
-    });
-    App { router: r, mws: vec![request_id, logging, timing, catch_panic], metrics }
+    let catch_panic: Middleware =
+        Arc::new(
+            move |req, next| match catch_unwind(AssertUnwindSafe(|| next(req))) {
+                Ok(r) => r,
+                Err(_) => {
+                    m.handler_panics.fetch_add(1, SeqCst);
+                    Response::text(500, "500 Internal Server Error\n")
+                }
+            },
+        );
+    App {
+        router: r,
+        mws: vec![request_id, logging, timing, catch_panic],
+        metrics,
+    }
 }
 
 impl Response {
@@ -901,7 +1130,12 @@ fn test_cfg() -> Config {
         idle_timeout: Duration::from_secs(5),
         request_timeout: Duration::from_secs(2),
         max_requests_per_conn: 1000,
-        limits: Limits { max_request_line: 2048, max_header_bytes: 8192, max_headers: 64, max_body: 64 * 1024 },
+        limits: Limits {
+            max_request_line: 2048,
+            max_header_bytes: 8192,
+            max_headers: 64,
+            max_body: 64 * 1024,
+        },
         mode: Mode::Pool,
     }
 }
@@ -945,19 +1179,35 @@ impl Server {
     fn start(cfg: Config, app: App) -> io::Result<Server> {
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let addr = listener.local_addr()?;
-        let shared = Arc::new(Shared { app, cfg: cfg.clone(), stopping: AtomicBool::new(false), live: AtomicUsize::new(0) });
+        let shared = Arc::new(Shared {
+            app,
+            cfg: cfg.clone(),
+            stopping: AtomicBool::new(false),
+            live: AtomicUsize::new(0),
+        });
         let (tx, rx) = sync_channel::<TcpStream>(cfg.queue_cap);
         let rx = Arc::new(Mutex::new(rx));
         let mut workers = Vec::new();
         if cfg.mode == Mode::Pool {
             for i in 0..cfg.workers {
                 let (sh, rx) = (shared.clone(), rx.clone());
-                workers.push(thread::Builder::new().name(format!("worker-{i}")).spawn(move || worker_loop(sh, rx))?);
+                workers.push(
+                    thread::Builder::new()
+                        .name(format!("worker-{i}"))
+                        .spawn(move || worker_loop(sh, rx))?,
+                );
             }
         }
         let sh = shared.clone();
-        let acceptor = thread::Builder::new().name("acceptor".into()).spawn(move || acceptor_loop(listener, sh, tx))?;
-        Ok(Server { addr, shared, acceptor: Some(acceptor), workers })
+        let acceptor = thread::Builder::new()
+            .name("acceptor".into())
+            .spawn(move || acceptor_loop(listener, sh, tx))?;
+        Ok(Server {
+            addr,
+            shared,
+            acceptor: Some(acceptor),
+            workers,
+        })
     }
 
     fn metrics(&self) -> &Metrics {
@@ -969,12 +1219,20 @@ impl Server {
         let t = Instant::now();
         self.shared.stopping.store(true, SeqCst);
         let _ = TcpStream::connect_timeout(&self.addr, Duration::from_secs(1)); // wakes the blocked accept()
-        self.acceptor.take().expect("acceptor").join().expect("acceptor thread panicked");
+        self.acceptor
+            .take()
+            .expect("acceptor")
+            .join()
+            .expect("acceptor thread panicked");
         let n = self.workers.len();
         for w in self.workers.drain(..) {
             w.join().expect("worker thread panicked");
         }
-        ShutdownReport { workers_joined: n, elapsed: t.elapsed(), live_threads: self.shared.live.load(SeqCst) }
+        ShutdownReport {
+            workers_joined: n,
+            elapsed: t.elapsed(),
+            live_threads: self.shared.live.load(SeqCst),
+        }
     }
 }
 
@@ -1017,10 +1275,13 @@ fn acceptor_loop(listener: TcpListener, sh: Arc<Shared>, tx: SyncSender<TcpStrea
             Mode::PerConn => {
                 n += 1;
                 let sh2 = sh.clone();
-                if let Ok(h) = thread::Builder::new().name(format!("conn-{n}")).spawn(move || {
-                    let _live = LiveGuard::new(&sh2.live);
-                    let _ = catch_unwind(AssertUnwindSafe(|| serve_connection(&sh2, stream)));
-                }) {
+                if let Ok(h) = thread::Builder::new()
+                    .name(format!("conn-{n}"))
+                    .spawn(move || {
+                        let _live = LiveGuard::new(&sh2.live);
+                        let _ = catch_unwind(AssertUnwindSafe(|| serve_connection(&sh2, stream)));
+                    })
+                {
                     conn_threads.push(h);
                 }
                 if conn_threads.len() > 256 {
@@ -1102,7 +1363,9 @@ fn serve_connection(sh: &Shared, mut stream: TcpStream) {
                         m.reused.fetch_add(1, SeqCst);
                     }
                     let resp = sh.app.handle(&req);
-                    let keep = wants_keep_alive(&req) && served < sh.cfg.max_requests_per_conn && !sh.stopping.load(SeqCst);
+                    let keep = wants_keep_alive(&req)
+                        && served < sh.cfg.max_requests_per_conn
+                        && !sh.stopping.load(SeqCst);
                     m.count_response(resp.status); // counted before the write: a client that has the response sees it counted
                     match write_response(&mut stream, resp, req.method == "HEAD", keep) {
                         Ok(n) => m.bytes_out.fetch_add(n, SeqCst),
@@ -1139,7 +1402,12 @@ fn serve_connection(sh: &Shared, mut stream: TcpStream) {
                 buf.extend_from_slice(&tmp[..n]);
                 last_activity = Instant::now();
             }
-            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                ) =>
+            {
                 if buf.is_empty() {
                     if sh.stopping.load(SeqCst) || last_activity.elapsed() >= sh.cfg.idle_timeout {
                         m.idle_closed.fetch_add(1, SeqCst);
@@ -1167,7 +1435,11 @@ struct TokioServer {
 }
 
 fn start_tokio(app: App, limits: Limits) -> TokioServer {
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().expect("runtime");
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(4)
+        .enable_all()
+        .build()
+        .expect("runtime");
     let std_l = TcpListener::bind("127.0.0.1:0").expect("bind");
     std_l.set_nonblocking(true).unwrap();
     let addr = std_l.local_addr().unwrap();
@@ -1225,7 +1497,10 @@ struct Resp {
 
 impl Resp {
     fn header(&self, n: &str) -> Option<&str> {
-        self.headers.iter().find(|(k, _)| k == n).map(|(_, v)| v.as_str())
+        self.headers
+            .iter()
+            .find(|(k, _)| k == n)
+            .map(|(_, v)| v.as_str())
     }
     fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
@@ -1286,15 +1561,29 @@ impl Client {
         let head = String::from_utf8_lossy(&self.buf[..end]).into_owned();
         self.buf.drain(..end + 4);
         let mut lines = head.split("\r\n");
-        let status: u16 = lines.next().and_then(|l| l.split(' ').nth(1)).and_then(|s| s.parse().ok()).ok_or_else(|| bad("status line"))?;
-        let headers = lines.filter_map(|l| l.split_once(':').map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))).collect();
-        let mut r = Resp { status, headers, body: Vec::new() };
+        let status: u16 = lines
+            .next()
+            .and_then(|l| l.split(' ').nth(1))
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(|| bad("status line"))?;
+        let headers = lines
+            .filter_map(|l| {
+                l.split_once(':')
+                    .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
+            })
+            .collect();
+        let mut r = Resp {
+            status,
+            headers,
+            body: Vec::new(),
+        };
         if head_only || status / 100 == 1 || status == 204 || status == 304 {
             return Ok(r);
         }
         if r.header("transfer-encoding") == Some("chunked") {
             loop {
-                let size = usize::from_str_radix(self.take_line()?.trim(), 16).map_err(|_| bad("chunk size"))?;
+                let size = usize::from_str_radix(self.take_line()?.trim(), 16)
+                    .map_err(|_| bad("chunk size"))?;
                 if size == 0 {
                     self.take_line()?;
                     break;
@@ -1320,7 +1609,8 @@ impl Client {
         let mut bytes = req.into_bytes();
         bytes.extend_from_slice(body);
         self.send(&bytes);
-        self.read_response(method == "HEAD").unwrap_or_else(|e| panic!("{method} {path}: {e}"))
+        self.read_response(method == "HEAD")
+            .unwrap_or_else(|e| panic!("{method} {path}: {e}"))
     }
     fn get(&mut self, path: &str) -> Resp {
         self.request("GET", path, &[], b"")
@@ -1346,7 +1636,12 @@ impl LoadReport {
 }
 
 /// `clients` threads, each with ONE persistent connection, each sending `per_client` GET /echo/<unique> and checking the body.
-fn load_test(name: &'static str, addr: SocketAddr, clients: usize, per_client: usize) -> LoadReport {
+fn load_test(
+    name: &'static str,
+    addr: SocketAddr,
+    clients: usize,
+    per_client: usize,
+) -> LoadReport {
     let hist = Arc::new(Histogram::new());
     let ok = Arc::new(AtomicU64::new(0));
     let barrier = Arc::new(Barrier::new(clients + 1));
@@ -1375,7 +1670,13 @@ fn load_test(name: &'static str, addr: SocketAddr, clients: usize, per_client: u
     }
     let secs = t.elapsed().as_secs_f64();
     let hist = Arc::try_unwrap(hist).ok().expect("histogram still shared");
-    LoadReport { name, total: (clients * per_client) as u64, ok: ok.load(SeqCst), secs, hist }
+    LoadReport {
+        name,
+        total: (clients * per_client) as u64,
+        ok: ok.load(SeqCst),
+        secs,
+        hist,
+    }
 }
 
 // ======================================================================== main: demo + assertions
@@ -1394,7 +1695,10 @@ fn wait_until(what: &str, f: impl Fn() -> bool) {
 }
 
 fn make_site() -> (PathBuf, PathBuf) {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
     let base = std::env::temp_dir().join(format!("mini_http_{}_{nanos}", std::process::id()));
     let public = base.join("public");
     fs::create_dir_all(public.join("sub")).unwrap();
@@ -1409,11 +1713,21 @@ fn make_site() -> (PathBuf, PathBuf) {
 
 fn new_ctl() -> (Arc<Ctl>, mpsc::Receiver<()>) {
     let (tx, rx) = mpsc::channel();
-    (Arc::new(Ctl { gate: Gate::new(), slow_started: Mutex::new(tx), log: Mutex::new(VecDeque::new()), next_id: AtomicU64::new(1) }), rx)
+    (
+        Arc::new(Ctl {
+            gate: Gate::new(),
+            slow_started: Mutex::new(tx),
+            log: Mutex::new(VecDeque::new()),
+            next_id: AtomicU64::new(1),
+        }),
+        rx,
+    )
 }
 
 fn main() {
-    println!("=== mini HTTP/1.1 server on std::net: thread pool, keep-alive, pipelining, router, static files ===");
+    println!(
+        "=== mini HTTP/1.1 server on std::net: thread pool, keep-alive, pipelining, router, static files ==="
+    );
     // Intentional handler panics would print noisy backtraces from worker threads; keep the default hook for everything else.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -1432,18 +1746,45 @@ fn main() {
         h.record(v);
     }
     let (p50, p99) = (h.quantile(0.5), h.quantile(0.99));
-    println!("  histogram of 1..=10000 us: p50={p50} p90={} p99={p99} max={}", h.quantile(0.9), h.quantile(1.0));
-    check("histogram p50 within 12.5% of 5000", (4375..=5625).contains(&p50));
-    check("histogram p99 within 12.5% of 9900", (8660..=11_137).contains(&p99));
-    check("http_date(0) and a known timestamp", http_date(UNIX_EPOCH) == "Thu, 01 Jan 1970 00:00:00 GMT" && http_date(UNIX_EPOCH + Duration::from_secs(1_700_000_000)) == "Tue, 14 Nov 2023 22:13:20 GMT");
+    println!(
+        "  histogram of 1..=10000 us: p50={p50} p90={} p99={p99} max={}",
+        h.quantile(0.9),
+        h.quantile(1.0)
+    );
+    check(
+        "histogram p50 within 12.5% of 5000",
+        (4375..=5625).contains(&p50),
+    );
+    check(
+        "histogram p99 within 12.5% of 9900",
+        (8660..=11_137).contains(&p99),
+    );
+    check(
+        "http_date(0) and a known timestamp",
+        http_date(UNIX_EPOCH) == "Thu, 01 Jan 1970 00:00:00 GMT"
+            && http_date(UNIX_EPOCH + Duration::from_secs(1_700_000_000))
+                == "Tue, 14 Nov 2023 22:13:20 GMT",
+    );
     let lim = test_cfg().limits;
-    check("parser: partial request is Incomplete", matches!(parse_request(b"GET / HTTP/1.1\r\nHost: a\r\n", &lim), Parsed::Incomplete { .. }));
+    check(
+        "parser: partial request is Incomplete",
+        matches!(
+            parse_request(b"GET / HTTP/1.1\r\nHost: a\r\n", &lim),
+            Parsed::Incomplete { .. }
+        ),
+    );
     let two = b"GET /a HTTP/1.1\r\nHost: h\r\n\r\nGET /b HTTP/1.1\r\nHost: h\r\n\r\n";
-    check("parser: Done reports bytes used (pipelining)", matches!(parse_request(two, &lim), Parsed::Done(r, 28) if r.path == "/a"));
+    check(
+        "parser: Done reports bytes used (pipelining)",
+        matches!(parse_request(two, &lim), Parsed::Done(r, 28) if r.path == "/a"),
+    );
     check("parser: Content-Length + chunked is rejected", matches!(parse_request(b"POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 1\r\nTransfer-Encoding: chunked\r\n\r\n", &lim), Parsed::Bad(HttpError::BadRequest(_))));
     for cut in 0..two.len() {
         // every prefix of a valid request must be Incomplete or Done, never Bad and never a panic
-        assert!(!matches!(parse_request(&two[..cut], &lim), Parsed::Bad(_)), "prefix {cut}");
+        assert!(
+            !matches!(parse_request(&two[..cut], &lim), Parsed::Bad(_)),
+            "prefix {cut}"
+        );
     }
     check("parser: no valid prefix is ever 'Bad'", true);
 
@@ -1455,23 +1796,62 @@ fn main() {
     let srv = Server::start(test_cfg(), build_app(&public, ctl.clone())).expect("start");
     let mut c = Client::connect(srv.addr);
     let r = c.get("/hello");
-    println!("  GET /hello -> {} {:?} X-Request-Id={:?} Server-Timing={:?}", r.status, r.text(), r.header("x-request-id"), r.header("server-timing"));
+    println!(
+        "  GET /hello -> {} {:?} X-Request-Id={:?} Server-Timing={:?}",
+        r.status,
+        r.text(),
+        r.header("x-request-id"),
+        r.header("server-timing")
+    );
     check("GET /hello", r.status == 200 && r.text() == "hello");
-    check("request-id generated", r.header("x-request-id").is_some_and(|v| v.starts_with("req-")));
-    check("timing middleware adds Server-Timing", r.header("server-timing").is_some_and(|v| v.starts_with("app;dur=")));
+    check(
+        "request-id generated",
+        r.header("x-request-id")
+            .is_some_and(|v| v.starts_with("req-")),
+    );
+    check(
+        "timing middleware adds Server-Timing",
+        r.header("server-timing")
+            .is_some_and(|v| v.starts_with("app;dur=")),
+    );
     let r = c.request("GET", "/echo/xyz", &[("X-Request-Id", "abc-123")], b"");
-    check("request-id echoed when the client sent a sane one", r.header("x-request-id") == Some("abc-123") && r.text() == "echo:xyz");
+    check(
+        "request-id echoed when the client sent a sane one",
+        r.header("x-request-id") == Some("abc-123") && r.text() == "echo:xyz",
+    );
     let r = c.get("/users/7/posts/42");
     println!("  GET /users/7/posts/42 -> {:?}", r.text());
     check("path parameters", r.text() == "user=7 post=42");
     check("404 for unknown path", c.get("/nope").status == 404);
     let r = c.request("POST", "/hello", &[], b"x");
-    println!("  POST /hello -> {} Allow={:?}", r.status, r.header("allow"));
-    check("405 with Allow", r.status == 405 && r.header("allow") == Some("GET"));
+    println!(
+        "  POST /hello -> {} Allow={:?}",
+        r.status,
+        r.header("allow")
+    );
+    check(
+        "405 with Allow",
+        r.status == 405 && r.header("allow") == Some("GET"),
+    );
     let r = c.request("HEAD", "/hello", &[], b"");
-    check("HEAD: same headers, Content-Length 5, no body", r.status == 200 && r.header("content-length") == Some("5") && r.body.is_empty());
-    check("connection still in sync after HEAD (no stray body bytes)", c.get("/echo/after-head").text() == "echo:after-head");
-    println!("  recent log lines: {:?}", ctl.log.lock().unwrap().iter().rev().take(2).collect::<Vec<_>>());
+    check(
+        "HEAD: same headers, Content-Length 5, no body",
+        r.status == 200 && r.header("content-length") == Some("5") && r.body.is_empty(),
+    );
+    check(
+        "connection still in sync after HEAD (no stray body bytes)",
+        c.get("/echo/after-head").text() == "echo:after-head",
+    );
+    println!(
+        "  recent log lines: {:?}",
+        ctl.log
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .take(2)
+            .collect::<Vec<_>>()
+    );
 
     // ---- 2. pipelining and incremental parsing
     println!("\n[2] pipelining and byte-at-a-time requests");
@@ -1479,32 +1859,62 @@ fn main() {
     let burst = "GET /echo/one HTTP/1.1\r\nHost: t\r\n\r\nGET /echo/two HTTP/1.1\r\nHost: t\r\n\r\nHEAD /hello HTTP/1.1\r\nHost: t\r\n\r\n\
                  POST /upload HTTP/1.1\r\nHost: t\r\nContent-Length: 5\r\n\r\nhelloGET /echo/five HTTP/1.1\r\nHost: t\r\n\r\n";
     p.send(burst.as_bytes()); // five requests, ONE write
-    let got: Vec<Resp> = [false, false, true, false, false].iter().map(|&h| p.read_response(h).expect("pipelined response")).collect();
-    println!("  5 requests in one write -> {:?}", got.iter().map(|r| (r.status, r.text())).collect::<Vec<_>>());
-    check("pipelined responses arrive in request order", got[0].text() == "echo:one" && got[1].text() == "echo:two" && got[2].body.is_empty() && got[3].text() == "received 5 bytes" && got[4].text() == "echo:five");
+    let got: Vec<Resp> = [false, false, true, false, false]
+        .iter()
+        .map(|&h| p.read_response(h).expect("pipelined response"))
+        .collect();
+    println!(
+        "  5 requests in one write -> {:?}",
+        got.iter().map(|r| (r.status, r.text())).collect::<Vec<_>>()
+    );
+    check(
+        "pipelined responses arrive in request order",
+        got[0].text() == "echo:one"
+            && got[1].text() == "echo:two"
+            && got[2].body.is_empty()
+            && got[3].text() == "received 5 bytes"
+            && got[4].text() == "echo:five",
+    );
     let slow_req = b"GET /echo/dribble HTTP/1.1\r\nHost: t\r\nX-Pad: 0123456789\r\n\r\n";
     for b in slow_req.iter() {
         p.send(&[*b]); // TCP_NODELAY on both sides: nearly one segment per byte
     }
-    check("request delivered one byte per write is parsed", p.read_response(false).unwrap().text() == "echo:dribble");
+    check(
+        "request delivered one byte per write is parsed",
+        p.read_response(false).unwrap().text() == "echo:dribble",
+    );
 
     // ---- 3. bodies: content-length, chunked, 100-continue
     println!("\n[3] request bodies");
     let r = c.request("POST", "/echo-body", &[], b"plain body");
-    check("Content-Length body echoed", r.body == b"plain body" && r.header("x-body-len") == Some("10"));
+    check(
+        "Content-Length body echoed",
+        r.body == b"plain body" && r.header("x-body-len") == Some("10"),
+    );
     c.send(b"POST /echo-body HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n");
     c.send(b"5\r\nhello\r\n");
     c.send(b"6;ext=1\r\n world\r\n");
     c.send(b"0\r\nTrailer: x\r\n\r\n");
     let r = c.read_response(false).unwrap();
     println!("  chunked upload (3 writes) -> {:?}", r.text());
-    check("chunked request body reassembled (with extension and trailer)", r.text() == "hello world");
-    c.send(b"POST /upload HTTP/1.1\r\nHost: t\r\nContent-Length: 11\r\nExpect: 100-continue\r\n\r\n");
+    check(
+        "chunked request body reassembled (with extension and trailer)",
+        r.text() == "hello world",
+    );
+    c.send(
+        b"POST /upload HTTP/1.1\r\nHost: t\r\nContent-Length: 11\r\nExpect: 100-continue\r\n\r\n",
+    );
     let interim = c.read_response(false).unwrap();
     println!("  Expect: 100-continue -> interim {}", interim.status);
-    check("server sent 100 Continue before the body", interim.status == 100);
+    check(
+        "server sent 100 Continue before the body",
+        interim.status == 100,
+    );
     c.send(b"hello world");
-    check("final response after the body", c.read_response(false).unwrap().text() == "received 11 bytes");
+    check(
+        "final response after the body",
+        c.read_response(false).unwrap().text() == "received 11 bytes",
+    );
 
     // ---- 4. protocol errors
     println!("\n[4] limits and errors (each closes the connection)");
@@ -1523,51 +1933,157 @@ fn main() {
         e.send(&bytes);
         let r = e.read_response(false).unwrap();
         println!("  {name:<52} -> {}", r.status);
-        check(&format!("{name}: {want} and connection closed"), r.status == want && r.header("connection") == Some("close") && e.closed_by_peer());
+        check(
+            &format!("{name}: {want} and connection closed"),
+            r.status == want && r.header("connection") == Some("close") && e.closed_by_peer(),
+        );
     }
 
     // ---- 5. static files
     println!("\n[5] static files: ETag, Last-Modified, Range, traversal");
     let r = c.get("/static/index.txt");
     let etag = r.header("etag").unwrap().to_string();
-    println!("  GET /static/index.txt -> {} ETag={etag} Last-Modified={:?}", r.status, r.header("last-modified"));
-    check("static 200 with validators", r.status == 200 && r.text() == "hello from a static file\n" && r.header("last-modified").is_some_and(|d| d.ends_with("GMT")));
+    println!(
+        "  GET /static/index.txt -> {} ETag={etag} Last-Modified={:?}",
+        r.status,
+        r.header("last-modified")
+    );
+    check(
+        "static 200 with validators",
+        r.status == 200
+            && r.text() == "hello from a static file\n"
+            && r.header("last-modified")
+                .is_some_and(|d| d.ends_with("GMT")),
+    );
     let r2 = c.request("GET", "/static/index.txt", &[("If-None-Match", &etag)], b"");
-    check("If-None-Match -> 304 with no body", r2.status == 304 && r2.body.is_empty());
-    let r3 = c.request("GET", "/static/index.txt", &[("If-None-Match", "\"stale\"")], b"");
-    check("stale ETag -> full 200", r3.status == 200 && !r3.body.is_empty());
+    check(
+        "If-None-Match -> 304 with no body",
+        r2.status == 304 && r2.body.is_empty(),
+    );
+    let r3 = c.request(
+        "GET",
+        "/static/index.txt",
+        &[("If-None-Match", "\"stale\"")],
+        b"",
+    );
+    check(
+        "stale ETag -> full 200",
+        r3.status == 200 && !r3.body.is_empty(),
+    );
     let lm = r.header("last-modified").unwrap().to_string();
-    check("If-Modified-Since -> 304", c.request("GET", "/static/index.txt", &[("If-Modified-Since", &lm)], b"").status == 304);
+    check(
+        "If-Modified-Since -> 304",
+        c.request(
+            "GET",
+            "/static/index.txt",
+            &[("If-Modified-Since", &lm)],
+            b"",
+        )
+        .status
+            == 304,
+    );
     let big: Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
     let r = c.request("GET", "/static/big.bin", &[("Range", "bytes=0-9")], b"");
-    println!("  Range bytes=0-9 -> {} Content-Range={:?}", r.status, r.header("content-range"));
-    check("206 first ten bytes", r.status == 206 && r.body == big[0..10] && r.header("content-range") == Some("bytes 0-9/1000"));
+    println!(
+        "  Range bytes=0-9 -> {} Content-Range={:?}",
+        r.status,
+        r.header("content-range")
+    );
+    check(
+        "206 first ten bytes",
+        r.status == 206
+            && r.body == big[0..10]
+            && r.header("content-range") == Some("bytes 0-9/1000"),
+    );
     let r = c.request("GET", "/static/big.bin", &[("Range", "bytes=990-")], b"");
-    check("206 open-ended range", r.status == 206 && r.body == big[990..] && r.header("content-range") == Some("bytes 990-999/1000"));
+    check(
+        "206 open-ended range",
+        r.status == 206
+            && r.body == big[990..]
+            && r.header("content-range") == Some("bytes 990-999/1000"),
+    );
     let r = c.request("GET", "/static/big.bin", &[("Range", "bytes=-10")], b"");
     check("206 suffix range", r.status == 206 && r.body == big[990..]);
-    let r = c.request("GET", "/static/big.bin", &[("Range", "bytes=500-5000")], b"");
-    check("206 end clamped to file size", r.status == 206 && r.body == big[500..] && r.header("content-range") == Some("bytes 500-999/1000"));
-    let r = c.request("GET", "/static/big.bin", &[("Range", "bytes=2000-3000")], b"");
-    println!("  Range bytes=2000-3000 -> {} Content-Range={:?}", r.status, r.header("content-range"));
-    check("416 with Content-Range: bytes */1000", r.status == 416 && r.header("content-range") == Some("bytes */1000"));
-    check("full file without Range", c.get("/static/big.bin").body == big);
-    check("nested file", c.get("/static/sub/nested.txt").text() == "nested\n");
-    check("missing file 404", c.get("/static/missing.txt").status == 404);
-    for evil in ["/static/../secret.txt", "/static/sub/../../secret.txt", "/static/%2e%2e/secret.txt", "/static/..%2fsecret.txt", "/static/%2e%2e%2f%2e%2e%2fetc/passwd", "/static/sub%5c..%5c..%5csecret.txt", "/static/escape.txt"] {
+    let r = c.request(
+        "GET",
+        "/static/big.bin",
+        &[("Range", "bytes=500-5000")],
+        b"",
+    );
+    check(
+        "206 end clamped to file size",
+        r.status == 206
+            && r.body == big[500..]
+            && r.header("content-range") == Some("bytes 500-999/1000"),
+    );
+    let r = c.request(
+        "GET",
+        "/static/big.bin",
+        &[("Range", "bytes=2000-3000")],
+        b"",
+    );
+    println!(
+        "  Range bytes=2000-3000 -> {} Content-Range={:?}",
+        r.status,
+        r.header("content-range")
+    );
+    check(
+        "416 with Content-Range: bytes */1000",
+        r.status == 416 && r.header("content-range") == Some("bytes */1000"),
+    );
+    check(
+        "full file without Range",
+        c.get("/static/big.bin").body == big,
+    );
+    check(
+        "nested file",
+        c.get("/static/sub/nested.txt").text() == "nested\n",
+    );
+    check(
+        "missing file 404",
+        c.get("/static/missing.txt").status == 404,
+    );
+    for evil in [
+        "/static/../secret.txt",
+        "/static/sub/../../secret.txt",
+        "/static/%2e%2e/secret.txt",
+        "/static/..%2fsecret.txt",
+        "/static/%2e%2e%2f%2e%2e%2fetc/passwd",
+        "/static/sub%5c..%5c..%5csecret.txt",
+        "/static/escape.txt",
+    ] {
         let mut e = Client::connect(srv.addr);
         let r = e.get(evil);
         println!("  {evil:<44} -> {}", r.status);
-        check(&format!("traversal blocked: {evil}"), (r.status == 403 || r.status == 404) && !r.text().contains("SECRET"));
+        check(
+            &format!("traversal blocked: {evil}"),
+            (r.status == 403 || r.status == 404) && !r.text().contains("SECRET"),
+        );
     }
-    check("symlink escaping the root is 403", Client::connect(srv.addr).get("/static/escape.txt").status == 403);
+    check(
+        "symlink escaping the root is 403",
+        Client::connect(srv.addr).get("/static/escape.txt").status == 403,
+    );
 
     // ---- 6. streaming
     println!("\n[6] streaming chunked response");
     let r = c.get("/stream/5");
-    println!("  GET /stream/5 -> {} Transfer-Encoding={:?} body={:?}", r.status, r.header("transfer-encoding"), r.text());
-    check("chunked response decoded", r.header("transfer-encoding") == Some("chunked") && r.header("content-length").is_none() && r.text() == "line 0\nline 1\nline 2\nline 3\nline 4\n");
-    check("connection reusable after a chunked response", c.get("/hello").text() == "hello");
+    println!(
+        "  GET /stream/5 -> {} Transfer-Encoding={:?} body={:?}",
+        r.status,
+        r.header("transfer-encoding"),
+        r.text()
+    );
+    check(
+        "chunked response decoded",
+        r.header("transfer-encoding") == Some("chunked")
+            && r.header("content-length").is_none()
+            && r.text() == "line 0\nline 1\nline 2\nline 3\nline 4\n",
+    );
+    check(
+        "connection reusable after a chunked response",
+        c.get("/hello").text() == "hello",
+    );
 
     // ---- 7. metrics
     println!("\n[7] /metrics (Prometheus text format)");
@@ -1576,12 +2092,26 @@ fn main() {
     for l in text.lines().filter(|l| !l.starts_with('#')).take(12) {
         println!("  {l}");
     }
-    check("metrics expose counters, gauges and histogram", text.contains("# TYPE http_requests_total counter") && text.contains("http_request_duration_us_bucket{le=\"+Inf\"}") && metric_value(&text, "http_requests_total").unwrap() > 20);
-    check("active connections gauge sees our open connections", metric_value(&text, "http_connections_active").unwrap() >= 2);
+    check(
+        "metrics expose counters, gauges and histogram",
+        text.contains("# TYPE http_requests_total counter")
+            && text.contains("http_request_duration_us_bucket{le=\"+Inf\"}")
+            && metric_value(&text, "http_requests_total").unwrap() > 20,
+    );
+    check(
+        "active connections gauge sees our open connections",
+        metric_value(&text, "http_connections_active").unwrap() >= 2,
+    );
     drop((c, p));
     let rep = srv.shutdown();
-    println!("  main server shut down: joined {} workers in {:?}, threads still running: {}", rep.workers_joined, rep.elapsed, rep.live_threads);
-    check("shutdown leaves no thread running", rep.live_threads == 0 && rep.workers_joined == 8);
+    println!(
+        "  main server shut down: joined {} workers in {:?}, threads still running: {}",
+        rep.workers_joined, rep.elapsed, rep.live_threads
+    );
+    check(
+        "shutdown leaves no thread running",
+        rep.live_threads == 0 && rep.workers_joined == 8,
+    );
 
     // ---- 8. keep-alive: reuse, max requests, idle timeout
     println!("\n[8] keep-alive");
@@ -1594,8 +2124,18 @@ fn main() {
         assert_eq!(c.get(&format!("/echo/{i}")).status, 200);
     }
     let text = c.get("/metrics").text();
-    println!("  51 requests on one connection: accepted={} requests={} reused={}", srv.metrics().accepted.load(SeqCst), srv.metrics().requests.load(SeqCst), srv.metrics().reused.load(SeqCst));
-    check("keep-alive: 51 requests, exactly 1 accept", srv.metrics().accepted.load(SeqCst) == 1 && metric_value(&text, "http_requests_total") == Some(50) && srv.metrics().reused.load(SeqCst) == 51 - 1);
+    println!(
+        "  51 requests on one connection: accepted={} requests={} reused={}",
+        srv.metrics().accepted.load(SeqCst),
+        srv.metrics().requests.load(SeqCst),
+        srv.metrics().reused.load(SeqCst)
+    );
+    check(
+        "keep-alive: 51 requests, exactly 1 accept",
+        srv.metrics().accepted.load(SeqCst) == 1
+            && metric_value(&text, "http_requests_total") == Some(50)
+            && srv.metrics().reused.load(SeqCst) == 51 - 1,
+    );
     let mut last_conn_hdr = String::new();
     let mut reconnects = 0;
     for i in 51..=105 {
@@ -1603,18 +2143,32 @@ fn main() {
         assert_eq!(r.status, 200);
         last_conn_hdr = r.header("connection").unwrap_or("").to_string();
         if last_conn_hdr == "close" {
-            check("server announces Connection: close on the 100th request", i == 99);
+            check(
+                "server announces Connection: close on the 100th request",
+                i == 99,
+            );
             assert!(c.closed_by_peer());
             c = Client::connect(srv.addr);
             reconnects += 1;
         }
     }
-    check("max_requests_per_conn forces exactly one reconnect (2 accepts total)", reconnects == 1 && srv.metrics().accepted.load(SeqCst) == 2 && last_conn_hdr == "keep-alive");
+    check(
+        "max_requests_per_conn forces exactly one reconnect (2 accepts total)",
+        reconnects == 1
+            && srv.metrics().accepted.load(SeqCst) == 2
+            && last_conn_hdr == "keep-alive",
+    );
     let t = Instant::now();
-    check("idle keep-alive connection is closed by the server", c.closed_by_peer());
+    check(
+        "idle keep-alive connection is closed by the server",
+        c.closed_by_peer(),
+    );
     let waited = t.elapsed();
     println!("  idle connection closed after {waited:?} (idle_timeout 250 ms)");
-    check("idle close is not earlier than the timeout and is counted", waited >= Duration::from_millis(150) && srv.metrics().idle_closed.load(SeqCst) >= 1);
+    check(
+        "idle close is not earlier than the timeout and is counted",
+        waited >= Duration::from_millis(150) && srv.metrics().idle_closed.load(SeqCst) >= 1,
+    );
     // slow-loris: half a request and then silence
     let mut cfg = test_cfg();
     cfg.request_timeout = Duration::from_millis(300);
@@ -1623,7 +2177,10 @@ fn main() {
     sl.send(b"GET /hello HTTP/1.1\r\nHost: t\r\nX-Slow: ");
     let r = sl.read_response(false).unwrap();
     println!("  half a request then silence -> {}", r.status);
-    check("slow-loris: 408 Request Timeout then close", r.status == 408 && sl.closed_by_peer());
+    check(
+        "slow-loris: 408 Request Timeout then close",
+        r.status == 408 && sl.closed_by_peer(),
+    );
     drop((c, sl));
     srv.shutdown();
     srv_slow.shutdown();
@@ -1639,17 +2196,32 @@ fn main() {
     for b in busy.iter_mut() {
         b.send(b"GET /block HTTP/1.1\r\nHost: t\r\n\r\n");
     }
-    wait_until("both workers inside /block", || ctl2.gate.entered.load(SeqCst) == 2);
+    wait_until("both workers inside /block", || {
+        ctl2.gate.entered.load(SeqCst) == 2
+    });
     let mut queued: Vec<Client> = (0..2).map(|_| Client::connect(srv.addr)).collect();
     for q in queued.iter_mut() {
         q.send(b"GET /echo/queued HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n");
     }
-    wait_until("two connections waiting in the queue", || srv.metrics().queued.load(SeqCst) == 2);
+    wait_until("two connections waiting in the queue", || {
+        srv.metrics().queued.load(SeqCst) == 2
+    });
     let mut shed = Client::connect(srv.addr);
     let r = shed.read_response(false).unwrap();
-    println!("  5th connection -> {} Retry-After={:?} body={:?}", r.status, r.header("retry-after"), r.text().trim());
-    check("saturated pool sheds load: 503 + Retry-After", r.status == 503 && r.header("retry-after") == Some("1"));
-    check("rejection is counted", srv.metrics().rejected.load(SeqCst) == 1);
+    println!(
+        "  5th connection -> {} Retry-After={:?} body={:?}",
+        r.status,
+        r.header("retry-after"),
+        r.text().trim()
+    );
+    check(
+        "saturated pool sheds load: 503 + Retry-After",
+        r.status == 503 && r.header("retry-after") == Some("1"),
+    );
+    check(
+        "rejection is counted",
+        srv.metrics().rejected.load(SeqCst) == 1,
+    );
     ctl2.gate.open();
     for b in busy.iter_mut() {
         assert_eq!(b.read_response(false).unwrap().text(), "released");
@@ -1658,9 +2230,15 @@ fn main() {
     for q in queued.iter_mut() {
         assert_eq!(q.read_response(false).unwrap().text(), "echo:queued");
     }
-    check("admitted work (in workers and in the queue) all completed", true);
+    check(
+        "admitted work (in workers and in the queue) all completed",
+        true,
+    );
     let mut again = Client::connect(srv.addr);
-    check("after the burst the server accepts again", again.get("/hello").status == 200);
+    check(
+        "after the burst the server accepts again",
+        again.get("/hello").status == 200,
+    );
     drop((busy, queued, shed, again));
     srv.shutdown();
 
@@ -1673,11 +2251,21 @@ fn main() {
     let r = c.get("/panic");
     println!("  GET /panic -> {} {:?}", r.status, r.text().trim());
     check("panicking handler returns 500", r.status == 500);
-    check("same connection keeps working", c.get("/hello").text() == "hello");
+    check(
+        "same connection keeps working",
+        c.get("/hello").text() == "hello",
+    );
     drop(c);
     let mut c2 = Client::connect(srv.addr); // can only be served by the one and only worker
-    check("the single worker survived and serves a new connection", c2.get("/echo/alive").text() == "echo:alive");
-    check("panic counted, no worker-level panic", srv.metrics().handler_panics.load(SeqCst) == 1 && srv.metrics().worker_panics.load(SeqCst) == 0);
+    check(
+        "the single worker survived and serves a new connection",
+        c2.get("/echo/alive").text() == "echo:alive",
+    );
+    check(
+        "panic counted, no worker-level panic",
+        srv.metrics().handler_panics.load(SeqCst) == 1
+            && srv.metrics().worker_panics.load(SeqCst) == 0,
+    );
     drop(c2);
     srv.shutdown();
 
@@ -1689,46 +2277,121 @@ fn main() {
     assert_eq!(idle.get("/hello").status, 200); // now an idle keep-alive connection pinned to a worker
     let mut inflight = Client::connect(addr);
     inflight.send(b"GET /slow HTTP/1.1\r\nHost: t\r\n\r\n");
-    slow_rx.recv_timeout(Duration::from_secs(5)).expect("handler started");
+    slow_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("handler started");
     let rep = srv.shutdown(); // called while /slow is executing
     let r = inflight.read_response(false).unwrap();
-    println!("  in-flight request finished after shutdown began: {} {:?} connection={:?}", r.status, r.text(), r.header("connection"));
-    check("in-flight request completed with Connection: close", r.status == 200 && r.text() == "slow done" && r.header("connection") == Some("close"));
-    check("idle keep-alive connection was closed", idle.closed_by_peer());
-    check("listener is closed: new connections are refused", TcpStream::connect_timeout(&addr, Duration::from_secs(1)).is_err());
-    println!("  shutdown took {:?}, joined {} workers, live threads {}", rep.elapsed, rep.workers_joined, rep.live_threads);
-    check("all server threads have exited", rep.live_threads == 0 && rep.workers_joined == 8);
+    println!(
+        "  in-flight request finished after shutdown began: {} {:?} connection={:?}",
+        r.status,
+        r.text(),
+        r.header("connection")
+    );
+    check(
+        "in-flight request completed with Connection: close",
+        r.status == 200 && r.text() == "slow done" && r.header("connection") == Some("close"),
+    );
+    check(
+        "idle keep-alive connection was closed",
+        idle.closed_by_peer(),
+    );
+    check(
+        "listener is closed: new connections are refused",
+        TcpStream::connect_timeout(&addr, Duration::from_secs(1)).is_err(),
+    );
+    println!(
+        "  shutdown took {:?}, joined {} workers, live threads {}",
+        rep.elapsed, rep.workers_joined, rep.live_threads
+    );
+    check(
+        "all server threads have exited",
+        rep.live_threads == 0 && rep.workers_joined == 8,
+    );
 
     // ---- 12. load test and comparison
-    println!("\n[12] load test: 32 clients x 800 requests, persistent connections, same routes, three servers");
+    println!(
+        "\n[12] load test: 32 clients x 800 requests, persistent connections, same routes, three servers"
+    );
     let (clients, per) = (32, 800);
     let mut reports = Vec::new();
     let mut cfg = test_cfg();
     cfg.workers = 32;
     cfg.queue_cap = 64;
     let pool = Server::start(cfg.clone(), build_app(&public, ctl.clone())).unwrap();
-    reports.push(load_test("thread pool (32 workers)", pool.addr, clients, per));
+    reports.push(load_test(
+        "thread pool (32 workers)",
+        pool.addr,
+        clients,
+        per,
+    ));
     let pool_metrics = Client::connect(pool.addr).get("/metrics").text();
     let rep = pool.shutdown();
-    check("pool shut down cleanly after the load", rep.live_threads == 0);
+    check(
+        "pool shut down cleanly after the load",
+        rep.live_threads == 0,
+    );
     cfg.mode = Mode::PerConn;
     let per_conn = Server::start(cfg, build_app(&public, ctl.clone())).unwrap();
-    reports.push(load_test("thread per connection", per_conn.addr, clients, per));
-    check("thread-per-connection shut down cleanly", per_conn.shutdown().live_threads == 0);
+    reports.push(load_test(
+        "thread per connection",
+        per_conn.addr,
+        clients,
+        per,
+    ));
+    check(
+        "thread-per-connection shut down cleanly",
+        per_conn.shutdown().live_threads == 0,
+    );
     let tk = start_tokio(build_app(&public, ctl.clone()), test_cfg().limits);
-    reports.push(load_test("tokio (4 threads), same parser/router", tk.addr, clients, per));
+    reports.push(load_test(
+        "tokio (4 threads), same parser/router",
+        tk.addr,
+        clients,
+        per,
+    ));
     let tk_accepted = tk.app.metrics.accepted.load(SeqCst);
     tk.rt.shutdown_timeout(Duration::from_secs(2));
-    println!("  {:<40} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}", "server", "req/s", "p50 us", "p90 us", "p99 us", "max us", "ok");
+    println!(
+        "  {:<40} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",
+        "server", "req/s", "p50 us", "p90 us", "p99 us", "max us", "ok"
+    );
     for r in &reports {
-        println!("  {:<40} {:>9.0} {:>9} {:>9} {:>9} {:>9} {:>6}/{}", r.name, r.rps(), r.hist.quantile(0.5), r.hist.quantile(0.9), r.hist.quantile(0.99), r.hist.quantile(1.0), r.ok, r.total);
+        println!(
+            "  {:<40} {:>9.0} {:>9} {:>9} {:>9} {:>9} {:>6}/{}",
+            r.name,
+            r.rps(),
+            r.hist.quantile(0.5),
+            r.hist.quantile(0.9),
+            r.hist.quantile(0.99),
+            r.hist.quantile(1.0),
+            r.ok,
+            r.total
+        );
     }
-    println!("  pool server saw: accepted={:?} requests={:?} (one connection per client, {} total requests)", metric_value(&pool_metrics, "http_connections_accepted_total"), metric_value(&pool_metrics, "http_requests_total"), clients * per);
+    println!(
+        "  pool server saw: accepted={:?} requests={:?} (one connection per client, {} total requests)",
+        metric_value(&pool_metrics, "http_connections_accepted_total"),
+        metric_value(&pool_metrics, "http_requests_total"),
+        clients * per
+    );
     for r in &reports {
-        check(&format!("{}: all {} requests succeeded with correct bodies", r.name, r.total), r.ok == r.total && r.total >= 10_000 && r.hist.count() == r.total);
+        check(
+            &format!(
+                "{}: all {} requests succeeded with correct bodies",
+                r.name, r.total
+            ),
+            r.ok == r.total && r.total >= 10_000 && r.hist.count() == r.total,
+        );
     }
-    check("persistent connections: one accept per client (+1 for the /metrics client)", metric_value(&pool_metrics, "http_connections_accepted_total") == Some(33) && tk_accepted == 32);
-    println!("  (numbers are machine- and run-dependent: blocking threads are competitive at 32 connections; the event loop wins when idle connections number in the thousands)");
+    check(
+        "persistent connections: one accept per client (+1 for the /metrics client)",
+        metric_value(&pool_metrics, "http_connections_accepted_total") == Some(33)
+            && tk_accepted == 32,
+    );
+    println!(
+        "  (numbers are machine- and run-dependent: blocking threads are competitive at 32 connections; the event loop wins when idle connections number in the thousands)"
+    );
 
     let _ = fs::remove_dir_all(&base);
     println!("\nALL CHECKS PASSED");

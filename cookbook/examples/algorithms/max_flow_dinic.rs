@@ -45,7 +45,7 @@ struct Edge {
 }
 
 struct Dinic {
-    edges: Vec<Edge>,      // edge e and its reverse e^1 sit next to each other
+    edges: Vec<Edge>,     // edge e and its reverse e^1 sit next to each other
     adj: Vec<Vec<usize>>, // adj[u] = edge ids leaving u
     level: Vec<i32>,
     it: Vec<usize>, // current-arc pointer per node
@@ -53,7 +53,12 @@ struct Dinic {
 
 impl Dinic {
     fn new(n: usize) -> Self {
-        Dinic { edges: vec![], adj: vec![vec![]; n], level: vec![-1; n], it: vec![0; n] }
+        Dinic {
+            edges: vec![],
+            adj: vec![vec![]; n],
+            level: vec![-1; n],
+            it: vec![0; n],
+        }
     }
 
     /// Returns the id of the forward edge; its flow later equals `edges[id ^ 1].cap`.
@@ -96,7 +101,11 @@ impl Dinic {
                 // retreat to the tail of the first saturated edge and continue from there
                 let k = path.iter().position(|&e| self.edges[e].cap == 0).unwrap();
                 path.truncate(k);
-                u = if k == 0 { s } else { self.edges[path[k - 1]].to };
+                u = if k == 0 {
+                    s
+                } else {
+                    self.edges[path[k - 1]].to
+                };
             } else if self.it[u] < self.adj[u].len() {
                 let e = self.adj[u][self.it[u]];
                 let v = self.edges[e].to;
@@ -195,12 +204,24 @@ fn edmonds_karp(n: usize, edges: &[(usize, usize, i64)], s: usize, t: usize) -> 
 fn flow_matching(nl: usize, nr: usize, pairs: &[(usize, usize)]) -> Vec<(usize, usize)> {
     let (s, t) = (nl + nr, nl + nr + 1);
     let mut g = Dinic::new(nl + nr + 2);
-    (0..nl).for_each(|l| { g.add_edge(s, l, 1); });
-    (0..nr).for_each(|r| { g.add_edge(nl + r, t, 1); });
-    let ids: Vec<usize> = pairs.iter().map(|&(l, r)| g.add_edge(l, nl + r, 1)).collect();
+    (0..nl).for_each(|l| {
+        g.add_edge(s, l, 1);
+    });
+    (0..nr).for_each(|r| {
+        g.add_edge(nl + r, t, 1);
+    });
+    let ids: Vec<usize> = pairs
+        .iter()
+        .map(|&(l, r)| g.add_edge(l, nl + r, 1))
+        .collect();
     g.max_flow(s, t);
     // a middle edge carries flow iff its reverse edge gained capacity
-    pairs.iter().zip(ids).filter(|&(_, id)| g.edges[id ^ 1].cap == 1).map(|(&p, _)| p).collect()
+    pairs
+        .iter()
+        .zip(ids)
+        .filter(|&(_, id)| g.edges[id ^ 1].cap == 1)
+        .map(|(&p, _)| p)
+        .collect()
 }
 
 /// Reference: Kuhn's augmenting-path matching (recursive; fine at these sizes).
@@ -222,7 +243,9 @@ fn kuhn_matching_size(nl: usize, nr: usize, pairs: &[(usize, usize)]) -> usize {
         adj[l].push(r);
     }
     let mut owner = vec![usize::MAX; nr];
-    (0..nl).filter(|&l| try_kuhn(l, &adj, &mut vec![false; nr], &mut owner)).count()
+    (0..nl)
+        .filter(|&l| try_kuhn(l, &adj, &mut vec![false; nr], &mut owner))
+        .count()
 }
 
 /// Project selection: profits[p] (can be negative = a mandatory-cost project), tool_cost[k], needs[p] = tools required.
@@ -252,35 +275,69 @@ fn select_projects(profits: &[i64], tool_cost: &[i64], needs: &[Vec<usize>]) -> 
     (positive - cut, (0..np).filter(|&p| side[p]).collect())
 }
 
-fn project_value(profits: &[i64], tool_cost: &[i64], needs: &[Vec<usize>], chosen: &[usize]) -> i64 {
+fn project_value(
+    profits: &[i64],
+    tool_cost: &[i64],
+    needs: &[Vec<usize>],
+    chosen: &[usize],
+) -> i64 {
     let mut tools = vec![false; tool_cost.len()];
     for &p in chosen {
         needs[p].iter().for_each(|&k| tools[k] = true);
     }
-    chosen.iter().map(|&p| profits[p]).sum::<i64>() - (0..tools.len()).filter(|&k| tools[k]).map(|k| tool_cost[k]).sum::<i64>()
+    chosen.iter().map(|&p| profits[p]).sum::<i64>()
+        - (0..tools.len())
+            .filter(|&k| tools[k])
+            .map(|k| tool_cost[k])
+            .sum::<i64>()
 }
 
 fn main() {
     let mut rng = Rng(0x1234_ABCD_9876_5432);
 
     // Classic textbook network, answer 23, plus min-cut check.
-    let classic = [(0, 1, 16), (0, 2, 13), (1, 2, 10), (2, 1, 4), (1, 3, 12), (3, 2, 9), (2, 4, 14), (4, 3, 7), (3, 5, 20), (4, 5, 4)];
+    let classic = [
+        (0, 1, 16),
+        (0, 2, 13),
+        (1, 2, 10),
+        (2, 1, 4),
+        (1, 3, 12),
+        (3, 2, 9),
+        (2, 4, 14),
+        (4, 3, 7),
+        (3, 5, 20),
+        (4, 5, 4),
+    ];
     let mut g = Dinic::new(6);
-    classic.iter().for_each(|&(u, v, c)| { g.add_edge(u, v, c); });
+    classic.iter().for_each(|&(u, v, c)| {
+        g.add_edge(u, v, c);
+    });
     let f = g.max_flow(0, 5);
     let cut = g.min_cut(0);
     assert_eq!(f, 23);
     assert_eq!(cut.iter().map(|c| c.2).sum::<i64>(), f);
-    println!("classic network: max-flow {f}, min-cut edges {:?}", cut.iter().map(|c| (c.0, c.1)).collect::<Vec<_>>());
+    println!(
+        "classic network: max-flow {f}, min-cut edges {:?}",
+        cut.iter().map(|c| (c.0, c.1)).collect::<Vec<_>>()
+    );
 
     // Dinic == Edmonds-Karp, and min-cut value == flow, on 2000 random networks.
     for _ in 0..2000 {
         let n = 2 + rng.below(9) as usize;
         let m = rng.below(4 * n as u64) as usize;
-        let edges: Vec<(usize, usize, i64)> =
-            (0..m).map(|_| (rng.below(n as u64) as usize, rng.below(n as u64) as usize, rng.below(20) as i64)).collect();
+        let edges: Vec<(usize, usize, i64)> = (0..m)
+            .map(|_| {
+                (
+                    rng.below(n as u64) as usize,
+                    rng.below(n as u64) as usize,
+                    rng.below(20) as i64,
+                )
+            })
+            .collect();
         let mut g = Dinic::new(n);
-        edges.iter().for_each(|&(u, v, c)| { g.add_edge(u, v, c); });
+        edges.iter().for_each(|&(u, v, c)| {
+            g.add_edge(u, v, c);
+        });
         let flow = g.max_flow(0, n - 1);
         assert_eq!(flow, edmonds_karp(n, &edges, 0, n - 1), "network {edges:?}");
         assert_eq!(g.min_cut(0).iter().map(|c| c.2).sum::<i64>(), flow);
@@ -292,7 +349,9 @@ fn main() {
     for _ in 0..300 {
         let (nl, nr) = (1 + rng.below(25) as usize, 1 + rng.below(25) as usize);
         let m = rng.below((nl * 2 + 1) as u64) as usize;
-        let mut pairs: Vec<(usize, usize)> = (0..m).map(|_| (rng.below(nl as u64) as usize, rng.below(nr as u64) as usize)).collect();
+        let mut pairs: Vec<(usize, usize)> = (0..m)
+            .map(|_| (rng.below(nl as u64) as usize, rng.below(nr as u64) as usize))
+            .collect();
         pairs.sort();
         pairs.dedup();
         let matching = flow_matching(nl, nr, &pairs);
@@ -310,7 +369,9 @@ fn main() {
 
     // Big unit-capacity bipartite graph: Dinic's best case (O(E sqrt V)).
     let n = 2000;
-    let pairs: Vec<(usize, usize)> = (0..n * 5).map(|_| (rng.below(n as u64) as usize, rng.below(n as u64) as usize)).collect();
+    let pairs: Vec<(usize, usize)> = (0..n * 5)
+        .map(|_| (rng.below(n as u64) as usize, rng.below(n as u64) as usize))
+        .collect();
     let big = flow_matching(n, n, &pairs).len();
     assert_eq!(big, kuhn_matching_size(n, n, &pairs));
     println!("2000x2000 bipartite graph with 10k edges: matching size {big}");
@@ -326,10 +387,19 @@ fn main() {
         let (np, nt) = (1 + rng.below(8) as usize, 1 + rng.below(6) as usize);
         let profits: Vec<i64> = (0..np).map(|_| rng.below(120) as i64 - 20).collect();
         let tool_cost: Vec<i64> = (0..nt).map(|_| rng.below(100) as i64).collect();
-        let needs: Vec<Vec<usize>> = (0..np).map(|_| (0..nt).filter(|_| rng.below(3) == 0).collect()).collect();
+        let needs: Vec<Vec<usize>> = (0..np)
+            .map(|_| (0..nt).filter(|_| rng.below(3) == 0).collect())
+            .collect();
         let (best, chosen) = select_projects(&profits, &tool_cost, &needs);
         let brute = (0..1u32 << np)
-            .map(|mask| project_value(&profits, &tool_cost, &needs, &(0..np).filter(|&p| mask >> p & 1 == 1).collect::<Vec<_>>()))
+            .map(|mask| {
+                project_value(
+                    &profits,
+                    &tool_cost,
+                    &needs,
+                    &(0..np).filter(|&p| mask >> p & 1 == 1).collect::<Vec<_>>(),
+                )
+            })
             .max()
             .unwrap();
         assert_eq!(best, brute);

@@ -29,7 +29,10 @@ impl Bus {
                 f(e);
             }
         });
-        self.handlers.entry(TypeId::of::<E>()).or_default().push(erased);
+        self.handlers
+            .entry(TypeId::of::<E>())
+            .or_default()
+            .push(erased);
     }
 
     /// returns how many handlers received the event
@@ -61,7 +64,9 @@ struct Registry {
 }
 impl Registry {
     fn insert<T: 'static>(&mut self, v: T) -> Option<T> {
-        self.items.insert(TypeId::of::<T>(), Box::new(v)).and_then(|old| old.downcast::<T>().ok().map(|b| *b))
+        self.items
+            .insert(TypeId::of::<T>(), Box::new(v))
+            .and_then(|old| old.downcast::<T>().ok().map(|b| *b))
     }
     fn get<T: 'static>(&self) -> Option<&T> {
         self.items.get(&TypeId::of::<T>())?.downcast_ref()
@@ -76,15 +81,36 @@ fn main() {
     let mut bus = Bus::default();
 
     let l = log.clone();
-    bus.subscribe(move |e: &UserCreated| l.borrow_mut().push(format!("welcome email to user {}", e.id)));
+    bus.subscribe(move |e: &UserCreated| {
+        l.borrow_mut()
+            .push(format!("welcome email to user {}", e.id))
+    });
     let l = log.clone();
-    bus.subscribe(move |e: &UserCreated| l.borrow_mut().push(format!("audit: user {} created", e.id)));
+    bus.subscribe(move |e: &UserCreated| {
+        l.borrow_mut().push(format!("audit: user {} created", e.id))
+    });
     let l = log.clone();
-    bus.subscribe(move |e: &OrderPaid| l.borrow_mut().push(format!("invoice {} for ${:.2}", e.order, e.cents as f64 / 100.0)));
+    bus.subscribe(move |e: &OrderPaid| {
+        l.borrow_mut().push(format!(
+            "invoice {} for ${:.2}",
+            e.order,
+            e.cents as f64 / 100.0
+        ))
+    });
 
     println!("{} handlers ran", bus.publish(&UserCreated { id: 7 }));
-    println!("{} handlers ran", bus.publish(&OrderPaid { order: "A-1", cents: 1999 }));
-    println!("{} handlers ran for an unsubscribed type ({})", bus.publish(&"just a string"), type_name::<&str>());
+    println!(
+        "{} handlers ran",
+        bus.publish(&OrderPaid {
+            order: "A-1",
+            cents: 1999
+        })
+    );
+    println!(
+        "{} handlers ran for an unsubscribed type ({})",
+        bus.publish(&"just a string"),
+        type_name::<&str>()
+    );
     for line in log.borrow().iter() {
         println!("  {line}");
     }
@@ -93,15 +119,29 @@ fn main() {
     let mut reg = Registry::default();
     reg.insert(42u32);
     reg.insert(String::from("config"));
-    println!("{:?} {:?} {:?}", reg.get::<u32>(), reg.get::<String>(), reg.get::<f64>());
+    println!(
+        "{:?} {:?} {:?}",
+        reg.get::<u32>(),
+        reg.get::<String>(),
+        reg.get::<f64>()
+    );
     *reg.get_mut::<u32>().unwrap() += 1;
-    println!("replaced old value: {:?}, now {:?}", reg.insert(100u32), reg.get::<u32>());
+    println!(
+        "replaced old value: {:?}, now {:?}",
+        reg.insert(100u32),
+        reg.get::<u32>()
+    );
 
     // downcasting a Box<dyn Any> BY VALUE, as seen in thread/panic payloads
     let boxed: Box<dyn Any> = Box::new(String::from("owned"));
     match boxed.downcast::<i32>() {
         Ok(n) => println!("int {n}"),
-        Err(still_boxed) => println!("not an i32; string? {}", still_boxed.downcast_ref::<String>().is_some()),
+        Err(still_boxed) => println!(
+            "not an i32; string? {}",
+            still_boxed.downcast_ref::<String>().is_some()
+        ),
     }
-    println!("lesson: `Any` is for open-ended type sets. If you know all the types, an enum is faster, exhaustive, and clearer.");
+    println!(
+        "lesson: `Any` is for open-ended type sets. If you know all the types, an enum is faster, exhaustive, and clearer."
+    );
 }

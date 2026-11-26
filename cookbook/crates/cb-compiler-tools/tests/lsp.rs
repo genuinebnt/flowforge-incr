@@ -17,7 +17,11 @@ fn run_output(text: &str) -> Option<String> {
     }
     let mut out = Vec::new();
     let res = pebble_tools::analysis::interp::run(&an.hir, &mut out);
-    Some(format!("{}{}", String::from_utf8_lossy(&out), res.err().map(|e| e.to_string()).unwrap_or_default()))
+    Some(format!(
+        "{}{}",
+        String::from_utf8_lossy(&out),
+        res.err().map(|e| e.to_string()).unwrap_or_default()
+    ))
 }
 
 fn pos_of(text: &str, offset: usize) -> Value {
@@ -26,12 +30,28 @@ fn pos_of(text: &str, offset: usize) -> Value {
 }
 
 fn offset_of(text: &str, pos: &Value) -> usize {
-    LineIndex::new(text).offset_from_utf16(text, pos["line"].as_u64().unwrap() as usize, pos["character"].as_u64().unwrap() as usize).unwrap_or(text.len())
+    LineIndex::new(text)
+        .offset_from_utf16(
+            text,
+            pos["line"].as_u64().unwrap() as usize,
+            pos["character"].as_u64().unwrap() as usize,
+        )
+        .unwrap_or(text.len())
 }
 
 fn apply_text_edits(text: &str, edits: &Value) -> String {
-    let mut es: Vec<(usize, usize, String)> =
-        edits.as_array().unwrap().iter().map(|e| (offset_of(text, &e["range"]["start"]), offset_of(text, &e["range"]["end"]), e["newText"].as_str().unwrap().to_string())).collect();
+    let mut es: Vec<(usize, usize, String)> = edits
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                offset_of(text, &e["range"]["start"]),
+                offset_of(text, &e["range"]["end"]),
+                e["newText"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
     es.sort_by_key(|e| std::cmp::Reverse(e.0));
     let mut out = text.to_string();
     for (a, b, t) in es {
@@ -47,18 +67,31 @@ fn lifecycle_codes_and_errors() {
     big_stack(|| {
         let mut c = Client::new(SyncKind::Incremental);
         let r = c.request("textDocument/hover", json!({}));
-        assert_eq!(r["error"]["code"], -32002, "requests before initialize are rejected");
+        assert_eq!(
+            r["error"]["code"], -32002,
+            "requests before initialize are rejected"
+        );
         let r = c.request("initialize", json!({}));
-        assert!(r["result"]["capabilities"]["hoverProvider"].as_bool().unwrap());
+        assert!(
+            r["result"]["capabilities"]["hoverProvider"]
+                .as_bool()
+                .unwrap()
+        );
         assert_eq!(c.request("initialize", json!({}))["error"]["code"], -32600);
-        assert_eq!(c.request("nonsense/method", json!({}))["error"]["code"], -32601);
+        assert_eq!(
+            c.request("nonsense/method", json!({}))["error"]["code"],
+            -32601
+        );
         let out = c.server.handle_bytes(b"{ not json");
         assert_eq!(out[0]["error"]["code"], -32700);
         assert_eq!(out[0]["id"], Value::Null);
         let out = c.server.handle(json!([1, 2]));
         assert_eq!(out[0]["error"]["code"], -32600);
         assert_eq!(c.request("shutdown", Value::Null)["result"], Value::Null);
-        assert_eq!(c.request("textDocument/hover", json!({}))["error"]["code"], -32600);
+        assert_eq!(
+            c.request("textDocument/hover", json!({}))["error"]["code"],
+            -32600
+        );
         assert_eq!(c.server.exit_code(), None);
         c.notify("exit", Value::Null);
         assert_eq!(c.server.exit_code(), Some(0));
@@ -74,7 +107,11 @@ fn cancellation_in_the_same_batch() {
         let mut c = Client::started(SyncKind::Incremental);
         c.open(URI, "fn main() {}\n");
         let hover = |id: i64| json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/hover", "params": c.at(URI, 0, 4)});
-        let out = c.server.process(vec![hover(50), json!({"jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": 50}}), hover(51)]);
+        let out = c.server.process(vec![
+            hover(50),
+            json!({"jsonrpc": "2.0", "method": "$/cancelRequest", "params": {"id": 50}}),
+            hover(51),
+        ]);
         assert_eq!(out[0]["error"]["code"], -32800);
         assert!(out[1].get("result").is_some(), "other requests still run");
     });
@@ -94,11 +131,21 @@ fn rapid_edits_coalesce_into_one_analysis_latest_version_wins() {
             })
             .collect();
         let out = c.server.process(msgs);
-        assert_eq!(c.server.analyses - before, 1, "one analysis for the whole burst");
-        let published: Vec<&Value> = out.iter().filter(|m| m["method"] == "textDocument/publishDiagnostics").collect();
+        assert_eq!(
+            c.server.analyses - before,
+            1,
+            "one analysis for the whole burst"
+        );
+        let published: Vec<&Value> = out
+            .iter()
+            .filter(|m| m["method"] == "textDocument/publishDiagnostics")
+            .collect();
         assert_eq!(published.len(), 1);
         assert_eq!(published[0]["params"]["version"], 101);
-        assert_eq!(c.server.document_text(URI).unwrap().len(), "fn main() {}\n".len() + 100);
+        assert_eq!(
+            c.server.document_text(URI).unwrap().len(),
+            "fn main() {}\n".len() + 100
+        );
         // A stale version that overtakes is ignored.
         c.notify("textDocument/didChange", json!({"textDocument": {"uri": URI, "version": 3}, "contentChanges": [{"text": "garbage"}]}));
         assert_ne!(c.server.document_text(URI).unwrap(), "garbage");
@@ -122,7 +169,12 @@ fn serve_over_byte_buffers() {
         }
         let mut server = Server::new(SyncKind::Incremental);
         let mut out = Vec::new();
-        let code = serve(&mut server, std::io::Cursor::new(input), &mut out, Duration::ZERO);
+        let code = serve(
+            &mut server,
+            std::io::Cursor::new(input),
+            &mut out,
+            Duration::ZERO,
+        );
         assert_eq!(code, 0);
         let mut r = std::io::Cursor::new(out);
         let mut got = Vec::new();
@@ -130,11 +182,21 @@ fn serve_over_byte_buffers() {
             got.push(serde_json::from_slice::<Value>(&b).unwrap());
         }
         assert!(got.iter().any(|m| m["error"]["code"] == -32700));
-        assert!(got.iter().any(|m| m["method"] == "textDocument/publishDiagnostics" && m["params"]["diagnostics"].as_array().is_some_and(|d| !d.is_empty())));
+        assert!(got.iter().any(|m| {
+            m["method"] == "textDocument/publishDiagnostics"
+                && m["params"]["diagnostics"]
+                    .as_array()
+                    .is_some_and(|d| !d.is_empty())
+        }));
         assert!(got.iter().any(|m| m["id"] == 2 && m["result"].is_null()));
         // End of input without `exit` is an unclean shutdown.
         let mut server = Server::new(SyncKind::Full);
-        let code = serve(&mut server, std::io::Cursor::new(transport::frame(&msgs[0])), &mut Vec::new(), Duration::ZERO);
+        let code = serve(
+            &mut server,
+            std::io::Cursor::new(transport::frame(&msgs[0])),
+            &mut Vec::new(),
+            Duration::ZERO,
+        );
         assert_eq!(code, 1);
     });
 }
@@ -153,7 +215,21 @@ fn random_edit(rng: &mut Rng, text: &str) -> (usize, usize, usize, usize, String
     let (s, e) = if a <= b { (a, b) } else { (b, a) };
     // Keep ranges short so the document does not collapse to nothing.
     let e = if e.0 > s.0 + 2 { (s.0 + 2, 0) } else { e };
-    let pool = ["", "", "x", "😀", "\n", "fn ", "}", " é ", "let a = 1;", "\r\n", "(", "\"", "/*"];
+    let pool = [
+        "",
+        "",
+        "x",
+        "😀",
+        "\n",
+        "fn ",
+        "}",
+        " é ",
+        "let a = 1;",
+        "\r\n",
+        "(",
+        "\"",
+        "/*",
+    ];
     (s.0, s.1, e.0, e.1, rng.pick(&pool).to_string())
 }
 
@@ -173,9 +249,16 @@ fn incremental_and_full_sync_agree_over_500_random_edits() {
             let range = json!({"start": {"line": sl, "character": sc}, "end": {"line": el, "character": ec}});
             inc.notify("textDocument/didChange", json!({"textDocument": {"uri": URI, "version": v}, "contentChanges": [{"range": range, "text": new}]}));
             full.notify("textDocument/didChange", json!({"textDocument": {"uri": URI, "version": v}, "contentChanges": [{"text": model}]}));
-            assert_eq!(inc.server.document_text(URI).unwrap(), model, "incremental text diverged at edit {v}");
+            assert_eq!(
+                inc.server.document_text(URI).unwrap(),
+                model,
+                "incremental text diverged at edit {v}"
+            );
             assert_eq!(full.server.document_text(URI).unwrap(), model);
-            assert_eq!(inc.last_diagnostics[URI], full.last_diagnostics[URI], "diagnostics differ at edit {v}");
+            assert_eq!(
+                inc.last_diagnostics[URI], full.last_diagnostics[URI],
+                "diagnostics differ at edit {v}"
+            );
         }
         assert_eq!(inc.server.document_version(URI), Some(501));
     });
@@ -187,12 +270,27 @@ fn diagnostics_use_utf16_columns_and_related_information() {
         let mut c = Client::started(SyncKind::Incremental);
         let src = "fn main() {\n    let s = \"😀\"; let n: int = \"oops\";\n    println(s);\n}\n";
         let d = c.open(URI, src);
-        let err = d.as_array().unwrap().iter().find(|d| d["severity"] == 1).expect("an error");
+        let err = d
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["severity"] == 1)
+            .expect("an error");
         // 4 spaces + `let s = ` + `"😀"` (4 UTF-16 units) + `; ` + `let n: int = ` -> column 31; in bytes it would be 33.
         assert_eq!(err["range"]["start"]["character"], 31, "{err}");
         assert_eq!(err["code"], "E0301");
-        assert!(err["relatedInformation"].as_array().is_some_and(|r| !r.is_empty()), "secondary labels become related information");
-        let unused = d.as_array().unwrap().iter().find(|d| d["code"] == "W0501").unwrap();
+        assert!(
+            err["relatedInformation"]
+                .as_array()
+                .is_some_and(|r| !r.is_empty()),
+            "secondary labels become related information"
+        );
+        let unused = d
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["code"] == "W0501")
+            .unwrap();
         assert_eq!(unused["tags"], json!([1]));
     });
 }
@@ -205,15 +303,37 @@ fn handles_broken_documents() {
         let d = c.open(URI, src);
         assert!(!d.as_array().unwrap().is_empty());
         let r = c.result("textDocument/completion", c.at(URI, 3, 6));
-        let labels: Vec<&str> = r["items"].as_array().unwrap().iter().map(|i| i["label"].as_str().unwrap()).collect();
-        assert!(labels.contains(&"x"), "field completion after `p.` despite syntax errors: {labels:?}");
-        for m in ["textDocument/hover", "textDocument/definition", "textDocument/documentSymbol", "textDocument/foldingRange", "textDocument/semanticTokens/full", "textDocument/inlayHint"] {
+        let labels: Vec<&str> = r["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["label"].as_str().unwrap())
+            .collect();
+        assert!(
+            labels.contains(&"x"),
+            "field completion after `p.` despite syntax errors: {labels:?}"
+        );
+        for m in [
+            "textDocument/hover",
+            "textDocument/definition",
+            "textDocument/documentSymbol",
+            "textDocument/foldingRange",
+            "textDocument/semanticTokens/full",
+            "textDocument/inlayHint",
+        ] {
             let mut p = c.at(URI, 2, 8);
-            p["range"] = json!({"start": {"line": 0, "character": 0}, "end": {"line": 9, "character": 0}});
+            p["range"] =
+                json!({"start": {"line": 0, "character": 0}, "end": {"line": 9, "character": 0}});
             assert!(c.request(m, p).get("error").is_none(), "{m}");
         }
         // Formatting a file that does not parse is best effort now (see tests/fmt_range.rs): an array, never an error.
-        assert!(c.result("textDocument/formatting", json!({"textDocument": {"uri": URI}, "options": {}})).is_array());
+        assert!(
+            c.result(
+                "textDocument/formatting",
+                json!({"textDocument": {"uri": URI}, "options": {}})
+            )
+            .is_array()
+        );
     });
 }
 
@@ -227,17 +347,41 @@ fn completion_after_double_colon_dot_and_in_scope() {
         c.open(URI, src);
         let labels = |c: &mut Client, l: usize, ch: usize| -> Vec<String> {
             let r = c.result("textDocument/completion", c.at(URI, l, ch));
-            r["items"].as_array().unwrap().iter().map(|i| i["label"].as_str().unwrap().to_string()).collect()
+            r["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|i| i["label"].as_str().unwrap().to_string())
+                .collect()
         };
         assert_eq!(labels(&mut c, 5, 19), ["Circle", "Square"]);
         let m = labels(&mut c, 6, 6);
-        assert!(m.contains(&"name".to_string()) && m.contains(&"x".to_string()), "{m:?}");
+        assert!(
+            m.contains(&"name".to_string()) && m.contains(&"x".to_string()),
+            "{m:?}"
+        );
         let m = labels(&mut c, 8, 7);
-        assert!(m.contains(&"push".to_string()) && m.contains(&"len".to_string()), "{m:?}");
+        assert!(
+            m.contains(&"push".to_string()) && m.contains(&"len".to_string()),
+            "{m:?}"
+        );
         let g = labels(&mut c, 7, 4);
-        assert!(g.contains(&"p".to_string()) && g.contains(&"fn".to_string()) && g.contains(&"println".to_string()), "{g:?}");
-        let r = c.result("completionItem/resolve", json!({"label": "println", "data": {"uri": URI, "label": "println"}}));
-        assert!(r["documentation"]["value"].as_str().unwrap().contains("newline"));
+        assert!(
+            g.contains(&"p".to_string())
+                && g.contains(&"fn".to_string())
+                && g.contains(&"println".to_string()),
+            "{g:?}"
+        );
+        let r = c.result(
+            "completionItem/resolve",
+            json!({"label": "println", "data": {"uri": URI, "label": "println"}}),
+        );
+        assert!(
+            r["documentation"]["value"]
+                .as_str()
+                .unwrap()
+                .contains("newline")
+        );
     });
 }
 
@@ -245,26 +389,59 @@ fn completion_after_double_colon_dot_and_in_scope() {
 fn completion_at_random_offsets_only_returns_visible_names() {
     big_stack(|| {
         let mut checked = 0;
-        for (path, src) in corpus().into_iter().filter(|(p, _)| p.to_string_lossy().contains("examples")).take(8) {
+        for (path, src) in corpus()
+            .into_iter()
+            .filter(|(p, _)| p.to_string_lossy().contains("examples"))
+            .take(8)
+        {
             let mut c = Client::started(SyncKind::Incremental);
             c.open(URI, &src);
             let an = pebble_tools::analysis::analyze(&src);
-            let mut allowed: std::collections::HashSet<String> = an.index.defs.iter().map(|d| d.name.clone()).collect();
-            allowed.extend(["print", "println", "assert", "panic", "to_str", "len", "push", "pop", "chars"].map(String::from));
-            allowed.extend(["fn", "struct", "enum", "const", "let", "mut", "if", "else", "match", "while", "loop", "break", "return", "continue"].map(String::from));
+            let mut allowed: std::collections::HashSet<String> =
+                an.index.defs.iter().map(|d| d.name.clone()).collect();
+            allowed.extend(
+                [
+                    "print", "println", "assert", "panic", "to_str", "len", "push", "pop", "chars",
+                ]
+                .map(String::from),
+            );
+            allowed.extend(
+                [
+                    "fn", "struct", "enum", "const", "let", "mut", "if", "else", "match", "while",
+                    "loop", "break", "return", "continue",
+                ]
+                .map(String::from),
+            );
             let mut rng = Rng::new(src.len() as u64);
             for _ in 0..100 {
                 let mut off = rng.below(src.len() + 1);
                 while !src.is_char_boundary(off) {
                     off -= 1;
                 }
-                let r = c.result("textDocument/completion", json!({"textDocument": {"uri": URI}, "position": pos_of(&src, off)}));
+                let r = c.result(
+                    "textDocument/completion",
+                    json!({"textDocument": {"uri": URI}, "position": pos_of(&src, off)}),
+                );
                 for it in r["items"].as_array().unwrap() {
                     let label = it["label"].as_str().unwrap();
                     let base = label.rsplit("::").next().unwrap();
-                    assert!(allowed.contains(base) || base.chars().all(|c| c.is_ascii_digit()), "{}: unknown completion `{label}` at {off}", path.display());
+                    assert!(
+                        allowed.contains(base) || base.chars().all(|c| c.is_ascii_digit()),
+                        "{}: unknown completion `{label}` at {off}",
+                        path.display()
+                    );
                     if it["kind"] == 6 {
-                        assert!(an.index.defs.iter().any(|d| d.name == label && matches!(d.kind, pebble_tools::analysis::sema::DefKind::Local | pebble_tools::analysis::sema::DefKind::Param) && (d.span.start as usize) <= off), "{}: `{label}` is not a local declared before offset {off}", path.display());
+                        assert!(
+                            an.index.defs.iter().any(|d| d.name == label
+                                && matches!(
+                                    d.kind,
+                                    pebble_tools::analysis::sema::DefKind::Local
+                                        | pebble_tools::analysis::sema::DefKind::Param
+                                )
+                                && (d.span.start as usize) <= off),
+                            "{}: `{label}` is not a local declared before offset {off}",
+                            path.display()
+                        );
                     }
                     checked += 1;
                 }
@@ -290,7 +467,10 @@ fn hover_types_match_dump_hir() {
             let mut nodes: Vec<(usize, usize, &str)> = Vec::new();
             for i in 0..lines.len().saturating_sub(6) {
                 if lines[i] == "span: Span {"
-                    && let (Some(a), Some(b)) = (lines[i + 1].strip_prefix("start: "), lines[i + 2].strip_prefix("end: "))
+                    && let (Some(a), Some(b)) = (
+                        lines[i + 1].strip_prefix("start: "),
+                        lines[i + 2].strip_prefix("end: "),
+                    )
                     && let Some(ty) = lines[i + 4].strip_prefix("ty: ")
                 {
                     let ty = match ty.trim_end_matches(',') {
@@ -299,20 +479,37 @@ fn hover_types_match_dump_hir() {
                         "Str" => "str",
                         _ => continue,
                     };
-                    nodes.push((a.trim_end_matches(',').parse().unwrap(), b.trim_end_matches(',').parse().unwrap(), ty));
+                    nodes.push((
+                        a.trim_end_matches(',').parse().unwrap(),
+                        b.trim_end_matches(',').parse().unwrap(),
+                        ty,
+                    ));
                 }
             }
             let mut c = Client::started(SyncKind::Incremental);
             c.open(URI, &src);
             for (start, end, ty) in nodes {
-                let Some(n) = an.index.node_at(start) else { continue };
+                let Some(n) = an.index.node_at(start) else {
+                    continue;
+                };
                 if n.span.start as usize != start || n.span.end as usize != end {
                     continue; // another node starts here (e.g. a parenthesis the HIR drops)
                 }
-                let r = c.result("textDocument/hover", json!({"textDocument": {"uri": URI}, "position": pos_of(&src, start)}));
+                let r = c.result(
+                    "textDocument/hover",
+                    json!({"textDocument": {"uri": URI}, "position": pos_of(&src, start)}),
+                );
                 let text = r["contents"]["value"].as_str().unwrap_or("");
-                let body = text.trim_start_matches("```pebble\n").split("\n```").next().unwrap_or("");
-                assert!(body == ty || body.ends_with(&format!(": {ty}")) || body.starts_with("fn "), "{}: hover at {start} says `{body}`, HIR says `{ty}`", path.display());
+                let body = text
+                    .trim_start_matches("```pebble\n")
+                    .split("\n```")
+                    .next()
+                    .unwrap_or("");
+                assert!(
+                    body == ty || body.ends_with(&format!(": {ty}")) || body.starts_with("fn "),
+                    "{}: hover at {start} says `{body}`, HIR says `{ty}`",
+                    path.display()
+                );
                 compared += 1;
             }
         }
@@ -326,15 +523,25 @@ fn rename_updates_every_reference_and_preserves_behaviour() {
         let (mut renamed, mut skipped) = (0, 0);
         for path in peb_files("tests/run") {
             let src = std::fs::read_to_string(&path).unwrap();
-            let Some(before) = run_output(&src) else { continue };
+            let Some(before) = run_output(&src) else {
+                continue;
+            };
             let an = pebble_tools::analysis::analyze(&src);
             let mut c = Client::started(SyncKind::Incremental);
             c.open(URI, &src);
-            let targets: Vec<_> = an.index.defs.iter().filter(|d| !d.name.is_empty() && d.name != "main" && !d.span.is_empty()).collect();
+            let targets: Vec<_> = an
+                .index
+                .defs
+                .iter()
+                .filter(|d| !d.name.is_empty() && d.name != "main" && !d.span.is_empty())
+                .collect();
             let step = (targets.len() / 8).max(1);
             for d in targets.iter().step_by(step) {
                 let at = pos_of(&src, d.span.start as usize);
-                let r = c.request("textDocument/rename", json!({"textDocument": {"uri": URI}, "position": at, "newName": "renamed_zz"}));
+                let r = c.request(
+                    "textDocument/rename",
+                    json!({"textDocument": {"uri": URI}, "position": at, "newName": "renamed_zz"}),
+                );
                 if r.get("error").is_some() {
                     skipped += 1;
                     continue;
@@ -342,14 +549,35 @@ fn rename_updates_every_reference_and_preserves_behaviour() {
                 let edits = &r["result"]["changes"][URI];
                 let new_src = apply_text_edits(&src, edits);
                 let an2 = pebble_tools::analysis::analyze(&new_src);
-                assert!(!an2.has_errors(), "{}: renaming `{}` ({:?}) broke the program:\n{}\n{}", path.display(), d.name, d.kind, edits, pebble_tools::analysis::diag::render_all(&an2.diagnostics, &pebble_tools::analysis::source::SourceFile::new("x", new_src.clone()), &Default::default()));
+                assert!(
+                    !an2.has_errors(),
+                    "{}: renaming `{}` ({:?}) broke the program:\n{}\n{}",
+                    path.display(),
+                    d.name,
+                    d.kind,
+                    edits,
+                    pebble_tools::analysis::diag::render_all(
+                        &an2.diagnostics,
+                        &pebble_tools::analysis::source::SourceFile::new("x", new_src.clone()),
+                        &Default::default()
+                    )
+                );
                 // Stack traces print function names, so map the new name back before comparing.
                 let after = run_output(&new_src).map(|o| o.replace("renamed_zz", &d.name));
-                assert_eq!(after.as_deref(), Some(before.as_str()), "{}: renaming `{}` changed behaviour", path.display(), d.name);
+                assert_eq!(
+                    after.as_deref(),
+                    Some(before.as_str()),
+                    "{}: renaming `{}` changed behaviour",
+                    path.display(),
+                    d.name
+                );
                 renamed += 1;
             }
         }
-        assert!(renamed > 150, "only {renamed} renames exercised ({skipped} skipped)");
+        assert!(
+            renamed > 150,
+            "only {renamed} renames exercised ({skipped} skipped)"
+        );
     });
 }
 
@@ -359,10 +587,20 @@ fn formatting_edit_applies_to_the_formatter_output() {
         let mut c = Client::started(SyncKind::Incremental);
         let src = "fn main(){let x=1;   println(to_str(x));}\n";
         c.open(URI, src);
-        let edits = c.result("textDocument/formatting", json!({"textDocument": {"uri": URI}, "options": {}}));
-        assert_eq!(apply_text_edits(src, &edits), pebble_tools::fmt::format(src).unwrap());
+        let edits = c.result(
+            "textDocument/formatting",
+            json!({"textDocument": {"uri": URI}, "options": {}}),
+        );
+        assert_eq!(
+            apply_text_edits(src, &edits),
+            pebble_tools::fmt::format(src).unwrap()
+        );
         let r = c.result("textDocument/rangeFormatting", json!({"textDocument": {"uri": URI}, "options": {}, "range": {"start": {"line": 5, "character": 0}, "end": {"line": 6, "character": 0}}}));
-        assert_eq!(r, json!([]), "range outside the changed region yields no edit");
+        assert_eq!(
+            r,
+            json!([]),
+            "range outside the changed region yields no edit"
+        );
     });
 }
 
@@ -376,7 +614,10 @@ fn quick_fix_for_did_you_mean() {
         let actions = c.result("textDocument/codeAction", json!({"textDocument": {"uri": URI}, "range": {"start": pos_of(src, at), "end": pos_of(src, at)}, "context": {"diagnostics": []}}));
         let a = &actions.as_array().unwrap()[0];
         assert_eq!(a["kind"], "quickfix");
-        assert_eq!(apply_text_edits(src, &a["edit"]["changes"][URI]), src.replace("cuont", "count"));
+        assert_eq!(
+            apply_text_edits(src, &a["edit"]["changes"][URI]),
+            src.replace("cuont", "count")
+        );
     });
 }
 
@@ -390,11 +631,42 @@ fn random_json(rng: &mut Rng, depth: usize) -> Value {
         3 => json!(["", "x", "😀é", "file:///t.peb", "fn", "\u{0}", "::"][rng.below(7)]),
         4 => json!(rng.chance(50)),
         5 => json!(-1.5e300),
-        6 => Value::Array((0..rng.below(3)).map(|_| random_json(rng, depth + 1)).collect()),
+        6 => Value::Array(
+            (0..rng.below(3))
+                .map(|_| random_json(rng, depth + 1))
+                .collect(),
+        ),
         7 => json!({"line": rng.below(30), "character": rng.below(80)}),
         _ => {
-            let keys = ["textDocument", "uri", "position", "range", "start", "end", "line", "character", "text", "version", "contentChanges", "newName", "context", "query", "id", "label", "data"];
-            Value::Object((0..rng.below(5)).map(|_| (keys[rng.below(keys.len())].to_string(), random_json(rng, depth + 1))).collect())
+            let keys = [
+                "textDocument",
+                "uri",
+                "position",
+                "range",
+                "start",
+                "end",
+                "line",
+                "character",
+                "text",
+                "version",
+                "contentChanges",
+                "newName",
+                "context",
+                "query",
+                "id",
+                "label",
+                "data",
+            ];
+            Value::Object(
+                (0..rng.below(5))
+                    .map(|_| {
+                        (
+                            keys[rng.below(keys.len())].to_string(),
+                            random_json(rng, depth + 1),
+                        )
+                    })
+                    .collect(),
+            )
         }
     }
 }
@@ -403,9 +675,29 @@ fn random_json(rng: &mut Rng, depth: usize) -> Value {
 fn fuzz_random_messages_and_edits_never_panic() {
     big_stack(|| {
         let methods = [
-            "initialize", "shutdown", "textDocument/didOpen", "textDocument/didChange", "textDocument/didClose", "textDocument/hover", "textDocument/definition", "textDocument/references", "textDocument/rename",
-            "textDocument/prepareRename", "textDocument/documentSymbol", "textDocument/completion", "completionItem/resolve", "textDocument/signatureHelp", "textDocument/semanticTokens/full",
-            "textDocument/formatting", "textDocument/rangeFormatting", "textDocument/codeAction", "textDocument/inlayHint", "textDocument/foldingRange", "workspace/didChangeConfiguration", "$/cancelRequest", "bogus",
+            "initialize",
+            "shutdown",
+            "textDocument/didOpen",
+            "textDocument/didChange",
+            "textDocument/didClose",
+            "textDocument/hover",
+            "textDocument/definition",
+            "textDocument/references",
+            "textDocument/rename",
+            "textDocument/prepareRename",
+            "textDocument/documentSymbol",
+            "textDocument/completion",
+            "completionItem/resolve",
+            "textDocument/signatureHelp",
+            "textDocument/semanticTokens/full",
+            "textDocument/formatting",
+            "textDocument/rangeFormatting",
+            "textDocument/codeAction",
+            "textDocument/inlayHint",
+            "textDocument/foldingRange",
+            "workspace/didChangeConfiguration",
+            "$/cancelRequest",
+            "bogus",
         ];
         let corpus = corpus();
         let mut rng = Rng::new(2024);
@@ -419,10 +711,14 @@ fn fuzz_random_messages_and_edits_never_panic() {
             }
             let msg = match rng.below(4) {
                 // well-formed params with random garbage values
-                0 => json!({"jsonrpc": "2.0", "id": i, "method": method, "params": random_json(&mut rng, 0)}),
+                0 => {
+                    json!({"jsonrpc": "2.0", "id": i, "method": method, "params": random_json(&mut rng, 0)})
+                }
                 // plausible params at random positions (often past the end)
-                1 => json!({"jsonrpc": "2.0", "id": i, "method": method, "params": {"textDocument": {"uri": URI}, "position": {"line": rng.below(60), "character": rng.below(120)},
-                    "range": {"start": {"line": rng.below(40), "character": rng.below(80)}, "end": {"line": rng.below(60), "character": rng.below(80)}}, "newName": *rng.pick(&["zz", "", "fn", "a b", "😀"]), "options": {}, "context": {"diagnostics": []}}}),
+                1 => {
+                    json!({"jsonrpc": "2.0", "id": i, "method": method, "params": {"textDocument": {"uri": URI}, "position": {"line": rng.below(60), "character": rng.below(120)},
+                    "range": {"start": {"line": rng.below(40), "character": rng.below(80)}, "end": {"line": rng.below(60), "character": rng.below(80)}}, "newName": *rng.pick(&["zz", "", "fn", "a b", "😀"]), "options": {}, "context": {"diagnostics": []}}})
+                }
                 // random edits applied to the document
                 2 => {
                     let (sl, sc, el, ec, new) = random_edit(&mut rng, &text);
@@ -435,7 +731,10 @@ fn fuzz_random_messages_and_edits_never_panic() {
             let out = c.server.handle(msg.clone());
             if let Some(id) = msg.get("id").filter(|_| msg.get("method").is_some()) {
                 let resp = out.iter().find(|m| m.get("id") == Some(id));
-                assert!(resp.is_some_and(|r| r.get("result").is_some() != r.get("error").is_some()), "bad response for {msg}: {out:?}");
+                assert!(
+                    resp.is_some_and(|r| r.get("result").is_some() != r.get("error").is_some()),
+                    "bad response for {msg}: {out:?}"
+                );
             }
             assert_eq!(c.server.internal_errors, 0, "handler panicked on {msg}");
             if c.server.exit_code().is_some() {
@@ -465,18 +764,40 @@ fn five_thousand_line_file_answers_within_budget() {
         let t = Instant::now();
         let d = c.open(URI, &src);
         let open_time = t.elapsed();
-        assert!(d.as_array().is_some_and(|d| d.iter().all(|x| x["severity"] != 1)), "{d}");
+        assert!(
+            d.as_array()
+                .is_some_and(|d| d.iter().all(|x| x["severity"] != 1)),
+            "{d}"
+        );
         println!("5000-line file ({lines} lines): didOpen + analysis + diagnostics {open_time:?}");
         let mid = c.at(URI, lines / 2 + 3, 10);
-        let mut budget = vec![("hover", "textDocument/hover", mid.clone()), ("definition", "textDocument/definition", mid.clone()), ("completion", "textDocument/completion", mid.clone()),
+        let mut budget = vec![
+            ("hover", "textDocument/hover", mid.clone()),
+            ("definition", "textDocument/definition", mid.clone()),
+            ("completion", "textDocument/completion", mid.clone()),
             ("references", "textDocument/references", {
                 let mut p = c.at(URI, 3, 4);
                 p["context"] = json!({"includeDeclaration": true});
                 p
             }),
-            ("documentSymbol", "textDocument/documentSymbol", c.at(URI, 0, 0)), ("semanticTokens", "textDocument/semanticTokens/full", c.at(URI, 0, 0)),
-            ("foldingRange", "textDocument/foldingRange", c.at(URI, 0, 0)), ("inlayHint", "textDocument/inlayHint", c.at(URI, 0, 0)),
-            ("formatting", "textDocument/formatting", json!({"textDocument": {"uri": URI}, "options": {}}))];
+            (
+                "documentSymbol",
+                "textDocument/documentSymbol",
+                c.at(URI, 0, 0),
+            ),
+            (
+                "semanticTokens",
+                "textDocument/semanticTokens/full",
+                c.at(URI, 0, 0),
+            ),
+            ("foldingRange", "textDocument/foldingRange", c.at(URI, 0, 0)),
+            ("inlayHint", "textDocument/inlayHint", c.at(URI, 0, 0)),
+            (
+                "formatting",
+                "textDocument/formatting",
+                json!({"textDocument": {"uri": URI}, "options": {}}),
+            ),
+        ];
         for (name, method, params) in budget.drain(..) {
             let t = Instant::now();
             let r = c.request(method, params);
@@ -485,7 +806,10 @@ fn five_thousand_line_file_answers_within_budget() {
             assert!(r.get("error").is_none(), "{name}: {r}");
             assert!(dt < Duration::from_secs(3), "{name} took {dt:?}");
         }
-        assert!(open_time < Duration::from_secs(10), "analysis took {open_time:?}");
+        assert!(
+            open_time < Duration::from_secs(10),
+            "analysis took {open_time:?}"
+        );
         // An edit re-analyses once and diagnostics stay fast.
         let t = Instant::now();
         c.notify("textDocument/didChange", json!({"textDocument": {"uri": URI, "version": 2}, "contentChanges": [{"range": {"start": {"line": 3, "character": 0}, "end": {"line": 3, "character": 0}}, "text": "    // edit\n"}]}));

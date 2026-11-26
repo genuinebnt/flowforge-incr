@@ -47,11 +47,15 @@ async fn lookup_all<S: Store>(store: &S, keys: &[&str]) -> Vec<Option<String>> {
 
 // dyn-compatible twin of the trait
 trait DynStore: Send + Sync {
-    fn get<'a>(&'a self, key: &'a str) -> Pin<Box<dyn Future<Output = Option<String>> + Send + 'a>>;
+    fn get<'a>(&'a self, key: &'a str)
+    -> Pin<Box<dyn Future<Output = Option<String>> + Send + 'a>>;
 }
 // every Store automatically is a DynStore
 impl<T: Store> DynStore for T {
-    fn get<'a>(&'a self, key: &'a str) -> Pin<Box<dyn Future<Output = Option<String>> + Send + 'a>> {
+    fn get<'a>(
+        &'a self,
+        key: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Option<String>> + Send + 'a>> {
         Box::pin(Store::get(self, key))
     }
 }
@@ -77,7 +81,9 @@ async fn main() {
     println!("{:?}", lookup_all(&mem, &["a", "b"]).await);
     println!("{:?}", lookup_all(&SlowStore, &["x"]).await);
 
-    let router = Router { backends: vec![("mem", Arc::new(mem)), ("slow", Arc::new(SlowStore))] };
+    let router = Router {
+        backends: vec![("mem", Arc::new(mem)), ("slow", Arc::new(SlowStore))],
+    };
     println!("{:?}", router.first_hit("a").await);
     println!("{:?}", router.first_hit("zzz").await);
 

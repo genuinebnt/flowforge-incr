@@ -31,7 +31,7 @@
 //! and 10% updates, before and after compaction, and checks a restart reproduces identical results; serialised segments round-trip bit-exactly and every
 //! sampled single-bit flip is detected; 4 reader threads x 5 passes against a writer that inserts, deletes and compacts.
 //! HONEST RESULT (Part A): on this clustered data recall stays ~0.99+ under all three strategies; the drift you can see is COST: tombstoned
-//! graphs need ~2x the distance computations at 80% deletes (570 vs ~170 calls/query after repair or rebuild). Harder data (high intrinsic
+//! graphs need over 3x the distance computations at 80% deletes (570 vs 163-175 calls/query after repair or rebuild). Harder data (high intrinsic
 //! dimension, small ef) shows recall loss too: try it via TRY NEXT.
 //! COMMON USES: Lucene HNSW segments + live-docs bitsets + merge policy, Milvus growing/sealed segments + compaction, Weaviate HNSW tombstones + cleanup cycle,
 //! Qdrant segments + WAL, FreshDiskANN (streaming inserts/deletes with consolidation), pgvector HNSW (VACUUM repairs graph links of dead tuples).
@@ -95,15 +95,24 @@ fn recall(approx: &[u64], exact: &[u64]) -> f64 {
     }
     approx.iter().filter(|a| exact.contains(a)).count() as f64 / exact.len() as f64
 }
-fn exact_topk(q: &[f32], items: &HashMap<u64, Vec<f32>>, k: usize) -> Vec<(f32, u64)> {
+fn exact_topk(q: &[f32], items: &BTreeMap<u64, Vec<f32>>, k: usize) -> Vec<(f32, u64)> {
     let mut v: Vec<(f32, u64)> = items.iter().map(|(id, x)| (l2(q, x), *id)).collect();
     sort_pairs(&mut v);
     v.truncate(k);
     v
 }
 fn clustered(n: usize, dim: usize, k: usize, rng: &mut Rng) -> Vec<Vec<f32>> {
-    let centres: Vec<Vec<f32>> = (0..k).map(|_| (0..dim).map(|_| rng.gauss() * 2.0).collect()).collect();
-    (0..n).map(|_| centres[rng.below(k)].iter().map(|c| c + rng.gauss() * 1.6).collect()).collect()
+    let centres: Vec<Vec<f32>> = (0..k)
+        .map(|_| (0..dim).map(|_| rng.gauss() * 2.0).collect())
+        .collect();
+    (0..n)
+        .map(|_| {
+            centres[rng.below(k)]
+                .iter()
+                .map(|c| c + rng.gauss() * 1.6)
+                .collect()
+        })
+        .collect()
 }
 
 // ---------- CRC32 (IEEE) ----------
@@ -114,7 +123,11 @@ const fn crc_table() -> [u32; 256] {
         let mut c = i as u32;
         let mut k = 0;
         while k < 8 {
-            c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            c = if c & 1 == 1 {
+                0xEDB8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
             k += 1;
         }
         t[i] = c;
@@ -124,7 +137,9 @@ const fn crc_table() -> [u32; 256] {
 }
 static CRC: [u32; 256] = crc_table();
 fn crc32(b: &[u8]) -> u32 {
-    !b.iter().fold(!0u32, |c, &x| CRC[((c ^ x as u32) & 0xff) as usize] ^ (c >> 8))
+    !b.iter().fold(!0u32, |c, &x| {
+        CRC[((c ^ x as u32) & 0xff) as usize] ^ (c >> 8)
+    })
 }
 
 // ---------- byte reader / format errors ----------
@@ -186,7 +201,16 @@ struct Graph {
 }
 impl Graph {
     fn new(dim: usize, m: usize) -> Self {
-        Graph { dim, m, vecs: vec![], ids: vec![], nbrs: vec![], entry: NONE, dead: vec![], removed: vec![] }
+        Graph {
+            dim,
+            m,
+            vecs: vec![],
+            ids: vec![],
+            nbrs: vec![],
+            entry: NONE,
+            dead: vec![],
+            removed: vec![],
+        }
     }
     fn n(&self) -> usize {
         self.ids.len()
@@ -200,7 +224,11 @@ impl Graph {
             if kept.len() >= m {
                 break;
             }
-            if kept.iter().any(|&(_, r)| l2(self.vec(e), self.vec(r)) < dq) { dropped.push(e) } else { kept.push((dq, e)) }
+            if kept.iter().any(|&(_, r)| l2(self.vec(e), self.vec(r)) < dq) {
+                dropped.push(e)
+            } else {
+                kept.push((dq, e))
+            }
         }
         let mut out: Vec<u32> = kept.into_iter().map(|k| k.1).collect();
         let room = m - out.len();
@@ -209,7 +237,11 @@ impl Graph {
     }
     fn insert(&mut self, id: u64, v: &[f32], efc: usize) -> u32 {
         let slot = self.n() as u32;
-        let found = if self.entry == NONE { vec![] } else { self.search_raw(v, efc, &|_| true).0 };
+        let found = if self.entry == NONE {
+            vec![]
+        } else {
+            self.search_raw(v, efc, &|_| true).0
+        };
         self.vecs.extend_from_slice(v);
         self.ids.push(id);
         self.nbrs.push(vec![]);
@@ -231,10 +263,18 @@ impl Graph {
     }
     /// Re-pick owner's links among its current links plus `extra`, nearest first, by the diversity heuristic.
     fn reselect(&mut self, owner: u32, extra: &[u32], cap: usize) {
-        let mut pool: Vec<u32> = self.nbrs[owner as usize].iter().chain(extra).copied().filter(|&x| x != owner && !self.removed[x as usize]).collect();
+        let mut pool: Vec<u32> = self.nbrs[owner as usize]
+            .iter()
+            .chain(extra)
+            .copied()
+            .filter(|&x| x != owner && !self.removed[x as usize])
+            .collect();
         pool.sort();
         pool.dedup();
-        let mut c: Vec<(f32, u32)> = pool.into_iter().map(|x| (l2(self.vec(owner), self.vec(x)), x)).collect();
+        let mut c: Vec<(f32, u32)> = pool
+            .into_iter()
+            .map(|x| (l2(self.vec(owner), self.vec(x)), x))
+            .collect();
         sort_pairs(&mut c);
         self.nbrs[owner as usize] = self.select(&c, cap);
     }
@@ -281,14 +321,24 @@ impl Graph {
     }
     fn search_live(&self, q: &[f32], k: usize, ef: usize) -> (Vec<u64>, u64) {
         let (r, calls) = self.search_raw(q, ef.max(k), &|s| !self.dead[s as usize]);
-        (r.into_iter().take(k).map(|p| self.ids[p.1 as usize]).collect(), calls)
+        (
+            r.into_iter()
+                .take(k)
+                .map(|p| self.ids[p.1 as usize])
+                .collect(),
+            calls,
+        )
     }
     /// Delete strategy (b): repair in-neighbours, then unlink.
     fn delete_repair(&mut self, slot: u32) {
         self.dead[slot as usize] = true;
         let old = std::mem::take(&mut self.nbrs[slot as usize]);
         self.removed[slot as usize] = true;
-        let live_old: Vec<u32> = old.iter().copied().filter(|&x| !self.removed[x as usize]).collect();
+        let live_old: Vec<u32> = old
+            .iter()
+            .copied()
+            .filter(|&x| !self.removed[x as usize])
+            .collect();
         for w in 0..self.n() as u32 {
             if self.removed[w as usize] || !self.nbrs[w as usize].contains(&slot) {
                 continue;
@@ -297,18 +347,31 @@ impl Graph {
             self.reselect(w, &live_old, 2 * self.m);
         }
         if self.entry == slot {
-            self.entry = live_old.first().copied().or_else(|| (0..self.n() as u32).find(|&i| !self.removed[i as usize])).unwrap_or(NONE);
+            self.entry = live_old
+                .first()
+                .copied()
+                .or_else(|| (0..self.n() as u32).find(|&i| !self.removed[i as usize]))
+                .unwrap_or(NONE);
         }
     }
     fn live_ids(&self) -> Vec<(u64, Vec<f32>)> {
-        (0..self.n() as u32).filter(|&i| !self.dead[i as usize]).map(|i| (self.ids[i as usize], self.vec(i).to_vec())).collect()
+        (0..self.n() as u32)
+            .filter(|&i| !self.dead[i as usize])
+            .map(|i| (self.ids[i as usize], self.vec(i).to_vec()))
+            .collect()
     }
 
     // ---- snapshot format ----
     fn to_bytes(&self) -> Vec<u8> {
         let mut b = Vec::new();
         b.extend_from_slice(b"VSEG");
-        for x in [1u32, self.dim as u32, self.m as u32, self.n() as u32, self.entry] {
+        for x in [
+            1u32,
+            self.dim as u32,
+            self.m as u32,
+            self.n() as u32,
+            self.entry,
+        ] {
             b.extend_from_slice(&x.to_le_bytes());
         }
         for id in &self.ids {
@@ -337,7 +400,12 @@ impl Graph {
         if version != 1 {
             return Err(FormatError::Version(version));
         }
-        let (dim, m, n, entry) = (r.u32()? as usize, r.u32()? as usize, r.u32()? as usize, r.u32()?);
+        let (dim, m, n, entry) = (
+            r.u32()? as usize,
+            r.u32()? as usize,
+            r.u32()? as usize,
+            r.u32()?,
+        );
         if dim == 0 || (entry != NONE && entry as usize >= n) {
             return Err(FormatError::Corrupt("dim or entry"));
         }
@@ -379,9 +447,19 @@ struct Segment {
 }
 impl Segment {
     fn from_graph(gid: u64, graph: Graph) -> Segment {
-        let slot_of = graph.ids.iter().enumerate().map(|(s, id)| (*id, s as u32)).collect();
+        let slot_of = graph
+            .ids
+            .iter()
+            .enumerate()
+            .map(|(s, id)| (*id, s as u32))
+            .collect();
         let dead = (0..graph.n()).map(|_| AtomicBool::new(false)).collect();
-        Segment { gid, graph, slot_of, dead }
+        Segment {
+            gid,
+            graph,
+            slot_of,
+            dead,
+        }
     }
     fn build(gid: u64, dim: usize, items: &[(u64, Vec<f32>)], cfg: &Cfg) -> Segment {
         let mut g = Graph::new(dim, cfg.m);
@@ -399,13 +477,22 @@ impl Segment {
     fn search(&self, q: &[f32], k: usize, cfg: &Cfg) -> (Vec<(f32, u64)>, u64) {
         let g = &self.graph;
         if g.n() <= cfg.flat_threshold {
-            let mut v: Vec<(f32, u64)> = (0..g.n() as u32).filter(|&s| !self.is_dead(s)).map(|s| (l2(q, g.vec(s)), g.ids[s as usize])).collect();
+            let mut v: Vec<(f32, u64)> = (0..g.n() as u32)
+                .filter(|&s| !self.is_dead(s))
+                .map(|s| (l2(q, g.vec(s)), g.ids[s as usize]))
+                .collect();
             sort_pairs(&mut v);
             v.truncate(k);
             return (v, g.n() as u64);
         }
         let (r, calls) = g.search_raw(q, cfg.ef.max(k), &|s| !self.is_dead(s));
-        (r.into_iter().take(k).map(|(d, s)| (d, g.ids[s as usize])).collect(), calls)
+        (
+            r.into_iter()
+                .take(k)
+                .map(|(d, s)| (d, g.ids[s as usize]))
+                .collect(),
+            calls,
+        )
     }
 }
 
@@ -438,15 +525,22 @@ fn replay_wal(wal: &[u8], start: usize, dim: usize) -> (Vec<WalOp>, usize) {
     let (mut ops, mut p) = (vec![], start);
     loop {
         let mut r = Rd { b: wal, p };
-        let (Ok(len), Ok(crc)) = (r.u32(), r.u32()) else { break };
-        let Ok(payload) = r.take(len as usize) else { break };
+        let (Ok(len), Ok(crc)) = (r.u32(), r.u32()) else {
+            break;
+        };
+        let Ok(payload) = r.take(len as usize) else {
+            break;
+        };
         if crc32(payload) != crc || payload.len() < 9 {
             break;
         }
         let id = u64::from_le_bytes(payload[1..9].try_into().unwrap());
         match payload[0] {
             1 if payload.len() == 9 + dim * 4 => {
-                let v = payload[9..].chunks_exact(4).map(|c| f32::from_bits(u32::from_le_bytes(c.try_into().unwrap()))).collect();
+                let v = payload[9..]
+                    .chunks_exact(4)
+                    .map(|c| f32::from_bits(u32::from_le_bytes(c.try_into().unwrap())))
+                    .collect();
                 ops.push(WalOp::Put(id, v));
             }
             2 if payload.len() == 9 => ops.push(WalOp::Del(id)),
@@ -463,7 +557,10 @@ fn encode_manifest(wal_start: usize, segs: &[Arc<Segment>]) -> Vec<u8> {
     b.extend_from_slice(&(segs.len() as u32).to_le_bytes());
     for s in segs {
         b.extend_from_slice(&s.gid.to_le_bytes());
-        let dead_ids: Vec<u64> = (0..s.graph.n() as u32).filter(|&i| s.is_dead(i)).map(|i| s.graph.ids[i as usize]).collect();
+        let dead_ids: Vec<u64> = (0..s.graph.n() as u32)
+            .filter(|&i| s.is_dead(i))
+            .map(|i| s.graph.ids[i as usize])
+            .collect();
         b.extend_from_slice(&(dead_ids.len() as u32).to_le_bytes());
         for id in dead_ids {
             b.extend_from_slice(&id.to_le_bytes());
@@ -489,7 +586,10 @@ fn decode_manifest(bytes: &[u8]) -> Result<(usize, Vec<(u64, Vec<u64>)>), Format
     for _ in 0..n {
         let gid = r.u64()?;
         let nd = r.u32()?;
-        segs.push((gid, (0..nd).map(|_| r.u64()).collect::<Result<Vec<_>, _>>()?));
+        segs.push((
+            gid,
+            (0..nd).map(|_| r.u64()).collect::<Result<Vec<_>, _>>()?,
+        ));
     }
     Ok((wal_start, segs))
 }
@@ -543,7 +643,18 @@ struct Prepared {
 }
 impl Store {
     fn open_empty(cfg: Cfg) -> Store {
-        Store { cfg, disk: Disk::default(), mem: vec![], mem_ix: HashMap::new(), segs: vec![], loc: HashMap::new(), next_gen: 1, wal_start: 0, fail: None, stats: Stats::default() }
+        Store {
+            cfg,
+            disk: Disk::default(),
+            mem: vec![],
+            mem_ix: HashMap::new(),
+            segs: vec![],
+            loc: HashMap::new(),
+            next_gen: 1,
+            wal_start: 0,
+            fail: None,
+            stats: Stats::default(),
+        }
     }
     /// Crash recovery: manifest -> segment files (checksummed) -> dead lists -> orphan GC -> WAL replay + truncate torn tail.
     fn recover(disk: Disk, cfg: Cfg) -> Result<Store, FormatError> {
@@ -555,7 +666,11 @@ impl Store {
             let (wal_start, segs) = decode_manifest(&s.disk.manifest)?;
             s.wal_start = wal_start;
             for (gid, dead_ids) in segs {
-                let bytes = s.disk.files.get(&gid).ok_or(FormatError::Corrupt("manifest names a missing file"))?;
+                let bytes = s
+                    .disk
+                    .files
+                    .get(&gid)
+                    .ok_or(FormatError::Corrupt("manifest names a missing file"))?;
                 let seg = Segment::from_graph(gid, Graph::from_bytes(bytes)?);
                 for id in dead_ids {
                     if let Some(&slot) = seg.slot_of.get(&id) {
@@ -674,7 +789,11 @@ impl Store {
         let gid = self.next_gen + self.segs.len() as u64 + 1000; // generation reserved without &mut; commit renumbers
         let seg = Arc::new(Segment::build(gid, self.cfg.dim, &items, &self.cfg));
         let bytes = seg.graph.to_bytes();
-        Some(Prepared { merged: self.segs.iter().map(|s| s.gid).collect(), seg, bytes })
+        Some(Prepared {
+            merged: self.segs.iter().map(|s| s.gid).collect(),
+            seg,
+            bytes,
+        })
     }
     /// Phase 2 (short, under the write lock): swap, re-marking anything deleted or updated since `prepare`.
     fn compact_commit(&mut self, p: Prepared) -> Result<(), Crash> {
@@ -756,7 +875,10 @@ fn part_a_delete_strategies() {
     for (i, v) in data[..3000].iter().enumerate() {
         g.insert(i as u64, v, 64);
     }
-    println!("{:>8} {:<10} {:>9} {:>12} {:>12}", "deleted", "strategy", "recall@10", "dist calls/q", "avg degree");
+    println!(
+        "{:>8} {:<10} {:>9} {:>12} {:>12}",
+        "deleted", "strategy", "recall@10", "dist calls/q", "avg degree"
+    );
     for frac in [0.3, 0.6, 0.8] {
         let mut order: Vec<usize> = (0..3000).collect();
         for i in (1..order.len()).rev() {
@@ -764,8 +886,14 @@ fn part_a_delete_strategies() {
         }
         let victims: Vec<usize> = order[..(3000.0 * frac) as usize].to_vec();
         let gone: HashSet<u64> = victims.iter().map(|&v| v as u64).collect();
-        let live: HashMap<u64, Vec<f32>> = (0..3000).filter(|i| !gone.contains(&(*i as u64))).map(|i| (i as u64, data[i].clone())).collect();
-        let truth: Vec<Vec<u64>> = queries.iter().map(|q| exact_topk(q, &live, 10).into_iter().map(|p| p.1).collect()).collect();
+        let live: BTreeMap<u64, Vec<f32>> = (0..3000)
+            .filter(|i| !gone.contains(&(*i as u64)))
+            .map(|i| (i as u64, data[i].clone()))
+            .collect();
+        let truth: Vec<Vec<u64>> = queries
+            .iter()
+            .map(|q| exact_topk(q, &live, 10).into_iter().map(|p| p.1).collect())
+            .collect();
 
         let mut tomb = g.clone();
         for &v in &victims {
@@ -780,17 +908,37 @@ fn part_a_delete_strategies() {
             rebuilt.insert(id, &v, 64);
         }
         let mut recalls = vec![];
-        for (name, gr) in [("tombstone", &tomb), ("repair", &rep), ("rebuild", &rebuilt)] {
+        for (name, gr) in [
+            ("tombstone", &tomb),
+            ("repair", &rep),
+            ("rebuild", &rebuilt),
+        ] {
             let (mut rsum, mut calls) = (0.0, 0u64);
             for (q, t) in queries.iter().zip(&truth) {
                 let (ids, c) = gr.search_live(q, 10, 20);
-                assert!(ids.iter().all(|id| !gone.contains(id)), "{name} returned a deleted id");
+                assert!(
+                    ids.iter().all(|id| !gone.contains(id)),
+                    "{name} returned a deleted id"
+                );
                 rsum += recall(&ids, t);
                 calls += c;
             }
-            let live_nodes = (0..gr.n()).filter(|&i| !gr.removed[i] && !(name == "tombstone" && gr.dead[i]) || name == "tombstone" && !gr.removed[i]).count().max(1);
+            let live_nodes = (0..gr.n())
+                .filter(|&i| {
+                    !gr.removed[i] && !(name == "tombstone" && gr.dead[i])
+                        || name == "tombstone" && !gr.removed[i]
+                })
+                .count()
+                .max(1);
             let deg = gr.nbrs.iter().map(|l| l.len()).sum::<usize>() as f64 / live_nodes as f64;
-            println!("{:>7.0}% {:<10} {:>9.3} {:>12.0} {:>12.1}", frac * 100.0, name, rsum / queries.len() as f64, calls as f64 / queries.len() as f64, deg);
+            println!(
+                "{:>7.0}% {:<10} {:>9.3} {:>12.0} {:>12.1}",
+                frac * 100.0,
+                name,
+                rsum / queries.len() as f64,
+                calls as f64 / queries.len() as f64,
+                deg
+            );
             recalls.push(rsum / queries.len() as f64);
         }
         // repair invariant: no surviving node links to a removed node; removed nodes have no links
@@ -798,12 +946,19 @@ fn part_a_delete_strategies() {
             if rep.removed[i] {
                 assert!(rep.nbrs[i].is_empty());
             } else {
-                assert!(rep.nbrs[i].iter().all(|&x| !rep.removed[x as usize]), "repaired graph still links to a deleted node");
+                assert!(
+                    rep.nbrs[i].iter().all(|&x| !rep.removed[x as usize]),
+                    "repaired graph still links to a deleted node"
+                );
             }
         }
         assert!(recalls[2] >= 0.9, "rebuilt graph recall {:.3}", recalls[2]);
         assert!(recalls[1] >= 0.8, "repaired graph recall {:.3}", recalls[1]);
-        assert!(recalls[0] >= 0.8, "tombstone graph recall {:.3}", recalls[0]);
+        assert!(
+            recalls[0] >= 0.8,
+            "tombstone graph recall {:.3}",
+            recalls[0]
+        );
     }
 }
 
@@ -811,11 +966,18 @@ fn part_a_delete_strategies() {
 fn part_b_large_scenario() {
     println!("\n=== PART B: LSM store, 4000 vectors in 8 segments, 40% deleted, 10% updated ===");
     let mut rng = Rng(0x873_B);
-    let cfg = Cfg { dim: 16, m: 12, efc: 64, ef: 24, flush_at: 500, flat_threshold: 64 };
+    let cfg = Cfg {
+        dim: 16,
+        m: 12,
+        efc: 64,
+        ef: 24,
+        flush_at: 500,
+        flat_threshold: 64,
+    };
     let data = clustered(4000 + 200, 16, 25, &mut rng);
     let queries = data[4000..].to_vec();
     let mut store = Store::open_empty(cfg.clone());
-    let mut oracle: HashMap<u64, Vec<f32>> = HashMap::new();
+    let mut oracle: BTreeMap<u64, Vec<f32>> = BTreeMap::new(); // ordered: the driver iterates it, runs must repeat exactly
     for i in 0..4000u64 {
         store.put(i, &data[i as usize]).unwrap();
         oracle.insert(i, data[i as usize].clone());
@@ -840,16 +1002,32 @@ fn part_b_large_scenario() {
         for q in &queries {
             let (res, c) = s.search(q, 10);
             let got: Vec<u64> = res.iter().map(|p| p.1).collect();
-            assert!(got.iter().all(|id| oracle.contains_key(id)), "{label}: deleted id returned");
+            assert!(
+                got.iter().all(|id| oracle.contains_key(id)),
+                "{label}: deleted id returned"
+            );
             let mut uniq = got.clone();
             uniq.sort();
             uniq.dedup();
             assert_eq!(uniq.len(), got.len(), "{label}: duplicate ids");
-            r += recall(&got, &exact_topk(q, &oracle, 10).iter().map(|p| p.1).collect::<Vec<_>>());
+            r += recall(
+                &got,
+                &exact_topk(q, &oracle, 10)
+                    .iter()
+                    .map(|p| p.1)
+                    .collect::<Vec<_>>(),
+            );
             calls += c;
         }
-        let (r, c) = (r / queries.len() as f64, calls as f64 / queries.len() as f64);
-        println!("{label:<28} segments={} live={} recall@10 {r:.3}  dist calls/q {c:.0}", s.segs.len(), s.live_len());
+        let (r, c) = (
+            r / queries.len() as f64,
+            calls as f64 / queries.len() as f64,
+        );
+        println!(
+            "{label:<28} segments={} live={} recall@10 {r:.3}  dist calls/q {c:.0}",
+            s.segs.len(),
+            s.live_len()
+        );
         (r, c)
     };
     let (r_before, c_before) = measure(&store, "before compaction");
@@ -858,22 +1036,45 @@ fn part_b_large_scenario() {
     let disk = store.into_disk();
     let mut store = Store::recover(disk, cfg.clone()).unwrap();
     let res_after: Vec<Vec<(f32, u64)>> = queries.iter().map(|q| store.search(q, 10).0).collect();
-    assert_eq!(res_before, res_after, "recovery must reproduce identical results");
-    println!("restart: replayed {} WAL records, results identical for {} queries", store.stats.wal_replayed, queries.len());
+    assert_eq!(
+        res_before, res_after,
+        "recovery must reproduce identical results"
+    );
+    println!(
+        "restart: replayed {} WAL records, results identical for {} queries",
+        store.stats.wal_replayed,
+        queries.len()
+    );
     store.compact().unwrap();
     let (r_after, c_after) = measure(&store, "after compaction");
     assert!(r_after >= 0.9, "recall after compaction {r_after:.3}");
-    assert!(r_after + 0.02 >= r_before, "compaction must not make recall worse");
-    println!("compaction rewrote {} vectors; distance calls/q {c_before:.0} -> {c_after:.0}", store.stats.vectors_rewritten);
+    assert!(
+        r_after + 0.02 >= r_before,
+        "compaction must not make recall worse"
+    );
+    println!(
+        "compaction rewrote {} vectors; distance calls/q {c_before:.0} -> {c_after:.0}",
+        store.stats.vectors_rewritten
+    );
 
     // bit-exact round trip of every segment, and identical search results from the parsed copy
     store.flush().unwrap();
     for s in &store.segs {
         let bytes = s.graph.to_bytes();
         let back = Graph::from_bytes(&bytes).unwrap();
-        assert_eq!(back.to_bytes(), bytes, "serialise -> parse -> serialise must be bit-exact");
-        assert_eq!(back.search_live(&queries[0], 10, 24).0.len(), 10.min(back.n()));
-        let (ra, rb) = (s.graph.search_raw(&queries[1], 24, &|_| true), back.search_raw(&queries[1], 24, &|_| true));
+        assert_eq!(
+            back.to_bytes(),
+            bytes,
+            "serialise -> parse -> serialise must be bit-exact"
+        );
+        assert_eq!(
+            back.search_live(&queries[0], 10, 24).0.len(),
+            10.min(back.n())
+        );
+        let (ra, rb) = (
+            s.graph.search_raw(&queries[1], 24, &|_| true),
+            back.search_raw(&queries[1], 24, &|_| true),
+        );
         assert_eq!(ra.0, rb.0);
     }
     // every single-bit flip in a sample of positions is detected; header damage gives specific errors
@@ -882,7 +1083,10 @@ fn part_b_large_scenario() {
         let (pos, bit) = (rng.below(bytes.len()), rng.below(8));
         let mut bad = bytes.clone();
         bad[pos] ^= 1 << bit;
-        assert!(Graph::from_bytes(&bad).is_err(), "bit flip at byte {pos} bit {bit} went undetected");
+        assert!(
+            Graph::from_bytes(&bad).is_err(),
+            "bit flip at byte {pos} bit {bit} went undetected"
+        );
     }
     let mut v2 = bytes.clone();
     v2[4] = 2;
@@ -890,9 +1094,20 @@ fn part_b_large_scenario() {
     let l = v2.len();
     v2[l - 4..].copy_from_slice(&c.to_le_bytes());
     assert_eq!(Graph::from_bytes(&v2).err(), Some(FormatError::Version(2)));
-    assert_eq!(Graph::from_bytes(&bytes[..bytes.len() - 10]).err().map(|e| matches!(e, FormatError::Checksum { .. } | FormatError::Truncated)), Some(true));
-    assert_eq!(Graph::from_bytes(b"XXXX1234").err(), Some(FormatError::BadMagic));
-    println!("snapshot format: {} bytes/segment-0, bit-exact round trip, 300 sampled bit flips all rejected, version/magic/truncation errors typed", bytes.len());
+    assert_eq!(
+        Graph::from_bytes(&bytes[..bytes.len() - 10])
+            .err()
+            .map(|e| matches!(e, FormatError::Checksum { .. } | FormatError::Truncated)),
+        Some(true)
+    );
+    assert_eq!(
+        Graph::from_bytes(b"XXXX1234").err(),
+        Some(FormatError::BadMagic)
+    );
+    println!(
+        "snapshot format: {} bytes/segment-0, bit-exact round trip, 300 sampled bit flips all rejected, version/magic/truncation errors typed",
+        bytes.len()
+    );
 }
 
 // ---------- PART C: 1500 random operation sequences with crashes ----------
@@ -909,12 +1124,19 @@ enum Op {
     CrashCompact,
 }
 fn part_c_model_test() {
-    let cfg = Cfg { dim: 6, m: 6, efc: 32, ef: 200, flush_at: 8, flat_threshold: 7 };
+    let cfg = Cfg {
+        dim: 6,
+        m: 6,
+        efc: 32,
+        ef: 200,
+        flush_at: 8,
+        flat_threshold: 7,
+    };
     let (mut ops_total, mut crashes, mut searches, mut graph_segments_searched) = (0, 0, 0, 0);
     for seq in 0..1500u64 {
         let mut rng = Rng(0x873_C ^ (seq.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1));
         let mut store = Store::open_empty(cfg.clone());
-        let mut oracle: HashMap<u64, Vec<f32>> = HashMap::new();
+        let mut oracle: BTreeMap<u64, Vec<f32>> = BTreeMap::new(); // ordered: the driver iterates it, runs must repeat exactly
         let mut log: Vec<Op> = vec![];
         for _ in 0..60 {
             let r = rng.below(100);
@@ -934,7 +1156,8 @@ fn part_c_model_test() {
             let ctx = || format!("sequence {seq}, ops {log:?}");
             let restart = |store: Store, crashed: bool| -> Store {
                 let _ = crashed;
-                Store::recover(store.into_disk(), cfg.clone()).unwrap_or_else(|e| panic!("recovery failed: {e:?}"))
+                Store::recover(store.into_disk(), cfg.clone())
+                    .unwrap_or_else(|e| panic!("recovery failed: {e:?}"))
             };
             match op {
                 Op::Put(id) => {
@@ -951,9 +1174,22 @@ fn part_c_model_test() {
                     let k = 1 + rng.below(6);
                     let (got, _) = store.search(&q, k);
                     let want = exact_topk(&q, &oracle, k);
-                    assert!(got.iter().all(|p| oracle.contains_key(&p.1)), "deleted id returned: {}", ctx());
-                    assert_eq!(got.iter().map(|p| p.1).collect::<Vec<_>>(), want.iter().map(|p| p.1).collect::<Vec<_>>(), "inexact: {}", ctx());
-                    graph_segments_searched += store.segs.iter().filter(|s| s.graph.n() > cfg.flat_threshold).count();
+                    assert!(
+                        got.iter().all(|p| oracle.contains_key(&p.1)),
+                        "deleted id returned: {}",
+                        ctx()
+                    );
+                    assert_eq!(
+                        got.iter().map(|p| p.1).collect::<Vec<_>>(),
+                        want.iter().map(|p| p.1).collect::<Vec<_>>(),
+                        "inexact: {}",
+                        ctx()
+                    );
+                    graph_segments_searched += store
+                        .segs
+                        .iter()
+                        .filter(|s| s.graph.n() > cfg.flat_threshold)
+                        .count();
                 }
                 Op::Flush => store.flush().unwrap(),
                 Op::Compact => store.compact().unwrap(),
@@ -987,30 +1223,67 @@ fn part_c_model_test() {
                     store = restart(store, true);
                 }
             }
-            if matches!(op, Op::Restart | Op::TornPut(..) | Op::CrashFlush | Op::CrashCompact) {
+            if matches!(
+                op,
+                Op::Restart | Op::TornPut(..) | Op::CrashFlush | Op::CrashCompact
+            ) {
                 // acknowledged writes survive: every oracle id is present, with its exact vector, and findable by search
-                assert_eq!(store.live_len(), oracle.len(), "live count after recovery: {}", ctx());
+                assert_eq!(
+                    store.live_len(),
+                    oracle.len(),
+                    "live count after recovery: {}",
+                    ctx()
+                );
                 for (id, v) in &oracle {
-                    assert_eq!(store.get(*id).as_ref(), Some(v), "lost or stale vector {id}: {}", ctx());
+                    assert_eq!(
+                        store.get(*id).as_ref(),
+                        Some(v),
+                        "lost or stale vector {id}: {}",
+                        ctx()
+                    );
                 }
                 if let Some((id, v)) = oracle.iter().next() {
-                    assert_eq!(store.search(v, 1).0[0].1, *id, "acknowledged insert not findable: {}", ctx());
+                    assert_eq!(
+                        store.search(v, 1).0[0].1,
+                        *id,
+                        "acknowledged insert not findable: {}",
+                        ctx()
+                    );
                 }
-                assert!(store.disk.files.keys().all(|g| store.segs.iter().any(|s| s.gid == *g)), "orphan files survived recovery");
+                assert!(
+                    store
+                        .disk
+                        .files
+                        .keys()
+                        .all(|g| store.segs.iter().any(|s| s.gid == *g)),
+                    "orphan files survived recovery"
+                );
             }
         }
         // final check: all ids findable
         for (id, v) in &oracle {
             let (r, _) = store.search(v, 1);
-            assert_eq!(r[0].1, *id, "sequence {seq}: id {id} not findable at the end");
+            assert_eq!(
+                r[0].1, *id,
+                "sequence {seq}: id {id} not findable at the end"
+            );
         }
     }
-    println!("\n=== PART C: 1500 sequences, {ops_total} ops ({searches} exact-checked searches, {crashes} crash/restarts, {graph_segments_searched} graph-segment searches) all matched the oracle ===");
+    println!(
+        "\n=== PART C: 1500 sequences, {ops_total} ops ({searches} exact-checked searches, {crashes} crash/restarts, {graph_segments_searched} graph-segment searches) all matched the oracle ==="
+    );
 }
 
 // ---------- PART D: concurrent readers, one writer, epoch swap ----------
 fn part_d_concurrency(pass: u64) {
-    let cfg = Cfg { dim: 8, m: 8, efc: 48, ef: 100, flush_at: 150, flat_threshold: 32 };
+    let cfg = Cfg {
+        dim: 8,
+        m: 8,
+        efc: 48,
+        ef: 100,
+        flush_at: 150,
+        flat_threshold: 32,
+    };
     let mut rng = Rng(0x873_D + pass);
     let base = clustered(600, 8, 10, &mut rng);
     let mut store = Store::open_empty(cfg.clone());
@@ -1035,13 +1308,22 @@ fn part_d_concurrency(pass: u64) {
                 let q = base[pick].clone();
                 let (res, _) = shared.read().unwrap().search(&q, 5);
                 assert_eq!(res.len(), 5);
-                assert!(res.iter().all(|p| !doomed.contains(&p.1)), "reader saw a deleted id");
-                assert!(res.windows(2).all(|w| w[0].0 <= w[1].0), "results not sorted");
+                assert!(
+                    res.iter().all(|p| !doomed.contains(&p.1)),
+                    "reader saw a deleted id"
+                );
+                assert!(
+                    res.windows(2).all(|w| w[0].0 <= w[1].0),
+                    "results not sorted"
+                );
                 let mut ids: Vec<u64> = res.iter().map(|p| p.1).collect();
                 ids.sort();
                 ids.dedup();
                 assert_eq!(ids.len(), 5, "duplicate id in results");
-                assert_eq!(res[0].1, pick as u64, "a stable acknowledged vector must be found at distance 0");
+                assert_eq!(
+                    res[0].1, pick as u64,
+                    "a stable acknowledged vector must be found at distance 0"
+                );
                 assert_eq!(res[0].0, 0.0);
                 checked += 1;
             }
@@ -1069,8 +1351,15 @@ fn part_d_concurrency(pass: u64) {
                 w.delete(10_000 + round * 100 + 1);
                 w.put(10_000 + round * 100 + 2, &[0.5; 8]).unwrap();
                 w.compact_commit(p).unwrap();
-                assert!(w.get(10_000 + round * 100 + 1).is_none(), "delete during compaction was resurrected");
-                assert_eq!(w.get(10_000 + round * 100 + 2), Some(vec![0.5; 8]), "update during compaction was lost");
+                assert!(
+                    w.get(10_000 + round * 100 + 1).is_none(),
+                    "delete during compaction was resurrected"
+                );
+                assert_eq!(
+                    w.get(10_000 + round * 100 + 2),
+                    Some(vec![0.5; 8]),
+                    "update during compaction was lost"
+                );
             }
         }
     }
@@ -1087,6 +1376,8 @@ fn main() {
     for pass in 0..5 {
         part_d_concurrency(pass);
     }
-    println!("\nconcurrency: 4 readers x 300 searches x 5 passes against a writer that inserts, deletes and compacts: all invariants held");
+    println!(
+        "\nconcurrency: 4 readers x 300 searches x 5 passes against a writer that inserts, deletes and compacts: all invariants held"
+    );
     println!("all index-operations checks passed");
 }

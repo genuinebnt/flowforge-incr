@@ -9,8 +9,11 @@ use support::workloads::*;
 #[test]
 fn s06_t1_single_task() {
     let wf = workflow(vec![task("only", &[])]);
-    assert_eq!(CliEngine.order(&wf).map_err(|f| f.message), Ok(vec!["only".to_string()]),
-        "STAGE 6 HINT: add an `order` subcommand that prints one id per line");
+    assert_eq!(
+        CliEngine.order(&wf).map_err(|f| f.message),
+        Ok(vec!["only".to_string()]),
+        "STAGE 6 HINT: add an `order` subcommand that prints one id per line"
+    );
 }
 
 #[test]
@@ -25,8 +28,11 @@ fn s06_t2_chain_has_exactly_one_answer() {
 fn s06_t3_diamond_respects_dependencies() {
     let wf = workflow(vec![
         task("publish", &["metadata", "transcode", "thumbnail"]),
-        task("thumbnail", &["validate"]), task("transcode", &["validate"]),
-        task("metadata", &["validate"]), task("validate", &["upload"]), task("upload", &[]),
+        task("thumbnail", &["validate"]),
+        task("transcode", &["validate"]),
+        task("metadata", &["validate"]),
+        task("validate", &["upload"]),
+        task("upload", &[]),
     ]);
     let order = CliEngine.order(&wf).expect("valid");
     assert_valid_order(&wf, &order);
@@ -37,10 +43,16 @@ fn s06_t3_diamond_respects_dependencies() {
 #[test]
 fn s06_t4_order_rejects_invalid_workflows_too() {
     let cyc = workflow(vec![task("a", &["b"]), task("b", &["a"])]);
-    assert_eq!(CliEngine.order(&cyc).unwrap_err().kind, FailureKind::Cycle,
-        "STAGE 6 HINT: `order` must not print a partial order for a cyclic graph");
+    assert_eq!(
+        CliEngine.order(&cyc).unwrap_err().kind,
+        FailureKind::Cycle,
+        "STAGE 6 HINT: `order` must not print a partial order for a cyclic graph"
+    );
     let unk = workflow(vec![task("a", &["nope"])]);
-    assert_eq!(CliEngine.order(&unk).unwrap_err().kind, FailureKind::UnknownDependency);
+    assert_eq!(
+        CliEngine.order(&unk).unwrap_err().kind,
+        FailureKind::UnknownDependency
+    );
 }
 
 #[test]

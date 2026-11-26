@@ -21,6 +21,10 @@
 //!   C. `Cached Arc`: `Mutex<Arc<T>>` is the baseline (every read locks and clones the Arc: two atomic RMWs on a shared line). The optimisation used by
 //!                    `arc-swap::Cache`: readers keep their own `Arc` clone and one `AtomicU64` version; the fast path is a single load and compare, the
 //!                    lock is taken only when the version moved. The real `ArcSwap` goes further (debt slots + `AtomicPtr`, unsafe) to avoid even that.
+//!   D. `PtrRcu`     : the textbook form: `AtomicPtr::swap` a new boxed object in, wait a grace period, `Box::from_raw` the old one. The only
+//!                    unsafe code in the file; drop counting shows every object is freed exactly once. Passing tests are not a
+//!                    memory-safety proof; a scaled-down copy (25 bumps per writer) ran clean under Miri, seeds 0-3. ThreadSanitizer was not run.
+//! WRITER PROGRESS: `synchronize` waits only for readers that were inside when it looked, so overlapping readers cannot starve the writer.
 //! WHAT ABOUT HAZARD POINTERS / EPOCHS? Same job (when may I free?) with different bookkeeping: RCU/epoch = "wait for everyone who started
 //! before the swap"; hazard pointers = "check whether anybody announced this exact pointer" (see `epoch_hazard_pointer_reclamation`).
 //! VERIFICATION: 6 readers + 2 writers on each design. The data is 8 words that must all be equal (`bump(d)` adds d to every word), so a torn
@@ -35,7 +39,7 @@
 //!   - [M] Replace the per-reader counter array with one global epoch (`AtomicU64`) plus per-reader "last seen epoch" (QSBR style). What must a reader promise not to do between quiescent states?
 //!   - [A] PROJECT: serve the routing table of `api_gateway_service_discovery` through the best pattern here, with a writer applying registry updates and 8 request threads reading; add the checker from `concurrent_hashmap_designs` to prove reads are linearizable.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::*};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering::*};
 use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -82,8 +86,14 @@ impl Epochs {
     }
     /// Grace period: wait for every reader that was inside a critical section when we looked.
     fn synchronize(&self) {
-        let snap: Vec<u64> = self.0.iter().map(|c| c.0.load(SeqCst)).collect();
-        for (i, v) in snap.into_iter().enumerate() {
+        let snap = self.snapshot();
+        self.wait_for(&snap);
+    }
+    fn snapshot(&self) -> Vec<u64> {
+        self.0.iter().map(|c| c.0.load(SeqCst)).collect()
+    }
+    fn wait_for(&self, snap: &[u64]) {
+        for (i, &v) in snap.iter().enumerate() {
             if v & 1 == 1 {
                 wait_until(|| self.0[i].0.load(Acquire) != v);
             }
@@ -105,7 +115,12 @@ struct RcuGuard<'a> {
 }
 impl Rcu {
     fn new(readers: usize) -> Self {
-        Rcu { slots: [words(0), words(0)], cur: AtomicUsize::new(0), epochs: Epochs::new(readers), writer: Mutex::new(()) }
+        Rcu {
+            slots: [words(0), words(0)],
+            cur: AtomicUsize::new(0),
+            epochs: Epochs::new(readers),
+            writer: Mutex::new(()),
+        }
     }
     fn read_lock(&self, r: usize) -> RcuGuard<'_> {
         self.epochs.enter(r);
@@ -147,7 +162,12 @@ struct LeftRight {
 }
 impl LeftRight {
     fn new(readers: usize) -> Self {
-        LeftRight { copies: [words(0), words(0)], read: AtomicUsize::new(0), epochs: Epochs::new(readers), writer: Mutex::new(()) }
+        LeftRight {
+            copies: [words(0), words(0)],
+            read: AtomicUsize::new(0),
+            epochs: Epochs::new(readers),
+            writer: Mutex::new(()),
+        }
     }
     fn read(&self, r: usize) -> (bool, u64) {
         self.epochs.enter(r);
@@ -185,7 +205,10 @@ struct ArcCache<'a> {
 }
 impl CachedArc {
     fn new() -> Self {
-        CachedArc { cur: Mutex::new(Arc::new([0; W])), version: AtomicU64::new(0) }
+        CachedArc {
+            cur: Mutex::new(Arc::new([0; W])),
+            version: AtomicU64::new(0),
+        }
     }
     fn bump(&self, d: u64) {
         let mut g = self.cur.lock().unwrap();
@@ -195,7 +218,12 @@ impl CachedArc {
     }
     fn cache(&self) -> ArcCache<'_> {
         let g = self.cur.lock().unwrap();
-        ArcCache { cell: self, ver: self.version.load(Acquire), arc: g.clone(), refreshes: 0 }
+        ArcCache {
+            cell: self,
+            ver: self.version.load(Acquire),
+            arc: g.clone(),
+            refreshes: 0,
+        }
     }
 }
 impl ArcCache<'_> {
@@ -209,6 +237,141 @@ impl ArcCache<'_> {
         }
         &self.arc
     }
+}
+
+// ---------------------------------------------------------------- D. pointer-swap RCU with real reclamation
+/// A heap object that proves two things: it is internally consistent (all words equal) and it is dropped exactly once.
+struct Versioned {
+    data: Block,
+    freed: Arc<AtomicU64>,
+}
+impl Drop for Versioned {
+    fn drop(&mut self) {
+        self.data = [u64::MAX; W]; // poison: a use-after-free that still reads this memory is likely to trip the checksum
+        self.freed.fetch_add(1, SeqCst);
+    }
+}
+/// The textbook RCU update: allocate, publish the pointer, wait a grace period, free the old object.
+struct PtrRcu {
+    cur: AtomicPtr<Versioned>,
+    epochs: Epochs,
+    writer: Mutex<()>,
+    freed: Arc<AtomicU64>,
+}
+impl PtrRcu {
+    fn new(readers: usize) -> Self {
+        let freed = Arc::new(AtomicU64::new(0));
+        let first = Box::new(Versioned {
+            data: [0; W],
+            freed: freed.clone(),
+        });
+        PtrRcu {
+            cur: AtomicPtr::new(Box::into_raw(first)),
+            epochs: Epochs::new(readers),
+            writer: Mutex::new(()),
+            freed,
+        }
+    }
+    /// The reference cannot escape: `f` is `for<'a>`, so `R` cannot borrow from the object. That is the whole safety story of the read side.
+    /// Contract: slot `r` is used by one thread at a time and `f` does not re-enter `with` on the same slot (the parity trick would break).
+    fn with<R>(&self, r: usize, f: impl FnOnce(&Block) -> R) -> R {
+        self.epochs.enter(r);
+        let p = self.cur.load(SeqCst);
+        // SAFETY: `p` was published and not yet freed: a writer frees it only after `synchronize`, which waits for this slot to
+        // leave the critical section that began before our load. The contract above keeps the slot's parity meaningful.
+        let out = f(unsafe { &(*p).data });
+        self.epochs.exit(r);
+        out
+    }
+    fn bump(&self, d: u64) {
+        let _g = self.writer.lock().unwrap();
+        // SAFETY: only the lock holder frees objects, so the current one is alive while we hold `writer`.
+        let v = unsafe { (*self.cur.load(Relaxed)).data[0] } + d;
+        let new = Box::into_raw(Box::new(Versioned {
+            data: [v; W],
+            freed: self.freed.clone(),
+        }));
+        let old = self.cur.swap(new, SeqCst);
+        self.epochs.synchronize();
+        // SAFETY: `old` is unreachable for new readers and every earlier reader has left; it came from `Box::into_raw`.
+        drop(unsafe { Box::from_raw(old) });
+    }
+}
+impl Drop for PtrRcu {
+    fn drop(&mut self) {
+        // SAFETY: `&mut self` means no reader or writer is left.
+        drop(unsafe { Box::from_raw(*self.cur.get_mut()) });
+    }
+}
+impl Shared for PtrRcu {
+    fn name(&self) -> &'static str {
+        "AtomicPtr RCU (frees old)"
+    }
+    fn bump(&self, d: u64) {
+        PtrRcu::bump(self, d)
+    }
+    fn reader<'a>(&'a self, r: usize) -> Box<dyn FnMut() -> (bool, u64) + 'a> {
+        Box::new(move || self.with(r, |b| (b.iter().all(|&x| x == b[0]), b[0])))
+    }
+}
+
+/// Reclamation is exact: nothing leaks, nothing is freed twice, nothing is freed early.
+fn reclamation_test() {
+    let rcu = PtrRcu::new(READERS);
+    let freed = rcu.freed.clone();
+    stress(&rcu);
+    assert_eq!(
+        freed.load(SeqCst),
+        6000,
+        "every replaced object is freed, once, by the time its bump returns"
+    );
+    drop(rcu);
+    assert_eq!(
+        freed.load(SeqCst),
+        6001,
+        "and the last one when the cell is dropped"
+    );
+    println!(
+        "  AtomicPtr RCU: 6000 objects retired and freed during the stress run, the last one on drop"
+    );
+}
+
+// ---------------------------------------------------------------- writer progress under readers that are never all idle
+/// A writer needs only the readers that were ALREADY inside to leave. Here two readers hand over: the next one enters before the
+/// previous one leaves, so there is never an instant with no reader. The schedule is driven by one thread, so it is exact.
+fn writer_progress_demo() {
+    let e = Epochs::new(2);
+    let busy = |e: &Epochs| e.0.iter().any(|c| c.0.load(SeqCst) & 1 == 1);
+    e.enter(0);
+    let writer_done = AtomicBool::new(false);
+    thread::scope(|s| {
+        // the snapshot is taken on this thread so we know exactly which readers the writer must wait for
+        let snap = e.snapshot();
+        assert_eq!(snap, [1, 0]);
+        let (e, writer_done) = (&e, &writer_done);
+        s.spawn(move || {
+            e.wait_for(&snap);
+            writer_done.store(true, SeqCst);
+        });
+        let mut inside = 0;
+        let mut handovers = 0u32;
+        // keep overlapping until the writer is through (and at least 100 times); an "all readers idle" writer would never get through
+        while handovers < 100 || !writer_done.load(SeqCst) {
+            e.enter(1 - inside);
+            assert!(busy(e));
+            e.exit(inside);
+            assert!(busy(e), "there is never a moment without a reader");
+            inside = 1 - inside;
+            handovers += 1;
+            thread::yield_now();
+        }
+        assert!(
+            busy(e),
+            "the writer finished while a reader was still inside: a LATER one, which it need not wait for"
+        );
+        e.exit(inside);
+    });
+    println!("  writer finished its grace period although some reader was inside at every instant");
 }
 
 // ---------------------------------------------------------------- uniform harness
@@ -294,7 +457,11 @@ fn stress(s: &dyn Shared) -> (u64, f64) {
                     while writers_done.load(SeqCst) < 2 {
                         let (ok, v) = read();
                         assert!(ok, "{}: TORN READ", s.name());
-                        assert!(v >= last, "{}: value went backwards {last} -> {v}", s.name());
+                        assert!(
+                            v >= last,
+                            "{}: value went backwards {last} -> {v}",
+                            s.name()
+                        );
                         last = v;
                         n += 1;
                     }
@@ -324,7 +491,10 @@ fn grace_period_demo() {
             paused_tx.send(()).unwrap();
             go_rx.recv().unwrap();
             let second_half: Vec<u64> = slot[W / 2..].iter().map(|x| x.load(Relaxed)).collect();
-            first_half.iter().chain(&second_half).any(|&x| x != first_half[0])
+            first_half
+                .iter()
+                .chain(&second_half)
+                .any(|&x| x != first_half[0])
         });
         paused_rx.recv().unwrap();
         rcu.bump(1, false); // fills slot 1, publishes
@@ -332,7 +502,10 @@ fn grace_period_demo() {
         go_tx.send(()).unwrap();
         h.join().unwrap()
     });
-    assert!(torn, "without a grace period the paused reader must observe a torn snapshot");
+    assert!(
+        torn,
+        "without a grace period the paused reader must observe a torn snapshot"
+    );
     println!("  no grace period: paused reader saw a TORN snapshot (as predicted)");
 
     // CORRECT: the writer's synchronize() cannot return while the reader is inside its critical section.
@@ -356,27 +529,45 @@ fn grace_period_demo() {
             rcu.bump(1, true);
             writer_finished.store(true, SeqCst);
         });
+        // first make sure the writer really got as far as publishing, otherwise "it has not finished" proves nothing
+        wait_until(|| rcu.cur.load(SeqCst) == 1);
+        // negative check: correct code can never fail it however slow the machine is (the sleep only gives a BROKEN synchronize time to return)
         thread::sleep(Duration::from_millis(40));
-        assert!(!writer_finished.load(SeqCst), "writer must still be waiting for the grace period");
+        assert!(
+            !writer_finished.load(SeqCst),
+            "writer must still be waiting for the grace period"
+        );
         go_tx.send(()).unwrap();
         reader.join().unwrap();
         writer.join().unwrap();
     });
     assert!(writer_finished.load(SeqCst));
-    println!("  with grace period: writer stayed blocked while the reader was inside, then finished");
+    println!(
+        "  with grace period: writer stayed blocked while the reader was inside, then finished"
+    );
 }
 
 fn main() {
     println!("== the grace period ==");
     grace_period_demo();
+    writer_progress_demo();
 
-    println!("== 6 readers + 2 writers (3000 bumps each), consistency + monotonic + exact total 9000 ==");
-    let designs: Vec<Box<dyn Shared>> = vec![Box::new(MutexArc(Mutex::new(Arc::new([0; W])))), Box::new(CachedArc::new()), Box::new(Rcu::new(READERS)), Box::new(LeftRight::new(READERS))];
+    println!(
+        "== 6 readers + 2 writers (3000 bumps each), consistency + monotonic + exact total 9000 =="
+    );
+    let designs: Vec<Box<dyn Shared>> = vec![
+        Box::new(MutexArc(Mutex::new(Arc::new([0; W])))),
+        Box::new(CachedArc::new()),
+        Box::new(Rcu::new(READERS)),
+        Box::new(LeftRight::new(READERS)),
+    ];
     println!("  {:<30}{:>14}{:>12}", "design", "reads", "seconds");
     for d in &designs {
         let (reads, secs) = stress(&**d);
         println!("  {:<30}{:>14}{:>12.3}", d.name(), reads, secs);
     }
+    println!("== pointer swap + reclamation ==");
+    reclamation_test();
     // For contrast: RwLock<Arc> lets readers share the lock but still bounces its cache line.
     let rw = RwLock::new(Arc::new([0u64; W]));
     {
@@ -392,6 +583,8 @@ fn main() {
         assert_eq!(cache.load()[0], i); // second load: version unchanged => no lock
     }
     assert_eq!(cache.refreshes, 5);
-    println!("  cache: 10 loads, 5 refreshes (one per write), the other 5 were a single atomic load");
+    println!(
+        "  cache: 10 loads, 5 refreshes (one per write), the other 5 were a single atomic load"
+    );
     println!("all RCU / left-right checks passed");
 }

@@ -21,7 +21,13 @@ fn cfg_attr_derive() {
 
 #[test]
 fn exclusive_resolution() {
-    let expect = if cfg!(feature = "backend-b") { "b" } else if cfg!(feature = "backend-a") { "a" } else { "none" };
+    let expect = if cfg!(feature = "backend-b") {
+        "b"
+    } else if cfg!(feature = "backend-a") {
+        "a"
+    } else {
+        "none"
+    };
     assert_eq!(backend(), expect);
 }
 
@@ -32,7 +38,10 @@ fn driver_expectation() {
     match std::env::var("CB_EXPECT").as_deref() {
         Ok("none") => assert!(enabled_features().is_empty()),
         Ok("default") => assert_eq!(enabled_features(), ["json"]),
-        Ok("all") => assert_eq!(enabled_features(), ["json", "stats", "backend-a", "backend-b"]),
+        Ok("all") => assert_eq!(
+            enabled_features(),
+            ["json", "stats", "backend-a", "backend-b"]
+        ),
         _ => {}
     }
 }

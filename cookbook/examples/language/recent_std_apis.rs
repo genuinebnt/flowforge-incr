@@ -49,7 +49,10 @@ fn collections() {
 
     // HashMap::extract_if (1.88): evict expired sessions and get them back for logging.
     let mut sessions: HashMap<u32, u64> = (1..=6).map(|i| (i, i as u64 * 10)).collect();
-    let mut expired: Vec<_> = sessions.extract_if(|_, ttl| *ttl < 35).map(|(k, _)| k).collect();
+    let mut expired: Vec<_> = sessions
+        .extract_if(|_, ttl| *ttl < 35)
+        .map(|(k, _)| k)
+        .collect();
     expired.sort();
     assert_eq!((expired, sessions.len()), (vec![1, 2, 3], 3));
 
@@ -70,14 +73,24 @@ fn slices_and_arrays() {
     assert!(balances.get_disjoint_mut([1, 1]).is_err()); // overlapping indices are rejected
 
     // chunk_by (recent): group consecutive equal-key runs (run-length encoding). Replaces: manual loop with `last()`.
-    let runs: Vec<(u8, usize)> = [1u8, 1, 2, 2, 2, 3].chunk_by(|a, b| a == b).map(|c| (c[0], c.len())).collect();
+    let runs: Vec<(u8, usize)> = [1u8, 1, 2, 2, 2, 3]
+        .chunk_by(|a, b| a == b)
+        .map(|c| (c[0], c.len()))
+        .collect();
     assert_eq!(runs, [(1, 2), (2, 3), (3, 1)]);
 
     // as_chunks (1.88) / first_chunk / split_first_chunk: fixed-size views with compile-time length, no panics or `try_into`.
     let packet = [0xCAu8, 0xFE, 0, 0, 0, 7, 9, 9];
     let (magic, rest) = packet.split_first_chunk::<2>().unwrap();
     let (len_bytes, body) = rest.split_first_chunk::<4>().unwrap();
-    assert_eq!((u16::from_be_bytes(*magic), u32::from_be_bytes(*len_bytes), body.len()), (0xCAFE, 7, 2));
+    assert_eq!(
+        (
+            u16::from_be_bytes(*magic),
+            u32::from_be_bytes(*len_bytes),
+            body.len()
+        ),
+        (0xCAFE, 7, 2)
+    );
     let (words, tail) = [1u8, 2, 3, 4, 5].as_chunks::<2>();
     assert_eq!((words, tail), (&[[1, 2], [3, 4]][..], &[5u8][..]));
     assert_eq!([1, 2, 3].first_chunk::<4>(), None);
@@ -88,7 +101,10 @@ fn slices_and_arrays() {
     let lens = names.each_ref().map(|s| s.len()); // [&String; N] then map: no clone, array stays usable
     let zeros: [u8; 3] = std::array::repeat(0);
     let rising = [1, 3, 6, 10].array_windows::<2>().all(|[a, b]| a < b);
-    assert_eq!((squares[4], lens, zeros, rising, names.len()), (16, [1, 2], [0; 3], true, 2));
+    assert_eq!(
+        (squares[4], lens, zeros, rising, names.len()),
+        (16, [1, 2], [0; 3], true, 2)
+    );
 
     // split_off_first / split_off (1.87): consume a prefix of a slice reference. Replaces: reassigning `buf = &buf[n..]`.
     let mut buf: &[u8] = &[1, 2, 3, 4];
@@ -157,7 +173,8 @@ fn iterators() {
 }
 
 // ===== sync and cells =====
-static CONFIG: LazyLock<HashMap<&'static str, u32>> = LazyLock::new(|| HashMap::from([("workers", 4)]));
+static CONFIG: LazyLock<HashMap<&'static str, u32>> =
+    LazyLock::new(|| HashMap::from([("workers", 4)]));
 static SEED: OnceLock<u64> = OnceLock::new();
 fn sync_and_cells() {
     // LazyLock: global computed on first use. Replaces the `lazy_static`/`once_cell` crates.
@@ -194,7 +211,10 @@ fn io_and_paths() {
     let a = std::fs::File::create(&path).unwrap();
     a.lock().unwrap();
     let b = std::fs::File::open(&path).unwrap();
-    assert!(b.try_lock().is_err(), "second exclusive lock must fail while the first is held"); // WouldBlock
+    assert!(
+        b.try_lock().is_err(),
+        "second exclusive lock must fail while the first is held"
+    ); // WouldBlock
     a.unlock().unwrap();
     assert!(b.try_lock().is_ok());
     drop((a, b));
@@ -249,10 +269,16 @@ fn pointers() {
     assert_eq!(same, raw);
     // mem::offset_of!: field offsets without pointer maths (see recent_stable_language_features).
     #[repr(C)]
-    struct Rec { a: u8, b: u32 }
+    struct Rec {
+        a: u8,
+        b: u32,
+    }
     assert_eq!(std::mem::offset_of!(Rec, b), 4);
     // hint::select_unpredictable (1.88): branchless choice when the condition is random (e.g. binary search step).
-    assert_eq!(std::hint::select_unpredictable(raw.addr() % 2 == 0, 1, 1), 1);
+    assert_eq!(
+        std::hint::select_unpredictable(raw.addr() % 2 == 0, 1, 1),
+        1
+    );
 }
 
 fn main() {

@@ -92,7 +92,11 @@ struct Frame {
     end: Bound,
 }
 /// SQL default when no frame is written: RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW (= the whole partition if there is no ORDER BY).
-const DEFAULT_FRAME: Frame = Frame { mode: Mode::Range, start: Bound::UnboundedPreceding, end: Bound::CurrentRow };
+const DEFAULT_FRAME: Frame = Frame {
+    mode: Mode::Range,
+    start: Bound::UnboundedPreceding,
+    end: Bound::CurrentRow,
+};
 
 #[derive(Clone, Debug)]
 struct WindowSpec {
@@ -120,11 +124,28 @@ impl WFn {
     fn column(&self) -> Option<usize> {
         match *self {
             WFn::RowNumber | WFn::Rank | WFn::DenseRank | WFn::Ntile(_) => None,
-            WFn::Lag(c, ..) | WFn::Lead(c, ..) | WFn::FirstValue(c) | WFn::LastValue(c) | WFn::Sum(c) | WFn::Avg(c) | WFn::Min(c) | WFn::Max(c) | WFn::Count(c) => Some(c),
+            WFn::Lag(c, ..)
+            | WFn::Lead(c, ..)
+            | WFn::FirstValue(c)
+            | WFn::LastValue(c)
+            | WFn::Sum(c)
+            | WFn::Avg(c)
+            | WFn::Min(c)
+            | WFn::Max(c)
+            | WFn::Count(c) => Some(c),
         }
     }
     fn uses_frame(&self) -> bool {
-        matches!(self, WFn::FirstValue(_) | WFn::LastValue(_) | WFn::Sum(_) | WFn::Avg(_) | WFn::Min(_) | WFn::Max(_) | WFn::Count(_))
+        matches!(
+            self,
+            WFn::FirstValue(_)
+                | WFn::LastValue(_)
+                | WFn::Sum(_)
+                | WFn::Avg(_)
+                | WFn::Min(_)
+                | WFn::Max(_)
+                | WFn::Count(_)
+        )
     }
 }
 
@@ -142,7 +163,13 @@ fn key_of(row: &Row, order: &[OrderKey]) -> Key {
 }
 /// Key that a RANGE offset bound points at: current key +- n for a value row; a NULL row points at itself (its peers).
 fn range_target(key: &Key, b: Bound) -> Key {
-    let shift = |d: i64| if key[0].0 == 1 { vec![(1, key[0].1 + d)] } else { key.clone() };
+    let shift = |d: i64| {
+        if key[0].0 == 1 {
+            vec![(1, key[0].1 + d)]
+        } else {
+            key.clone()
+        }
+    };
     match b {
         Bound::Preceding(n) => shift(-n),
         Bound::Following(n) => shift(n),
@@ -239,13 +266,20 @@ fn frame_fast(f: &Frame, p: usize, k: usize, keys: &[Key]) -> (usize, usize) {
 fn ntile(p: usize, k: usize, n: usize) -> usize {
     // First k % n buckets get one extra row.
     let (q, r) = (k / n, k % n);
-    if p < r * (q + 1) { p / (q + 1) + 1 } else { r + (p - r * (q + 1)) / q + 1 }
+    if p < r * (q + 1) {
+        p / (q + 1) + 1
+    } else {
+        r + (p - r * (q + 1)) / q + 1
+    }
 }
 
 fn window_fast(rows: &[Row], spec: &WindowSpec, f: &WFn) -> Vec<Option<f64>> {
     let n = rows.len();
     let keys: Vec<Key> = rows.iter().map(|r| key_of(r, &spec.order)).collect();
-    let pk: Vec<Vec<Option<i64>>> = rows.iter().map(|r| spec.part.iter().map(|&c| r[c]).collect()).collect();
+    let pk: Vec<Vec<Option<i64>>> = rows
+        .iter()
+        .map(|r| spec.part.iter().map(|&c| r[c]).collect())
+        .collect();
     let mut idx: Vec<usize> = (0..n).collect();
     idx.sort_by(|&a, &b| pk[a].cmp(&pk[b]).then_with(|| keys[a].cmp(&keys[b]))); // stable: ties keep input order
     let frame = spec.frame.unwrap_or(DEFAULT_FRAME);
@@ -259,21 +293,29 @@ fn window_fast(rows: &[Row], spec: &WindowSpec, f: &WFn) -> Vec<Option<f64>> {
         let part = &idx[s..e];
         let k = part.len();
         let pkeys: Vec<Key> = part.iter().map(|&i| keys[i].clone()).collect();
-        let vals: Vec<Option<i64>> = part.iter().map(|&i| f.column().and_then(|c| rows[i][c])).collect();
+        let vals: Vec<Option<i64>> = part
+            .iter()
+            .map(|&i| f.column().and_then(|c| rows[i][c]))
+            .collect();
         // Prefix sums and counts of non-NULL values: SUM/COUNT/AVG of any frame in O(1).
         let (mut ps, mut pc) = (vec![0i64; k + 1], vec![0i64; k + 1]);
         for i in 0..k {
             ps[i + 1] = ps[i] + vals[i].unwrap_or(0);
             pc[i + 1] = pc[i] + vals[i].is_some() as i64;
         }
-        let tree = matches!(f, WFn::Min(_) | WFn::Max(_)).then(|| SegTree::build(&vals, matches!(f, WFn::Min(_))));
+        let tree = matches!(f, WFn::Min(_) | WFn::Max(_))
+            .then(|| SegTree::build(&vals, matches!(f, WFn::Min(_))));
         let (mut first_of_peers, mut dense) = (0usize, 0usize);
         for p in 0..k {
             if p == 0 || pkeys[p] != pkeys[p - 1] {
                 first_of_peers = p; // peers = equal order key; both RANK and DENSE_RANK are driven by peer-group starts
                 dense += 1;
             }
-            let (lo, hi) = if f.uses_frame() { frame_fast(&frame, p, k, &pkeys) } else { (0, 0) };
+            let (lo, hi) = if f.uses_frame() {
+                frame_fast(&frame, p, k, &pkeys)
+            } else {
+                (0, 0)
+            };
             let sum = ps[hi] - ps[lo];
             let cnt = pc[hi] - pc[lo];
             let r: Option<f64> = match *f {
@@ -282,7 +324,9 @@ fn window_fast(rows: &[Row], spec: &WindowSpec, f: &WFn) -> Vec<Option<f64>> {
                 WFn::DenseRank => Some(dense as f64),
                 WFn::Ntile(m) => Some(ntile(p, k, m) as f64),
                 WFn::Lag(_, off, d) => if p >= off { vals[p - off] } else { d }.map(|v| v as f64),
-                WFn::Lead(_, off, d) => if p + off < k { vals[p + off] } else { d }.map(|v| v as f64),
+                WFn::Lead(_, off, d) => {
+                    if p + off < k { vals[p + off] } else { d }.map(|v| v as f64)
+                }
                 WFn::FirstValue(_) => (lo < hi).then(|| vals[lo]).flatten().map(|v| v as f64),
                 WFn::LastValue(_) => (lo < hi).then(|| vals[hi - 1]).flatten().map(|v| v as f64),
                 WFn::Sum(_) => (cnt > 0).then_some(sum as f64),
@@ -303,7 +347,9 @@ fn window_naive(rows: &[Row], spec: &WindowSpec, f: &WFn) -> Vec<Option<f64>> {
     let frame = spec.frame.unwrap_or(DEFAULT_FRAME);
     let mut out = vec![None; rows.len()];
     for (i, row) in rows.iter().enumerate() {
-        let mut members: Vec<usize> = (0..rows.len()).filter(|&j| spec.part.iter().all(|&c| rows[j][c] == row[c])).collect();
+        let mut members: Vec<usize> = (0..rows.len())
+            .filter(|&j| spec.part.iter().all(|&c| rows[j][c] == row[c]))
+            .collect();
         members.sort_by_key(|&j| (key_of(&rows[j], &spec.order), j)); // (key, input index) == stable sort
         let k = members.len();
         let p = members.iter().position(|&j| j == i).unwrap();
@@ -344,19 +390,40 @@ fn window_naive(rows: &[Row], spec: &WindowSpec, f: &WFn) -> Vec<Option<f64>> {
             };
             s_ok && e_ok
         };
-        let fr: Vec<usize> = if f.uses_frame() { (0..k).filter(|&q| in_frame(q)).collect() } else { vec![] };
+        let fr: Vec<usize> = if f.uses_frame() {
+            (0..k).filter(|&q| in_frame(q)).collect()
+        } else {
+            vec![]
+        };
         let nn: Vec<i64> = fr.iter().filter_map(|&q| val(q)).collect();
         out[i] = match *f {
             WFn::RowNumber => Some((p + 1) as f64),
             WFn::Rank => Some((1 + (0..k).filter(|&q| key(q) < key(p)).count()) as f64),
-            WFn::DenseRank => Some((0..k).map(key).filter(|kq| *kq <= key(p)).collect::<HashSet<_>>().len() as f64),
-            WFn::Ntile(m) => Some((0..m).find(|&b| p < (0..=b).map(|x| k / m + usize::from(x < k % m)).sum::<usize>()).unwrap() as f64 + 1.0),
+            WFn::DenseRank => Some(
+                (0..k)
+                    .map(key)
+                    .filter(|kq| *kq <= key(p))
+                    .collect::<HashSet<_>>()
+                    .len() as f64,
+            ),
+            WFn::Ntile(m) => Some(
+                (0..m)
+                    .find(|&b| {
+                        p < (0..=b)
+                            .map(|x| k / m + usize::from(x < k % m))
+                            .sum::<usize>()
+                    })
+                    .unwrap() as f64
+                    + 1.0,
+            ),
             WFn::Lag(_, off, d) => if p >= off { val(p - off) } else { d }.map(|v| v as f64),
             WFn::Lead(_, off, d) => if p + off < k { val(p + off) } else { d }.map(|v| v as f64),
             WFn::FirstValue(_) => fr.first().and_then(|&q| val(q)).map(|v| v as f64),
             WFn::LastValue(_) => fr.last().and_then(|&q| val(q)).map(|v| v as f64),
             WFn::Sum(_) => (!nn.is_empty()).then(|| nn.iter().sum::<i64>() as f64),
-            WFn::Avg(_) => (!nn.is_empty()).then(|| nn.iter().sum::<i64>() as f64 / nn.len() as f64),
+            WFn::Avg(_) => {
+                (!nn.is_empty()).then(|| nn.iter().sum::<i64>() as f64 / nn.len() as f64)
+            }
             WFn::Count(_) => Some(nn.len() as f64),
             WFn::Min(_) => nn.iter().min().map(|&v| v as f64),
             WFn::Max(_) => nn.iter().max().map(|&v| v as f64),
@@ -367,13 +434,25 @@ fn window_naive(rows: &[Row], spec: &WindowSpec, f: &WFn) -> Vec<Option<f64>> {
 
 fn random_table(rng: &mut Rng, n: usize) -> Vec<Row> {
     // columns: 0 = partition key, 1 = order key, 2 = second order key, 3 = value; ~15% NULLs, tiny domains to force ties.
-    let mut cell = |dom: u64| if rng.below(100) < 15 { None } else { Some(rng.below(dom) as i64 - 2) };
-    (0..n).map(|_| vec![cell(3), cell(6), cell(3), cell(20)]).collect()
+    let mut cell = |dom: u64| {
+        if rng.below(100) < 15 {
+            None
+        } else {
+            Some(rng.below(dom) as i64 - 2)
+        }
+    };
+    (0..n)
+        .map(|_| vec![cell(3), cell(6), cell(3), cell(20)])
+        .collect()
 }
 
 fn random_spec(rng: &mut Rng) -> WindowSpec {
     let part = if rng.below(3) == 0 { vec![] } else { vec![0] };
-    let mk = |rng: &mut Rng, col| OrderKey { col, desc: rng.below(2) == 0, nulls_first: rng.below(2) == 0 };
+    let mk = |rng: &mut Rng, col| OrderKey {
+        col,
+        desc: rng.below(2) == 0,
+        nulls_first: rng.below(2) == 0,
+    };
     let order = match rng.below(4) {
         0 => vec![],
         1 | 2 => vec![mk(rng, 1)],
@@ -386,14 +465,39 @@ fn random_spec(rng: &mut Rng) -> WindowSpec {
         let off = |rng: &mut Rng| rng.below(4) as i64;
         let (start, end) = if range && order.len() > 1 {
             // multi-column RANGE only allows UNBOUNDED / CURRENT ROW bounds
-            (if rng.below(2) == 0 { Bound::UnboundedPreceding } else { Bound::CurrentRow }, if rng.below(2) == 0 { Bound::CurrentRow } else { Bound::UnboundedFollowing })
+            (
+                if rng.below(2) == 0 {
+                    Bound::UnboundedPreceding
+                } else {
+                    Bound::CurrentRow
+                },
+                if rng.below(2) == 0 {
+                    Bound::CurrentRow
+                } else {
+                    Bound::UnboundedFollowing
+                },
+            )
         } else {
             (
-                [Bound::UnboundedPreceding, Bound::Preceding(off(rng)), Bound::CurrentRow, Bound::Following(off(rng))][rng.below(4) as usize],
-                [Bound::Preceding(off(rng)), Bound::CurrentRow, Bound::Following(off(rng)), Bound::UnboundedFollowing][rng.below(4) as usize],
+                [
+                    Bound::UnboundedPreceding,
+                    Bound::Preceding(off(rng)),
+                    Bound::CurrentRow,
+                    Bound::Following(off(rng)),
+                ][rng.below(4) as usize],
+                [
+                    Bound::Preceding(off(rng)),
+                    Bound::CurrentRow,
+                    Bound::Following(off(rng)),
+                    Bound::UnboundedFollowing,
+                ][rng.below(4) as usize],
             )
         };
-        Some(Frame { mode: if range { Mode::Range } else { Mode::Rows }, start, end })
+        Some(Frame {
+            mode: if range { Mode::Range } else { Mode::Rows },
+            start,
+            end,
+        })
     };
     WindowSpec { part, order, frame }
 }
@@ -424,12 +528,18 @@ fn window_test() {
         for _ in 0..12 {
             let spec = random_spec(&mut rng);
             for f in ALL_FNS {
-                assert_eq!(window_fast(&rows, &spec, &f), window_naive(&rows, &spec, &f), "table {t} n={n} {f:?} {spec:?}\nrows={rows:?}");
+                assert_eq!(
+                    window_fast(&rows, &spec, &f),
+                    window_naive(&rows, &spec, &f),
+                    "table {t} n={n} {f:?} {spec:?}\nrows={rows:?}"
+                );
                 checks += 1;
             }
         }
     }
-    println!("500 random tables x 12 random window specs x 14 functions: efficient == naive ({checks} comparisons)");
+    println!(
+        "500 random tables x 12 random window specs x 14 functions: efficient == naive ({checks} comparisons)"
+    );
 }
 
 fn window_demo() {
@@ -437,37 +547,125 @@ fn window_demo() {
     //   SELECT day, amount, ROW_NUMBER() OVER w, RANK() OVER w, DENSE_RANK() OVER w,
     //          SUM(amount) OVER (w ROWS BETWEEN 1 PRECEDING AND CURRENT ROW), LAST_VALUE(amount) OVER w
     //   FROM sales WINDOW w AS (PARTITION BY region ORDER BY amount DESC)
-    let rows: Vec<Row> = [(1, 50), (1, 70), (1, 70), (1, 20), (2, 10), (2, 30)].iter().map(|&(r, a)| vec![Some(r), Some(a)]).collect();
-    let spec = WindowSpec { part: vec![0], order: vec![OrderKey { col: 1, desc: true, nulls_first: false }], frame: None };
-    let sliding = WindowSpec { frame: Some(Frame { mode: Mode::Rows, start: Bound::Preceding(1), end: Bound::CurrentRow }), ..spec.clone() };
-    let whole = WindowSpec { frame: Some(Frame { mode: Mode::Rows, start: Bound::UnboundedPreceding, end: Bound::UnboundedFollowing }), ..spec.clone() };
-    let show = |v: Vec<Option<f64>>| v.iter().map(|x| x.map_or("NULL".to_string(), |f| format!("{f}"))).collect::<Vec<_>>().join(" ");
-    println!("region,amount rows: {:?}", rows.iter().map(|r| (r[0].unwrap(), r[1].unwrap())).collect::<Vec<_>>());
-    println!("ROW_NUMBER           : {}", show(window_fast(&rows, &spec, &WFn::RowNumber)));
-    println!("RANK                 : {}", show(window_fast(&rows, &spec, &WFn::Rank)));
-    println!("DENSE_RANK           : {}", show(window_fast(&rows, &spec, &WFn::DenseRank)));
-    println!("SUM ROWS 1 PRECEDING : {}", show(window_fast(&rows, &sliding, &WFn::Sum(1))));
-    println!("LAST_VALUE (default) : {}   <- last PEER, not last row", show(window_fast(&rows, &spec, &WFn::LastValue(1))));
-    println!("LAST_VALUE (whole)   : {}", show(window_fast(&rows, &whole, &WFn::LastValue(1))));
+    let rows: Vec<Row> = [(1, 50), (1, 70), (1, 70), (1, 20), (2, 10), (2, 30)]
+        .iter()
+        .map(|&(r, a)| vec![Some(r), Some(a)])
+        .collect();
+    let spec = WindowSpec {
+        part: vec![0],
+        order: vec![OrderKey {
+            col: 1,
+            desc: true,
+            nulls_first: false,
+        }],
+        frame: None,
+    };
+    let sliding = WindowSpec {
+        frame: Some(Frame {
+            mode: Mode::Rows,
+            start: Bound::Preceding(1),
+            end: Bound::CurrentRow,
+        }),
+        ..spec.clone()
+    };
+    let whole = WindowSpec {
+        frame: Some(Frame {
+            mode: Mode::Rows,
+            start: Bound::UnboundedPreceding,
+            end: Bound::UnboundedFollowing,
+        }),
+        ..spec.clone()
+    };
+    let show = |v: Vec<Option<f64>>| {
+        v.iter()
+            .map(|x| x.map_or("NULL".to_string(), |f| format!("{f}")))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    println!(
+        "region,amount rows: {:?}",
+        rows.iter()
+            .map(|r| (r[0].unwrap(), r[1].unwrap()))
+            .collect::<Vec<_>>()
+    );
+    println!(
+        "ROW_NUMBER           : {}",
+        show(window_fast(&rows, &spec, &WFn::RowNumber))
+    );
+    println!(
+        "RANK                 : {}",
+        show(window_fast(&rows, &spec, &WFn::Rank))
+    );
+    println!(
+        "DENSE_RANK           : {}",
+        show(window_fast(&rows, &spec, &WFn::DenseRank))
+    );
+    println!(
+        "SUM ROWS 1 PRECEDING : {}",
+        show(window_fast(&rows, &sliding, &WFn::Sum(1)))
+    );
+    println!(
+        "LAST_VALUE (default) : {}   <- last PEER, not last row",
+        show(window_fast(&rows, &spec, &WFn::LastValue(1)))
+    );
+    println!(
+        "LAST_VALUE (whole)   : {}",
+        show(window_fast(&rows, &whole, &WFn::LastValue(1)))
+    );
     let f = |v: &[f64]| v.iter().map(|&x| Some(x)).collect::<Vec<_>>();
-    assert_eq!(window_fast(&rows, &spec, &WFn::RowNumber), f(&[3., 1., 2., 4., 2., 1.]));
-    assert_eq!(window_fast(&rows, &spec, &WFn::Rank), f(&[3., 1., 1., 4., 2., 1.]));
-    assert_eq!(window_fast(&rows, &spec, &WFn::DenseRank), f(&[2., 1., 1., 3., 2., 1.]));
-    assert_eq!(window_fast(&rows, &spec, &WFn::LastValue(1)), f(&[50., 70., 70., 20., 10., 30.]), "default frame stops at the last peer: each row sees itself");
-    assert_eq!(window_fast(&rows, &whole, &WFn::LastValue(1)), f(&[20., 20., 20., 20., 10., 10.]));
+    assert_eq!(
+        window_fast(&rows, &spec, &WFn::RowNumber),
+        f(&[3., 1., 2., 4., 2., 1.])
+    );
+    assert_eq!(
+        window_fast(&rows, &spec, &WFn::Rank),
+        f(&[3., 1., 1., 4., 2., 1.])
+    );
+    assert_eq!(
+        window_fast(&rows, &spec, &WFn::DenseRank),
+        f(&[2., 1., 1., 3., 2., 1.])
+    );
+    assert_eq!(
+        window_fast(&rows, &spec, &WFn::LastValue(1)),
+        f(&[50., 70., 70., 20., 10., 30.]),
+        "default frame stops at the last peer: each row sees itself"
+    );
+    assert_eq!(
+        window_fast(&rows, &whole, &WFn::LastValue(1)),
+        f(&[20., 20., 20., 20., 10., 10.])
+    );
 }
 
 fn window_speed() {
     let mut rng = Rng(0x5EED_0724_0002_5EED);
     let n = 120_000;
     let w = 1000i64;
-    let rows: Vec<Row> = (0..n).map(|i| vec![Some((i / 12_000) as i64), Some(i as i64), Some(rng.below(1_000_000) as i64)]).collect();
+    let rows: Vec<Row> = (0..n)
+        .map(|i| {
+            vec![
+                Some((i / 12_000) as i64),
+                Some(i as i64),
+                Some(rng.below(1_000_000) as i64),
+            ]
+        })
+        .collect();
     let spec = WindowSpec {
         part: vec![0],
-        order: vec![OrderKey { col: 1, desc: false, nulls_first: false }],
-        frame: Some(Frame { mode: Mode::Rows, start: Bound::Preceding(w - 1), end: Bound::CurrentRow }),
+        order: vec![OrderKey {
+            col: 1,
+            desc: false,
+            nulls_first: false,
+        }],
+        frame: Some(Frame {
+            mode: Mode::Rows,
+            start: Bound::Preceding(w - 1),
+            end: Bound::CurrentRow,
+        }),
     };
-    println!("\nsliding MIN over ROWS {} PRECEDING, {n} rows in 10 partitions:", w - 1);
+    println!(
+        "\nsliding MIN over ROWS {} PRECEDING, {n} rows in 10 partitions:",
+        w - 1
+    );
     let t = Instant::now();
     let fast = window_fast(&rows, &spec, &WFn::Min(2));
     let t_fast = t.elapsed().as_secs_f64();
@@ -482,8 +680,21 @@ fn window_speed() {
     let t_naive = t.elapsed().as_secs_f64();
     assert_eq!(fast, naive);
     let t = Instant::now();
-    let sum = window_fast(&rows, &WindowSpec { frame: spec.frame, ..spec.clone() }, &WFn::Sum(2));
-    println!("  segment tree {:>8.1} ms   naive rescan {:>8.1} ms   (prefix-sum SUM: {:.1} ms, checksum {:.0})", t_fast * 1e3, t_naive * 1e3, t.elapsed().as_secs_f64() * 1e3, sum.iter().flatten().sum::<f64>());
+    let sum = window_fast(
+        &rows,
+        &WindowSpec {
+            frame: spec.frame,
+            ..spec.clone()
+        },
+        &WFn::Sum(2),
+    );
+    println!(
+        "  segment tree {:>8.1} ms   naive rescan {:>8.1} ms   (prefix-sum SUM: {:.1} ms, checksum {:.0})",
+        t_fast * 1e3,
+        t_naive * 1e3,
+        t.elapsed().as_secs_f64() * 1e3,
+        sum.iter().flatten().sum::<f64>()
+    );
 }
 
 // ================================================================ CTEs
@@ -502,9 +713,9 @@ enum Query {
 #[derive(Default)]
 struct Env {
     tables: HashMap<String, Vec<IRow>>,
-    ctes: HashMap<String, Vec<IRow>>,     // materialised CTE results
-    inline: HashMap<String, Query>,       // CTE definitions to re-evaluate at every reference
-    base_scans: usize,                    // how often a real table was read: shows materialisation
+    ctes: HashMap<String, Vec<IRow>>, // materialised CTE results
+    inline: HashMap<String, Query>,   // CTE definitions to re-evaluate at every reference
+    base_scans: usize,                // how often a real table was read: shows materialisation
 }
 fn eval_query(q: &Query, env: &mut Env) -> Vec<IRow> {
     match q {
@@ -518,15 +729,28 @@ fn eval_query(q: &Query, env: &mut Env) -> Vec<IRow> {
             env.base_scans += 1;
             env.tables[n].clone()
         }
-        Query::FilterGt(q, c, k) => eval_query(q, env).into_iter().filter(|r| r[*c] > *k).collect(),
-        Query::Project(q, cs) => eval_query(q, env).into_iter().map(|r| cs.iter().map(|&c| r[c]).collect()).collect(),
+        Query::FilterGt(q, c, k) => eval_query(q, env)
+            .into_iter()
+            .filter(|r| r[*c] > *k)
+            .collect(),
+        Query::Project(q, cs) => eval_query(q, env)
+            .into_iter()
+            .map(|r| cs.iter().map(|&c| r[c]).collect())
+            .collect(),
         Query::JoinEq(l, r, lc, rc) => {
             let (l, r) = (eval_query(l, env), eval_query(r, env));
             let mut idx: HashMap<i64, Vec<&IRow>> = HashMap::new();
             for y in &r {
                 idx.entry(y[*rc]).or_default().push(y);
             }
-            l.iter().flat_map(|x| idx.get(&x[*lc]).into_iter().flatten().map(move |y| x.iter().chain(y.iter()).copied().collect())).collect()
+            l.iter()
+                .flat_map(|x| {
+                    idx.get(&x[*lc])
+                        .into_iter()
+                        .flatten()
+                        .map(move |y| x.iter().chain(y.iter()).copied().collect())
+                })
+                .collect()
         }
         Query::UnionAll(a, b) => {
             let mut v = eval_query(a, env);
@@ -535,7 +759,10 @@ fn eval_query(q: &Query, env: &mut Env) -> Vec<IRow> {
         }
         Query::Distinct(q) => {
             let mut seen = HashSet::new();
-            eval_query(q, env).into_iter().filter(|r| seen.insert(r.clone())).collect()
+            eval_query(q, env)
+                .into_iter()
+                .filter(|r| seen.insert(r.clone()))
+                .collect()
         }
         Query::SumBy(q, g, v) => {
             let mut m: BTreeMap<i64, i64> = BTreeMap::new();
@@ -566,11 +793,24 @@ fn cte_test() {
     let mut rng = Rng(0xC7E0_0724_0003_1111);
     let (mut mat_scans, mut inl_scans) = (0, 0);
     for _ in 0..100 {
-        let rows: Vec<IRow> = (0..rng.below(30)).map(|i| vec![i as i64, rng.below(4) as i64, rng.below(10) as i64]).collect();
+        let rows: Vec<IRow> = (0..rng.below(30))
+            .map(|i| vec![i as i64, rng.below(4) as i64, rng.below(10) as i64])
+            .collect();
         // WITH big AS (SELECT * FROM t WHERE v > 4)
         // SELECT a.id, b.id FROM big a JOIN big b ON a.g = b.g          -- the CTE is referenced twice
-        let defs = [("big", Query::FilterGt(Box::new(Query::Scan("t".into())), 2, 4))];
-        let main = Query::Project(Box::new(Query::JoinEq(Box::new(Query::Scan("big".into())), Box::new(Query::Scan("big".into())), 1, 1)), vec![0, 3]);
+        let defs = [(
+            "big",
+            Query::FilterGt(Box::new(Query::Scan("t".into())), 2, 4),
+        )];
+        let main = Query::Project(
+            Box::new(Query::JoinEq(
+                Box::new(Query::Scan("big".into())),
+                Box::new(Query::Scan("big".into())),
+                1,
+                1,
+            )),
+            vec![0, 3],
+        );
         let mut env = Env::default();
         env.tables.insert("t".into(), rows.clone());
         let mut a = with_ctes(&defs, &main, &mut env, true);
@@ -588,7 +828,9 @@ fn cte_test() {
         assert_eq!(a, want);
         assert_eq!(b, want);
     }
-    println!("non-recursive CTE referenced twice: materialised == inlined == oracle on 100 tables; base-table scans {mat_scans} (materialised) vs {inl_scans} (inlined)");
+    println!(
+        "non-recursive CTE referenced twice: materialised == inlined == oracle on 100 tables; base-table scans {mat_scans} (materialised) vs {inl_scans} (inlined)"
+    );
     assert_eq!(inl_scans, 2 * mat_scans);
 }
 
@@ -599,7 +841,13 @@ struct FixStats {
     step_input_rows: usize, // total rows handed to the recursive term: the work measure semi-naive reduces
 }
 /// WITH RECURSIVE t AS (base UNION [ALL] step(t)). `step` sees the delta (semi-naive) or all of t (naive).
-fn recursive_cte(base: Vec<IRow>, step: &dyn Fn(&[IRow]) -> Vec<IRow>, distinct: bool, semi_naive: bool, max_iter: usize) -> Result<(Vec<IRow>, FixStats), String> {
+fn recursive_cte(
+    base: Vec<IRow>,
+    step: &dyn Fn(&[IRow]) -> Vec<IRow>,
+    distinct: bool,
+    semi_naive: bool,
+    max_iter: usize,
+) -> Result<(Vec<IRow>, FixStats), String> {
     let mut st = FixStats::default();
     if !distinct {
         assert!(semi_naive, "UNION ALL is only defined through the delta");
@@ -607,7 +855,9 @@ fn recursive_cte(base: Vec<IRow>, step: &dyn Fn(&[IRow]) -> Vec<IRow>, distinct:
         while !delta.is_empty() {
             st.iterations += 1;
             if st.iterations > max_iter {
-                return Err(format!("UNION ALL did not converge within {max_iter} iterations (cycle without a terminating condition?)"));
+                return Err(format!(
+                    "UNION ALL did not converge within {max_iter} iterations (cycle without a terminating condition?)"
+                ));
             }
             st.step_input_rows += delta.len();
             delta = step(&delta);
@@ -617,7 +867,10 @@ fn recursive_cte(base: Vec<IRow>, step: &dyn Fn(&[IRow]) -> Vec<IRow>, distinct:
     }
     let mut seen: HashSet<IRow> = HashSet::new();
     let mut all: Vec<IRow> = vec![];
-    let mut delta: Vec<IRow> = base.into_iter().filter(|r| seen.insert(r.clone())).collect();
+    let mut delta: Vec<IRow> = base
+        .into_iter()
+        .filter(|r| seen.insert(r.clone()))
+        .collect();
     all.extend(delta.iter().cloned());
     while !delta.is_empty() {
         st.iterations += 1;
@@ -645,7 +898,13 @@ fn closure_oracle(n: usize, edges: &[(usize, usize)]) -> HashSet<IRow> {
         }
     }
     let reach = &reach;
-    (0..n).flat_map(|i| (0..n).filter(move |&j| reach[i][j]).map(move |j| vec![i as i64, j as i64])).collect()
+    (0..n)
+        .flat_map(|i| {
+            (0..n)
+                .filter(move |&j| reach[i][j])
+                .map(move |j| vec![i as i64, j as i64])
+        })
+        .collect()
 }
 
 fn recursive_test() {
@@ -655,34 +914,77 @@ fn recursive_test() {
     //   WITH RECURSIVE reach(a,b) AS (SELECT a,b FROM edge UNION SELECT r.a, e.b FROM reach r JOIN edge e ON r.b = e.a)
     for _ in 0..300 {
         let n = 1 + rng.below(10) as usize;
-        let edges: Vec<(usize, usize)> = (0..rng.below(25)).map(|_| (rng.below(n as u64) as usize, rng.below(n as u64) as usize)).collect();
+        let edges: Vec<(usize, usize)> = (0..rng.below(25))
+            .map(|_| (rng.below(n as u64) as usize, rng.below(n as u64) as usize))
+            .collect();
         let mut adj: HashMap<i64, Vec<i64>> = HashMap::new();
         for &(a, b) in &edges {
             adj.entry(a as i64).or_default().push(b as i64);
         }
-        let step = |delta: &[IRow]| -> Vec<IRow> { delta.iter().flat_map(|r| adj.get(&r[1]).into_iter().flatten().map(move |&z| vec![r[0], z])).collect() };
-        let base: Vec<IRow> = edges.iter().map(|&(a, b)| vec![a as i64, b as i64]).collect();
+        let step = |delta: &[IRow]| -> Vec<IRow> {
+            delta
+                .iter()
+                .flat_map(|r| {
+                    adj.get(&r[1])
+                        .into_iter()
+                        .flatten()
+                        .map(move |&z| vec![r[0], z])
+                })
+                .collect()
+        };
+        let base: Vec<IRow> = edges
+            .iter()
+            .map(|&(a, b)| vec![a as i64, b as i64])
+            .collect();
         let (semi, s1) = recursive_cte(base.clone(), &step, true, true, 1000).unwrap();
         let (naive, s2) = recursive_cte(base, &step, true, false, 1000).unwrap();
         let want = closure_oracle(n, &edges);
-        assert_eq!(semi.iter().cloned().collect::<HashSet<_>>(), want, "semi-naive closure");
+        assert_eq!(
+            semi.iter().cloned().collect::<HashSet<_>>(),
+            want,
+            "semi-naive closure"
+        );
         assert_eq!(semi.len(), want.len(), "UNION must not emit duplicates");
-        assert_eq!(naive.iter().cloned().collect::<HashSet<_>>(), want, "naive closure");
+        assert_eq!(
+            naive.iter().cloned().collect::<HashSet<_>>(),
+            want,
+            "naive closure"
+        );
         semi_work += s1.step_input_rows;
         naive_work += s2.step_input_rows;
     }
-    println!("transitive closure on 300 random cyclic graphs: semi-naive == naive == Warshall; rows fed to the recursive term: semi-naive {semi_work}, naive {naive_work}");
+    println!(
+        "transitive closure on 300 random cyclic graphs: semi-naive == naive == Warshall; rows fed to the recursive term: semi-naive {semi_work}, naive {naive_work}"
+    );
     assert!(semi_work < naive_work);
 
     // 2. Org chart with UNION ALL: employees (id, mgr); WITH RECURSIVE chain(id, lvl) AS (SELECT 0,0 UNION ALL SELECT e.id, c.lvl+1 FROM emp e JOIN chain c ON e.mgr = c.id)
     for _ in 0..200 {
         let n = 1 + rng.below(40) as usize;
-        let mgr: Vec<usize> = (0..n).map(|i| if i == 0 { 0 } else { rng.below(i as u64) as usize }).collect();
+        let mgr: Vec<usize> = (0..n)
+            .map(|i| {
+                if i == 0 {
+                    0
+                } else {
+                    rng.below(i as u64) as usize
+                }
+            })
+            .collect();
         let mut kids: HashMap<i64, Vec<i64>> = HashMap::new();
         for i in 1..n {
             kids.entry(mgr[i] as i64).or_default().push(i as i64);
         }
-        let step = |delta: &[IRow]| -> Vec<IRow> { delta.iter().flat_map(|r| kids.get(&r[0]).into_iter().flatten().map(move |&k| vec![k, r[1] + 1])).collect() };
+        let step = |delta: &[IRow]| -> Vec<IRow> {
+            delta
+                .iter()
+                .flat_map(|r| {
+                    kids.get(&r[0])
+                        .into_iter()
+                        .flatten()
+                        .map(move |&k| vec![k, r[1] + 1])
+                })
+                .collect()
+        };
         let (got, _) = recursive_cte(vec![vec![0, 0]], &step, false, true, 1000).unwrap();
         let depth = |mut i: usize| {
             let mut d = 0;
@@ -698,16 +1000,30 @@ fn recursive_test() {
         assert_eq!(got, want, "org chart levels");
     }
     // 3. Number series: WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM s WHERE n < 50) SELECT * FROM s
-    let step = |delta: &[IRow]| -> Vec<IRow> { delta.iter().filter(|r| r[0] < 50).map(|r| vec![r[0] + 1]).collect() };
+    let step = |delta: &[IRow]| -> Vec<IRow> {
+        delta
+            .iter()
+            .filter(|r| r[0] < 50)
+            .map(|r| vec![r[0] + 1])
+            .collect()
+    };
     let (series, st) = recursive_cte(vec![vec![1]], &step, false, true, 100).unwrap();
     assert_eq!(series, (1..=50).map(|i| vec![i]).collect::<Vec<_>>());
-    println!("org chart levels (200 random trees, UNION ALL) == parent-chain oracle; series 1..=50 in {} iterations", st.iterations);
+    println!(
+        "org chart levels (200 random trees, UNION ALL) == parent-chain oracle; series 1..=50 in {} iterations",
+        st.iterations
+    );
     // 4. UNION ALL over a cycle never converges: the guard fires.
-    let cyc = |delta: &[IRow]| -> Vec<IRow> { delta.iter().map(|r| vec![(r[0] + 1) % 3]).collect() };
+    let cyc =
+        |delta: &[IRow]| -> Vec<IRow> { delta.iter().map(|r| vec![(r[0] + 1) % 3]).collect() };
     let e = recursive_cte(vec![vec![0]], &cyc, false, true, 50).unwrap_err();
     println!("cycle with UNION ALL: {e}");
     let (ok, _) = recursive_cte(vec![vec![0]], &cyc, true, true, 50).unwrap();
-    assert_eq!(ok.len(), 3, "the same recursion with UNION stops after visiting 3 nodes");
+    assert_eq!(
+        ok.len(),
+        3,
+        "the same recursion with UNION stops after visiting 3 nodes"
+    );
 }
 
 // ================================================================ LATERAL / correlated subqueries
@@ -717,7 +1033,15 @@ fn lateral_test() {
     for _ in 0..300 {
         let nc = 1 + rng.below(6) as usize;
         // orders(id, cust, amount); amounts tie often so the tie-break by id matters
-        let orders: Vec<IRow> = (0..rng.below(25)).map(|i| vec![i as i64, rng.below(nc as u64 + 2) as i64, rng.below(5) as i64]).collect();
+        let orders: Vec<IRow> = (0..rng.below(25))
+            .map(|i| {
+                vec![
+                    i as i64,
+                    rng.below(nc as u64 + 2) as i64,
+                    rng.below(5) as i64,
+                ]
+            })
+            .collect();
         // SELECT c.id, o.id FROM customers c, LATERAL (SELECT id FROM orders o WHERE o.cust = c.id ORDER BY amount DESC, id LIMIT 2) o
         let mut lateral: Vec<(i64, i64)> = vec![];
         for c in 0..nc as i64 {
@@ -727,28 +1051,57 @@ fn lateral_test() {
             lateral.extend(inner.iter().take(2).map(|o| (c, o[0])));
         }
         // The same question as a window function: ROW_NUMBER() OVER (PARTITION BY cust ORDER BY amount DESC, id) <= 2
-        let rows: Vec<Row> = orders.iter().map(|o| o.iter().map(|&v| Some(v)).collect()).collect();
-        let spec = WindowSpec { part: vec![1], order: vec![OrderKey { col: 2, desc: true, nulls_first: false }, OrderKey { col: 0, desc: false, nulls_first: false }], frame: None };
+        let rows: Vec<Row> = orders
+            .iter()
+            .map(|o| o.iter().map(|&v| Some(v)).collect())
+            .collect();
+        let spec = WindowSpec {
+            part: vec![1],
+            order: vec![
+                OrderKey {
+                    col: 2,
+                    desc: true,
+                    nulls_first: false,
+                },
+                OrderKey {
+                    col: 0,
+                    desc: false,
+                    nulls_first: false,
+                },
+            ],
+            frame: None,
+        };
         let rn = window_fast(&rows, &spec, &WFn::RowNumber);
-        let mut via_window: Vec<(i64, i64)> = (0..orders.len()).filter(|&i| rn[i].unwrap() <= 2.0 && orders[i][1] < nc as i64).map(|i| (orders[i][1], orders[i][0])).collect();
+        let mut via_window: Vec<(i64, i64)> = (0..orders.len())
+            .filter(|&i| rn[i].unwrap() <= 2.0 && orders[i][1] < nc as i64)
+            .map(|i| (orders[i][1], orders[i][0]))
+            .collect();
         lateral.sort();
         via_window.sort();
         assert_eq!(lateral, via_window, "LATERAL top-2 == ROW_NUMBER <= 2");
         // LEFT JOIN LATERAL keeps customers without orders, padded with NULL.
         let with_orders: HashSet<i64> = lateral.iter().map(|p| p.0).collect();
         let left_rows = lateral.len() + (0..nc as i64).filter(|c| !with_orders.contains(c)).count();
-        assert!(left_rows >= nc, "every customer appears at least once in the LEFT lateral join");
+        assert!(
+            left_rows >= nc,
+            "every customer appears at least once in the LEFT lateral join"
+        );
         // Correlated scalar subquery (SELECT MAX(amount) FROM orders WHERE cust = c.id) vs decorrelated GROUP BY + join.
-        let correlated: Vec<Option<i64>> = (0..nc as i64).map(|c| orders.iter().filter(|o| o[1] == c).map(|o| o[2]).max()).collect();
+        let correlated: Vec<Option<i64>> = (0..nc as i64)
+            .map(|c| orders.iter().filter(|o| o[1] == c).map(|o| o[2]).max())
+            .collect();
         let mut grouped: HashMap<i64, i64> = HashMap::new(); // one pass over orders instead of one per customer
         for o in &orders {
             let e = grouped.entry(o[1]).or_insert(i64::MIN);
             *e = (*e).max(o[2]);
         }
-        let decorrelated: Vec<Option<i64>> = (0..nc as i64).map(|c| grouped.get(&c).copied()).collect();
+        let decorrelated: Vec<Option<i64>> =
+            (0..nc as i64).map(|c| grouped.get(&c).copied()).collect();
         assert_eq!(correlated, decorrelated);
     }
-    println!("LATERAL top-2 per customer == ROW_NUMBER formulation; decorrelated MAX == correlated on 300 instances (correlated body ran {corr_runs}x, decorrelated: 300 passes)");
+    println!(
+        "LATERAL top-2 per customer == ROW_NUMBER formulation; decorrelated MAX == correlated on 300 instances (correlated body ran {corr_runs}x, decorrelated: 300 passes)"
+    );
 }
 
 // ================================================================ GROUPING SETS / ROLLUP / CUBE
@@ -758,10 +1111,14 @@ fn rollup(k: usize) -> Vec<Vec<usize>> {
     (0..=k).rev().map(|len| (0..len).collect()).collect() // ROLLUP(d0,d1,d2) = (d0,d1,d2), (d0,d1), (d0), ()
 }
 fn cube(k: usize) -> Vec<Vec<usize>> {
-    (0..1usize << k).map(|m| (0..k).filter(|i| m >> i & 1 == 1).collect()).collect()
+    (0..1usize << k)
+        .map(|m| (0..k).filter(|i| m >> i & 1 == 1).collect())
+        .collect()
 }
 fn gid(set: &[usize], k: usize) -> u32 {
-    (0..k).filter(|i| !set.contains(i)).fold(0, |g, i| g | 1 << (k - 1 - i)) // GROUPING(d_i) = 1 when d_i is NOT grouped
+    (0..k)
+        .filter(|i| !set.contains(i))
+        .fold(0, |g, i| g | 1 << (k - 1 - i)) // GROUPING(d_i) = 1 when d_i is NOT grouped
 }
 
 /// Reference: rescan the whole table once per grouping set.
@@ -770,7 +1127,9 @@ fn grouping_naive(rows: &[Row], k: usize, m: usize, sets: &[Vec<usize>]) -> Vec<
     for set in sets {
         let mut g: BTreeMap<Vec<Option<i64>>, (i64, i64)> = BTreeMap::new();
         for r in rows {
-            let key: Vec<Option<i64>> = (0..k).map(|i| if set.contains(&i) { r[i] } else { None }).collect();
+            let key: Vec<Option<i64>> = (0..k)
+                .map(|i| if set.contains(&i) { r[i] } else { None })
+                .collect();
             let e = g.entry(key).or_default();
             e.0 += r[m].unwrap();
             e.1 += 1;
@@ -792,7 +1151,13 @@ fn grouping_fast(rows: &[Row], k: usize, m: usize, sets: &[Vec<usize>]) -> Vec<G
     for set in sets {
         let mut g: BTreeMap<Vec<Option<i64>>, (i64, i64)> = BTreeMap::new();
         for (key, &(s, c)) in &finest {
-            let e = g.entry((0..k).map(|i| if set.contains(&i) { key[i] } else { None }).collect()).or_default();
+            let e = g
+                .entry(
+                    (0..k)
+                        .map(|i| if set.contains(&i) { key[i] } else { None })
+                        .collect(),
+                )
+                .or_default();
             e.0 += s;
             e.1 += c;
         }
@@ -806,9 +1171,30 @@ fn grouping_test() {
     let mut rng = Rng(0x6209_0724_0006_4444);
     let mut null_data_groups = 0;
     for _ in 0..200 {
-        let rows: Vec<Row> = (0..rng.below(40)).map(|_| vec![if rng.below(5) == 0 { None } else { Some(rng.below(3) as i64) }, Some(rng.below(3) as i64), Some(rng.below(2) as i64), Some(rng.below(100) as i64)]).collect();
-        for sets in [rollup(3), cube(3), vec![vec![0], vec![1], vec![]], vec![vec![0, 2], vec![1, 2]]] {
-            let (a, b) = (grouping_fast(&rows, 3, 3, &sets), grouping_naive(&rows, 3, 3, &sets));
+        let rows: Vec<Row> = (0..rng.below(40))
+            .map(|_| {
+                vec![
+                    if rng.below(5) == 0 {
+                        None
+                    } else {
+                        Some(rng.below(3) as i64)
+                    },
+                    Some(rng.below(3) as i64),
+                    Some(rng.below(2) as i64),
+                    Some(rng.below(100) as i64),
+                ]
+            })
+            .collect();
+        for sets in [
+            rollup(3),
+            cube(3),
+            vec![vec![0], vec![1], vec![]],
+            vec![vec![0, 2], vec![1, 2]],
+        ] {
+            let (a, b) = (
+                grouping_fast(&rows, 3, 3, &sets),
+                grouping_naive(&rows, 3, 3, &sets),
+            );
             assert_eq!(a, b, "sets {sets:?}");
         }
         let r = grouping_fast(&rows, 3, 3, &rollup(3));
@@ -819,20 +1205,35 @@ fn grouping_test() {
             assert_eq!((grand[0].2, grand[0].3), (total, rows.len() as i64));
         }
         // A NULL in a grouped column with GROUPING bit 0 is DATA; with bit 1 it is a subtotal marker.
-        null_data_groups += r.iter().filter(|g| g.1 & 0b100 == 0 && g.0[0].is_none()).count();
+        null_data_groups += r
+            .iter()
+            .filter(|g| g.1 & 0b100 == 0 && g.0[0].is_none())
+            .count();
     }
     assert_eq!(cube(4).len(), 16);
     assert_eq!(rollup(4).len(), 5);
-    println!("ROLLUP/CUBE/GROUPING SETS: one-pass derivation == per-set rescans on 200 tables ({null_data_groups} groups where a real NULL is told apart from a subtotal NULL by GROUPING())");
+    println!(
+        "ROLLUP/CUBE/GROUPING SETS: one-pass derivation == per-set rescans on 200 tables ({null_data_groups} groups where a real NULL is told apart from a subtotal NULL by GROUPING())"
+    );
 }
 
 fn grouping_demo() {
     // SELECT region, product, SUM(sales) FROM s GROUP BY ROLLUP(region, product)
-    let rows: Vec<Row> = [(1, 1, 10), (1, 2, 20), (2, 1, 5)].iter().map(|&(r, p, v)| vec![Some(r), Some(p), Some(v)]).collect();
-    println!("\nROLLUP(region, product) over {} rows (key = region,product; NULL = rolled up; g = GROUPING bits):", rows.len());
+    let rows: Vec<Row> = [(1, 1, 10), (1, 2, 20), (2, 1, 5)]
+        .iter()
+        .map(|&(r, p, v)| vec![Some(r), Some(p), Some(v)])
+        .collect();
+    println!(
+        "\nROLLUP(region, product) over {} rows (key = region,product; NULL = rolled up; g = GROUPING bits):",
+        rows.len()
+    );
     for (key, g, s, c) in grouping_fast(&rows, 2, 2, &rollup(2)) {
         let f = |v: Option<i64>| v.map_or("NULL".to_string(), |x| x.to_string());
-        println!("  ({:>4}, {:>4})  g={g:02b}  sum={s:<3} count={c}", f(key[0]), f(key[1]));
+        println!(
+            "  ({:>4}, {:>4})  g={g:02b}  sum={s:<3} count={c}",
+            f(key[0]),
+            f(key[1])
+        );
     }
 }
 

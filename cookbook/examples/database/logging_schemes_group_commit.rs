@@ -78,7 +78,13 @@ struct Page {
 }
 
 fn blank_pages() -> Vec<Page> {
-    vec![Page { lsn: 0, v: vec![0; SLOTS] }; NPAGES]
+    vec![
+        Page {
+            lsn: 0,
+            v: vec![0; SLOTS]
+        };
+        NPAGES
+    ]
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,7 +105,10 @@ impl SlotOp {
     fn inverse(self) -> SlotOp {
         match self {
             SlotOp::Add(d) => SlotOp::Add(-d),
-            SlotOp::Set { before, after } => SlotOp::Set { before: after, after: before },
+            SlotOp::Set { before, after } => SlotOp::Set {
+                before: after,
+                after: before,
+            },
         }
     }
     fn apply(self, v: i64) -> i64 {
@@ -115,23 +124,60 @@ impl SlotOp {
 
 #[derive(Clone, Debug)]
 enum Rec {
-    Begin { lsn: u64, tx: u32 },
-    Commit { lsn: u64, tx: u32 },
-    End { lsn: u64, tx: u32 },
-    Phys { lsn: u64, tx: u32, page: usize, before: Vec<i64>, after: Vec<i64>, clr: bool },
-    Physio { lsn: u64, tx: u32, page: usize, slot: usize, op: SlotOp, clr: bool },
-    Logic { lsn: u64, tx: u32, ops: Vec<Op> },
+    Begin {
+        lsn: u64,
+        tx: u32,
+    },
+    Commit {
+        lsn: u64,
+        tx: u32,
+    },
+    End {
+        lsn: u64,
+        tx: u32,
+    },
+    Phys {
+        lsn: u64,
+        tx: u32,
+        page: usize,
+        before: Vec<i64>,
+        after: Vec<i64>,
+        clr: bool,
+    },
+    Physio {
+        lsn: u64,
+        tx: u32,
+        page: usize,
+        slot: usize,
+        op: SlotOp,
+        clr: bool,
+    },
+    Logic {
+        lsn: u64,
+        tx: u32,
+        ops: Vec<Op>,
+    },
 }
 
 impl Rec {
     fn lsn(&self) -> u64 {
         match self {
-            Rec::Begin { lsn, .. } | Rec::Commit { lsn, .. } | Rec::End { lsn, .. } | Rec::Phys { lsn, .. } | Rec::Physio { lsn, .. } | Rec::Logic { lsn, .. } => *lsn,
+            Rec::Begin { lsn, .. }
+            | Rec::Commit { lsn, .. }
+            | Rec::End { lsn, .. }
+            | Rec::Phys { lsn, .. }
+            | Rec::Physio { lsn, .. }
+            | Rec::Logic { lsn, .. } => *lsn,
         }
     }
     fn tx(&self) -> u32 {
         match self {
-            Rec::Begin { tx, .. } | Rec::Commit { tx, .. } | Rec::End { tx, .. } | Rec::Phys { tx, .. } | Rec::Physio { tx, .. } | Rec::Logic { tx, .. } => *tx,
+            Rec::Begin { tx, .. }
+            | Rec::Commit { tx, .. }
+            | Rec::End { tx, .. }
+            | Rec::Phys { tx, .. }
+            | Rec::Physio { tx, .. }
+            | Rec::Logic { tx, .. } => *tx,
         }
     }
     /// Encoded size: header = lsn 8 + type 1 + tx 4.
@@ -139,7 +185,9 @@ impl Rec {
         13 + match self {
             Rec::Begin { .. } | Rec::Commit { .. } | Rec::End { .. } => 0,
             Rec::Phys { before, after, .. } => 4 + 1 + (before.len() + after.len()) * 8,
-            Rec::Physio { op, .. } => 4 + 2 + 1 + 1 + if matches!(op, SlotOp::Add(_)) { 8 } else { 16 },
+            Rec::Physio { op, .. } => {
+                4 + 2 + 1 + 1 + if matches!(op, SlotOp::Add(_)) { 8 } else { 16 }
+            }
             Rec::Logic { ops, .. } => 2 + ops.len() * 13,
         }
     }
@@ -227,7 +275,10 @@ impl Db {
             ck,
             resolve: true,
             mem: blank_pages(),
-            disk: Disk { pages: blank_pages(), master: None },
+            disk: Disk {
+                pages: blank_pages(),
+                master: None,
+            },
             log: VecDeque::new(),
             next_lsn: 1,
             flushed: 0,
@@ -249,7 +300,11 @@ impl Db {
 
     fn tick(&mut self) -> Result<(), Crash> {
         self.ev += 1;
-        if Some(self.ev) == self.crash_at { Err(Crash) } else { Ok(()) }
+        if Some(self.ev) == self.crash_at {
+            Err(Crash)
+        } else {
+            Ok(())
+        }
     }
 
     fn append(&mut self, f: impl FnOnce(u64) -> Rec) -> Result<u64, Crash> {
@@ -287,12 +342,26 @@ impl Db {
     fn update(&mut self, page: usize, slot: usize, op: SlotOp, clr: bool) -> Result<(), Crash> {
         let tx = self.cur.as_ref().unwrap().tx;
         let lsn = match self.scheme {
-            Scheme::Physiological => self.append(|lsn| Rec::Physio { lsn, tx, page, slot, op, clr })?,
+            Scheme::Physiological => self.append(|lsn| Rec::Physio {
+                lsn,
+                tx,
+                page,
+                slot,
+                op,
+                clr,
+            })?,
             Scheme::Physical => {
                 let before = self.mem[page].v.clone();
                 let mut after = before.clone();
                 after[slot] = op.apply(before[slot]);
-                self.append(|lsn| Rec::Phys { lsn, tx, page, before, after, clr })?
+                self.append(|lsn| Rec::Phys {
+                    lsn,
+                    tx,
+                    page,
+                    before,
+                    after,
+                    clr,
+                })?
             }
             Scheme::Logical => 0, // logical logging writes nothing until commit
         };
@@ -313,10 +382,16 @@ impl Db {
         let old = self.mem[page].v[slot];
         let slot_op = match op {
             Op::Add(_, d) => SlotOp::Add(d),
-            Op::Set(_, v) => SlotOp::Set { before: old, after: v },
+            Op::Set(_, v) => SlotOp::Set {
+                before: old,
+                after: v,
+            },
             Op::SetSeq(_) => {
                 self.seq += 1;
-                SlotOp::Set { before: old, after: self.seq }
+                SlotOp::Set {
+                    before: old,
+                    after: self.seq,
+                }
             }
         };
         let logged_cmd = match (op, slot_op) {
@@ -348,8 +423,18 @@ impl Db {
     }
 
     fn begin(&mut self, tx: u32) -> Result<(), Crash> {
-        let first_lsn = if self.scheme == Scheme::Logical { self.next_lsn } else { self.append(|lsn| Rec::Begin { lsn, tx })? };
-        self.cur = Some(TxCtx { tx, first_lsn, undo: vec![], effects: vec![], cmds: vec![] });
+        let first_lsn = if self.scheme == Scheme::Logical {
+            self.next_lsn
+        } else {
+            self.append(|lsn| Rec::Begin { lsn, tx })?
+        };
+        self.cur = Some(TxCtx {
+            tx,
+            first_lsn,
+            undo: vec![],
+            effects: vec![],
+            cmds: vec![],
+        });
         Ok(())
     }
 
@@ -395,7 +480,12 @@ impl Db {
             self.tick()?;
             self.disk.pages = self.mem.clone();
             let ckpt = self.next_lsn - 1;
-            self.disk.master = Some(Master { ckpt_lsn: ckpt, redo_start: self.next_lsn, scan_start: self.next_lsn, seq: self.seq });
+            self.disk.master = Some(Master {
+                ckpt_lsn: ckpt,
+                redo_start: self.next_lsn,
+                scan_start: self.next_lsn,
+                seq: self.seq,
+            });
             self.log.retain(|r| r.lsn() > ckpt);
             return Ok(());
         }
@@ -414,7 +504,12 @@ impl Db {
         let att: Vec<u64> = self.cur.iter().map(|c| c.first_lsn).collect();
         let (redo_start, scan_start) = redo_points(&self.dpt, &att, self.next_lsn);
         self.tick()?;
-        self.disk.master = Some(Master { ckpt_lsn: self.next_lsn - 1, redo_start, scan_start, seq: self.seq });
+        self.disk.master = Some(Master {
+            ckpt_lsn: self.next_lsn - 1,
+            redo_start,
+            scan_start,
+            seq: self.seq,
+        });
         self.log.retain(|r| r.lsn() >= scan_start); // truncate: older records are needed neither for redo nor for undo
         Ok(())
     }
@@ -425,7 +520,11 @@ impl Db {
             for &op in &t.ops {
                 self.exec_op(op)?;
             }
-            if t.abort { self.abort()? } else { self.commit()? }
+            if t.abort {
+                self.abort()?
+            } else {
+                self.commit()?
+            }
             let want_sharp = (self.ck == Ck::Sharp && (i % 3 == 2)) || self.ckpt_pending;
             if want_sharp || (self.scheme == Scheme::Logical && self.ck != Ck::None && i % 3 == 2) {
                 self.checkpoint()?;
@@ -436,7 +535,15 @@ impl Db {
 
     /// What survives a crash: disk pages + master record + the flushed prefix of the log.
     fn image(&self) -> Image {
-        Image { disk: self.disk.clone(), log: self.log.iter().filter(|r| r.lsn() <= self.flushed).cloned().collect() }
+        Image {
+            disk: self.disk.clone(),
+            log: self
+                .log
+                .iter()
+                .filter(|r| r.lsn() <= self.flushed)
+                .cloned()
+                .collect(),
+        }
     }
 }
 
@@ -472,7 +579,10 @@ fn recover(img: &Image, scheme: Scheme, resolve_seq: bool) -> (Vec<Page>, RecSta
         }
         return (pages, st);
     }
-    let (redo_start, scan_start) = img.disk.master.map_or((0, 0), |m| (m.redo_start, m.scan_start));
+    let (redo_start, scan_start) = img
+        .disk
+        .master
+        .map_or((0, 0), |m| (m.redo_start, m.scan_start));
     // ANALYSIS: which transactions completed (commit or end record)?
     let mut done: HashSet<u32> = HashSet::new();
     for r in img.log.iter().filter(|r| r.lsn() >= scan_start) {
@@ -484,12 +594,20 @@ fn recover(img: &Image, scheme: Scheme, resolve_seq: bool) -> (Vec<Page>, RecSta
     for r in img.log.iter().filter(|r| r.lsn() >= redo_start) {
         st.scanned += 1;
         match r {
-            Rec::Physio { lsn, page, slot, op, .. } if pages[*page].lsn < *lsn => {
+            Rec::Physio {
+                lsn,
+                page,
+                slot,
+                op,
+                ..
+            } if pages[*page].lsn < *lsn => {
                 pages[*page].v[*slot] = op.apply(pages[*page].v[*slot]);
                 pages[*page].lsn = *lsn;
                 st.redone += 1;
             }
-            Rec::Phys { lsn, page, after, .. } if pages[*page].lsn < *lsn => {
+            Rec::Phys {
+                lsn, page, after, ..
+            } if pages[*page].lsn < *lsn => {
                 pages[*page].v.clone_from(after);
                 pages[*page].lsn = *lsn;
                 st.redone += 1;
@@ -499,8 +617,15 @@ fn recover(img: &Image, scheme: Scheme, resolve_seq: bool) -> (Vec<Page>, RecSta
     }
     // UNDO: losers, newest update first, skipping updates that CLRs already compensated
     let mut loser_ups: BTreeMap<u32, (Vec<&Rec>, usize)> = BTreeMap::new();
-    for r in img.log.iter().filter(|r| r.lsn() >= scan_start && !done.contains(&r.tx())) {
-        let is_clr = matches!(r, Rec::Physio { clr: true, .. } | Rec::Phys { clr: true, .. });
+    for r in img
+        .log
+        .iter()
+        .filter(|r| r.lsn() >= scan_start && !done.contains(&r.tx()))
+    {
+        let is_clr = matches!(
+            r,
+            Rec::Physio { clr: true, .. } | Rec::Phys { clr: true, .. }
+        );
         if matches!(r, Rec::Physio { .. } | Rec::Phys { .. }) {
             let e = loser_ups.entry(r.tx()).or_default();
             if is_clr { e.1 += 1 } else { e.0.push(r) }
@@ -509,7 +634,9 @@ fn recover(img: &Image, scheme: Scheme, resolve_seq: bool) -> (Vec<Page>, RecSta
     for (_, (ups, clrs)) in loser_ups {
         for r in ups.iter().rev().skip(clrs) {
             match r {
-                Rec::Physio { page, slot, op, .. } => pages[*page].v[*slot] = op.undo(pages[*page].v[*slot]),
+                Rec::Physio { page, slot, op, .. } => {
+                    pages[*page].v[*slot] = op.undo(pages[*page].v[*slot])
+                }
                 Rec::Phys { page, before, .. } => pages[*page].v.clone_from(before),
                 _ => unreachable!(),
             }
@@ -544,7 +671,10 @@ fn gen_workload(rng: &mut Rng, n_tx: usize) -> Vec<TxSpec> {
                     }
                 })
                 .collect();
-            TxSpec { ops, abort: rng.below(100) < 15 }
+            TxSpec {
+                ops,
+                abort: rng.below(100) < 15,
+            }
         })
         .collect()
 }
@@ -567,7 +697,9 @@ fn flatten(pages: &[Page]) -> Vec<i64> {
 }
 
 fn crash_tests() {
-    println!("-- crash tests: 150 workloads x 12 random crash points per (scheme, checkpoint policy); recovered state == durable commits");
+    println!(
+        "-- crash tests: 150 workloads x 12 random crash points per (scheme, checkpoint policy); recovered state == durable commits"
+    );
     let configs: Vec<(Scheme, Ck)> = vec![
         (Scheme::Physical, Ck::None),
         (Scheme::Physical, Ck::Blocking),
@@ -579,11 +711,15 @@ fn crash_tests() {
         (Scheme::Logical, Ck::None),
         (Scheme::Logical, Ck::Sharp),
     ];
-    println!("   {:<14}{:<10}{:>6}{:>12}{:>12}{:>12}{:>14}{:>14}", "scheme", "ckpt", "runs", "redo scan", "redone", "undone", "retained B", "ckpt flushes");
+    println!(
+        "   {:<14}{:<10}{:>6}{:>12}{:>12}{:>12}{:>14}{:>14}",
+        "scheme", "ckpt", "runs", "redo scan", "redone", "undone", "retained B", "ckpt flushes"
+    );
     let mut retained: HashMap2 = HashMap2::new();
     for (scheme, ck) in configs {
         let mut rng = Rng(0x5eed_0000 + scheme as u64 * 77 + ck as u64 * 13);
-        let (mut runs, mut scan, mut redone, mut undone, mut kept, mut flushes) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
+        let (mut runs, mut scan, mut redone, mut undone, mut kept, mut flushes) =
+            (0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
         for w in 0..150u64 {
             let wl = gen_workload(&mut rng, 30);
             let seed = rng.next();
@@ -591,13 +727,18 @@ fn crash_tests() {
             assert!(full.run(&wl).is_ok());
             let total = full.ev;
             for c in 0..12 {
-                let crash_at = 1 + rng.below(total + 1).min(total.saturating_sub(1)) + (c == 0) as usize * 0;
+                let crash_at =
+                    1 + rng.below(total + 1).min(total.saturating_sub(1)) + (c == 0) as usize * 0;
                 let mut db = Db::new(scheme, ck, seed, Some(crash_at), true);
                 let _ = db.run(&wl); // Err(Crash) at the chosen event (or completes if the crash point is the very end)
                 let img = db.image();
                 let (pages, st) = recover(&img, scheme, true);
                 let (exp, _) = expected(&db, db.flushed);
-                assert_eq!(flatten(&pages), exp, "{scheme:?}/{ck:?} workload {w} crash at event {crash_at}/{total}");
+                assert_eq!(
+                    flatten(&pages),
+                    exp,
+                    "{scheme:?}/{ck:?} workload {w} crash at event {crash_at}/{total}"
+                );
                 runs += 1;
                 scan += st.scanned;
                 redone += st.redone;
@@ -607,49 +748,103 @@ fn crash_tests() {
             }
         }
         retained.insert((scheme, ck), kept / runs);
-        println!("   {:<14}{:<10}{runs:>6}{:>12.1}{:>12.1}{:>12.2}{:>14}{:>14.1}", format!("{scheme:?}"), format!("{ck:?}"), scan as f64 / runs as f64, redone as f64 / runs as f64, undone as f64 / runs as f64, kept / runs, flushes as f64 / runs as f64);
+        println!(
+            "   {:<14}{:<10}{runs:>6}{:>12.1}{:>12.1}{:>12.2}{:>14}{:>14.1}",
+            format!("{scheme:?}"),
+            format!("{ck:?}"),
+            scan as f64 / runs as f64,
+            redone as f64 / runs as f64,
+            undone as f64 / runs as f64,
+            kept / runs,
+            flushes as f64 / runs as f64
+        );
     }
     // truncation really shrinks the retained log
     for scheme in [Scheme::Physical, Scheme::Physiological] {
-        assert!(retained[&(scheme, Ck::Fuzzy)] < retained[&(scheme, Ck::None)], "{scheme:?}: fuzzy checkpoints truncate the log");
+        assert!(
+            retained[&(scheme, Ck::Fuzzy)] < retained[&(scheme, Ck::None)],
+            "{scheme:?}: fuzzy checkpoints truncate the log"
+        );
         assert!(retained[&(scheme, Ck::Blocking)] < retained[&(scheme, Ck::None)]);
     }
     assert!(retained[&(Scheme::Logical, Ck::Sharp)] < retained[&(Scheme::Logical, Ck::None)]);
-    println!("   (fuzzy flushes 0 pages at the checkpoint and keeps a longer log than blocking: its redo start is min recLSN, not the checkpoint)");
+    println!(
+        "   (fuzzy flushes 0 pages at the checkpoint and keeps a longer log than blocking: its redo start is min recLSN, not the checkpoint)"
+    );
 }
 
 type HashMap2 = std::collections::HashMap<(Scheme, Ck), u64>;
 
 fn size_and_time() {
-    println!("-- same workload (600 txns, 4 small updates each) under each scheme: log volume and full-log recovery");
+    println!(
+        "-- same workload (600 txns, 4 small updates each) under each scheme: log volume and full-log recovery"
+    );
     let mut rng = Rng(0xabcdef);
     let wl: Vec<TxSpec> = (0..600)
-        .map(|_| TxSpec { ops: (0..4).map(|_| Op::Add(rng.below(NPAGES * SLOTS), 1 + rng.below(9) as i64)).collect(), abort: false })
+        .map(|_| TxSpec {
+            ops: (0..4)
+                .map(|_| Op::Add(rng.below(NPAGES * SLOTS), 1 + rng.below(9) as i64))
+                .collect(),
+            abort: false,
+        })
         .collect();
-    println!("   {:<14}{:>12}{:>14}{:>12}{:>14}{:>12}", "scheme", "log MB", "bytes/update", "redo ops", "recover us", "bytes/txn");
+    println!(
+        "   {:<14}{:>12}{:>14}{:>12}{:>14}{:>12}",
+        "scheme", "log MB", "bytes/update", "redo ops", "recover us", "bytes/txn"
+    );
     let mut per_update = BTreeMap::new();
     for scheme in [Scheme::Logical, Scheme::Physiological, Scheme::Physical] {
         let mut db = Db::new(scheme, Ck::None, 1, None, false);
         db.run(&wl).ok().unwrap();
-        let img = Image { disk: Disk { pages: blank_pages(), master: None }, log: db.log.iter().cloned().collect() };
+        let img = Image {
+            disk: Disk {
+                pages: blank_pages(),
+                master: None,
+            },
+            log: db.log.iter().cloned().collect(),
+        };
         let t = Instant::now();
         let (pages, st) = recover(&img, scheme, true);
         let el = t.elapsed();
-        assert_eq!(flatten(&pages), flatten(&db.mem), "{scheme:?}: full replay reproduces the live state");
+        assert_eq!(
+            flatten(&pages),
+            flatten(&db.mem),
+            "{scheme:?}: full replay reproduces the live state"
+        );
         let bpu = db.bytes_appended as f64 / db.updates as f64;
         per_update.insert(scheme as u8, bpu);
-        println!("   {:<14}{:>12.2}{bpu:>14.1}{:>12}{:>14}{:>12.0}", format!("{scheme:?}"), db.bytes_appended as f64 / 1e6, st.redone, el.as_micros(), db.bytes_appended as f64 / 600.0);
+        println!(
+            "   {:<14}{:>12.2}{bpu:>14.1}{:>12}{:>14}{:>12.0}",
+            format!("{scheme:?}"),
+            db.bytes_appended as f64 / 1e6,
+            st.redone,
+            el.as_micros(),
+            db.bytes_appended as f64 / 600.0
+        );
     }
-    let (l, ph, py) = (per_update[&(Scheme::Logical as u8)], per_update[&(Scheme::Physiological as u8)], per_update[&(Scheme::Physical as u8)]);
-    assert!(l < ph && ph < py, "logical < physiological < physical bytes per small update: {l} {ph} {py}");
+    let (l, ph, py) = (
+        per_update[&(Scheme::Logical as u8)],
+        per_update[&(Scheme::Physiological as u8)],
+        per_update[&(Scheme::Physical as u8)],
+    );
+    assert!(
+        l < ph && ph < py,
+        "logical < physiological < physical bytes per small update: {l} {ph} {py}"
+    );
     assert!(py > 100.0 * ph, "a page image dwarfs a slot-level record");
 }
 
 fn logical_hazards() {
     println!("-- logical logging hazards");
     let wl = vec![
-        TxSpec { ops: vec![Op::SetSeq(0)], abort: true },  // consumes sequence number 1 and rolls back
-        TxSpec { ops: vec![Op::SetSeq(1), Op::Add(1, 10)], abort: false },
+        TxSpec {
+            ops: vec![Op::SetSeq(0)],
+            abort: true,
+        }, // consumes sequence number 1 and rolls back
+        TxSpec {
+            ops: vec![Op::SetSeq(1), Op::Add(1, 10)],
+            abort: false,
+        },
     ];
     for resolve in [false, true] {
         let mut db = Db::new(Scheme::Logical, Ck::None, 1, None, false);
@@ -658,12 +853,26 @@ fn logical_hazards() {
         let img = db.image();
         let (pages, _) = recover(&img, Scheme::Logical, resolve);
         let ok = flatten(&pages) == flatten(&db.mem);
-        println!("   log raw SetSeq: {:<5} -> live value {}, replayed value {}  ({})", !resolve, db.mem[0].v[1], pages[0].v[1], if ok { "same" } else { "DIVERGED" });
-        assert_eq!(ok, resolve, "raw nondeterministic commands diverge on replay; resolved values do not");
+        println!(
+            "   log raw SetSeq: {:<5} -> live value {}, replayed value {}  ({})",
+            !resolve,
+            db.mem[0].v[1],
+            pages[0].v[1],
+            if ok { "same" } else { "DIVERGED" }
+        );
+        assert_eq!(
+            ok, resolve,
+            "raw nondeterministic commands diverge on replay; resolved values do not"
+        );
     }
     // replaying a logical log twice double-applies (the log has no page LSN); physiological redo is idempotent
     let mut db = Db::new(Scheme::Logical, Ck::None, 1, None, false);
-    db.run(&[TxSpec { ops: vec![Op::Add(5, 7)], abort: false }]).ok().unwrap();
+    db.run(&[TxSpec {
+        ops: vec![Op::Add(5, 7)],
+        abort: false,
+    }])
+    .ok()
+    .unwrap();
     let img = db.image();
     let mut once = img.disk.pages.clone();
     let mut seq = 0;
@@ -675,27 +884,51 @@ fn logical_hazards() {
     let mut twice = once.clone();
     for r in &img.log {
         if let Rec::Logic { ops, .. } = r {
-            ops.iter().for_each(|&o| replay_cmd(&mut twice, &mut seq, o));
+            ops.iter()
+                .for_each(|&o| replay_cmd(&mut twice, &mut seq, o));
         }
     }
-    assert_eq!((once[0].v[5], twice[0].v[5]), (7, 14), "logical replay is not idempotent: needs a consistent snapshot");
+    assert_eq!(
+        (once[0].v[5], twice[0].v[5]),
+        (7, 14),
+        "logical replay is not idempotent: needs a consistent snapshot"
+    );
     let mut dbp = Db::new(Scheme::Physiological, Ck::None, 1, None, false);
-    dbp.run(&[TxSpec { ops: vec![Op::Add(5, 7)], abort: false }]).ok().unwrap();
+    dbp.run(&[TxSpec {
+        ops: vec![Op::Add(5, 7)],
+        abort: false,
+    }])
+    .ok()
+    .unwrap();
     let img = dbp.image();
     let (pages, _) = recover(&img, Scheme::Physiological, true);
-    let again = Image { disk: Disk { pages: pages.clone(), master: None }, log: img.log.clone() };
+    let again = Image {
+        disk: Disk {
+            pages: pages.clone(),
+            master: None,
+        },
+        log: img.log.clone(),
+    };
     let (pages2, st2) = recover(&again, Scheme::Physiological, true);
     assert_eq!((pages[0].v[5], pages2[0].v[5], st2.redone), (7, 7, 0));
-    println!("   logical replay twice: 7 -> 14 (double apply); physiological redo twice: 7 -> 7 (page LSN skips everything)");
+    println!(
+        "   logical replay twice: 7 -> 14 (double apply); physiological redo twice: 7 -> 7 (page LSN skips everything)"
+    );
 }
 
 fn checkpoint_points_demo() {
     println!("-- redo start point of a fuzzy checkpoint");
     let dpt: BTreeMap<usize, u64> = [(3, 120), (1, 95), (7, 140)].into_iter().collect();
     let (redo, scan) = redo_points(&dpt, &[80, 130], 150);
-    println!("   dirty pages recLSN {{p3:120, p1:95, p7:140}}, active txns first LSN {{80, 130}}: redo starts at {redo}, log kept from {scan}");
+    println!(
+        "   dirty pages recLSN {{p3:120, p1:95, p7:140}}, active txns first LSN {{80, 130}}: redo starts at {redo}, log kept from {scan}"
+    );
     assert_eq!((redo, scan), (95, 80));
-    assert_eq!(redo_points(&BTreeMap::new(), &[], 150), (150, 150), "nothing dirty and nobody active: start at the checkpoint");
+    assert_eq!(
+        redo_points(&BTreeMap::new(), &[], 150),
+        (150, 150),
+        "nothing dirty and nobody active: start at the checkpoint"
+    );
 }
 
 // ------------------------------------------------------------------------------------------------------------------
@@ -718,7 +951,16 @@ struct Device {
 
 impl Device {
     fn new(cost: Duration, crash_at: Option<u64>, keep_batch_on_crash: bool) -> Device {
-        Device { inner: Mutex::new(DevInner { durable: vec![], fsyncs: 0, crash_at, crashed: false, keep_batch_on_crash }), cost }
+        Device {
+            inner: Mutex::new(DevInner {
+                durable: vec![],
+                fsyncs: 0,
+                crash_at,
+                crashed: false,
+                keep_batch_on_crash,
+            }),
+            cost,
+        }
     }
     fn fsync(&self, batch: &[u64]) -> Result<(), ()> {
         let mut g = self.inner.lock().unwrap();
@@ -760,7 +1002,18 @@ struct GroupLog<'a> {
 
 impl<'a> GroupLog<'a> {
     fn new(dev: &'a Device, delay: Duration) -> Self {
-        GroupLog { st: Mutex::new(GlState { pending: vec![], appended: 0, durable_upto: 0, flushing: false, failed: false }), cv: Condvar::new(), dev, delay }
+        GroupLog {
+            st: Mutex::new(GlState {
+                pending: vec![],
+                appended: 0,
+                durable_upto: 0,
+                flushing: false,
+                failed: false,
+            }),
+            cv: Condvar::new(),
+            dev,
+            delay,
+        }
     }
 
     /// Append the commit record and return only when it is durable. The first waiter becomes the LEADER and fsyncs every
@@ -816,9 +1069,23 @@ struct RunResult {
     total_latency: Duration,
 }
 
-fn run_commits(mode: Mode, threads: u64, per_thread: u64, cost: Duration, crash_at: Option<u64>, keep: bool) -> RunResult {
+fn run_commits(
+    mode: Mode,
+    threads: u64,
+    per_thread: u64,
+    cost: Duration,
+    crash_at: Option<u64>,
+    keep: bool,
+) -> RunResult {
     let dev = Device::new(cost, crash_at, keep);
-    let gl = GroupLog::new(&dev, if let Mode::Group(d) = mode { d } else { Duration::ZERO });
+    let gl = GroupLog::new(
+        &dev,
+        if let Mode::Group(d) = mode {
+            d
+        } else {
+            Duration::ZERO
+        },
+    );
     let acked = Mutex::new(Vec::new());
     let lat = Mutex::new(Duration::ZERO);
     let start = Instant::now();
@@ -845,24 +1112,79 @@ fn run_commits(mode: Mode, threads: u64, per_thread: u64, cost: Duration, crash_
     });
     let elapsed = start.elapsed();
     let (durable, fsyncs) = dev.snapshot();
-    RunResult { acked: acked.into_inner().unwrap(), durable, fsyncs, elapsed, total_latency: lat.into_inner().unwrap() }
+    RunResult {
+        acked: acked.into_inner().unwrap(),
+        durable,
+        fsyncs,
+        elapsed,
+        total_latency: lat.into_inner().unwrap(),
+    }
+}
+
+/// Proof of batching that no schedule can break: keep the device busy (hold its lock) until all `n` committers have
+/// appended. At most one leader got in before that, with whatever had arrived; everyone else must share the next fsync.
+fn check_batching_deterministically(n: u64) {
+    let dev = Device::new(Duration::ZERO, None, false);
+    let gl = GroupLog::new(&dev, Duration::ZERO);
+    std::thread::scope(|s| {
+        let busy = dev.inner.lock().unwrap();
+        for tx in 0..n {
+            let gl = &gl;
+            s.spawn(move || gl.commit(tx).unwrap());
+        }
+        while gl.st.lock().unwrap().appended < n {
+            std::thread::yield_now();
+        }
+        drop(busy);
+    });
+    let (mut durable, fsyncs) = dev.snapshot();
+    durable.sort();
+    assert_eq!(
+        durable,
+        (0..n).collect::<Vec<_>>(),
+        "every commit is durable"
+    );
+    assert!(
+        (1..=2).contains(&fsyncs),
+        "{n} commits that queued behind a busy device need at most 2 fsyncs, got {fsyncs}"
+    );
+    println!(
+        "   device held busy while {n} transactions commit: {fsyncs} fsync(s) made all of them durable"
+    );
 }
 
 fn group_commit_demo() {
     println!("-- group commit: simulated fsync = 1 ms, 40 commits per thread");
-    println!("   {:<22}{:>8}{:>9}{:>8}{:>14}{:>14}", "mode", "threads", "commits", "fsyncs", "commits/s", "avg latency ms");
+    println!(
+        "   {:<22}{:>8}{:>9}{:>8}{:>14}{:>14}",
+        "mode", "threads", "commits", "fsyncs", "commits/s", "avg latency ms"
+    );
     let cost = Duration::from_millis(1);
     let (mut base8, mut group8) = (0.0, 0.0);
-    // Timing-independent evidence of batching: summed over every multi-threaded group run, fsyncs < commits.
-    let (mut grp_fsyncs, mut grp_commits) = (0u64, 0u64);
     for threads in [1u64, 2, 4, 8, 16] {
-        for (name, mode) in [("fsync per commit", Mode::PerCommit), ("group commit", Mode::Group(Duration::ZERO)), ("group + 300us delay", Mode::Group(Duration::from_micros(300)))] {
+        for (name, mode) in [
+            ("fsync per commit", Mode::PerCommit),
+            ("group commit", Mode::Group(Duration::ZERO)),
+            (
+                "group + 300us delay",
+                Mode::Group(Duration::from_micros(300)),
+            ),
+        ] {
             let r = run_commits(mode, threads, 40, cost, None, false);
             let n = r.acked.len() as f64;
             let tput = n / r.elapsed.as_secs_f64();
-            println!("   {name:<22}{threads:>8}{:>9}{:>8}{tput:>14.0}{:>14.2}", r.acked.len(), r.fsyncs, r.total_latency.as_secs_f64() * 1000.0 / n);
+            println!(
+                "   {name:<22}{threads:>8}{:>9}{:>8}{tput:>14.0}{:>14.2}",
+                r.acked.len(),
+                r.fsyncs,
+                r.total_latency.as_secs_f64() * 1000.0 / n
+            );
             assert_eq!(r.acked.len() as u64, threads * 40);
-            assert_eq!(r.acked.iter().collect::<HashSet<_>>(), r.durable.iter().collect::<HashSet<_>>(), "without crashes everything acked is durable");
+            assert_eq!(
+                r.acked.iter().collect::<HashSet<_>>(),
+                r.durable.iter().collect::<HashSet<_>>(),
+                "without crashes everything acked is durable"
+            );
             if threads == 8 && mode == Mode::PerCommit {
                 base8 = tput;
                 assert_eq!(r.fsyncs, 320);
@@ -871,20 +1193,20 @@ fn group_commit_demo() {
                 group8 = tput;
             }
             if let Mode::Group(_) = mode {
-                // A single run may (rarely, on a starved machine) see no overlap at all, so only the invariant that can never
-                // fail is asserted per run; the sharing itself is asserted on the aggregate below.
-                assert!(r.fsyncs <= threads * 40, "a batch never costs more than one fsync per commit");
-                if threads > 1 {
-                    grp_fsyncs += r.fsyncs;
-                    grp_commits += threads * 40;
-                }
+                // How much sharing a free run achieves depends on the scheduler: only the always-true bound is asserted.
+                assert!(
+                    r.fsyncs <= threads * 40,
+                    "a batch never costs more than one fsync per commit"
+                );
             }
         }
     }
     // Wall-clock throughput is machine dependent (a loaded box can invert it), so it is printed, never asserted.
-    assert!(grp_fsyncs < grp_commits, "group commit must share fsyncs across all multi-threaded runs: {grp_fsyncs} fsyncs for {grp_commits} commits");
-    println!("   across all multi-threaded group runs: {grp_commits} commits shared {grp_fsyncs} fsyncs ({:.1} commits per fsync)", grp_commits as f64 / grp_fsyncs as f64);
-    println!("   at 8 threads: group commit {:.1}x the throughput of one fsync per commit", group8 / base8);
+    check_batching_deterministically(8);
+    println!(
+        "   at 8 threads: group commit {:.1}x the throughput of one fsync per commit",
+        group8 / base8
+    );
 }
 
 fn crash_injection() {
@@ -895,7 +1217,10 @@ fn crash_injection() {
             for mode in [Mode::PerCommit, Mode::Group(Duration::ZERO)] {
                 let r = run_commits(mode, 4, 8, Duration::from_micros(150), Some(crash_at), keep);
                 let durable: HashSet<u64> = r.durable.iter().copied().collect();
-                assert!(r.acked.iter().all(|a| durable.contains(a)), "acked commit missing from the durable log (keep={keep}, crash at fsync {crash_at})");
+                assert!(
+                    r.acked.iter().all(|a| durable.contains(a)),
+                    "acked commit missing from the durable log (keep={keep}, crash at fsync {crash_at})"
+                );
                 assert_eq!(durable.len(), r.durable.len(), "no record written twice");
                 runs += 1;
                 crashed_runs += (r.acked.len() < 32) as u32;
@@ -904,7 +1229,9 @@ fn crash_injection() {
             }
         }
     }
-    println!("   {runs} runs ({crashed_runs} lost commits to the crash), {total_acked} acknowledged commits all durable, {lost_unacked} durable-but-unacknowledged (allowed: the client just retries or checks)");
+    println!(
+        "   {runs} runs ({crashed_runs} lost commits to the crash), {total_acked} acknowledged commits all durable, {lost_unacked} durable-but-unacknowledged (allowed: the client just retries or checks)"
+    );
     assert!(crashed_runs > 0 && lost_unacked > 0);
 }
 
@@ -922,11 +1249,25 @@ fn async_commit_demo() {
         }
     }
     // crash now: volatile is lost
-    let lost: Vec<u32> = acked.iter().copied().filter(|t| !durable.contains(t)).collect();
-    println!("   acknowledged {}, durable {}, lost after a crash = {:?} (durability window; the database stays consistent, a PREFIX survives)", acked.len(), durable.len(), lost);
+    let lost: Vec<u32> = acked
+        .iter()
+        .copied()
+        .filter(|t| !durable.contains(t))
+        .collect();
+    println!(
+        "   acknowledged {}, durable {}, lost after a crash = {:?} (durability window; the database stays consistent, a PREFIX survives)",
+        acked.len(),
+        durable.len(),
+        lost
+    );
     assert_eq!(lost, vec![7, 8, 9, 10]);
-    assert!(durable.iter().zip(1..).all(|(&d, i)| d == i), "what survives is a prefix of the commit order");
-    println!("   synchronous / group commit: window = 0 by construction (see the crash injection above)");
+    assert!(
+        durable.iter().zip(1..).all(|(&d, i)| d == i),
+        "what survives is a prefix of the commit order"
+    );
+    println!(
+        "   synchronous / group commit: window = 0 by construction (see the crash injection above)"
+    );
 }
 
 // ------------------------------------------------------------------------------------------------------------------
@@ -943,7 +1284,11 @@ const HDR_SHIFT: u32 = 16;
 
 impl Ring {
     fn new(cap: usize) -> Ring {
-        Ring { words: (0..cap).map(|_| AtomicU64::new(0)).collect(), next_lsn: AtomicU64::new(0), flushed: AtomicU64::new(0) }
+        Ring {
+            words: (0..cap).map(|_| AtomicU64::new(0)).collect(),
+            next_lsn: AtomicU64::new(0),
+            flushed: AtomicU64::new(0),
+        }
     }
 
     /// Append a record: [header, payload...]. Returns its LSN. The header is written LAST with Release, so a flusher that
@@ -973,7 +1318,9 @@ impl Ring {
                 break; // a hole: the writer that owns this LSN has not published yet
             }
             let len = h & ((1 << HDR_SHIFT) - 1);
-            let payload = (1..len).map(|i| self.words[((at + i) % cap) as usize].load(Ordering::Relaxed)).collect();
+            let payload = (1..len)
+                .map(|i| self.words[((at + i) % cap) as usize].load(Ordering::Relaxed))
+                .collect();
             out.push((at, payload));
             at += len;
         }
@@ -996,7 +1343,10 @@ fn ring_demo() {
             loop {
                 let n = ring.drain(&mut got);
                 if n == 0 {
-                    if done.load(Ordering::Acquire) && ring.flushed.load(Ordering::Relaxed) == ring.next_lsn.load(Ordering::Relaxed) {
+                    if done.load(Ordering::Acquire)
+                        && ring.flushed.load(Ordering::Relaxed)
+                            == ring.next_lsn.load(Ordering::Relaxed)
+                    {
                         break;
                     }
                     std::thread::yield_now();
@@ -1009,7 +1359,8 @@ fn ring_demo() {
                 s.spawn(move || {
                     for i in 0..PER {
                         let n = 1 + (i % 5) as usize; // variable-size records
-                        let payload: Vec<u64> = (0..n as u64).map(|j| (t << 48) | (i << 8) | j).collect();
+                        let payload: Vec<u64> =
+                            (0..n as u64).map(|j| (t << 48) | (i << 8) | j).collect();
                         ring.append(&payload);
                     }
                 })
@@ -1023,17 +1374,33 @@ fn ring_demo() {
     let mut expect_lsn = 0;
     let mut last_seq = vec![None::<u64>; THREADS as usize];
     for (lsn, p) in &out {
-        assert_eq!(*lsn, expect_lsn, "records tile the LSN space without gaps or overlap");
+        assert_eq!(
+            *lsn, expect_lsn,
+            "records tile the LSN space without gaps or overlap"
+        );
         expect_lsn += p.len() as u64 + 1;
         let (t, i) = (p[0] >> 48, (p[0] >> 8) & 0xff_ffff_ffff);
         assert_eq!(p.len() as u64, 1 + i % 5);
-        assert!(p.iter().enumerate().all(|(j, &w)| w == (t << 48) | (i << 8) | j as u64), "payload intact");
-        assert!(last_seq[t as usize].is_none_or(|l| l + 1 == i), "one thread's records stay in order");
+        assert!(
+            p.iter()
+                .enumerate()
+                .all(|(j, &w)| w == (t << 48) | (i << 8) | j as u64),
+            "payload intact"
+        );
+        assert!(
+            last_seq[t as usize].is_none_or(|l| l + 1 == i),
+            "one thread's records stay in order"
+        );
         last_seq[t as usize] = Some(i);
     }
     assert_eq!(out.len() as u64, THREADS * PER);
     assert!(last_seq.iter().all(|l| *l == Some(PER - 1)));
-    println!("-- log ring: {THREADS} threads x {PER} variable records through a 1024-word ring: {} records, {} words, all intact ({:?})", out.len(), expect_lsn, start.elapsed());
+    println!(
+        "-- log ring: {THREADS} threads x {PER} variable records through a 1024-word ring: {} records, {} words, all intact ({:?})",
+        out.len(),
+        expect_lsn,
+        start.elapsed()
+    );
     assert!(expect_lsn > 1024 * 50, "the ring wrapped many times");
 }
 

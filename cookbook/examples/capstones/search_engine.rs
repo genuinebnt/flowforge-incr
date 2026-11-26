@@ -94,7 +94,11 @@ fn decode_postings(buf: &[u8]) -> Result<Vec<Posting>, &'static str> {
         }
         list.push(Posting { doc, positions });
     }
-    if pos == buf.len() { Ok(list) } else { Err("trailing bytes") }
+    if pos == buf.len() {
+        Ok(list)
+    } else {
+        Err("trailing bytes")
+    }
 }
 
 /// What the same postings would cost as a flat `Vec<u32>` of `[doc, tf, positions...]`.
@@ -141,10 +145,10 @@ fn intersect_sorted(a: &[u32], b: &[u32]) -> Vec<u32> {
 
 #[derive(Debug, Clone, PartialEq)]
 struct Segment {
-    base: u32,                       // global id of the first doc
-    doc_len: Vec<u32>,               // tokens per doc (for BM25 length normalisation)
-    texts: Vec<String>,              // lowercase text, needed to verify trigram candidates
-    terms: HashMap<String, Vec<u8>>, // term -> compressed positional postings
+    base: u32,                            // global id of the first doc
+    doc_len: Vec<u32>,                    // tokens per doc (for BM25 length normalisation)
+    texts: Vec<String>,                   // lowercase text, needed to verify trigram candidates
+    terms: HashMap<String, Vec<u8>>,      // term -> compressed positional postings
     trigrams: HashMap<[u8; 3], Vec<u32>>, // byte trigram -> sorted global doc ids
 }
 
@@ -166,17 +170,26 @@ impl Segment {
                 by_term.entry(tok).or_default().push(pos as u32);
             }
             for (term, positions) in by_term {
-                acc.entry(term.to_string()).or_default().push(Posting { doc: id, positions });
+                acc.entry(term.to_string())
+                    .or_default()
+                    .push(Posting { doc: id, positions });
             }
             let lower = text.to_lowercase();
-            let tris: BTreeSet<[u8; 3]> = lower.as_bytes().windows(3).map(|w| [w[0], w[1], w[2]]).collect();
+            let tris: BTreeSet<[u8; 3]> = lower
+                .as_bytes()
+                .windows(3)
+                .map(|w| [w[0], w[1], w[2]])
+                .collect();
             for t in tris {
                 seg.trigrams.entry(t).or_default().push(id); // ids arrive ascending
             }
             seg.doc_len.push(tokens.len() as u32);
             seg.texts.push(lower);
         }
-        seg.terms = acc.into_iter().map(|(t, l)| (t, encode_postings(&l))).collect();
+        seg.terms = acc
+            .into_iter()
+            .map(|(t, l)| (t, encode_postings(&l)))
+            .collect();
         seg
     }
 
@@ -328,7 +341,9 @@ impl Parser {
         loop {
             if self.peek_word("AND") {
                 self.pos += 1; // explicit AND
-            } else if matches!(self.toks.get(self.pos), None | Some(Tok::RParen)) || self.peek_word("OR") {
+            } else if matches!(self.toks.get(self.pos), None | Some(Tok::RParen))
+                || self.peek_word("OR")
+            {
                 return Ok(left);
             } // otherwise: adjacent operands mean implicit AND
             left = Expr::And(Box::new(left), Box::new(self.not()?));
@@ -344,7 +359,11 @@ impl Parser {
     }
 
     fn atom(&mut self) -> Result<Expr, QueryError> {
-        let tok = self.toks.get(self.pos).cloned().ok_or(QueryError::UnexpectedEnd)?;
+        let tok = self
+            .toks
+            .get(self.pos)
+            .cloned()
+            .ok_or(QueryError::UnexpectedEnd)?;
         self.pos += 1;
         match tok {
             Tok::LParen => {
@@ -374,7 +393,10 @@ fn text_to_expr(text: &str) -> Expr {
 }
 
 fn parse(q: &str) -> Result<Expr, QueryError> {
-    let mut p = Parser { toks: lex(q)?, pos: 0 };
+    let mut p = Parser {
+        toks: lex(q)?,
+        pos: 0,
+    };
     let e = p.or()?;
     match p.toks.get(p.pos) {
         None => Ok(e),
@@ -432,7 +454,10 @@ fn top_k(scores: impl Iterator<Item = (u32, f64)>, k: usize) -> Vec<Ranked> {
             heap.pop();
         }
     }
-    heap.into_sorted_vec().into_iter().map(|Reverse(r)| r).collect() // ascending Reverse = best first
+    heap.into_sorted_vec()
+        .into_iter()
+        .map(|Reverse(r)| r)
+        .collect() // ascending Reverse = best first
 }
 
 struct Index {
@@ -442,7 +467,10 @@ struct Index {
 
 impl Index {
     fn new(bm25: Bm25) -> Index {
-        Index { segments: Vec::new(), bm25 }
+        Index {
+            segments: Vec::new(),
+            bm25,
+        }
     }
 
     fn num_docs(&self) -> u32 {
@@ -459,17 +487,25 @@ impl Index {
     fn merge_all(&mut self) {
         let mut it = std::mem::take(&mut self.segments).into_iter();
         if let Some(first) = it.next() {
-            self.segments.push(it.fold(first, |acc, s| Segment::merge(&acc, &s)));
+            self.segments
+                .push(it.fold(first, |acc, s| Segment::merge(&acc, &s)));
         }
     }
 
     fn doc_len(&self, id: u32) -> u32 {
-        let seg = self.segments.iter().find(|s| id >= s.base && id < s.end()).expect("doc id in range");
+        let seg = self
+            .segments
+            .iter()
+            .find(|s| id >= s.base && id < s.end())
+            .expect("doc id in range");
         seg.doc_len[(id - seg.base) as usize]
     }
 
     fn postings(&self, term: &str) -> Vec<Posting> {
-        self.segments.iter().flat_map(|s| s.postings(term)).collect()
+        self.segments
+            .iter()
+            .flat_map(|s| s.postings(term))
+            .collect()
     }
 
     fn all_docs(&self) -> BTreeSet<u32> {
@@ -479,16 +515,24 @@ impl Index {
     fn phrase_docs(&self, terms: &[String]) -> BTreeSet<u32> {
         let lists: Vec<HashMap<u32, Vec<u32>>> = terms
             .iter()
-            .map(|t| self.postings(t).into_iter().map(|p| (p.doc, p.positions)).collect())
+            .map(|t| {
+                self.postings(t)
+                    .into_iter()
+                    .map(|p| (p.doc, p.positions))
+                    .collect()
+            })
             .collect();
-        let Some(first) = lists.first() else { return BTreeSet::new() };
+        let Some(first) = lists.first() else {
+            return BTreeSet::new();
+        };
         // A phrase matches where term i sits at position p + i; binary_search works because positions are sorted.
         first
             .iter()
             .filter(|(doc, starts)| {
                 starts.iter().any(|&p| {
                     lists[1..].iter().zip(1u32..).all(|(l, i)| {
-                        l.get(doc).is_some_and(|ps| ps.binary_search(&(p + i)).is_ok())
+                        l.get(doc)
+                            .is_some_and(|ps| ps.binary_search(&(p + i)).is_ok())
                     })
                 })
             })
@@ -599,9 +643,30 @@ impl Rng {
 }
 
 const VOCAB: [&str; 24] = [
-    "rust", "async", "tokio", "memory", "ordering", "atomic", "cast", "broadcast", "forecast", "typecast", "index",
-    "search", "trigram", "segment", "merge", "query", "score", "token", "stream", "lock", "thread", "future",
-    "café", "pin",
+    "rust",
+    "async",
+    "tokio",
+    "memory",
+    "ordering",
+    "atomic",
+    "cast",
+    "broadcast",
+    "forecast",
+    "typecast",
+    "index",
+    "search",
+    "trigram",
+    "segment",
+    "merge",
+    "query",
+    "score",
+    "token",
+    "stream",
+    "lock",
+    "thread",
+    "future",
+    "café",
+    "pin",
 ];
 
 /// Random prose with capitals and punctuation so the tokenizer has real work to do.
@@ -625,13 +690,21 @@ fn gen_docs(rng: &mut Rng, n: usize) -> Vec<String> {
 
 fn gen_query(rng: &mut Rng, depth: u32) -> String {
     let word = |rng: &mut Rng| VOCAB[rng.below(VOCAB.len())];
-    match if depth == 0 { rng.below(3) } else { rng.below(7) } {
+    match if depth == 0 {
+        rng.below(3)
+    } else {
+        rng.below(7)
+    } {
         0 => word(rng).to_string(),
         1 => format!("\"{} {}\"", word(rng), word(rng)),
         2 => format!("*{}*", &word(rng)[..3]),
         3 | 4 => {
             let op = ["AND", "OR", ""][rng.below(3)];
-            format!("({} {op} {})", gen_query(rng, depth - 1), gen_query(rng, depth - 1))
+            format!(
+                "({} {op} {})",
+                gen_query(rng, depth - 1),
+                gen_query(rng, depth - 1)
+            )
         }
         _ => format!("NOT {}", gen_query(rng, depth - 1)),
     }
@@ -640,16 +713,25 @@ fn gen_query(rng: &mut Rng, depth: u32) -> String {
 // ---------- verification ----------
 
 fn hand_built_bm25() {
-    let docs: Vec<String> = ["rust rust cat", "rust dog cat", "rust dog cat bird fish", "dog cat"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+    let docs: Vec<String> = [
+        "rust rust cat",
+        "rust dog cat",
+        "rust dog cat bird fish",
+        "dog cat",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
     let mut idx = Index::new(Bm25 { k1: 1.2, b: 0.75 });
     idx.add_segment(&docs);
     let hits = idx.search("rust", 10).unwrap();
     let order: Vec<u32> = hits.iter().map(|h| h.doc).collect();
     // doc0: tf=2, short; doc1: tf=1, short; doc2: tf=1 but longer => strictly decreasing scores.
-    assert_eq!(order, vec![0, 1, 2], "more occurrences and shorter length must rank higher");
+    assert_eq!(
+        order,
+        vec![0, 1, 2],
+        "more occurrences and shorter length must rank higher"
+    );
     assert!(hits[0].score > hits[1].score && hits[1].score > hits[2].score);
     // b = 0 disables length normalisation: equal tf then ties, proving b controls the length effect.
     let mut flat = Index::new(Bm25 { k1: 1.2, b: 0.0 });
@@ -672,7 +754,11 @@ fn check_codec(rng: &mut Rng) {
             doc += 1 + rng.below(1000) as u32;
         }
         let bytes = encode_postings(&list);
-        assert_eq!(decode_postings(&bytes).unwrap(), list, "postings must round-trip exactly");
+        assert_eq!(
+            decode_postings(&bytes).unwrap(),
+            list,
+            "postings must round-trip exactly"
+        );
         if !bytes.is_empty() {
             assert!(decode_postings(&bytes[..bytes.len() - 1]).is_err() || list.is_empty());
         }
@@ -681,7 +767,13 @@ fn check_codec(rng: &mut Rng) {
 
 fn check_queries(idx: &Index, docs: &[String], rng: &mut Rng) -> usize {
     let mut non_empty = 0;
-    let fixed = ["rust AND async", "rust OR tokio", "rust NOT async", "(rust OR tokio) AND NOT (lock OR pin)", "NOT NOT rust"];
+    let fixed = [
+        "rust AND async",
+        "rust OR tokio",
+        "rust NOT async",
+        "(rust OR tokio) AND NOT (lock OR pin)",
+        "NOT NOT rust",
+    ];
     let random: Vec<String> = (0..400).map(|_| gen_query(rng, 3)).collect();
     for q in fixed.iter().map(|s| s.to_string()).chain(random) {
         let expr = parse(&q).unwrap_or_else(|e| panic!("query {q:?} failed to parse: {e}"));
@@ -701,11 +793,17 @@ fn check_phrases(idx: &Index, docs: &[String], rng: &mut Rng) -> usize {
             let start = rng.below(toks.len().saturating_sub(2).max(1));
             toks[start..(start + 2 + rng.below(2)).min(toks.len())].to_vec()
         } else {
-            (0..2).map(|_| VOCAB[rng.below(VOCAB.len())].to_string()).collect()
+            (0..2)
+                .map(|_| VOCAB[rng.below(VOCAB.len())].to_string())
+                .collect()
         };
         let got = idx.phrase_docs(&words);
         let naive: BTreeSet<u32> = (0..docs.len() as u32)
-            .filter(|&d| tokenize(&docs[d as usize]).windows(words.len()).any(|w| w == words.as_slice()))
+            .filter(|&d| {
+                tokenize(&docs[d as usize])
+                    .windows(words.len())
+                    .any(|w| w == words.as_slice())
+            })
             .collect();
         assert_eq!(got, naive, "phrase mismatch for {words:?}");
         hits += usize::from(!got.is_empty());
@@ -715,7 +813,11 @@ fn check_phrases(idx: &Index, docs: &[String], rng: &mut Rng) -> usize {
 
 fn check_substrings(idx: &Index, docs: &[String], rng: &mut Rng) -> f64 {
     let lower: Vec<String> = docs.iter().map(|d| d.to_lowercase()).collect();
-    let mut needles: Vec<String> = ["cast", "ast", "ord rin", "ing", "rust a", "xy", "é", "zzz", ", "].map(String::from).to_vec();
+    let mut needles: Vec<String> = [
+        "cast", "ast", "ord rin", "ing", "rust a", "xy", "é", "zzz", ", ",
+    ]
+    .map(String::from)
+    .to_vec();
     for _ in 0..300 {
         let d = &lower[rng.below(lower.len())];
         let bounds: Vec<usize> = d.char_indices().map(|(i, _)| i).chain([d.len()]).collect();
@@ -725,7 +827,9 @@ fn check_substrings(idx: &Index, docs: &[String], rng: &mut Rng) -> f64 {
     let (mut cands, mut hits) = (0, 0);
     for n in &needles {
         let (c, got) = idx.wildcard(n);
-        let want: BTreeSet<u32> = (0..lower.len() as u32).filter(|&i| lower[i as usize].contains(n.as_str())).collect();
+        let want: BTreeSet<u32> = (0..lower.len() as u32)
+            .filter(|&i| lower[i as usize].contains(n.as_str()))
+            .collect();
         assert_eq!(got, want, "substring mismatch for {n:?}");
         assert!(c >= got.len(), "filter must never drop true matches");
         (cands, hits) = (cands + c, hits + got.len());
@@ -739,28 +843,49 @@ fn check_segments(docs: &[String], single: &Index, rng: &mut Rng) {
         multi.add_segment(chunk); // incremental: one small segment per batch
     }
     assert!(multi.segments.len() > 3);
-    let queries = ["rust AND async", "\"memory ordering\"", "*cast* OR token", "NOT (rust OR tokio) AND lock", "future"];
+    let queries = [
+        "rust AND async",
+        "\"memory ordering\"",
+        "*cast* OR token",
+        "NOT (rust OR tokio) AND lock",
+        "future",
+    ];
     let random: Vec<String> = (0..100).map(|_| gen_query(rng, 2)).collect();
-    let all = queries.iter().map(|s| s.to_string()).chain(random).collect::<Vec<_>>();
+    let all = queries
+        .iter()
+        .map(|s| s.to_string())
+        .chain(random)
+        .collect::<Vec<_>>();
     let compare = |a: &Index, b: &Index| {
         for q in &all {
             let (ra, rb) = (a.search(q, 10).unwrap(), b.search(q, 10).unwrap());
             assert_eq!(ra.len(), rb.len(), "{q}");
             for (x, y) in ra.iter().zip(&rb) {
-                assert!(x.doc == y.doc && (x.score - y.score).abs() < 1e-9, "ranking differs for {q}");
+                assert!(
+                    x.doc == y.doc && (x.score - y.score).abs() < 1e-9,
+                    "ranking differs for {q}"
+                );
             }
         }
     };
     compare(single, &multi); // global statistics make segmentation invisible to ranking
     multi.merge_all();
     assert_eq!(multi.segments.len(), 1);
-    assert_eq!(multi.segments[0], single.segments[0], "merged segment must equal a freshly built one");
+    assert_eq!(
+        multi.segments[0], single.segments[0],
+        "merged segment must equal a freshly built one"
+    );
     compare(single, &multi);
 }
 
 fn demo(idx: &Index, docs: &[String]) {
     println!("--- demo (BM25 k1={}, b={}) ---", idx.bm25.k1, idx.bm25.b);
-    for q in ["rust AND async", "\"memory ordering\" OR atomic", "*cast* AND NOT broadcast", "(tokio OR thread) NOT lock"] {
+    for q in [
+        "rust AND async",
+        "\"memory ordering\" OR atomic",
+        "*cast* AND NOT broadcast",
+        "(tokio OR thread) NOT lock",
+    ] {
         let total = idx.eval(&parse(q).unwrap()).len();
         println!("query {q:?}: {total} matches, top 3:");
         for h in idx.search(q, 3).unwrap() {
@@ -783,18 +908,33 @@ fn main() {
     let p_hits = check_phrases(&single, &docs, &mut rng);
     let precision = check_substrings(&single, &docs, &mut rng);
     check_segments(&docs, &single, &mut rng);
-    assert!(q_hits > 100 && p_hits > 100, "test corpus must exercise real matches");
+    assert!(
+        q_hits > 100 && p_hits > 100,
+        "test corpus must exercise real matches"
+    );
 
     let (packed, plain) = single.posting_sizes();
-    assert!(packed * 2 < plain, "delta+varint should at least halve the size");
-    println!("postings: {packed} bytes compressed vs {plain} bytes as Vec<u32> ({:.2}x smaller)", plain as f64 / packed as f64);
-    println!("trigram filter precision before verify: {:.1}%", precision * 100.0);
+    assert!(
+        packed * 2 < plain,
+        "delta+varint should at least halve the size"
+    );
+    println!(
+        "postings: {packed} bytes compressed vs {plain} bytes as Vec<u32> ({:.2}x smaller)",
+        plain as f64 / packed as f64
+    );
+    println!(
+        "trigram filter precision before verify: {:.1}%",
+        precision * 100.0
+    );
     demo(&single, &docs);
     let counts: BTreeMap<bool, usize> = [("rust", true), ("zzz", false)]
         .iter()
         .map(|(q, want)| (*want, single.eval(&parse(q).unwrap()).len()))
         .collect();
     assert!(counts[&true] > 0 && counts[&false] == 0);
-    assert_eq!(parse("rust AND (async").unwrap_err(), QueryError::UnexpectedEnd);
+    assert_eq!(
+        parse("rust AND (async").unwrap_err(),
+        QueryError::UnexpectedEnd
+    );
     println!("all search-engine checks passed");
 }

@@ -7,7 +7,13 @@ use crate::source::Span;
 
 /// Tokenise `src`. The returned tokens always end with one `Eof` token.
 pub fn lex(src: &str) -> (Vec<Token>, Vec<Comment>, Vec<Diagnostic>) {
-    let mut lx = Lexer { src, pos: 0, toks: Vec::new(), comments: Vec::new(), diags: Vec::new() };
+    let mut lx = Lexer {
+        src,
+        pos: 0,
+        toks: Vec::new(),
+        comments: Vec::new(),
+        diags: Vec::new(),
+    };
     lx.run();
     (lx.toks, lx.comments, lx.diags)
 }
@@ -40,7 +46,10 @@ impl Lexer<'_> {
         Some(c)
     }
     fn push(&mut self, kind: TokenKind, start: usize) {
-        self.toks.push(Token { kind, span: Span::new(start, self.pos) });
+        self.toks.push(Token {
+            kind,
+            span: Span::new(start, self.pos),
+        });
     }
 
     fn run(&mut self) {
@@ -61,8 +70,14 @@ impl Lexer<'_> {
                         Some(k) => self.push(k, start),
                         None => {
                             self.diags.push(
-                                Diagnostic::error("E0001", format!("unknown start of token: `{}`", c.escape_debug()))
-                                    .primary(Span::new(start, self.pos), "this character is not part of the language"),
+                                Diagnostic::error(
+                                    "E0001",
+                                    format!("unknown start of token: `{}`", c.escape_debug()),
+                                )
+                                .primary(
+                                    Span::new(start, self.pos),
+                                    "this character is not part of the language",
+                                ),
                             );
                             self.push(TokenKind::Error, start);
                         }
@@ -71,7 +86,10 @@ impl Lexer<'_> {
             }
         }
         let end = self.src.len();
-        self.toks.push(Token { kind: TokenKind::Eof, span: Span::new(end, end) });
+        self.toks.push(Token {
+            kind: TokenKind::Eof,
+            span: Span::new(end, end),
+        });
     }
 
     /// Longest-match punctuation; `c` has already been consumed.
@@ -134,8 +152,16 @@ impl Lexer<'_> {
             self.bump();
         }
         let text = &self.src[start..self.pos];
-        let kind = if text.starts_with("///") && !text.starts_with("////") { CommentKind::DocLine } else { CommentKind::Line };
-        self.comments.push(Comment { kind, span: Span::new(start, self.pos), text: text.to_string() });
+        let kind = if text.starts_with("///") && !text.starts_with("////") {
+            CommentKind::DocLine
+        } else {
+            CommentKind::Line
+        };
+        self.comments.push(Comment {
+            kind,
+            span: Span::new(start, self.pos),
+            text: text.to_string(),
+        });
     }
 
     fn block_comment(&mut self) {
@@ -166,7 +192,11 @@ impl Lexer<'_> {
             );
         }
         let text = self.src[start..self.pos].to_string();
-        self.comments.push(Comment { kind: CommentKind::Block, span: Span::new(start, self.pos), text });
+        self.comments.push(Comment {
+            kind: CommentKind::Block,
+            span: Span::new(start, self.pos),
+            text,
+        });
     }
 
     fn ident(&mut self) {
@@ -175,7 +205,11 @@ impl Lexer<'_> {
             self.bump();
         }
         let text = &self.src[start..self.pos];
-        let kind = if text == "_" { TokenKind::Underscore } else { keyword(text).unwrap_or(TokenKind::Ident) };
+        let kind = if text == "_" {
+            TokenKind::Underscore
+        } else {
+            keyword(text).unwrap_or(TokenKind::Ident)
+        };
         self.push(kind, start);
     }
 
@@ -197,7 +231,10 @@ impl Lexer<'_> {
             self.push(TokenKind::Error, start);
             return;
         }
-        let text: String = self.src[start..self.pos].chars().filter(|&c| c != '_').collect();
+        let text: String = self.src[start..self.pos]
+            .chars()
+            .filter(|&c| c != '_')
+            .collect();
         match text.parse::<i64>() {
             Ok(v) => self.push(TokenKind::Int(v), start),
             Err(_) => {

@@ -32,8 +32,8 @@
 //! Read: https://en.wikipedia.org/wiki/2-satisfiability
 //! Read: https://en.wikipedia.org/wiki/Hungarian_algorithm
 //! Read: https://en.wikipedia.org/wiki/Steiner_tree_problem
-use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 
 struct Rng(u64);
 impl Rng {
@@ -75,7 +75,14 @@ fn water_jug(ca: usize, cb: usize, target: usize) -> Option<(usize, Vec<(usize, 
         }
         let pour_ab = a.min(cb - b);
         let pour_ba = b.min(ca - a);
-        for next in [(ca, b), (a, cb), (0, b), (a, 0), (a - pour_ab, b + pour_ab), (a + pour_ba, b - pour_ba)] {
+        for next in [
+            (ca, b),
+            (a, cb),
+            (0, b),
+            (a, 0),
+            (a - pour_ab, b + pour_ab),
+            (a + pour_ba, b - pour_ba),
+        ] {
             if !parent.contains_key(&next) {
                 parent.insert(next, (a, b));
                 q.push_back(next);
@@ -88,12 +95,18 @@ fn water_jug(ca: usize, cb: usize, target: usize) -> Option<(usize, Vec<(usize, 
 const DR: [i32; 4] = [-1, 1, 0, 0];
 const DC: [i32; 4] = [0, 0, -1, 1];
 fn goal_board(n: usize) -> Vec<u8> {
-    (1..=(n * n) as u8).map(|t| if t as usize == n * n { 0 } else { t }).collect()
+    (1..=(n * n) as u8)
+        .map(|t| if t as usize == n * n { 0 } else { t })
+        .collect()
 }
 /// Position the blank would reach moving in direction d, if legal.
 fn blank_move(blank: usize, d: usize, n: usize) -> Option<usize> {
     let (r, c) = ((blank / n) as i32 + DR[d], (blank % n) as i32 + DC[d]);
-    if r < 0 || c < 0 || r >= n as i32 || c >= n as i32 { None } else { Some(r as usize * n + c as usize) }
+    if r < 0 || c < 0 || r >= n as i32 || c >= n as i32 {
+        None
+    } else {
+        Some(r as usize * n + c as usize)
+    }
 }
 fn scramble(n: usize, moves: usize, rng: &mut Rng) -> Vec<u8> {
     let mut b = goal_board(n);
@@ -144,7 +157,11 @@ fn manhattan(tile: u8, pos: usize, n: usize) -> usize {
     (pos / n).abs_diff(g / n) + (pos % n).abs_diff(g % n)
 }
 fn total_manhattan(b: &[u8], n: usize) -> usize {
-    b.iter().enumerate().filter(|&(_, &t)| t != 0).map(|(p, &t)| manhattan(t, p, n)).sum()
+    b.iter()
+        .enumerate()
+        .filter(|&(_, &t)| t != 0)
+        .map(|(p, &t)| manhattan(t, p, n))
+        .sum()
 }
 struct Ida {
     n: usize,
@@ -153,7 +170,15 @@ struct Ida {
 }
 impl Ida {
     /// Returns (found, smallest f that exceeded the bound).
-    fn dfs(&mut self, b: &mut Vec<u8>, blank: usize, g: usize, h: usize, bound: usize, last: usize) -> (bool, usize) {
+    fn dfs(
+        &mut self,
+        b: &mut Vec<u8>,
+        blank: usize,
+        g: usize,
+        h: usize,
+        bound: usize,
+        last: usize,
+    ) -> (bool, usize) {
         let f = g + h;
         if f > bound {
             return (false, f);
@@ -167,7 +192,9 @@ impl Ida {
             if last < 4 && d == last ^ 1 {
                 continue;
             }
-            let Some(nb) = blank_move(blank, d, self.n) else { continue };
+            let Some(nb) = blank_move(blank, d, self.n) else {
+                continue;
+            };
             let tile = b[nb];
             let nh = h + manhattan(tile, blank, self.n) - manhattan(tile, nb, self.n);
             b.swap(blank, nb);
@@ -187,7 +214,11 @@ impl Ida {
 fn ida_star(start: &[u8], n: usize) -> (Vec<usize>, u64) {
     let mut b = start.to_vec();
     let blank = b.iter().position(|&t| t == 0).unwrap();
-    let mut ida = Ida { n, path: vec![], nodes: 0 };
+    let mut ida = Ida {
+        n,
+        path: vec![],
+        nodes: 0,
+    };
     let mut bound = total_manhattan(&b, n);
     loop {
         let (found, next) = ida.dfs(&mut b, blank, 0, total_manhattan(start, n), bound, 4);
@@ -282,7 +313,12 @@ fn lit_true(l: usize, a: &[bool]) -> bool {
 fn hungarian(a: &[Vec<i64>]) -> (i64, Vec<usize>) {
     let n = a.len();
     const INF: i64 = i64::MAX / 4;
-    let (mut u, mut v, mut p, mut way) = (vec![0i64; n + 1], vec![0i64; n + 1], vec![0usize; n + 1], vec![0usize; n + 1]);
+    let (mut u, mut v, mut p, mut way) = (
+        vec![0i64; n + 1],
+        vec![0i64; n + 1],
+        vec![0usize; n + 1],
+        vec![0usize; n + 1],
+    );
     for i in 1..=n {
         p[0] = i;
         let mut j0 = 0;
@@ -339,7 +375,12 @@ struct Mcmf {
 }
 impl Mcmf {
     fn new(n: usize) -> Self {
-        Mcmf { to: vec![], cap: vec![], cost: vec![], adj: vec![vec![]; n] }
+        Mcmf {
+            to: vec![],
+            cap: vec![],
+            cost: vec![],
+            adj: vec![vec![]; n],
+        }
     }
     fn add(&mut self, a: usize, b: usize, cap: i64, cost: i64) {
         for (f, t, c, w) in [(a, b, cap, cost), (b, a, 0, -cost)] {
@@ -490,8 +531,14 @@ fn weighted_intervals(iv: &[(u32, u32, u64)]) -> u64 {
 fn brute_intervals(iv: &[(u32, u32, u64)]) -> u64 {
     let mut best = 0;
     for m in 0u32..1 << iv.len() {
-        let pick: Vec<_> = (0..iv.len()).filter(|&i| m >> i & 1 == 1).map(|i| iv[i]).collect();
-        let ok = pick.iter().enumerate().all(|(i, a)| pick[i + 1..].iter().all(|b| a.1 <= b.0 || b.1 <= a.0));
+        let pick: Vec<_> = (0..iv.len())
+            .filter(|&i| m >> i & 1 == 1)
+            .map(|i| iv[i])
+            .collect();
+        let ok = pick
+            .iter()
+            .enumerate()
+            .all(|(i, a)| pick[i + 1..].iter().all(|b| a.1 <= b.0 || b.1 <= a.0));
         if ok {
             best = best.max(pick.iter().map(|x| x.2).sum());
         }
@@ -571,7 +618,10 @@ fn steiner_mst_heuristic(d: &[Vec<u64>], term: &[usize]) -> u64 {
     let (mut in_tree, mut key, mut total) = (vec![false; t], vec![INF; t], 0);
     key[0] = 0;
     for _ in 0..t {
-        let u = (0..t).filter(|&i| !in_tree[i]).min_by_key(|&i| key[i]).unwrap();
+        let u = (0..t)
+            .filter(|&i| !in_tree[i])
+            .min_by_key(|&i| key[i])
+            .unwrap();
         in_tree[u] = true;
         total += key[u];
         for v in 0..t {
@@ -650,60 +700,97 @@ fn main() {
         for cb in 1..=12 {
             for t in 0..=12 {
                 let reachable = t <= ca.max(cb) && t % gcd(ca, cb) == 0;
-                assert_eq!(water_jug(ca, cb, t).is_some(), reachable, "jugs {ca} {cb} target {t}");
+                assert_eq!(
+                    water_jug(ca, cb, t).is_some(),
+                    reachable,
+                    "jugs {ca} {cb} target {t}"
+                );
             }
         }
     }
     let table = bfs_table_8();
     let diameter = *table.values().max().unwrap();
-    println!("  8-puzzle graph: {} reachable states (9!/2 = 181440), diameter {diameter}", table.len());
+    println!(
+        "  8-puzzle graph: {} reachable states (9!/2 = 181440), diameter {diameter}",
+        table.len()
+    );
     assert_eq!((table.len(), diameter), (181_440, 31));
     let mut nodes8 = 0;
     for _ in 0..200 {
         let b = scramble(3, 40, &mut rng);
         let (sol, nodes) = ida_star(&b, 3);
         nodes8 += nodes;
-        assert_eq!(sol.len() as u8, table[&encode(&b)], "IDA* and BFS must agree");
+        assert_eq!(
+            sol.len() as u8,
+            table[&encode(&b)],
+            "IDA* and BFS must agree"
+        );
         assert_eq!(replay(&b, &sol, 3), goal_board(3));
     }
-    println!("  IDA*(Manhattan) length == BFS distance on 200 scrambled 8-puzzles ({:.0} nodes each)", nodes8 as f64 / 200.0);
+    println!(
+        "  IDA*(Manhattan) length == BFS distance on 200 scrambled 8-puzzles ({:.0} nodes each)",
+        nodes8 as f64 / 200.0
+    );
     let (mut lens, mut nodes15) = (vec![], 0);
     for _ in 0..10 {
         let b = scramble(4, 25, &mut rng);
         let (sol, nodes) = ida_star(&b, 4);
         assert_eq!(replay(&b, &sol, 4), goal_board(4), "invalid solution");
-        assert!(sol.len() <= 25 && sol.len() % 2 == 25 % 2, "parity: each move flips the blank colour");
+        assert!(
+            sol.len() <= 25 && sol.len() % 2 == 25 % 2,
+            "parity: each move flips the blank colour"
+        );
         lens.push(sol.len());
         nodes15 += nodes;
     }
-    println!("  15-puzzle, 10 instances scrambled by 25 moves: optimal lengths {lens:?}, {nodes15} IDA* nodes total");
+    println!(
+        "  15-puzzle, 10 instances scrambled by 25 moves: optimal lengths {lens:?}, {nodes15} IDA* nodes total"
+    );
 
     // ---- (b) 2-SAT
     let (mut sat, mut unsat) = (0, 0);
     for _ in 0..1000 {
         let nv = 1 + rng.below(8) as usize;
         let m = 1 + rng.below(3 * nv as u64 + 1) as usize;
-        let clauses: Vec<(usize, usize)> = (0..m).map(|_| (rng.below(2 * nv as u64) as usize, rng.below(2 * nv as u64) as usize)).collect();
+        let clauses: Vec<(usize, usize)> = (0..m)
+            .map(|_| {
+                (
+                    rng.below(2 * nv as u64) as usize,
+                    rng.below(2 * nv as u64) as usize,
+                )
+            })
+            .collect();
         let brute = (0u32..1 << nv).any(|mask| {
             let a: Vec<bool> = (0..nv).map(|i| mask >> i & 1 == 1).collect();
-            clauses.iter().all(|&(x, y)| lit_true(x, &a) || lit_true(y, &a))
+            clauses
+                .iter()
+                .all(|&(x, y)| lit_true(x, &a) || lit_true(y, &a))
         });
         let got = two_sat(nv, &clauses);
         assert_eq!(got.is_some(), brute, "{nv} vars {clauses:?}");
         if let Some(a) = got {
-            assert!(clauses.iter().all(|&(x, y)| lit_true(x, &a) || lit_true(y, &a)), "assignment must satisfy");
+            assert!(
+                clauses
+                    .iter()
+                    .all(|&(x, y)| lit_true(x, &a) || lit_true(y, &a)),
+                "assignment must satisfy"
+            );
             sat += 1;
         } else {
             unsat += 1;
         }
     }
-    println!("== (b) 2-SAT via implication graph + SCC: 1000 random formulas agree with brute force ({sat} satisfiable, {unsat} not)");
+    println!(
+        "== (b) 2-SAT via implication graph + SCC: 1000 random formulas agree with brute force ({sat} satisfiable, {unsat} not)"
+    );
     assert!(sat > 100 && unsat > 100);
 
     // ---- (c) assignment
     for _ in 0..200 {
         let n = 1 + rng.below(8) as usize;
-        let a: Vec<Vec<i64>> = (0..n).map(|_| (0..n).map(|_| rng.below(100) as i64).collect()).collect();
+        let a: Vec<Vec<i64>> = (0..n)
+            .map(|_| (0..n).map(|_| rng.below(100) as i64).collect())
+            .collect();
         let (cost, col) = hungarian(&a);
         let mut seen = col.clone();
         seen.sort();
@@ -711,10 +798,14 @@ fn main() {
         assert_eq!(cost, assign_brute(&a));
         assert_eq!(cost, assign_by_flow(&a));
     }
-    let big: Vec<Vec<i64>> = (0..150).map(|_| (0..150).map(|_| rng.below(1000) as i64).collect()).collect();
+    let big: Vec<Vec<i64>> = (0..150)
+        .map(|_| (0..150).map(|_| rng.below(1000) as i64).collect())
+        .collect();
     let (hc, _) = hungarian(&big);
     assert_eq!(hc, assign_by_flow(&big));
-    println!("== (c) assignment: Hungarian == min-cost flow == brute force on 200 matrices (n <= 8); n = 150: both give {hc}");
+    println!(
+        "== (c) assignment: Hungarian == min-cost flow == brute force on 200 matrices (n <= 8); n = 150: both give {hc}"
+    );
 
     // ---- (d) bipartite
     let (mut yes, mut no) = (0, 0);
@@ -746,38 +837,64 @@ fn main() {
                 let uniq: HashSet<_> = cyc.iter().collect();
                 assert_eq!(uniq.len(), cyc.len());
                 for i in 0..cyc.len() {
-                    assert!(adj[cyc[i]].contains(&cyc[(i + 1) % cyc.len()]), "not a cycle: {cyc:?}");
+                    assert!(
+                        adj[cyc[i]].contains(&cyc[(i + 1) % cyc.len()]),
+                        "not a cycle: {cyc:?}"
+                    );
                 }
                 no += 1;
             }
         }
     }
-    println!("== (d) bipartite test: 400 random graphs vs brute-force 2-colouring ({yes} bipartite, {no} with a verified odd-cycle certificate)");
+    println!(
+        "== (d) bipartite test: 400 random graphs vs brute-force 2-colouring ({yes} bipartite, {no} with a verified odd-cycle certificate)"
+    );
     assert!(yes > 20 && no > 20);
 
     // ---- (e) scheduling
     for _ in 0..300 {
         let n = 1 + rng.below(12) as usize;
-        let iv: Vec<(u32, u32, u64)> = (0..n).map(|_| { let s = rng.below(30) as u32; (s, s + 1 + rng.below(10) as u32, 1 + rng.below(50)) }).collect();
+        let iv: Vec<(u32, u32, u64)> = (0..n)
+            .map(|_| {
+                let s = rng.below(30) as u32;
+                (s, s + 1 + rng.below(10) as u32, 1 + rng.below(50))
+            })
+            .collect();
         assert_eq!(weighted_intervals(&iv), brute_intervals(&iv), "{iv:?}");
     }
     let mut max_rooms = 0;
     for _ in 0..300 {
         let n = 1 + rng.below(60) as usize;
-        let iv: Vec<(u32, u32)> = (0..n).map(|_| { let s = rng.below(100) as u32; (s, s + 1 + rng.below(20) as u32) }).collect();
+        let iv: Vec<(u32, u32)> = (0..n)
+            .map(|_| {
+                let s = rng.below(100) as u32;
+                (s, s + 1 + rng.below(20) as u32)
+            })
+            .collect();
         let (room, count) = allocate_rooms(&iv);
-        let overlap = (0..120u32).map(|t| iv.iter().filter(|x| x.0 <= t && t < x.1).count()).max().unwrap();
-        assert_eq!(count, overlap, "rooms = max overlap (interval graphs are perfect)");
+        let overlap = (0..120u32)
+            .map(|t| iv.iter().filter(|x| x.0 <= t && t < x.1).count())
+            .max()
+            .unwrap();
+        assert_eq!(
+            count, overlap,
+            "rooms = max overlap (interval graphs are perfect)"
+        );
         for i in 0..n {
             for j in i + 1..n {
                 if room[i] == room[j] {
-                    assert!(iv[i].1 <= iv[j].0 || iv[j].1 <= iv[i].0, "double-booked room");
+                    assert!(
+                        iv[i].1 <= iv[j].0 || iv[j].1 <= iv[i].0,
+                        "double-booked room"
+                    );
                 }
             }
         }
         max_rooms = max_rooms.max(count);
     }
-    println!("== (e) weighted interval scheduling == brute force (300 cases); room allocation == max overlap (300 cases, up to {max_rooms} rooms)");
+    println!(
+        "== (e) weighted interval scheduling == brute force (300 cases); room allocation == max overlap (300 cases, up to {max_rooms} rooms)"
+    );
 
     // ---- (f) Steiner
     let (mut worst, mut exact_hits) = (1.0f64, 0);
@@ -788,7 +905,11 @@ fn main() {
             edges.push((v, rng.below(v as u64) as usize, 1 + rng.below(30))); // random spanning tree keeps it connected
         }
         for _ in 0..10 {
-            edges.push((rng.below(n as u64) as usize, rng.below(n as u64) as usize, 1 + rng.below(30)));
+            edges.push((
+                rng.below(n as u64) as usize,
+                rng.below(n as u64) as usize,
+                1 + rng.below(30),
+            ));
         }
         let d = floyd(n, &edges);
         let t = 2 + rng.below(7) as usize; // 2..=8 terminals
@@ -801,11 +922,16 @@ fn main() {
         }
         let (opt, heur) = (steiner_exact(&d, &term), steiner_mst_heuristic(&d, &term));
         assert!(opt <= heur, "heuristic cannot beat the optimum");
-        assert!(heur * t as u64 <= 2 * opt * (t as u64 - 1), "2(1-1/t) bound violated: heur {heur} opt {opt} t {t}");
+        assert!(
+            heur * t as u64 <= 2 * opt * (t as u64 - 1),
+            "2(1-1/t) bound violated: heur {heur} opt {opt} t {t}"
+        );
         worst = worst.max(heur as f64 / opt as f64);
         exact_hits += (heur == opt) as u32;
     }
-    println!("== (f) Steiner: MST-on-metric-closure within 2(1-1/t) of Dreyfus-Wagner on 150 graphs; worst ratio {worst:.3}, optimal in {exact_hits}/150");
+    println!(
+        "== (f) Steiner: MST-on-metric-closure within 2(1-1/t) of Dreyfus-Wagner on 150 graphs; worst ratio {worst:.3}, optimal in {exact_hits}/150"
+    );
 
     // ---- (g) Kadane
     assert_eq!(kadane(&[-2, 1, -3, 4, -1, 2, 1, -5, 4]), (6, 3, 6));
@@ -814,16 +940,24 @@ fn main() {
         let n = 1 + rng.below(30) as usize;
         let a: Vec<i64> = (0..n).map(|_| rng.below(41) as i64 - 20).collect();
         let (s, l, r) = kadane(&a);
-        let brute = (0..n).flat_map(|i| (i..n).map(move |j| (i, j))).map(|(i, j)| a[i..=j].iter().sum::<i64>()).max().unwrap();
+        let brute = (0..n)
+            .flat_map(|i| (i..n).map(move |j| (i, j)))
+            .map(|(i, j)| a[i..=j].iter().sum::<i64>())
+            .max()
+            .unwrap();
         assert_eq!(s, brute);
         assert_eq!(a[l..=r].iter().sum::<i64>(), s);
     }
     for _ in 0..200 {
         let (r, c) = (1 + rng.below(8) as usize, 1 + rng.below(8) as usize);
-        let m: Vec<Vec<i64>> = (0..r).map(|_| (0..c).map(|_| rng.below(41) as i64 - 20).collect()).collect();
+        let m: Vec<Vec<i64>> = (0..r)
+            .map(|_| (0..c).map(|_| rng.below(41) as i64 - 20).collect())
+            .collect();
         assert_eq!(max_submatrix(&m), max_submatrix_brute(&m));
     }
-    println!("== (g) Kadane == O(n^2) brute force; 2-D maximum rectangle (rows pair + Kadane) == O(r^2 c^2) brute force on 200 matrices");
+    println!(
+        "== (g) Kadane == O(n^2) brute force; 2-D maximum rectangle (rows pair + Kadane) == O(r^2 c^2) brute force on 200 matrices"
+    );
 
     // ---- (h) reduce to sorting
     for _ in 0..300 {
@@ -836,11 +970,21 @@ fn main() {
         assert_eq!(dup_sorted, dup_hash);
         if n >= 2 {
             let closest = s.windows(2).map(|w| w[1] - w[0]).min().unwrap(); // closest pair on a line = adjacent after sorting
-            let brute = (0..n).flat_map(|i| (i + 1..n).map(move |j| (i, j))).map(|(i, j)| a[i].abs_diff(a[j])).min().unwrap();
+            let brute = (0..n)
+                .flat_map(|i| (i + 1..n).map(move |j| (i, j)))
+                .map(|(i, j)| a[i].abs_diff(a[j]))
+                .min()
+                .unwrap();
             assert_eq!(closest, brute);
         }
     }
-    let words: Vec<String> = (0..400).map(|_| (0..3 + rng.below(3)).map(|_| (b'a' + rng.below(4) as u8) as char).collect()).collect();
+    let words: Vec<String> = (0..400)
+        .map(|_| {
+            (0..3 + rng.below(3))
+                .map(|_| (b'a' + rng.below(4) as u8) as char)
+                .collect()
+        })
+        .collect();
     let mut by_sorted: HashMap<Vec<u8>, Vec<&str>> = HashMap::new();
     for w in &words {
         let mut k = w.clone().into_bytes();
@@ -855,28 +999,79 @@ fn main() {
         }
         by_counts.entry(c).or_default().push(w);
     }
-    
-    let (g1, g2) = (norm_groups(by_sorted.into_values().collect()), norm_groups(by_counts.into_values().collect()));
+
+    let (g1, g2) = (
+        norm_groups(by_sorted.into_values().collect()),
+        norm_groups(by_counts.into_values().collect()),
+    );
     assert_eq!(g1, g2);
-    println!("== (h) reduce to sorting: uniqueness, closest pair on a line, {} anagram groups from 400 words (sorted-letters key == count-signature key)", g1.len());
+    println!(
+        "== (h) reduce to sorting: uniqueness, closest pair on a line, {} anagram groups from 400 words (sorted-letters key == count-signature key)",
+        g1.len()
+    );
 
     println!("\n  mini catalog: if you see ...                           think ...");
     for (p, c) in [
-        ("fewest moves / steps in a puzzle or game", "BFS on the state graph (IDA*/A* with a heuristic if it is huge)"),
-        ("either/or constraints, x OR y, 'at most one of'", "2-SAT -> SCC (3+ literals per clause: NP-hard, use a SAT solver)"),
-        ("match n workers to n jobs, minimise total cost", "assignment -> Hungarian / min-cost flow"),
-        ("max matching, no weights", "bipartite -> max flow / Hopcroft-Karp; König: = min vertex cover"),
-        ("split into two groups, no conflict inside a group", "bipartite test (odd cycle = proof it is impossible)"),
-        ("pick non-overlapping intervals, maximise weight", "sort by end + DP + binary search"),
-        ("fewest rooms / machines / registers", "interval colouring = max overlap (sweep + heap)"),
-        ("connect these points as cheaply as possible", "MST if you may use only the points; Steiner tree if extra hubs help"),
-        ("best contiguous block / rectangle", "Kadane; 2-D = collapse rows, then Kadane"),
-        ("duplicates, closest pair, groups, 'is it a permutation of'", "sort first (or hash); adjacent elements tell all"),
-        ("precedence / ordering constraints", "DAG; see the graph recipes (cycle check via SCC)"),
-        ("count paths / ways, optimal substructure", "dynamic programming (see r137)"),
-        ("nearest thing to this point", "spatial index (r277) or approximate NN (r140-r143)"),
-        ("shortest route with weights", "Dijkstra (non-negative) / Bellman-Ford (negative) / BFS (unit)"),
-        ("is x prime, factor n, modular roots, discrete log", "number theory toolkit (r275)"),
+        (
+            "fewest moves / steps in a puzzle or game",
+            "BFS on the state graph (IDA*/A* with a heuristic if it is huge)",
+        ),
+        (
+            "either/or constraints, x OR y, 'at most one of'",
+            "2-SAT -> SCC (3+ literals per clause: NP-hard, use a SAT solver)",
+        ),
+        (
+            "match n workers to n jobs, minimise total cost",
+            "assignment -> Hungarian / min-cost flow",
+        ),
+        (
+            "max matching, no weights",
+            "bipartite -> max flow / Hopcroft-Karp; König: = min vertex cover",
+        ),
+        (
+            "split into two groups, no conflict inside a group",
+            "bipartite test (odd cycle = proof it is impossible)",
+        ),
+        (
+            "pick non-overlapping intervals, maximise weight",
+            "sort by end + DP + binary search",
+        ),
+        (
+            "fewest rooms / machines / registers",
+            "interval colouring = max overlap (sweep + heap)",
+        ),
+        (
+            "connect these points as cheaply as possible",
+            "MST if you may use only the points; Steiner tree if extra hubs help",
+        ),
+        (
+            "best contiguous block / rectangle",
+            "Kadane; 2-D = collapse rows, then Kadane",
+        ),
+        (
+            "duplicates, closest pair, groups, 'is it a permutation of'",
+            "sort first (or hash); adjacent elements tell all",
+        ),
+        (
+            "precedence / ordering constraints",
+            "DAG; see the graph recipes (cycle check via SCC)",
+        ),
+        (
+            "count paths / ways, optimal substructure",
+            "dynamic programming (see r137)",
+        ),
+        (
+            "nearest thing to this point",
+            "spatial index (r277) or approximate NN (r140-r143)",
+        ),
+        (
+            "shortest route with weights",
+            "Dijkstra (non-negative) / Bellman-Ford (negative) / BFS (unit)",
+        ),
+        (
+            "is x prime, factor n, modular roots, discrete log",
+            "number theory toolkit (r275)",
+        ),
     ] {
         println!("  {p:<55} -> {c}");
     }

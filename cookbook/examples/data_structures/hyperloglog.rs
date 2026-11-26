@@ -44,7 +44,10 @@ struct Hll {
 impl Hll {
     fn new(p: u32) -> Self {
         assert!((4..=18).contains(&p));
-        Hll { p, regs: vec![0; 1 << p] }
+        Hll {
+            p,
+            regs: vec![0; 1 << p],
+        }
     }
     fn m(&self) -> usize {
         self.regs.len()
@@ -86,7 +89,10 @@ impl Hll {
         }
     }
     fn merge(&mut self, other: &Hll) {
-        assert_eq!(self.p, other.p, "can only merge sketches with the same precision");
+        assert_eq!(
+            self.p, other.p,
+            "can only merge sketches with the same precision"
+        );
         for (a, &b) in self.regs.iter_mut().zip(&other.regs) {
             *a = (*a).max(b);
         }
@@ -108,25 +114,45 @@ fn sketch_range(p: u32, lo: u64, hi: u64) -> Hll {
 fn main() {
     // Accuracy at p = 12 (4096 registers = 4 KiB, std error ~1.6%): assert within 4 standard errors.
     let p = 12;
-    println!("p={p}: m={} registers, memory {} B, std error {:.2}%", 1 << p, 1 << p, Hll::new(p).std_error() * 100.0);
+    println!(
+        "p={p}: m={} registers, memory {} B, std error {:.2}%",
+        1 << p,
+        1 << p,
+        Hll::new(p).std_error() * 100.0
+    );
     for &n in &[10u64, 1_000, 100_000, 1_000_000] {
         let h = sketch_range(p, 0, n);
         let est = h.estimate();
         let rel = (est - n as f64).abs() / n as f64;
-        println!("n={n:>8}  estimate={est:>12.1}  rel.err={:.3}%  raw(no correction)={:.0}", rel * 100.0, h.raw_estimate());
-        assert!(rel <= 4.0 * h.std_error(), "n={n}: relative error {rel} exceeds 4 sigma");
+        println!(
+            "n={n:>8}  estimate={est:>12.1}  rel.err={:.3}%  raw(no correction)={:.0}",
+            rel * 100.0,
+            h.raw_estimate()
+        );
+        assert!(
+            rel <= 4.0 * h.std_error(),
+            "n={n}: relative error {rel} exceeds 4 sigma"
+        );
     }
 
     // Why the small-range correction exists: the raw estimator is wildly off for n=10.
     let tiny = sketch_range(p, 0, 10);
-    assert!(tiny.raw_estimate() > 100.0 * 10.0, "raw estimate should be badly biased high");
+    assert!(
+        tiny.raw_estimate() > 100.0 * 10.0,
+        "raw estimate should be badly biased high"
+    );
     assert!((tiny.estimate() - 10.0).abs() < 1.0);
 
     // Precision trades memory for error: each +2 bits of p halves the error and quadruples memory.
     for p in [10, 12, 14] {
         let h = sketch_range(p, 0, 200_000);
         let rel = (h.estimate() - 200_000.0).abs() / 200_000.0;
-        println!("p={p:>2}  bytes={:>6}  std err {:.2}%  observed {:.2}%", h.m(), h.std_error() * 100.0, rel * 100.0);
+        println!(
+            "p={p:>2}  bytes={:>6}  std err {:.2}%  observed {:.2}%",
+            h.m(),
+            h.std_error() * 100.0,
+            rel * 100.0
+        );
         assert!(rel <= 4.0 * h.std_error());
     }
 
@@ -136,9 +162,15 @@ fn main() {
     let union = sketch_range(p, 0, 100_000);
     let mut merged = a.clone();
     merged.merge(&b);
-    assert_eq!(merged, union, "register-wise max must reproduce the union sketch exactly");
+    assert_eq!(
+        merged, union,
+        "register-wise max must reproduce the union sketch exactly"
+    );
     let (ea, eb, em) = (a.estimate(), b.estimate(), merged.estimate());
-    println!("|A|~{ea:.0}  |B|~{eb:.0}  |A u B|~{em:.0} (true 100000; naive sum {:.0} double-counts the overlap)", ea + eb);
+    println!(
+        "|A|~{ea:.0}  |B|~{eb:.0}  |A u B|~{em:.0} (true 100000; naive sum {:.0} double-counts the overlap)",
+        ea + eb
+    );
     assert!((em - 100_000.0).abs() / 100_000.0 <= 4.0 * merged.std_error());
     assert!(ea + eb > em * 1.15);
 

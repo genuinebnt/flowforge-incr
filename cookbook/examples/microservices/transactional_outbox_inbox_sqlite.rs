@@ -221,8 +221,19 @@ impl World {
         World {
             pdb,
             cdb,
-            broker: Broker { q: vec![], next_uid: 1, down_until: 0, faults: chaos, poison: None },
-            sim: Sim { rng: Rng::new(seed), crashes_on: chaos, hits: BTreeMap::new(), stats: Stats::default() },
+            broker: Broker {
+                q: vec![],
+                next_uid: 1,
+                down_until: 0,
+                faults: chaos,
+                poison: None,
+            },
+            sim: Sim {
+                rng: Rng::new(seed),
+                crashes_on: chaos,
+                hits: BTreeMap::new(),
+                stats: Stats::default(),
+            },
             now: 1,
             committed: BTreeMap::new(),
             applied: BTreeMap::new(),
@@ -231,7 +242,10 @@ impl World {
     }
     fn new_relay(&mut self) -> Relay {
         self.incarnations += 1;
-        Relay { me: self.incarnations, phase: Phase::Idle }
+        Relay {
+            me: self.incarnations,
+            phase: Phase::Idle,
+        }
     }
 }
 
@@ -241,10 +255,21 @@ fn producer_step(w: &mut World) {
     let k = KEYS[w.sim.rng.below(KEYS.len() as u64) as usize];
     let amount = 1 + w.sim.rng.below(100) as i64;
     let tx = w.pdb.unchecked_transaction().unwrap();
-    tx.execute("INSERT OR IGNORE INTO balance VALUES (?1, 0, 1)", [k]).unwrap();
-    let seq: i64 = tx.query_row("SELECT next_seq FROM balance WHERE k=?1", [k], |r| r.get(0)).unwrap();
-    tx.execute("UPDATE balance SET v=v+?2, next_seq=next_seq+1 WHERE k=?1", params![k, amount]).unwrap();
-    tx.execute("INSERT INTO outbox(k, seq, amount) VALUES (?1, ?2, ?3)", params![k, seq, amount]).unwrap();
+    tx.execute("INSERT OR IGNORE INTO balance VALUES (?1, 0, 1)", [k])
+        .unwrap();
+    let seq: i64 = tx
+        .query_row("SELECT next_seq FROM balance WHERE k=?1", [k], |r| r.get(0))
+        .unwrap();
+    tx.execute(
+        "UPDATE balance SET v=v+?2, next_seq=next_seq+1 WHERE k=?1",
+        params![k, amount],
+    )
+    .unwrap();
+    tx.execute(
+        "INSERT INTO outbox(k, seq, amount) VALUES (?1, ?2, ?3)",
+        params![k, seq, amount],
+    )
+    .unwrap();
     if w.sim.crash("producer:before_commit") {
         return; // dropping `tx` rolls back: neither the balance change nor the event exists
     }
@@ -287,7 +312,13 @@ fn relay_step(w: &mut World, r: &mut Relay) {
             let tx = w.pdb.unchecked_transaction().unwrap();
             let row = tx
                 .query_row(CLAIM_SQL, params![r.me, w.now + LEASE, w.now], |x| {
-                    Ok(Row { id: x.get(0)?, k: x.get(1)?, seq: x.get(2)?, amount: x.get(3)?, attempts: x.get(4)? })
+                    Ok(Row {
+                        id: x.get(0)?,
+                        k: x.get(1)?,
+                        seq: x.get(2)?,
+                        amount: x.get(3)?,
+                        attempts: x.get(4)?,
+                    })
                 })
                 .optional()
                 .unwrap();
@@ -305,7 +336,11 @@ fn relay_step(w: &mut World, r: &mut Relay) {
             }
         }
         Phase::Claimed(row) => {
-            let msg = Msg { k: row.k.clone(), seq: row.seq, amount: row.amount };
+            let msg = Msg {
+                k: row.k.clone(),
+                seq: row.seq,
+                amount: row.amount,
+            };
             let res = w.broker.publish(&mut w.sim, w.now, &msg);
             if !w.sim.crash("publish:after_publish_before_mark") {
                 r.phase = Phase::Published(row, res);
@@ -316,7 +351,11 @@ fn relay_step(w: &mut World, r: &mut Relay) {
             match res {
                 Ok(()) => {
                     // fenced: if our lease expired and another relay owns the row, this updates 0 rows and that is fine
-                    tx.execute("UPDATE outbox SET sent=1 WHERE id=?1 AND claimed_by=?2", params![row.id, r.me]).unwrap();
+                    tx.execute(
+                        "UPDATE outbox SET sent=1 WHERE id=?1 AND claimed_by=?2",
+                        params![row.id, r.me],
+                    )
+                    .unwrap();
                 }
                 Err(()) => mark_failed(&tx, &row, r.me, w.now),
             }
@@ -356,23 +395,43 @@ fn mark_failed(tx: &rusqlite::Transaction, row: &Row, me: i64, now: u64) {
 
 /// Cleanup: sent rows are only history; delete them (a real system keeps them N days for audit, or partitions by day).
 fn cleanup(w: &World) {
-    w.pdb.execute("DELETE FROM outbox WHERE sent=1", []).unwrap();
+    w.pdb
+        .execute("DELETE FROM outbox WHERE sent=1", [])
+        .unwrap();
 }
 
 // ---------------------------------------------------------------- tail relay: persisted cursor, no per-row writes
 
 fn tail_step(w: &mut World, _r: &mut Relay) {
-    let cursor: i64 = w.pdb.query_row("SELECT id FROM cursor", [], |x| x.get(0)).unwrap();
+    let cursor: i64 = w
+        .pdb
+        .query_row("SELECT id FROM cursor", [], |x| x.get(0))
+        .unwrap();
     let rows: Vec<Row> = {
-        let mut st = w.pdb.prepare("SELECT id,k,seq,amount FROM outbox WHERE id>?1 ORDER BY id LIMIT 4").unwrap();
-        st.query_map([cursor], |x| Ok(Row { id: x.get(0)?, k: x.get(1)?, seq: x.get(2)?, amount: x.get(3)?, attempts: 0 }))
-            .unwrap()
-            .map(|x| x.unwrap())
-            .collect()
+        let mut st = w
+            .pdb
+            .prepare("SELECT id,k,seq,amount FROM outbox WHERE id>?1 ORDER BY id LIMIT 4")
+            .unwrap();
+        st.query_map([cursor], |x| {
+            Ok(Row {
+                id: x.get(0)?,
+                k: x.get(1)?,
+                seq: x.get(2)?,
+                amount: x.get(3)?,
+                attempts: 0,
+            })
+        })
+        .unwrap()
+        .map(|x| x.unwrap())
+        .collect()
     };
     let mut last_ok = None;
     for row in rows {
-        let msg = Msg { k: row.k.clone(), seq: row.seq, amount: row.amount };
+        let msg = Msg {
+            k: row.k.clone(),
+            seq: row.seq,
+            amount: row.amount,
+        };
         if w.broker.publish(&mut w.sim, w.now, &msg).is_err() {
             break; // strictly in order: stop at the first failure and retry from there
         }
@@ -395,22 +454,38 @@ fn tail_step(w: &mut World, _r: &mut Relay) {
 // ---------------------------------------------------------------- consumer: inbox + effect in one transaction
 
 fn consumer_step(w: &mut World) {
-    let Some((uid, m)) = w.broker.receive(&mut w.sim.rng) else { return };
+    let Some((uid, m)) = w.broker.receive(&mut w.sim.rng) else {
+        return;
+    };
     let tx = w.cdb.unchecked_transaction().unwrap();
     let seen: bool = tx
-        .query_row("SELECT EXISTS(SELECT 1 FROM inbox WHERE k=?1 AND seq=?2)", params![m.k, m.seq], |r| r.get(0))
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM inbox WHERE k=?1 AND seq=?2)",
+            params![m.k, m.seq],
+            |r| r.get(0),
+        )
         .unwrap();
     if seen {
         w.sim.stats.deduped += 1;
     } else {
-        tx.execute("INSERT OR IGNORE INTO replica VALUES (?1, 0, 1)", [&m.k]).unwrap();
-        let next: i64 = tx.query_row("SELECT next_seq FROM replica WHERE k=?1", [&m.k], |r| r.get(0)).unwrap();
+        tx.execute("INSERT OR IGNORE INTO replica VALUES (?1, 0, 1)", [&m.k])
+            .unwrap();
+        let next: i64 = tx
+            .query_row("SELECT next_seq FROM replica WHERE k=?1", [&m.k], |r| {
+                r.get(0)
+            })
+            .unwrap();
         if m.seq != next {
             w.sim.stats.deferred += 1; // from the future (reordered): leave it in the broker, it will come back
             return; // tx dropped
         }
-        tx.execute("INSERT INTO inbox VALUES (?1, ?2)", params![m.k, m.seq]).unwrap();
-        tx.execute("UPDATE replica SET v=v+?2, next_seq=next_seq+1 WHERE k=?1", params![m.k, m.amount]).unwrap();
+        tx.execute("INSERT INTO inbox VALUES (?1, ?2)", params![m.k, m.seq])
+            .unwrap();
+        tx.execute(
+            "UPDATE replica SET v=v+?2, next_seq=next_seq+1 WHERE k=?1",
+            params![m.k, m.amount],
+        )
+        .unwrap();
         if w.sim.crash("consume:before_commit") {
             return; // effect and inbox row vanish together
         }
@@ -438,10 +513,17 @@ enum Mode {
 
 fn unsent(w: &World, mode: Mode) -> i64 {
     match mode {
-        Mode::Poll => w.pdb.query_row("SELECT COUNT(*) FROM outbox WHERE sent=0", [], |r| r.get(0)).unwrap(),
+        Mode::Poll => w
+            .pdb
+            .query_row("SELECT COUNT(*) FROM outbox WHERE sent=0", [], |r| r.get(0))
+            .unwrap(),
         Mode::Tail => w
             .pdb
-            .query_row("SELECT COUNT(*) FROM outbox WHERE id > (SELECT id FROM cursor)", [], |r| r.get(0))
+            .query_row(
+                "SELECT COUNT(*) FROM outbox WHERE id > (SELECT id FROM cursor)",
+                [],
+                |r| r.get(0),
+            )
             .unwrap(),
     }
 }
@@ -496,7 +578,9 @@ fn run_schedule(seed: u64, mode: Mode) -> World {
     match mode {
         Mode::Poll => cleanup(&w),
         Mode::Tail => {
-            w.pdb.execute("DELETE FROM outbox WHERE id <= (SELECT id FROM cursor)", []).unwrap();
+            w.pdb
+                .execute("DELETE FROM outbox WHERE id <= (SELECT id FROM cursor)", [])
+                .unwrap();
         }
     }
     w
@@ -505,22 +589,57 @@ fn run_schedule(seed: u64, mode: Mode) -> World {
 fn verify(w: &World, seed: u64) {
     let total: usize = w.committed.values().map(|v| v.len()).sum();
     assert!(w.broker.q.is_empty(), "seed {seed}: broker did not drain");
-    let left: i64 = w.pdb.query_row("SELECT COUNT(*) FROM outbox", [], |r| r.get(0)).unwrap();
+    let left: i64 = w
+        .pdb
+        .query_row("SELECT COUNT(*) FROM outbox", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(left, 0, "seed {seed}: outbox did not drain to empty");
-    let dead: i64 = w.pdb.query_row("SELECT COUNT(*) FROM dead_letter", [], |r| r.get(0)).unwrap();
+    let dead: i64 = w
+        .pdb
+        .query_row("SELECT COUNT(*) FROM dead_letter", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(dead, 0, "seed {seed}: unexpected dead letters");
-    let inbox: i64 = w.cdb.query_row("SELECT COUNT(*) FROM inbox", [], |r| r.get(0)).unwrap();
-    assert_eq!(inbox as usize, total, "seed {seed}: inbox rows != committed commands (lost or doubled effect)");
+    let inbox: i64 = w
+        .cdb
+        .query_row("SELECT COUNT(*) FROM inbox", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        inbox as usize, total,
+        "seed {seed}: inbox rows != committed commands (lost or doubled effect)"
+    );
     for (k, amounts) in &w.committed {
         let want: i64 = amounts.iter().sum();
-        let (pv, pn): (i64, i64) = w.pdb.query_row("SELECT v,next_seq FROM balance WHERE k=?1", [k], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
-        let (cv, cn): (i64, i64) = w.cdb.query_row("SELECT v,next_seq FROM replica WHERE k=?1", [k], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
-        assert_eq!(pv, want, "seed {seed}: producer state != sum of committed commands for {k}");
-        assert_eq!(cv, want, "seed {seed}: consumer state != producer state for {k} (effect lost or applied twice)");
-        assert_eq!((pn, cn), (amounts.len() as i64 + 1, amounts.len() as i64 + 1), "seed {seed}: seq counters for {k}");
+        let (pv, pn): (i64, i64) = w
+            .pdb
+            .query_row("SELECT v,next_seq FROM balance WHERE k=?1", [k], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        let (cv, cn): (i64, i64) = w
+            .cdb
+            .query_row("SELECT v,next_seq FROM replica WHERE k=?1", [k], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(
+            pv, want,
+            "seed {seed}: producer state != sum of committed commands for {k}"
+        );
+        assert_eq!(
+            cv, want,
+            "seed {seed}: consumer state != producer state for {k} (effect lost or applied twice)"
+        );
+        assert_eq!(
+            (pn, cn),
+            (amounts.len() as i64 + 1, amounts.len() as i64 + 1),
+            "seed {seed}: seq counters for {k}"
+        );
         let order: Vec<i64> = w.applied.get(k).cloned().unwrap_or_default();
         let expect: Vec<i64> = (1..=amounts.len() as i64).collect();
-        assert_eq!(order, expect, "seed {seed}: per-key apply order violated for {k}");
+        assert_eq!(
+            order, expect,
+            "seed {seed}: per-key apply order violated for {k}"
+        );
     }
 }
 
@@ -533,10 +652,21 @@ fn demo_dead_letter() {
     // fixed commands: C gets 3 events, A gets 2
     for k in ["order-C", "order-A", "order-C", "order-A", "order-C"] {
         let tx = w.pdb.unchecked_transaction().unwrap();
-        tx.execute("INSERT OR IGNORE INTO balance VALUES (?1, 0, 1)", [k]).unwrap();
-        let seq: i64 = tx.query_row("SELECT next_seq FROM balance WHERE k=?1", [k], |r| r.get(0)).unwrap();
-        tx.execute("UPDATE balance SET v=v+10, next_seq=next_seq+1 WHERE k=?1", [k]).unwrap();
-        tx.execute("INSERT INTO outbox(k, seq, amount) VALUES (?1, ?2, 10)", params![k, seq]).unwrap();
+        tx.execute("INSERT OR IGNORE INTO balance VALUES (?1, 0, 1)", [k])
+            .unwrap();
+        let seq: i64 = tx
+            .query_row("SELECT next_seq FROM balance WHERE k=?1", [k], |r| r.get(0))
+            .unwrap();
+        tx.execute(
+            "UPDATE balance SET v=v+10, next_seq=next_seq+1 WHERE k=?1",
+            [k],
+        )
+        .unwrap();
+        tx.execute(
+            "INSERT INTO outbox(k, seq, amount) VALUES (?1, ?2, 10)",
+            params![k, seq],
+        )
+        .unwrap();
         tx.commit().unwrap();
         w.committed.entry(k.to_string()).or_default().push(10);
     }
@@ -545,13 +675,36 @@ fn demo_dead_letter() {
         relay_step(&mut w, &mut relay);
         consumer_step(&mut w);
     }
-    let dead: i64 = w.pdb.query_row("SELECT COUNT(*) FROM dead_letter", [], |r| r.get(0)).unwrap();
-    let blocked: i64 = w.pdb.query_row("SELECT COUNT(*) FROM outbox WHERE k='order-C' AND sent=0", [], |r| r.get(0)).unwrap();
-    let a_done: i64 = w.cdb.query_row("SELECT next_seq FROM replica WHERE k='order-A'", [], |r| r.get(0)).unwrap();
+    let dead: i64 = w
+        .pdb
+        .query_row("SELECT COUNT(*) FROM dead_letter", [], |r| r.get(0))
+        .unwrap();
+    let blocked: i64 = w
+        .pdb
+        .query_row(
+            "SELECT COUNT(*) FROM outbox WHERE k='order-C' AND sent=0",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let a_done: i64 = w
+        .cdb
+        .query_row("SELECT next_seq FROM replica WHERE k='order-A'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
     assert_eq!(dead, 1, "exactly the poison head is dead-lettered");
-    assert_eq!(blocked, 3, "its successors stay queued: skipping the head would reorder the key");
-    assert_eq!(a_done, 3, "other keys are not blocked (head-of-line blocking is per key)");
-    println!("dead-letter demo: poison head parked ({dead} dead letter), {blocked} C events held back, key A fully delivered");
+    assert_eq!(
+        blocked, 3,
+        "its successors stay queued: skipping the head would reorder the key"
+    );
+    assert_eq!(
+        a_done, 3,
+        "other keys are not blocked (head-of-line blocking is per key)"
+    );
+    println!(
+        "dead-letter demo: poison head parked ({dead} dead letter), {blocked} C events held back, key A fully delivered"
+    );
     // operator fixes the cause and requeues
     w.broker.poison = None;
     w.pdb.execute("UPDATE outbox SET parked=0, attempts=0, next_at=0 WHERE id IN (SELECT id FROM dead_letter)", []).unwrap();
@@ -569,7 +722,10 @@ fn demo_dead_letter() {
 fn main() {
     demo_dead_letter();
 
-    for (mode, name, seeds) in [(Mode::Poll, "polling relay x3", 3000u64), (Mode::Tail, "tail (cursor) relay", 600)] {
+    for (mode, name, seeds) in [
+        (Mode::Poll, "polling relay x3", 3000u64),
+        (Mode::Tail, "tail (cursor) relay", 600),
+    ] {
         let mut hits: BTreeMap<&'static str, u64> = BTreeMap::new();
         let mut stats = Stats::default();
         let mut events = 0usize;
@@ -582,14 +738,28 @@ fn main() {
                 *hits.entry(k).or_default() += v;
             }
         }
-        println!("\n{name}: {seeds} schedules OK, {events} committed events, each applied exactly once, in order, outbox drained");
+        println!(
+            "\n{name}: {seeds} schedules OK, {events} committed events, each applied exactly once, in order, outbox drained"
+        );
         println!(
             "  publishes={} broker_dups={} lost_acks={} outages={} retries={} consumer: deduped={} deferred(reordered)={}",
-            stats.publishes, stats.broker_dups, stats.lost_acks, stats.outages, stats.retries, stats.deduped, stats.deferred
+            stats.publishes,
+            stats.broker_dups,
+            stats.lost_acks,
+            stats.outages,
+            stats.retries,
+            stats.deduped,
+            stats.deferred
         );
-        println!("  relay write-transactions per event: {:.2}", stats.relay_writes as f64 / events as f64);
+        println!(
+            "  relay write-transactions per event: {:.2}",
+            stats.relay_writes as f64 / events as f64
+        );
         println!("  crash points fired: {hits:?}");
-        assert!(stats.deduped > 0 && stats.deferred > 0 && stats.lost_acks > 0 && stats.outages > 0, "faults must really occur");
+        assert!(
+            stats.deduped > 0 && stats.deferred > 0 && stats.lost_acks > 0 && stats.outages > 0,
+            "faults must really occur"
+        );
         let expected: &[&str] = match mode {
             Mode::Poll => &[
                 "producer:before_commit",
@@ -602,11 +772,21 @@ fn main() {
                 "consume:before_commit",
                 "consume:after_commit_before_ack",
             ],
-            Mode::Tail => &["producer:before_commit", "tail:mid_batch", "tail:cursor_before_commit", "consume:before_commit"],
+            Mode::Tail => &[
+                "producer:before_commit",
+                "tail:mid_batch",
+                "tail:cursor_before_commit",
+                "consume:before_commit",
+            ],
         };
         for label in expected {
-            assert!(hits.get(label).copied().unwrap_or(0) > 0, "crash point {label} never fired");
+            assert!(
+                hits.get(label).copied().unwrap_or(0) > 0,
+                "crash point {label} never fired"
+            );
         }
     }
-    println!("\nsummary: outbox gives atomic state+event; at-least-once relay + inbox gives effectively-once; ordering needs seq per key.");
+    println!(
+        "\nsummary: outbox gives atomic state+event; at-least-once relay + inbox gives effectively-once; ordering needs seq per key."
+    );
 }

@@ -33,15 +33,27 @@ pub fn disassemble(c: &Chunk) -> String {
 }
 
 fn disassemble_func(s: &mut String, i: usize, f: &BcFunc) {
-    let _ = writeln!(s, "func f{i} {:?} regs={} params={} const={}", f.name, f.nregs, f.nparams, f.is_const);
+    let _ = writeln!(
+        s,
+        "func f{i} {:?} regs={} params={} const={}",
+        f.name, f.nregs, f.nparams, f.is_const
+    );
     for (si, sc) in f.scopes.iter().enumerate() {
         let parent = sc.parent.map_or("-".to_string(), |p| p.to_string());
         let _ = writeln!(s, "  scope {si} {:?} {parent}", sc.name);
     }
     for (pc, ins) in f.code.iter().enumerate() {
         let ops = ins.operands(f).join(", ");
-        let line = if ops.is_empty() { ins.mnemonic().to_string() } else { format!("{} {ops}", ins.mnemonic()) };
-        let _ = writeln!(s, "  {pc}: {line:<28} ; s{}", f.pc_scope.get(pc).copied().unwrap_or(0));
+        let line = if ops.is_empty() {
+            ins.mnemonic().to_string()
+        } else {
+            format!("{} {ops}", ins.mnemonic())
+        };
+        let _ = writeln!(
+            s,
+            "  {pc}: {line:<28} ; s{}",
+            f.pc_scope.get(pc).copied().unwrap_or(0)
+        );
     }
     let _ = writeln!(s, "end");
 }
@@ -103,7 +115,11 @@ fn unquote(s: &str) -> Option<(String, &str)> {
 }
 
 pub fn assemble(text: &str) -> Result<Chunk, String> {
-    let mut chunk = Chunk { funcs: vec![], consts: vec![], main: 0 };
+    let mut chunk = Chunk {
+        funcs: vec![],
+        consts: vec![],
+        main: 0,
+    };
     let mut cur: Option<BcFunc> = None;
     for (ln, raw) in text.lines().enumerate() {
         let err = |m: &str| format!("line {}: {m}: `{}`", ln + 1, raw.trim());
@@ -128,10 +144,20 @@ pub fn assemble(text: &str) -> Result<Chunk, String> {
                 if idx != f.scopes.len() {
                     return Err(err("scopes must be listed in order"));
                 }
-                f.scopes.push(Scope { name, parent, call_site: Default::default() });
+                f.scopes.push(Scope {
+                    name,
+                    parent,
+                    call_site: Default::default(),
+                });
             } else {
                 let (code, scope) = match line.split_once(';') {
-                    Some((c, s)) => (c.trim(), s.trim().strip_prefix('s').and_then(|x| x.parse().ok()).unwrap_or(0)),
+                    Some((c, s)) => (
+                        c.trim(),
+                        s.trim()
+                            .strip_prefix('s')
+                            .and_then(|x| x.parse().ok())
+                            .unwrap_or(0),
+                    ),
                     None => (line, 0),
                 };
                 let code = match code.split_once(':') {
@@ -140,7 +166,10 @@ pub fn assemble(text: &str) -> Result<Chunk, String> {
                 };
                 let (mn, rest) = code.split_once(' ').unwrap_or((code, ""));
                 let toks = split_operands(rest);
-                let mut b = Builder { lists: &mut f.lists, switches: &mut f.switches };
+                let mut b = Builder {
+                    lists: &mut f.lists,
+                    switches: &mut f.switches,
+                };
                 let ins = Instr::parse(mn, &toks, &mut b).ok_or_else(|| err("bad instruction"))?;
                 f.code.push(ins);
                 f.pc_scope.push(scope);
@@ -155,7 +184,12 @@ pub fn assemble(text: &str) -> Result<Chunk, String> {
             let k = if let Some(v) = rest.strip_prefix("int ") {
                 BConst::Int(v.trim().parse().map_err(|_| err("bad int const"))?)
             } else if let Some(v) = rest.strip_prefix("str ") {
-                BConst::Str(unquote(v.trim()).ok_or_else(|| err("bad string const"))?.0.into())
+                BConst::Str(
+                    unquote(v.trim())
+                        .ok_or_else(|| err("bad string const"))?
+                        .0
+                        .into(),
+                )
             } else {
                 return Err(err("unknown const kind"));
             };
@@ -168,7 +202,9 @@ pub fn assemble(text: &str) -> Result<Chunk, String> {
             let (name, rest) = unquote(rest.trim()).ok_or_else(|| err("bad function name"))?;
             let mut f = BcFunc::empty(&name);
             for kv in rest.split_whitespace() {
-                let (k, v) = kv.split_once('=').ok_or_else(|| err("bad function attribute"))?;
+                let (k, v) = kv
+                    .split_once('=')
+                    .ok_or_else(|| err("bad function attribute"))?;
                 match k {
                     "regs" => f.nregs = v.parse().map_err(|_| err("bad regs"))?,
                     "params" => f.nparams = v.parse().map_err(|_| err("bad params"))?,

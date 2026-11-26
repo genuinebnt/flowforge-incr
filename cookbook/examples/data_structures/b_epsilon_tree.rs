@@ -69,10 +69,20 @@ struct Node {
 
 impl Node {
     fn leaf() -> Node {
-        Node { leaf: true, keys: vec![], vals: vec![], pivots: vec![], kids: vec![], buf: vec![] }
+        Node {
+            leaf: true,
+            keys: vec![],
+            vals: vec![],
+            pivots: vec![],
+            kids: vec![],
+            buf: vec![],
+        }
     }
     fn internal() -> Node {
-        Node { leaf: false, ..Node::leaf() }
+        Node {
+            leaf: false,
+            ..Node::leaf()
+        }
     }
     fn child_for(&self, key: u64) -> usize {
         self.pivots.partition_point(|p| *p <= key)
@@ -87,7 +97,9 @@ struct Stats {
 
 /// Split `len` items into `parts` nearly equal ranges.
 fn even_chunks(len: usize, parts: usize) -> Vec<(usize, usize)> {
-    (0..parts).map(|i| (len * i / parts, len * (i + 1) / parts)).collect()
+    (0..parts)
+        .map(|i| (len * i / parts, len * (i + 1) / parts))
+        .collect()
 }
 
 struct BeTree {
@@ -104,7 +116,14 @@ type Splits = Vec<(u64, usize)>; // (separator key, new right sibling) in key or
 impl BeTree {
     fn new(b: usize, eps: f64) -> BeTree {
         let fanout = ((b as f64).powf(eps).round() as usize).clamp(4, b / 2);
-        BeTree { nodes: vec![Node::leaf()], root: 0, b, fanout, buf_cap: b - fanout, stats: Stats::default() }
+        BeTree {
+            nodes: vec![Node::leaf()],
+            root: 0,
+            b,
+            fanout,
+            buf_cap: b - fanout,
+            stats: Stats::default(),
+        }
     }
 
     fn submit(&mut self, key: u64, m: Msg) {
@@ -128,10 +147,18 @@ impl BeTree {
             for (k, m) in msgs {
                 self.apply_to_leaf(n, k, m);
             }
-            return if self.nodes[n].keys.len() > self.b { self.split_leaf(n) } else { vec![] };
+            return if self.nodes[n].keys.len() > self.b {
+                self.split_leaf(n)
+            } else {
+                vec![]
+            };
         }
         self.nodes[n].buf.extend(msgs);
-        if self.nodes[n].buf.len() > self.buf_cap { self.flush(n) } else { vec![] }
+        if self.nodes[n].buf.len() > self.buf_cap {
+            self.flush(n)
+        } else {
+            vec![]
+        }
     }
 
     fn apply_to_leaf(&mut self, n: usize, k: u64, m: Msg) {
@@ -162,9 +189,13 @@ impl BeTree {
             for (k, _) in &node.buf {
                 counts[node.child_for(*k)] += 1;
             }
-            let idx = (0..counts.len()).max_by_key(|&i| (counts[i], std::cmp::Reverse(i))).unwrap();
+            let idx = (0..counts.len())
+                .max_by_key(|&i| (counts[i], std::cmp::Reverse(i)))
+                .unwrap();
             let buf = std::mem::take(&mut self.nodes[n].buf);
-            let (mine, rest): (Vec<_>, Vec<_>) = buf.into_iter().partition(|(k, _)| self.nodes[n].child_for(*k) == idx);
+            let (mine, rest): (Vec<_>, Vec<_>) = buf
+                .into_iter()
+                .partition(|(k, _)| self.nodes[n].child_for(*k) == idx);
             self.nodes[n].buf = rest;
             let child = self.nodes[n].kids[idx];
             self.stats.flushes += 1;
@@ -176,13 +207,20 @@ impl BeTree {
                 self.stats.node_writes += 1; // each new sibling is a fresh node
             }
         }
-        if self.nodes[n].kids.len() > self.fanout { self.split_internal(n) } else { vec![] }
+        if self.nodes[n].kids.len() > self.fanout {
+            self.split_internal(n)
+        } else {
+            vec![]
+        }
     }
 
     fn split_leaf(&mut self, n: usize) -> Splits {
         let len = self.nodes[n].keys.len();
         let parts = len.div_ceil(self.b * 3 / 4); // aim for ~75% full pieces; always >= 2 and each >= B/2
-        let (keys, vals) = (std::mem::take(&mut self.nodes[n].keys), std::mem::take(&mut self.nodes[n].vals));
+        let (keys, vals) = (
+            std::mem::take(&mut self.nodes[n].keys),
+            std::mem::take(&mut self.nodes[n].vals),
+        );
         let mut out = vec![];
         for (i, (s, e)) in even_chunks(len, parts).into_iter().enumerate() {
             let mut piece = Node::leaf();
@@ -204,7 +242,10 @@ impl BeTree {
         let old = std::mem::replace(&mut self.nodes[n], Node::internal());
         let chunks = even_chunks(c, parts);
         // Pivot at the end of piece j (index e-1) moves UP as the separator; pieces keep the pivots strictly inside them.
-        let seps: Vec<u64> = chunks[..parts - 1].iter().map(|&(_, e)| old.pivots[e - 1]).collect();
+        let seps: Vec<u64> = chunks[..parts - 1]
+            .iter()
+            .map(|&(_, e)| old.pivots[e - 1])
+            .collect();
         let mut bufs: Vec<Vec<(u64, Msg)>> = vec![vec![]; parts];
         for (k, m) in old.buf {
             bufs[seps.partition_point(|s| *s <= k)].push((k, m)); // stable: recency order survives
@@ -234,10 +275,20 @@ impl BeTree {
             let node = &self.nodes[n];
             if node.leaf {
                 let base = node.keys.binary_search(&key).ok().map(|i| node.vals[i]);
-                let v = levels.iter().rev().flatten().fold(base, |cur, &m| apply(cur, m));
+                let v = levels
+                    .iter()
+                    .rev()
+                    .flatten()
+                    .fold(base, |cur, &m| apply(cur, m));
                 return (v, reads);
             }
-            levels.push(node.buf.iter().filter(|(k, _)| *k == key).map(|(_, m)| *m).collect());
+            levels.push(
+                node.buf
+                    .iter()
+                    .filter(|(k, _)| *k == key)
+                    .map(|(_, m)| *m)
+                    .collect(),
+            );
             n = node.kids[node.child_for(key)];
         }
     }
@@ -246,7 +297,12 @@ impl BeTree {
     fn dump(&self, n: usize) -> BTreeMap<u64, i64> {
         let node = &self.nodes[n];
         if node.leaf {
-            return node.keys.iter().cloned().zip(node.vals.iter().cloned()).collect();
+            return node
+                .keys
+                .iter()
+                .cloned()
+                .zip(node.vals.iter().cloned())
+                .collect();
         }
         let mut map = BTreeMap::new();
         for &c in &node.kids {
@@ -282,19 +338,39 @@ impl BeTree {
         let node = &self.nodes[n];
         if node.leaf {
             assert!(node.keys.len() <= self.b, "leaf over capacity");
-            assert!(node.keys.windows(2).all(|w| w[0] < w[1]), "leaf keys unsorted");
-            assert!(node.keys.iter().all(|&k| k >= lo && k < hi), "leaf key outside its range");
+            assert!(
+                node.keys.windows(2).all(|w| w[0] < w[1]),
+                "leaf keys unsorted"
+            );
+            assert!(
+                node.keys.iter().all(|&k| k >= lo && k < hi),
+                "leaf key outside its range"
+            );
             return 1;
         }
         assert!(node.buf.len() <= self.buf_cap, "buffer over capacity");
-        assert!(node.kids.len() <= self.fanout && node.kids.len() >= 2, "bad fanout {}", node.kids.len());
+        assert!(
+            node.kids.len() <= self.fanout && node.kids.len() >= 2,
+            "bad fanout {}",
+            node.kids.len()
+        );
         assert_eq!(node.pivots.len() + 1, node.kids.len());
-        assert!(node.pivots.windows(2).all(|w| w[0] < w[1]), "pivots unsorted");
-        assert!(node.buf.iter().all(|(k, _)| *k >= lo && *k < hi), "buffered message outside the node's key range");
+        assert!(
+            node.pivots.windows(2).all(|w| w[0] < w[1]),
+            "pivots unsorted"
+        );
+        assert!(
+            node.buf.iter().all(|(k, _)| *k >= lo && *k < hi),
+            "buffered message outside the node's key range"
+        );
         let mut depth = 0;
         for (i, &c) in node.kids.iter().enumerate() {
             let clo = if i == 0 { lo } else { node.pivots[i - 1] };
-            let chi = if i == node.pivots.len() { hi } else { node.pivots[i] };
+            let chi = if i == node.pivots.len() {
+                hi
+            } else {
+                node.pivots[i]
+            };
             let d = self.check_node(c, clo, chi, false);
             assert!(depth == 0 || depth == d, "leaves at different depths");
             depth = d;
@@ -319,7 +395,11 @@ fn differential(b: usize, eps: f64, seed: u64) {
             Msg::Upsert(rng.below(21) as i64 - 10)
         } else {
             let (got, _) = t.get(k);
-            assert_eq!(got, oracle.get(&k).copied(), "B={b} eps={eps}: get({k}) wrong at step {step}");
+            assert_eq!(
+                got,
+                oracle.get(&k).copied(),
+                "B={b} eps={eps}: get({k}) wrong at step {step}"
+            );
             gets += 1;
             continue;
         };
@@ -337,7 +417,11 @@ fn differential(b: usize, eps: f64, seed: u64) {
         }
     }
     t.check();
-    assert_eq!(t.dump(t.root), oracle, "B={b} eps={eps}: logical contents differ");
+    assert_eq!(
+        t.dump(t.root),
+        oracle,
+        "B={b} eps={eps}: logical contents differ"
+    );
     for k in 0..3000 {
         assert_eq!(t.get(k).0, oracle.get(&k).copied());
     }
@@ -372,7 +456,10 @@ fn bplus_writes(n: u64, b: usize, rng: &mut Rng) -> (f64, usize) {
             writes += 2; // new sibling + parent
         }
     }
-    let height = 1 + ((leaves.len() as f64).ln() / (0.7 * b as f64).ln()).ceil().max(1.0) as usize;
+    let height = 1
+        + ((leaves.len() as f64).ln() / (0.7 * b as f64).ln())
+            .ceil()
+            .max(1.0) as usize;
     (writes as f64 / n as f64, height)
 }
 
@@ -398,16 +485,28 @@ fn lsm_writes(n: u64, m: u64, t: u64) -> (f64, usize) {
             i += 1;
         }
     }
-    ((written + n) as f64 / n as f64, levels.iter().filter(|&&s| s > 0).count()) // +n: the write-ahead log
+    (
+        (written + n) as f64 / n as f64,
+        levels.iter().filter(|&&s| s > 0).count(),
+    ) // +n: the write-ahead log
 }
 
 fn cost_table() {
     let (n, b) = (300_000u64, 1024usize);
     println!("\n-- amplification, N={n} random inserts, node = {b} records --");
-    println!("{:<24} {:>14} {:>16} {:>14}", "structure", "node writes/ins", "write amp (rec)", "read amp (pgs)");
+    println!(
+        "{:<24} {:>14} {:>16} {:>14}",
+        "structure", "node writes/ins", "write amp (rec)", "read amp (pgs)"
+    );
     let mut rng = Rng(0xB0B);
     let (bw, bh) = bplus_writes(n, b, &mut rng);
-    println!("{:<24} {:>14.3} {:>16.0} {:>14}", "B+tree (eps=1)", bw, bw * b as f64, bh);
+    println!(
+        "{:<24} {:>14.3} {:>16.0} {:>14}",
+        "B+tree (eps=1)",
+        bw,
+        bw * b as f64,
+        bh
+    );
     let mut be_half = None;
     for eps in [0.3, 0.5, 0.7] {
         let mut t = BeTree::new(b, eps);
@@ -427,20 +526,38 @@ fn cost_table() {
             w * b as f64,
             reads as f64 / 2000.0
         );
-        assert_eq!(reads, 2000 * t.height(), "every get reads exactly one node per level");
+        assert_eq!(
+            reads,
+            2000 * t.height(),
+            "every get reads exactly one node per level"
+        );
         if eps == 0.5 {
             be_half = Some(w);
         }
     }
     let (lw, lh) = lsm_writes(n, 16_384, 10);
-    println!("{:<24} {:>14.3} {:>16.1} {:>14}", "LSM-lite (T=10)", lw / b as f64, lw, lh + 1);
+    println!(
+        "{:<24} {:>14.3} {:>16.1} {:>14}",
+        "LSM-lite (T=10)",
+        lw / b as f64,
+        lw,
+        lh + 1
+    );
     let w = be_half.unwrap();
-    assert!(w < bw / 4.0, "B^eps (eps=0.5) should write at least 4x fewer nodes per insert than a B+tree: {w} vs {bw}");
-    println!("B^eps(0.5) writes {:.1}x fewer nodes per random insert than the B+tree; reads cost more levels (read amp) in exchange.", bw / w);
+    assert!(
+        w < bw / 4.0,
+        "B^eps (eps=0.5) should write at least 4x fewer nodes per insert than a B+tree: {w} vs {bw}"
+    );
+    println!(
+        "B^eps(0.5) writes {:.1}x fewer nodes per random insert than the B+tree; reads cost more levels (read amp) in exchange.",
+        bw / w
+    );
 }
 
 fn main() {
-    println!("-- differential tests against BTreeMap (Put / Delete / Upsert, tombstones, 20k ops each) --");
+    println!(
+        "-- differential tests against BTreeMap (Put / Delete / Upsert, tombstones, 20k ops each) --"
+    );
     differential(16, 0.5, 0xE1);
     differential(32, 0.3, 0xE2);
     differential(64, 0.7, 0xE3);

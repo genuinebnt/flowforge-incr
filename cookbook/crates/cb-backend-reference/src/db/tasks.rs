@@ -165,6 +165,33 @@ pub async fn soft_delete(
     Ok(Write::Done(()))
 }
 
+/// Cascade of a project soft delete. Must run in the caller's transaction, otherwise a crash between
+/// the two statements leaves live tasks under a deleted project.
+pub async fn soft_delete_by_project(
+    c: &mut SqliteConnection,
+    org_id: &str,
+    project_id: &str,
+    now: i64,
+) -> Result<u64, sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM tasks_fts WHERE task_id IN (SELECT id FROM tasks WHERE org_id = ? AND project_id = ? AND deleted_at IS NULL)",
+    )
+    .bind(org_id)
+    .bind(project_id)
+    .execute(&mut *c)
+    .await?;
+    sqlx::query(
+        "UPDATE tasks SET deleted_at = ?, version = version + 1, updated_at = ? WHERE org_id = ? AND project_id = ? AND deleted_at IS NULL",
+    )
+    .bind(now)
+    .bind(now)
+    .bind(org_id)
+    .bind(project_id)
+    .execute(c)
+    .await
+    .map(|r| r.rows_affected())
+}
+
 fn sort_value(t: &Task, f: SortField) -> SortValue {
     match f {
         SortField::CreatedAt => SortValue::Int(t.created_at),
@@ -186,7 +213,8 @@ pub async fn list(
     f: &TaskFilter,
 ) -> AppResult<Page<Task>> {
     let cursor = f.cursor.as_deref().map(|s| Cursor::decode(s, &f.sort.spec())).transpose()?;
-    let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new("SELECT t.* FROM tasks t WHERE t.deleted_at IS NULL AND t.org_id = ");
+    let mut qb: QueryBuilder<Sqlite> =
+        QueryBuilder::new("SELECT t.* FROM tasks t WHERE t.deleted_at IS NULL AND t.org_id = ");
     qb.push_bind(org_id);
     if let Some(p) = project.or(f.project_id.as_deref()) {
         qb.push(" AND t.project_id = ").push_bind(p.to_string());
@@ -210,7 +238,10 @@ pub async fn list(
     }
     if let Some(cur) = &cursor {
         // A cursor whose value type does not fit the column would silently compare text with ints.
-        let ok = matches!((&cur.value, is_text_field(f.sort.field)), (SortValue::Text(_), true) | (SortValue::Int(_), false));
+        let ok = matches!(
+            (&cur.value, is_text_field(f.sort.field)),
+            (SortValue::Text(_), true) | (SortValue::Int(_), false)
+        );
         if !ok {
             return Err(AppError::BadRequest("cursor does not match the sort field".into()));
         }
@@ -229,14 +260,19 @@ pub async fn list(
     let mut rows: Vec<Task> = qb.build_query_as().fetch_all(c).await?;
     let has_more = rows.len() > f.limit as usize;
     rows.truncate(f.limit as usize);
-    let next_cursor = has_more.then(|| rows.last()).flatten().map(|t| {
-        Cursor { sort: f.sort.spec(), value: sort_value(t, f.sort.field), id: t.id.clone() }.encode()
-    });
+    let next_cursor = has_more
+        .then(|| rows.last())
+        .flatten()
+        .map(|t| Cursor { sort: f.sort.spec(), value: sort_value(t, f.sort.field), id: t.id.clone() }.encode());
     Ok(Page { items: rows, next_cursor })
 }
 
 /// `(status, count)` for a project: the "expensive" aggregate that the cache block memoises.
-pub async fn status_counts(c: &mut SqliteConnection, org_id: &str, project: &str) -> Result<Vec<(String, i64)>, sqlx::Error> {
+pub async fn status_counts(
+    c: &mut SqliteConnection,
+    org_id: &str,
+    project: &str,
+) -> Result<Vec<(String, i64)>, sqlx::Error> {
     sqlx::query_as(
         "SELECT status, count(*) FROM tasks WHERE org_id = ? AND project_id = ? AND deleted_at IS NULL GROUP BY status ORDER BY status",
     )
@@ -285,7 +321,11 @@ pub async fn insert_attachment(c: &mut SqliteConnection, a: &Attachment) -> Resu
     .map(|_| ())
 }
 
-pub async fn attachments(c: &mut SqliteConnection, org_id: &str, task_id: &str) -> Result<Vec<Attachment>, sqlx::Error> {
+pub async fn attachments(
+    c: &mut SqliteConnection,
+    org_id: &str,
+    task_id: &str,
+) -> Result<Vec<Attachment>, sqlx::Error> {
     sqlx::query_as("SELECT * FROM attachments WHERE org_id = ? AND task_id = ? ORDER BY created_at, id")
         .bind(org_id)
         .bind(task_id)
@@ -294,7 +334,11 @@ pub async fn attachments(c: &mut SqliteConnection, org_id: &str, task_id: &str) 
 }
 
 pub async fn attachment(c: &mut SqliteConnection, org_id: &str, id: &str) -> Result<Option<Attachment>, sqlx::Error> {
-    sqlx::query_as("SELECT * FROM attachments WHERE id = ? AND org_id = ?").bind(id).bind(org_id).fetch_optional(c).await
+    sqlx::query_as("SELECT * FROM attachments WHERE id = ? AND org_id = ?")
+        .bind(id)
+        .bind(org_id)
+        .fetch_optional(c)
+        .await
 }
 
 #[cfg(test)]
@@ -360,7 +404,10 @@ mod tests {
         assert_eq!(list(&mut c, "o1", None, &f).await.unwrap().items.len(), 1, "prefix match");
         let patch = TaskPatch { title: Some("Fix signup".into()), ..Default::default() };
         let Write::Done(_) = update(&mut c, "o1", "t1", 1, &patch, 3).await.unwrap() else { panic!() };
-        assert!(list(&mut c, "o1", None, &filter(&[("q", "login")])).await.unwrap().items.is_empty(), "index follows update");
+        assert!(
+            list(&mut c, "o1", None, &filter(&[("q", "login")])).await.unwrap().items.is_empty(),
+            "index follows update"
+        );
         assert_eq!(list(&mut c, "o1", None, &filter(&[("q", "signup")])).await.unwrap().items.len(), 1);
         let _ = soft_delete(&mut c, "o1", "t1", 4).await.unwrap();
         assert!(list(&mut c, "o1", None, &filter(&[("q", "signup")])).await.unwrap().items.is_empty());
@@ -386,6 +433,21 @@ mod tests {
         assert_eq!(t.assignee_id, None);
     }
 
+    #[tokio::test]
+    async fn stale_version_is_refused_and_changes_nothing() {
+        let db = db().await;
+        let mut c = db.pool().acquire().await.unwrap();
+        insert(&mut c, &task("t1", "original", 0, 1)).await.unwrap();
+        let rename = |title: &str| TaskPatch { title: Some(title.into()), ..Default::default() };
+        let Write::Done(_) = update(&mut c, "o1", "t1", 1, &rename("second"), 2).await.unwrap() else { panic!() };
+        assert_eq!(update(&mut c, "o1", "t1", 1, &rename("lost"), 3).await.unwrap(), Write::Stale);
+        assert_eq!(update(&mut c, "o2", "t1", 2, &rename("foreign"), 3).await.unwrap(), Write::NotFound);
+        let stored = get(&mut c, "o1", "t1").await.unwrap().unwrap();
+        assert_eq!((stored.title.as_str(), stored.version), ("second", 2));
+        let found = list(&mut c, "o1", None, &filter(&[("q", "lost")])).await.unwrap();
+        assert!(found.items.is_empty(), "a refused write must not reach the search index");
+    }
+
     /// Differential test: keyset paging over every sort order equals sorting everything in memory.
     #[tokio::test]
     async fn keyset_paging_matches_in_memory_oracle_for_every_sort() {
@@ -398,7 +460,9 @@ mod tests {
             insert(&mut c, &t).await.unwrap();
             all.push(t);
         }
-        for spec in ["created_at", "-created_at", "priority", "-priority", "title", "-title", "updated_at", "-updated_at"] {
+        for spec in
+            ["created_at", "-created_at", "priority", "-priority", "title", "-title", "updated_at", "-updated_at"]
+        {
             let sort = Sort::parse(spec).unwrap();
             let mut expected = all.clone();
             expected.sort_by(|a, b| {
@@ -441,7 +505,8 @@ mod tests {
         let ids: Vec<_> = list(&mut c, "o1", None, &f).await.unwrap().items.into_iter().map(|t| t.id).collect();
         assert_eq!(ids.len(), 2);
         // Text cursor against an integer sort column is refused.
-        let forged = Cursor { sort: "-created_at".into(), value: SortValue::Text("zzz".into()), id: "a".into() }.encode();
+        let forged =
+            Cursor { sort: "-created_at".into(), value: SortValue::Text("zzz".into()), id: "a".into() }.encode();
         let mut f = filter(&[]);
         f.cursor = Some(forged);
         assert!(matches!(list(&mut c, "o1", None, &f).await, Err(AppError::BadRequest(_))));
@@ -452,9 +517,34 @@ mod tests {
         let db = db().await;
         let mut c = db.pool().acquire().await.unwrap();
         insert(&mut c, &task("t1", "x", 0, 1)).await.unwrap();
-        let m = Comment { id: "c1".into(), org_id: "o1".into(), task_id: "t1".into(), author_id: "u1".into(), body: "hi".into(), created_at: 2 };
+        let m = Comment {
+            id: "c1".into(),
+            org_id: "o1".into(),
+            task_id: "t1".into(),
+            author_id: "u1".into(),
+            body: "hi".into(),
+            created_at: 2,
+        };
         insert_comment(&mut c, &m).await.unwrap();
         assert_eq!(comments(&mut c, "o1", "t1").await.unwrap().len(), 1);
         assert!(comments(&mut c, "o2", "t1").await.unwrap().is_empty());
+        let a = Attachment {
+            id: "a1".into(),
+            org_id: "o1".into(),
+            task_id: "t1".into(),
+            object_key: "o1/a1".into(),
+            filename: "f.txt".into(),
+            content_type: "text/plain".into(),
+            size: 1,
+            sha256: "x".into(),
+            created_at: 3,
+        };
+        insert_attachment(&mut c, &a).await.unwrap();
+        // The HTTP handler also re-loads the parent task, which would HIDE a missing filter here. Each
+        // layer therefore needs its own test.
+        assert!(attachment(&mut c, "o1", "a1").await.unwrap().is_some());
+        assert!(attachment(&mut c, "o2", "a1").await.unwrap().is_none());
+        assert_eq!(attachments(&mut c, "o1", "t1").await.unwrap().len(), 1);
+        assert!(attachments(&mut c, "o2", "t1").await.unwrap().is_empty());
     }
 }

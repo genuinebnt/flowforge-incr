@@ -241,10 +241,19 @@ impl Curve {
     }
     fn decode(&self, i: u64) -> Vec<u32> {
         match (self.kind, self.d) {
-            (Kind::RowMajor, _) => (0..self.d).rev().map(|k| (i >> (k as u32 * self.b) & ((1u64 << self.b) - 1)) as u32).collect(),
+            (Kind::RowMajor, _) => (0..self.d)
+                .rev()
+                .map(|k| (i >> (k as u32 * self.b) & ((1u64 << self.b) - 1)) as u32)
+                .collect(),
             (Kind::Morton, 2) => vec![compact2(i), compact2(i >> 1)],
             (Kind::Morton, 3) => vec![compact3(i), compact3(i >> 1), compact3(i >> 2)],
-            (Kind::Morton, _) => (0..self.d).map(|k| (0..self.b).fold(0u32, |a, bit| a | ((i >> (bit as usize * self.d + k) & 1) as u32) << bit)).collect(),
+            (Kind::Morton, _) => (0..self.d)
+                .map(|k| {
+                    (0..self.b).fold(0u32, |a, bit| {
+                        a | ((i >> (bit as usize * self.d + k) & 1) as u32) << bit
+                    })
+                })
+                .collect(),
             (Kind::Hilbert, _) => hilbert_decode(i, self.d, self.b),
         }
     }
@@ -312,13 +321,24 @@ fn litmax(z: u64, mut zmin: u64, mut zmax: u64, d: usize, nb: u32) -> u64 {
     lit
 }
 fn in_box(c: &Curve, key: u64, lo: &[u32], hi: &[u32]) -> bool {
-    c.decode(key).iter().zip(lo.iter().zip(hi)).all(|(&v, (&l, &h))| v >= l && v <= h)
+    c.decode(key)
+        .iter()
+        .zip(lo.iter().zip(hi))
+        .all(|(&v, (&l, &h))| v >= l && v <= h)
 }
 
 // ---------------- interval splitting ----------------
 /// Index ranges (inclusive, sorted, merged) covering exactly the points of the inclusive box [lo,hi]. Z and Hilbert only.
 fn decompose(c: &Curve, lo: &[u32], hi: &[u32], cells_visited: &mut u64) -> Vec<(u64, u64)> {
-    fn rec(c: &Curve, corner: &mut Vec<u32>, level: u32, lo: &[u32], hi: &[u32], out: &mut Vec<(u64, u64)>, visited: &mut u64) {
+    fn rec(
+        c: &Curve,
+        corner: &mut Vec<u32>,
+        level: u32,
+        lo: &[u32],
+        hi: &[u32],
+        out: &mut Vec<(u64, u64)>,
+        visited: &mut u64,
+    ) {
         *visited += 1;
         let side = 1u64 << level;
         let (mut inside, mut outside) = (true, false);
@@ -366,7 +386,9 @@ fn decompose(c: &Curve, lo: &[u32], hi: &[u32], cells_visited: &mut u64) -> Vec<
 /// Reduce to at most `k` ranges by repeatedly closing the smallest gap (adds false positives, never drops a true point).
 fn coarsen(mut iv: Vec<(u64, u64)>, k: usize) -> Vec<(u64, u64)> {
     while iv.len() > k.max(1) {
-        let g = (0..iv.len() - 1).min_by_key(|&i| iv[i + 1].0 - iv[i].1).unwrap();
+        let g = (0..iv.len() - 1)
+            .min_by_key(|&i| iv[i + 1].0 - iv[i].1)
+            .unwrap();
         iv[g].1 = iv[g + 1].1;
         iv.remove(g + 1);
     }
@@ -382,7 +404,18 @@ fn check_morton_and_hilbert_exhaustive() {
     let mut cases = 0;
     for (d, max_b) in [(2usize, 6u32), (3, 4)] {
         for b in 1..=max_b {
-            let (z, h) = (Curve { kind: Kind::Morton, d, b }, Curve { kind: Kind::Hilbert, d, b });
+            let (z, h) = (
+                Curve {
+                    kind: Kind::Morton,
+                    d,
+                    b,
+                },
+                Curve {
+                    kind: Kind::Hilbert,
+                    d,
+                    b,
+                },
+            );
             let mut seen_z = vec![false; z.cells() as usize];
             let mut seen_h = vec![false; h.cells() as usize];
             let mut prev: Option<Vec<u32>> = None;
@@ -390,26 +423,43 @@ fn check_morton_and_hilbert_exhaustive() {
                 let pz = z.decode(i);
                 assert!(pz.iter().all(|&v| (v as u64) < 1 << b));
                 assert_eq!(z.encode(&pz), i, "Morton round trip d={d} b={b} i={i}");
-                assert_eq!(z.encode(&pz), naive_interleave(&pz, b), "magic numbers differ from the bit loop");
+                assert_eq!(
+                    z.encode(&pz),
+                    naive_interleave(&pz, b),
+                    "magic numbers differ from the bit loop"
+                );
                 seen_z[i as usize] = true;
                 let ph = h.decode(i);
-                assert!(ph.iter().all(|&v| (v as u64) < 1 << b), "Hilbert decode out of range");
+                assert!(
+                    ph.iter().all(|&v| (v as u64) < 1 << b),
+                    "Hilbert decode out of range"
+                );
                 assert_eq!(h.encode(&ph), i, "Hilbert round trip d={d} b={b} i={i}");
                 seen_h[h.encode(&ph) as usize] = true;
                 if let Some(p) = &prev {
                     let dist: u32 = p.iter().zip(&ph).map(|(&a, &c)| a.abs_diff(c)).sum();
-                    assert_eq!(dist, 1, "Hilbert neighbours i-1,i must be adjacent cells (d={d} b={b} i={i})");
+                    assert_eq!(
+                        dist, 1,
+                        "Hilbert neighbours i-1,i must be adjacent cells (d={d} b={b} i={i})"
+                    );
                 }
                 prev = Some(ph);
                 cases += 1;
             }
-            assert!(seen_z.iter().all(|&s| s) && seen_h.iter().all(|&s| s), "bijection");
+            assert!(
+                seen_z.iter().all(|&s| s) && seen_h.iter().all(|&s| s),
+                "bijection"
+            );
         }
     }
     // the Wikipedia xy2d agrees with Skilling up to one of the 16 symmetries of the square (swap, flips, reversal)
     for b in 1..=6u32 {
         let n = 1u64 << b;
-        let h = Curve { kind: Kind::Hilbert, d: 2, b };
+        let h = Curve {
+            kind: Kind::Hilbert,
+            d: 2,
+            b,
+        };
         let maps: Vec<Box<dyn Fn(u64, u64) -> (u64, u64)>> = vec![
             Box::new(|x, y| (x, y)),
             Box::new(|x, y| (y, x)),
@@ -431,29 +481,52 @@ fn check_morton_and_hilbert_exhaustive() {
                 })
             })
         });
-        assert!(found, "two Hilbert implementations must describe the same curve up to symmetry (b={b})");
+        assert!(
+            found,
+            "two Hilbert implementations must describe the same curve up to symmetry (b={b})"
+        );
     }
-    println!("exhaustive: {cases} (curve,grid,index) cases: Morton/Hilbert round trips, bijection, Hilbert adjacency; xy2d == Skilling up to symmetry");
+    println!(
+        "exhaustive: {cases} (curve,grid,index) cases: Morton/Hilbert round trips, bijection, Hilbert adjacency; xy2d == Skilling up to symmetry"
+    );
 }
 
 fn check_random_wide_coordinates() {
     let mut r = Rng(0x2D17);
     for _ in 0..50_000 {
         let (x, y) = (r.next() as u32, r.next() as u32);
-        let z2 = Curve { kind: Kind::Morton, d: 2, b: 32 };
+        let z2 = Curve {
+            kind: Kind::Morton,
+            d: 2,
+            b: 32,
+        };
         let k = z2.encode(&[x, y]);
         assert_eq!(z2.decode(k), vec![x, y]);
         assert_eq!(k, naive_interleave(&[x, y], 32));
-        let h2 = Curve { kind: Kind::Hilbert, d: 2, b: 32 };
+        let h2 = Curve {
+            kind: Kind::Hilbert,
+            d: 2,
+            b: 32,
+        };
         assert_eq!(h2.decode(h2.encode(&[x, y])), vec![x, y]);
         let p3: Vec<u32> = (0..3).map(|_| r.next() as u32 & 0x1f_ffff).collect();
-        let z3 = Curve { kind: Kind::Morton, d: 3, b: 21 };
+        let z3 = Curve {
+            kind: Kind::Morton,
+            d: 3,
+            b: 21,
+        };
         assert_eq!(z3.decode(z3.encode(&p3)), p3);
         assert_eq!(z3.encode(&p3), naive_interleave(&p3, 21));
-        let h3 = Curve { kind: Kind::Hilbert, d: 3, b: 21 };
+        let h3 = Curve {
+            kind: Kind::Hilbert,
+            d: 3,
+            b: 21,
+        };
         assert_eq!(h3.decode(h3.encode(&p3)), p3);
     }
-    println!("random round trips: 2-D at 32 bits and 3-D at 21 bits per coordinate, Morton (magic numbers vs bit loop) and Hilbert");
+    println!(
+        "random round trips: 2-D at 32 bits and 3-D at 21 bits per coordinate, Morton (magic numbers vs bit loop) and Hilbert"
+    );
 }
 
 fn random_box(r: &mut Rng, d: usize, b: u32, max_side: u64) -> (Vec<u32>, Vec<u32>) {
@@ -472,7 +545,11 @@ fn check_bigmin_litmax() {
     let mut r = Rng(31337);
     let mut tested = 0;
     for (d, b) in [(2usize, 4u32), (2, 5), (3, 3)] {
-        let c = Curve { kind: Kind::Morton, d, b };
+        let c = Curve {
+            kind: Kind::Morton,
+            d,
+            b,
+        };
         for _ in 0..60 {
             let (lo, hi) = random_box(&mut r, d, b, 1 << b);
             let (zmin, zmax) = (c.encode(&lo), c.encode(&hi));
@@ -483,8 +560,16 @@ fn check_bigmin_litmax() {
                 }
                 let want_big = inside.iter().copied().find(|&k| k > z).unwrap();
                 let want_lit = inside.iter().copied().rev().find(|&k| k < z).unwrap();
-                assert_eq!(bigmin(z, zmin, zmax, d, c.total_bits()), want_big, "BIGMIN d={d} b={b} box {lo:?}-{hi:?} z={z}");
-                assert_eq!(litmax(z, zmin, zmax, d, c.total_bits()), want_lit, "LITMAX d={d} b={b} box {lo:?}-{hi:?} z={z}");
+                assert_eq!(
+                    bigmin(z, zmin, zmax, d, c.total_bits()),
+                    want_big,
+                    "BIGMIN d={d} b={b} box {lo:?}-{hi:?} z={z}"
+                );
+                assert_eq!(
+                    litmax(z, zmin, zmax, d, c.total_bits()),
+                    want_lit,
+                    "LITMAX d={d} b={b} box {lo:?}-{hi:?} z={z}"
+                );
                 tested += 1;
             }
         }
@@ -503,31 +588,61 @@ fn check_decomposition() {
                 let mut visited = 0;
                 let iv = decompose(&c, &lo, &hi, &mut visited);
                 for key in 0..c.cells() {
-                    assert_eq!(covered(&iv, key), in_box(&c, key, &lo, &hi), "{kind:?} d={d}: key {key} wrongly (un)covered for box {lo:?}-{hi:?}");
+                    assert_eq!(
+                        covered(&iv, key),
+                        in_box(&c, key, &lo, &hi),
+                        "{kind:?} d={d}: key {key} wrongly (un)covered for box {lo:?}-{hi:?}"
+                    );
                 }
-                let vol: u64 = lo.iter().zip(&hi).map(|(&l, &h)| (h - l + 1) as u64).product();
-                assert_eq!(iv.iter().map(|r| r.1 - r.0 + 1).sum::<u64>(), vol, "range lengths must add up to the box volume");
+                let vol: u64 = lo
+                    .iter()
+                    .zip(&hi)
+                    .map(|(&l, &h)| (h - l + 1) as u64)
+                    .product();
+                assert_eq!(
+                    iv.iter().map(|r| r.1 - r.0 + 1).sum::<u64>(),
+                    vol,
+                    "range lengths must add up to the box volume"
+                );
                 // coarsening only adds false positives
                 for k in [1usize, 3, 8] {
                     let co = coarsen(iv.clone(), k);
                     assert!(co.len() <= k.max(1).max(if iv.len() < k { iv.len() } else { 0 }));
-                    assert!((0..c.cells()).filter(|&key| in_box(&c, key, &lo, &hi)).all(|key| covered(&co, key)), "coarsen dropped a point");
+                    assert!(
+                        (0..c.cells())
+                            .filter(|&key| in_box(&c, key, &lo, &hi))
+                            .all(|key| covered(&co, key)),
+                        "coarsen dropped a point"
+                    );
                 }
                 let e = stats.entry(format!("{kind:?} {d}-D")).or_default();
                 *e = (e.0 + 1, e.1 + iv.len() as u64, e.2 + visited);
             }
         }
     }
-    println!("interval decomposition == filter oracle (every grid point checked per box); ranges per box and cells visited:");
+    println!(
+        "interval decomposition == filter oracle (every grid point checked per box); ranges per box and cells visited:"
+    );
     for (name, (n, ranges, visited)) in &stats {
-        println!("  {name:>12}: {:.1} ranges/box, {:.0} cells visited/box", *ranges as f64 / *n as f64, *visited as f64 / *n as f64);
+        println!(
+            "  {name:>12}: {:.1} ranges/box, {:.0} cells visited/box",
+            *ranges as f64 / *n as f64,
+            *visited as f64 / *n as f64
+        );
     }
     let (zm, hi) = (&stats["Morton 2-D"], &stats["Hilbert 2-D"]);
-    assert!(hi.1 <= zm.1, "Hilbert should need no more ranges than Z on the same boxes");
+    assert!(
+        hi.1 <= zm.1,
+        "Hilbert should need no more ranges than Z on the same boxes"
+    );
 }
 
 fn check_bigmin_scan() {
-    let c = Curve { kind: Kind::Morton, d: 2, b: 16 };
+    let c = Curve {
+        kind: Kind::Morton,
+        d: 2,
+        b: 16,
+    };
     let mut r = Rng(77);
     let mut pts: Vec<(u64, (u32, u32))> = (0..100_000)
         .map(|_| {
@@ -540,7 +655,10 @@ fn check_bigmin_scan() {
     let (mut visited_total, mut full_total, mut jumps_total) = (0usize, 0usize, 0usize);
     for _ in 0..200 {
         let (lo, hi) = random_box(&mut r, 2, 16, 8000);
-        let want = pts.iter().filter(|(_, (x, y))| *x >= lo[0] && *x <= hi[0] && *y >= lo[1] && *y <= hi[1]).count();
+        let want = pts
+            .iter()
+            .filter(|(_, (x, y))| *x >= lo[0] && *x <= hi[0] && *y >= lo[1] && *y <= hi[1])
+            .count();
         let (zmin, zmax) = (c.encode(&lo), c.encode(&hi));
         let mut i = keys.partition_point(|&k| k < zmin);
         let (mut got, mut visited, mut jumps) = (0, 0, 0);
@@ -555,13 +673,22 @@ fn check_bigmin_scan() {
                 jumps += 1;
             }
         }
-        assert_eq!(got, want, "BIGMIN scan lost or invented points in box {lo:?}-{hi:?}");
+        assert_eq!(
+            got, want,
+            "BIGMIN scan lost or invented points in box {lo:?}-{hi:?}"
+        );
         visited_total += visited;
         jumps_total += jumps;
-        full_total += keys[keys.partition_point(|&k| k < zmin)..keys.partition_point(|&k| k <= zmax)].len();
+        full_total +=
+            keys[keys.partition_point(|&k| k < zmin)..keys.partition_point(|&k| k <= zmax)].len();
     }
-    println!("BIGMIN scan of 100k Z-sorted points, 200 boxes: visited {visited_total} keys (+{jumps_total} seeks) vs {full_total} for a naive zmin..zmax scan");
-    assert!(visited_total < full_total, "BIGMIN must skip dead stretches");
+    println!(
+        "BIGMIN scan of 100k Z-sorted points, 200 boxes: visited {visited_total} keys (+{jumps_total} seeks) vs {full_total} for a naive zmin..zmax scan"
+    );
+    assert!(
+        visited_total < full_total,
+        "BIGMIN must skip dead stretches"
+    );
 }
 
 fn clusters(c: &Curve, lo: &[u32], hi: &[u32]) -> usize {
@@ -588,14 +715,22 @@ fn check_locality() {
     let mut r = Rng(5150);
     let b = 8;
     let kinds = [Kind::RowMajor, Kind::Morton, Kind::Hilbert];
-    println!("\nclustering number (index runs needed to read a box; lower = fewer seeks), mean over 300 random boxes on a 256x256 grid:");
-    println!("{:>10} {:>10} {:>10} {:>10}", "box w x h", "row-major", "Morton", "Hilbert");
+    println!(
+        "\nclustering number (index runs needed to read a box; lower = fewer seeks), mean over 300 random boxes on a 256x256 grid:"
+    );
+    println!(
+        "{:>10} {:>10} {:>10} {:>10}",
+        "box w x h", "row-major", "Morton", "Hilbert"
+    );
     let mut square_means = vec![];
     let mut thin: Vec<Vec<f64>> = vec![];
     for (w, h) in [(8u32, 8u32), (32, 32), (2, 64), (64, 2)] {
         let boxes: Vec<(Vec<u32>, Vec<u32>)> = (0..300)
             .map(|_| {
-                let (x, y) = (r.below(256 - w as u64) as u32, r.below(256 - h as u64) as u32);
+                let (x, y) = (
+                    r.below(256 - w as u64) as u32,
+                    r.below(256 - h as u64) as u32,
+                );
                 (vec![x, y], vec![x + w - 1, y + h - 1])
             })
             .collect();
@@ -603,10 +738,20 @@ fn check_locality() {
             .iter()
             .map(|&kind| {
                 let c = Curve { kind, d: 2, b };
-                boxes.iter().map(|(lo, hi)| clusters(&c, lo, hi)).sum::<usize>() as f64 / boxes.len() as f64
+                boxes
+                    .iter()
+                    .map(|(lo, hi)| clusters(&c, lo, hi))
+                    .sum::<usize>() as f64
+                    / boxes.len() as f64
             })
             .collect();
-        println!("{:>10} {:>10.1} {:>10.1} {:>10.1}", format!("{w}x{h}"), means[0], means[1], means[2]);
+        println!(
+            "{:>10} {:>10.1} {:>10.1} {:>10.1}",
+            format!("{w}x{h}"),
+            means[0],
+            means[1],
+            means[2]
+        );
         if w == h {
             square_means.push(means);
         } else {
@@ -614,15 +759,32 @@ fn check_locality() {
         }
     }
     // row-major is wildly asymmetric (a 2x64 box is 2 runs, a 64x2 box is 64); Hilbert treats both orientations alike
-    assert!(thin[0][0] * 10.0 < thin[1][0], "row-major: tall thin box ~free, wide thin box expensive: {thin:?}");
-    assert!((thin[0][2] / thin[1][2]).max(thin[1][2] / thin[0][2]) < 1.3, "Hilbert should be nearly orientation-symmetric: {thin:?}");
-    assert!(thin[0][1] / thin[1][1] > 1.3 || thin[1][1] / thin[0][1] > 1.3, "Z is visibly asymmetric: x bits sit below y bits: {thin:?}");
+    assert!(
+        thin[0][0] * 10.0 < thin[1][0],
+        "row-major: tall thin box ~free, wide thin box expensive: {thin:?}"
+    );
+    assert!(
+        (thin[0][2] / thin[1][2]).max(thin[1][2] / thin[0][2]) < 1.3,
+        "Hilbert should be nearly orientation-symmetric: {thin:?}"
+    );
+    assert!(
+        thin[0][1] / thin[1][1] > 1.3 || thin[1][1] / thin[0][1] > 1.3,
+        "Z is visibly asymmetric: x bits sit below y bits: {thin:?}"
+    );
     for m in &square_means {
-        assert!(m[2] <= m[1], "Hilbert should cluster squares at least as well as Z ({m:?})");
+        assert!(
+            m[2] <= m[1],
+            "Hilbert should cluster squares at least as well as Z ({m:?})"
+        );
     }
     // jump distance between grid neighbours
-    println!("jump distance |index(p) - index(neighbour)| over all 4-neighbours of a 128x128 grid:");
-    println!("{:>10} {:>14} {:>12} {:>16}", "curve", "mean", "max", "% within 16");
+    println!(
+        "jump distance |index(p) - index(neighbour)| over all 4-neighbours of a 128x128 grid:"
+    );
+    println!(
+        "{:>10} {:>14} {:>12} {:>16}",
+        "curve", "mean", "max", "% within 16"
+    );
     let mut near_pct = vec![];
     for kind in kinds {
         let c = Curve { kind, d: 2, b: 7 };
@@ -641,11 +803,22 @@ fn check_locality() {
             }
         }
         let mean = sum as f64 / n as f64;
-        println!("{:>10} {:>14.1} {:>12} {:>15.1}%", format!("{kind:?}"), mean, max, near as f64 / n as f64 * 100.0);
+        println!(
+            "{:>10} {:>14.1} {:>12} {:>15.1}%",
+            format!("{kind:?}"),
+            mean,
+            max,
+            near as f64 / n as f64 * 100.0
+        );
         near_pct.push(near as f64 / n as f64);
     }
-    println!("  (the MEAN is dominated by a few huge jumps at quadrant seams, so compare the fraction of neighbours that stay close)");
-    assert!(near_pct[0] < near_pct[1] && near_pct[1] <= near_pct[2], "neighbour locality should order row-major < Z <= Hilbert: {near_pct:?}");
+    println!(
+        "  (the MEAN is dominated by a few huge jumps at quadrant seams, so compare the fraction of neighbours that stay close)"
+    );
+    assert!(
+        near_pct[0] < near_pct[1] && near_pct[1] <= near_pct[2],
+        "neighbour locality should order row-major < Z <= Hilbert: {near_pct:?}"
+    );
 }
 
 fn skipping_experiment() {
@@ -653,9 +826,19 @@ fn skipping_experiment() {
     const FILE: usize = 1000;
     const B: u32 = 16;
     let mut r = Rng(0x5C1B);
-    let rows: Vec<(u32, u32)> = (0..ROWS).map(|_| (r.below(1 << B) as u32, r.below(1 << B) as u32)).collect();
-    let z = Curve { kind: Kind::Morton, d: 2, b: B };
-    let h = Curve { kind: Kind::Hilbert, d: 2, b: B };
+    let rows: Vec<(u32, u32)> = (0..ROWS)
+        .map(|_| (r.below(1 << B) as u32, r.below(1 << B) as u32))
+        .collect();
+    let z = Curve {
+        kind: Kind::Morton,
+        d: 2,
+        b: B,
+    };
+    let h = Curve {
+        kind: Kind::Hilbert,
+        d: 2,
+        b: B,
+    };
     let layouts: Vec<(&str, Vec<(u32, u32)>)> = {
         let sorted_by = |f: &dyn Fn(&(u32, u32)) -> u64| {
             let mut v = rows.clone();
@@ -664,7 +847,10 @@ fn skipping_experiment() {
         };
         vec![
             ("arrival order", rows.clone()),
-            ("sort by (a,b)", sorted_by(&|p| (p.0 as u64) << 32 | p.1 as u64)),
+            (
+                "sort by (a,b)",
+                sorted_by(&|p| (p.0 as u64) << 32 | p.1 as u64),
+            ),
             ("Z-order(a,b)", sorted_by(&|p| z.encode(&[p.0, p.1]))),
             ("Hilbert(a,b)", sorted_by(&|p| h.encode(&[p.0, p.1]))),
         ]
@@ -682,18 +868,40 @@ fn skipping_experiment() {
                 _ => (side, side),
             };
             let (la, lb) = (r.below((1 << B) - wa + 1), r.below((1 << B) - wb + 1));
-            qs.push([la as u32, (la + wa - 1) as u32, lb as u32, (lb + wb - 1) as u32]);
+            qs.push([
+                la as u32,
+                (la + wa - 1) as u32,
+                lb as u32,
+                (lb + wb - 1) as u32,
+            ]);
         }
     }
-    let truth: Vec<usize> = qs.iter().map(|q| rows.iter().filter(|p| p.0 >= q[0] && p.0 <= q[1] && p.1 >= q[2] && p.1 <= q[3]).count()).collect();
-    println!("\ndata skipping: {ROWS} rows in files of {FILE}; mean % of files that must be read (per-file min/max on both columns):");
-    println!("{:>15} {:>9} {:>9} {:>9}", "layout", kinds[0], kinds[1], kinds[2]);
+    let truth: Vec<usize> = qs
+        .iter()
+        .map(|q| {
+            rows.iter()
+                .filter(|p| p.0 >= q[0] && p.0 <= q[1] && p.1 >= q[2] && p.1 <= q[3])
+                .count()
+        })
+        .collect();
+    println!(
+        "\ndata skipping: {ROWS} rows in files of {FILE}; mean % of files that must be read (per-file min/max on both columns):"
+    );
+    println!(
+        "{:>15} {:>9} {:>9} {:>9}",
+        "layout", kinds[0], kinds[1], kinds[2]
+    );
     let mut table = BTreeMap::new();
     for (name, data) in &layouts {
         let stats: Vec<[u32; 4]> = data
             .chunks(FILE)
             .map(|f| {
-                [f.iter().map(|p| p.0).min().unwrap(), f.iter().map(|p| p.0).max().unwrap(), f.iter().map(|p| p.1).min().unwrap(), f.iter().map(|p| p.1).max().unwrap()]
+                [
+                    f.iter().map(|p| p.0).min().unwrap(),
+                    f.iter().map(|p| p.0).max().unwrap(),
+                    f.iter().map(|p| p.1).min().unwrap(),
+                    f.iter().map(|p| p.1).max().unwrap(),
+                ]
             })
             .collect();
         let mut frac = [0f64; 3];
@@ -705,20 +913,38 @@ fn skipping_experiment() {
                     continue; // pruned by min/max
                 }
                 read += 1;
-                got += data[fi * FILE..((fi + 1) * FILE).min(data.len())].iter().filter(|p| p.0 >= q[0] && p.0 <= q[1] && p.1 >= q[2] && p.1 <= q[3]).count();
+                got += data[fi * FILE..((fi + 1) * FILE).min(data.len())]
+                    .iter()
+                    .filter(|p| p.0 >= q[0] && p.0 <= q[1] && p.1 >= q[2] && p.1 <= q[3])
+                    .count();
             }
             assert_eq!(got, truth[qi], "{name}: pruning lost rows");
             frac[qi / 300] += read as f64 / stats.len() as f64 * 100.0 / 300.0;
         }
-        println!("{name:>15} {:>8.1}% {:>8.1}% {:>8.1}%", frac[0], frac[1], frac[2]);
+        println!(
+            "{name:>15} {:>8.1}% {:>8.1}% {:>8.1}%",
+            frac[0], frac[1], frac[2]
+        );
         table.insert(*name, frac);
     }
-    assert!(table["arrival order"].iter().all(|&f| f > 90.0), "unclustered data cannot be skipped");
-    assert!(table["sort by (a,b)"][0] < 10.0 && table["sort by (a,b)"][1] > 90.0, "lexicographic: great for a, useless for b");
+    assert!(
+        table["arrival order"].iter().all(|&f| f > 90.0),
+        "unclustered data cannot be skipped"
+    );
+    assert!(
+        table["sort by (a,b)"][0] < 10.0 && table["sort by (a,b)"][1] > 90.0,
+        "lexicographic: great for a, useless for b"
+    );
     for curve in ["Z-order(a,b)", "Hilbert(a,b)"] {
         let t = table[curve];
-        assert!(t[1] < 45.0 && t[0] < 45.0, "{curve}: both single-column filters should skip a majority of files, got {t:?}");
-        assert!(t[2] < table["sort by (a,b)"][2], "{curve}: conjunctions should beat lexicographic order");
+        assert!(
+            t[1] < 45.0 && t[0] < 45.0,
+            "{curve}: both single-column filters should skip a majority of files, got {t:?}"
+        );
+        assert!(
+            t[2] < table["sort by (a,b)"][2],
+            "{curve}: conjunctions should beat lexicographic order"
+        );
     }
 }
 

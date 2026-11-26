@@ -57,14 +57,24 @@ async fn pipeline() -> u32 {
 fn main() {
     let fut = add(1, 2);
     println!("future created: body has NOT run");
-    println!("size of that future: {} bytes (a state machine, no heap)", std::mem::size_of_val(&fut));
+    println!(
+        "size of that future: {} bytes (a state machine, no heap)",
+        std::mem::size_of_val(&fut)
+    );
     println!("block_on -> {}", block_on(fut));
 
-    println!("CountDown polled {} times", block_on(CountDown { left: 3, polls: 0 }));
+    println!(
+        "CountDown polled {} times",
+        block_on(CountDown { left: 3, polls: 0 })
+    );
     println!("pipeline = {}", block_on(pipeline()));
 
     // Different futures behind one type: Pin<Box<dyn Future>> (what `tokio::spawn` stores internally)
-    let tasks: Vec<Pin<Box<dyn Future<Output = u32>>>> = vec![Box::pin(add(2, 2)), Box::pin(async { 7 }), Box::pin(CountDown { left: 1, polls: 0 })];
+    let tasks: Vec<Pin<Box<dyn Future<Output = u32>>>> = vec![
+        Box::pin(add(2, 2)),
+        Box::pin(async { 7 }),
+        Box::pin(CountDown { left: 1, polls: 0 }),
+    ];
     let results: Vec<u32> = tasks.into_iter().map(block_on).collect();
     println!("{results:?}");
 

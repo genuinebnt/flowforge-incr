@@ -58,7 +58,11 @@ struct Spec {
 }
 
 fn leaf(name: &'static str, rep: Rep) -> Spec {
-    Spec { name, rep, kids: vec![] }
+    Spec {
+        name,
+        rep,
+        kids: vec![],
+    }
 }
 fn group(name: &'static str, rep: Rep, kids: Vec<Spec>) -> Spec {
     Spec { name, rep, kids }
@@ -85,7 +89,10 @@ struct Schema {
 
 impl Schema {
     fn build(spec: &Spec) -> Schema {
-        let mut s = Schema { nodes: vec![], leaves: vec![] };
+        let mut s = Schema {
+            nodes: vec![],
+            leaves: vec![],
+        };
         s.add(spec, None, 0, 0, "");
         s
     }
@@ -93,14 +100,33 @@ impl Schema {
         let rlevel = rl + (sp.rep == Rep::Repeated) as u8;
         let dlevel = dl + (sp.rep != Rep::Required) as u8;
         let idx = self.nodes.len();
-        let path = if prefix.is_empty() { sp.name.to_string() } else { format!("{prefix}.{}", sp.name) };
+        let path = if prefix.is_empty() {
+            sp.name.to_string()
+        } else {
+            format!("{prefix}.{}", sp.name)
+        };
         let lo = self.leaves.len();
-        self.nodes.push(Info { name: sp.name, path: path.clone(), parent, rep: sp.rep, rlevel, dlevel, kids: vec![], leaf: None, lo, hi: lo });
+        self.nodes.push(Info {
+            name: sp.name,
+            path: path.clone(),
+            parent,
+            rep: sp.rep,
+            rlevel,
+            dlevel,
+            kids: vec![],
+            leaf: None,
+            lo,
+            hi: lo,
+        });
         if sp.kids.is_empty() {
             self.nodes[idx].leaf = Some(lo);
             self.leaves.push(idx);
         }
-        let child_prefix = if parent.is_none() { String::new() } else { path };
+        let child_prefix = if parent.is_none() {
+            String::new()
+        } else {
+            path
+        };
         for k in &sp.kids {
             let c = self.add(k, Some(idx), rlevel, dlevel, &child_prefix);
             self.nodes[idx].kids.push(c);
@@ -135,26 +161,58 @@ impl Schema {
 
 fn paper_schema() -> Spec {
     use Rep::*;
-    group("Document", Required, vec![
-        leaf("DocId", Required),
-        group("Links", Optional, vec![leaf("Backward", Repeated), leaf("Forward", Repeated)]),
-        group("Name", Repeated, vec![
-            group("Language", Repeated, vec![leaf("Code", Required), leaf("Country", Optional)]),
-            leaf("Url", Optional),
-        ]),
-    ])
+    group(
+        "Document",
+        Required,
+        vec![
+            leaf("DocId", Required),
+            group(
+                "Links",
+                Optional,
+                vec![leaf("Backward", Repeated), leaf("Forward", Repeated)],
+            ),
+            group(
+                "Name",
+                Repeated,
+                vec![
+                    group(
+                        "Language",
+                        Repeated,
+                        vec![leaf("Code", Required), leaf("Country", Optional)],
+                    ),
+                    leaf("Url", Optional),
+                ],
+            ),
+        ],
+    )
 }
 
 /// A deeper, differently shaped schema to show the algorithm does not depend on the paper's example.
 fn deep_schema() -> Spec {
     use Rep::*;
-    group("R", Required, vec![
-        group("a", Repeated, vec![
-            leaf("b", Repeated),
-            group("c", Optional, vec![group("d", Repeated, vec![leaf("e", Optional), leaf("f", Required)])]),
-        ]),
-        leaf("g", Optional),
-    ])
+    group(
+        "R",
+        Required,
+        vec![
+            group(
+                "a",
+                Repeated,
+                vec![
+                    leaf("b", Repeated),
+                    group(
+                        "c",
+                        Optional,
+                        vec![group(
+                            "d",
+                            Repeated,
+                            vec![leaf("e", Optional), leaf("f", Required)],
+                        )],
+                    ),
+                ],
+            ),
+            leaf("g", Optional),
+        ],
+    )
 }
 
 // ---------------------------------------------------------------- records
@@ -240,7 +298,11 @@ fn build_fsm(s: &Schema) -> Vec<Vec<Option<usize>>> {
                         return after;
                     }
                     // The repeated ancestor whose level is r' gets a new element once its current one is complete.
-                    let a = s.ancestors(g).into_iter().find(|&a| s.nodes[a].rep == Rep::Repeated && s.nodes[a].rlevel == rp).unwrap();
+                    let a = s
+                        .ancestors(g)
+                        .into_iter()
+                        .find(|&a| s.nodes[a].rep == Rep::Repeated && s.nodes[a].rlevel == rp)
+                        .unwrap();
                     match after {
                         Some(nx) if nx >= s.nodes[a].lo && nx < s.nodes[a].hi => Some(nx),
                         _ => Some(s.nodes[a].lo),
@@ -263,7 +325,9 @@ fn insert(s: &Schema, root: &mut Fields, g: usize, d: u8, value: Option<&str>, n
         }
         let ci = s.child_index(a);
         if i == anc.len() - 1 {
-            cur[ci].push(Val::Leaf(value.expect("value present when d is max").to_string()));
+            cur[ci].push(Val::Leaf(
+                value.expect("value present when d is max").to_string(),
+            ));
             return;
         }
         let list = &mut cur[ci];
@@ -297,10 +361,16 @@ fn assemble(s: &Schema, cols: &[Column]) -> Vec<Fields> {
             };
             let anc = s.ancestors(g);
             let new_from = match prev {
-                Some(p) if g <= p => anc.iter().position(|&a| s.nodes[a].rep == Rep::Repeated && s.nodes[a].rlevel == r).expect("r > 0 on a backward move"),
+                Some(p) if g <= p => anc
+                    .iter()
+                    .position(|&a| s.nodes[a].rep == Rep::Repeated && s.nodes[a].rlevel == r)
+                    .expect("r > 0 on a backward move"),
                 Some(p) => {
                     let pa = s.ancestors(p);
-                    anc.iter().zip(pa.iter()).take_while(|(x, y)| x == y).count()
+                    anc.iter()
+                        .zip(pa.iter())
+                        .take_while(|(x, y)| x == y)
+                        .count()
                 }
                 None => 0,
             };
@@ -456,7 +526,13 @@ fn random_fields(s: &Schema, node: usize, rng: &mut Rng) -> Fields {
                 Rep::Repeated => [0, 0, 1, 1, 2, 3][rng.below(6) as usize],
             };
             (0..n)
-                .map(|_| if info.kids.is_empty() { Val::Leaf(format!("v{}", rng.below(40))) } else { Val::Group(random_fields(s, k, rng)) })
+                .map(|_| {
+                    if info.kids.is_empty() {
+                        Val::Leaf(format!("v{}", rng.below(40)))
+                    } else {
+                        Val::Group(random_fields(s, k, rng))
+                    }
+                })
                 .collect()
         })
         .collect()
@@ -466,13 +542,20 @@ fn random_fields(s: &Schema, node: usize, rng: &mut Rng) -> Fields {
 
 fn paper_records() -> Vec<Fields> {
     // Document layout: [DocId, Links, Name]
-    let lang = |code: &str, country: Option<&str>| Val::Group(vec![vec![l(code)], country.map(l).into_iter().collect()]);
-    let name = |langs: Vec<Val>, url: Option<&str>| Val::Group(vec![langs, url.map(l).into_iter().collect()]);
+    let lang = |code: &str, country: Option<&str>| {
+        Val::Group(vec![vec![l(code)], country.map(l).into_iter().collect()])
+    };
+    let name = |langs: Vec<Val>, url: Option<&str>| {
+        Val::Group(vec![langs, url.map(l).into_iter().collect()])
+    };
     let r1 = vec![
         vec![l("10")],
         vec![Val::Group(vec![vec![], vec![l("20"), l("40"), l("60")]])],
         vec![
-            name(vec![lang("en-us", Some("us")), lang("en", None)], Some("http://A")),
+            name(
+                vec![lang("en-us", Some("us")), lang("en", None)],
+                Some("http://A"),
+            ),
             name(vec![], Some("http://B")),
             name(vec![lang("en-gb", Some("gb"))], None),
         ],
@@ -488,11 +571,48 @@ fn paper_records() -> Vec<Fields> {
 fn check_paper(s: &Schema, cols: &[Column]) {
     let expected: Vec<(&str, Vec<(Option<&str>, u8, u8)>)> = vec![
         ("DocId", vec![(Some("10"), 0, 0), (Some("20"), 0, 0)]),
-        ("Links.Backward", vec![(None, 0, 1), (Some("10"), 0, 2), (Some("30"), 1, 2)]),
-        ("Links.Forward", vec![(Some("20"), 0, 2), (Some("40"), 1, 2), (Some("60"), 1, 2), (Some("80"), 0, 2)]),
-        ("Name.Language.Code", vec![(Some("en-us"), 0, 2), (Some("en"), 2, 2), (None, 1, 1), (Some("en-gb"), 1, 2), (None, 0, 1)]),
-        ("Name.Language.Country", vec![(Some("us"), 0, 3), (None, 2, 2), (None, 1, 1), (Some("gb"), 1, 3), (None, 0, 1)]),
-        ("Name.Url", vec![(Some("http://A"), 0, 2), (Some("http://B"), 1, 2), (None, 1, 1), (Some("http://C"), 0, 2)]),
+        (
+            "Links.Backward",
+            vec![(None, 0, 1), (Some("10"), 0, 2), (Some("30"), 1, 2)],
+        ),
+        (
+            "Links.Forward",
+            vec![
+                (Some("20"), 0, 2),
+                (Some("40"), 1, 2),
+                (Some("60"), 1, 2),
+                (Some("80"), 0, 2),
+            ],
+        ),
+        (
+            "Name.Language.Code",
+            vec![
+                (Some("en-us"), 0, 2),
+                (Some("en"), 2, 2),
+                (None, 1, 1),
+                (Some("en-gb"), 1, 2),
+                (None, 0, 1),
+            ],
+        ),
+        (
+            "Name.Language.Country",
+            vec![
+                (Some("us"), 0, 3),
+                (None, 2, 2),
+                (None, 1, 1),
+                (Some("gb"), 1, 3),
+                (None, 0, 1),
+            ],
+        ),
+        (
+            "Name.Url",
+            vec![
+                (Some("http://A"), 0, 2),
+                (Some("http://B"), 1, 2),
+                (None, 1, 1),
+                (Some("http://C"), 0, 2),
+            ],
+        ),
     ];
     assert_eq!(expected.len(), cols.len());
     for (g, (path, exp)) in expected.iter().enumerate() {
@@ -510,7 +630,10 @@ fn check_paper(s: &Schema, cols: &[Column]) {
                 (v, c.r[i], c.d[i])
             })
             .collect();
-        let want: Vec<(Option<String>, u8, u8)> = exp.iter().map(|(v, r, d)| (v.map(String::from), *r, *d)).collect();
+        let want: Vec<(Option<String>, u8, u8)> = exp
+            .iter()
+            .map(|(v, r, d)| (v.map(String::from), *r, *d))
+            .collect();
         assert_eq!(got, want, "column {path} differs from the paper");
     }
 }
@@ -528,7 +651,13 @@ fn show_column(s: &Schema, g: usize, c: &Column) {
             format!("{v}({},{})", c.r[i], c.d[i])
         })
         .collect();
-    println!("  {:<22} maxR={} maxD={}  {}", s.nodes[s.leaves[g]].path, s.max_r(g), s.max_d(g), cells.join(" "));
+    println!(
+        "  {:<22} maxR={} maxD={}  {}",
+        s.nodes[s.leaves[g]].path,
+        s.max_r(g),
+        s.max_d(g),
+        cells.join(" ")
+    );
 }
 
 // ---------------------------------------------------------------- queries on columns
@@ -553,7 +682,12 @@ fn main() {
     let s = Schema::build(&paper_schema());
     println!("== schema levels (max repetition / definition per leaf)");
     for g in 0..s.leaves.len() {
-        println!("  {:<22} maxR={} maxD={}", s.nodes[s.leaves[g]].path, s.max_r(g), s.max_d(g));
+        println!(
+            "  {:<22} maxR={} maxD={}",
+            s.nodes[s.leaves[g]].path,
+            s.max_r(g),
+            s.max_d(g)
+        );
     }
 
     println!("== paper example: shredded columns, value(r,d)");
@@ -564,7 +698,9 @@ fn main() {
     }
     check_paper(&s, &cols);
     assert_eq!(assemble(&s, &cols), recs, "paper records must reassemble");
-    println!("  columns equal the published Figure 3 contents; assembly returns the original two records");
+    println!(
+        "  columns equal the published Figure 3 contents; assembly returns the original two records"
+    );
 
     println!("== assembly FSM (leaf -> next leaf by next repetition level)");
     let fsm = build_fsm(&s);
@@ -572,7 +708,12 @@ fn main() {
         let t: Vec<String> = row
             .iter()
             .enumerate()
-            .map(|(r, n)| format!("r'={r}->{}", n.map_or("END".into(), |x| s.nodes[s.leaves[x]].path.clone())))
+            .map(|(r, n)| {
+                format!(
+                    "r'={r}->{}",
+                    n.map_or("END".into(), |x| s.nodes[s.leaves[x]].path.clone())
+                )
+            })
             .collect();
         println!("  {:<22} {}", s.nodes[s.leaves[g]].path, t.join("  "));
     }
@@ -593,7 +734,11 @@ fn main() {
     for (g, c) in big_cols.iter().enumerate() {
         for (levels, max) in [(&c.r, s.max_r(g)), (&c.d, s.max_d(g))] {
             let enc = encode_levels(levels, max);
-            assert_eq!(decode_levels(&enc, max, levels.len()), *levels, "level round trip");
+            assert_eq!(
+                decode_levels(&enc, max, levels.len()),
+                *levels,
+                "level round trip"
+            );
             raw_total += levels.len();
             enc_total += enc.len();
         }
@@ -607,13 +752,28 @@ fn main() {
             v.extend(std::iter::repeat_n(x, run));
         }
         v.truncate(n);
-        assert_eq!(decode_levels(&encode_levels(&v, max), max, n), v, "random run-structured levels, max {max}");
+        assert_eq!(
+            decode_levels(&encode_levels(&v, max), max, n),
+            v,
+            "random run-structured levels, max {max}"
+        );
     }
-    println!("  levels: {raw_total} one-byte entries -> {enc_total} bytes ({:.1}x smaller); 500 random sequences round-trip", raw_total as f64 / enc_total as f64);
+    println!(
+        "  levels: {raw_total} one-byte entries -> {enc_total} bytes ({:.1}x smaller); 500 random sequences round-trip",
+        raw_total as f64 / enc_total as f64
+    );
 
     println!("== column projection and COUNT without assembling records");
-    let url_g = s.leaves.iter().position(|&n| s.nodes[n].path == "Name.Url").unwrap();
-    let fwd_g = s.leaves.iter().position(|&n| s.nodes[n].path == "Links.Forward").unwrap();
+    let url_g = s
+        .leaves
+        .iter()
+        .position(|&n| s.nodes[n].path == "Name.Url")
+        .unwrap();
+    let fwd_g = s
+        .leaves
+        .iter()
+        .position(|&n| s.nodes[n].path == "Links.Forward")
+        .unwrap();
     let name_node = s.nodes[0].kids[2];
     let name_d = s.nodes[name_node].dlevel;
     // SELECT Name.Url: non-null values of one column.
@@ -642,9 +802,16 @@ fn main() {
         .count();
     assert_eq!(per_rec.len(), big.len());
     assert_eq!(heavy, oracle_heavy);
-    println!("  SELECT Name.Url -> {} values; COUNT(Name) = {count}; records with >2 Forward links = {heavy}", urls.len());
+    println!(
+        "  SELECT Name.Url -> {} values; COUNT(Name) = {count}; records with >2 Forward links = {heavy}",
+        urls.len()
+    );
 
-    let sizes: Vec<(usize, usize)> = big_cols.iter().enumerate().map(|(g, c)| column_bytes(&s, g, c)).collect();
+    let sizes: Vec<(usize, usize)> = big_cols
+        .iter()
+        .enumerate()
+        .map(|(g, c)| column_bytes(&s, g, c))
+        .collect();
     let total: usize = sizes.iter().map(|(a, b)| a + b).sum();
     println!("  {:<22} {:>8} {:>8}", "column", "levels B", "values B");
     for (g, (a, b)) in sizes.iter().enumerate() {
@@ -652,7 +819,11 @@ fn main() {
     }
     let q1 = sizes[url_g].0 + sizes[url_g].1;
     let q2 = sizes[fwd_g].0 + sizes[fwd_g].1;
-    println!("  bytes read: Name.Url only {q1} ({:.1}% of {total}), Links.Forward only {q2} ({:.1}%), whole records {total}", 100.0 * q1 as f64 / total as f64, 100.0 * q2 as f64 / total as f64);
+    println!(
+        "  bytes read: Name.Url only {q1} ({:.1}% of {total}), Links.Forward only {q2} ({:.1}%), whole records {total}",
+        100.0 * q1 as f64 / total as f64,
+        100.0 * q2 as f64 / total as f64
+    );
     assert!(q1 < total && q2 < total);
 
     println!("dremel_nested_columnar_shredding: all checks passed");

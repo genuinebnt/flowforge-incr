@@ -44,7 +44,11 @@ impl Chunk {
         let layout = Layout::from_size_align(cap.max(1), CHUNK_ALIGN).ok()?;
         // SAFETY: the layout has non-zero size.
         let p = unsafe { alloc::alloc(layout) };
-        NonNull::new(p).map(|ptr| Chunk { ptr, cap: layout.size(), used: 0 })
+        NonNull::new(p).map(|ptr| Chunk {
+            ptr,
+            cap: layout.size(),
+            used: 0,
+        })
     }
 
     /// Bump inside this chunk. All arithmetic is checked; `None` means "does not fit".
@@ -109,8 +113,17 @@ impl Arena {
     fn build(first: usize, growable: bool, limit: usize) -> Arena {
         let c = Chunk::new(first).expect("initial chunk");
         let total = c.cap;
-        let inner = Inner { chunks: vec![c], next_size: first.saturating_mul(2), total, limit, drops: Vec::new() };
-        Arena { inner: RefCell::new(inner), growable }
+        let inner = Inner {
+            chunks: vec![c],
+            next_size: first.saturating_mul(2),
+            total,
+            limit,
+            drops: Vec::new(),
+        };
+        Arena {
+            inner: RefCell::new(inner),
+            growable,
+        }
     }
 
     fn alloc(&self, l: Layout) -> Option<NonNull<u8>> {
@@ -161,15 +174,25 @@ impl Arena {
     }
 
     fn alloc_slice_copy<T: Copy>(&self, src: &[T]) -> Option<&mut [T]> {
-        let p = self.alloc(Layout::array::<T>(src.len()).ok()?)?.cast::<T>().as_ptr();
+        let p = self
+            .alloc(Layout::array::<T>(src.len()).ok()?)?
+            .cast::<T>()
+            .as_ptr();
         // SAFETY: room for `len` Ts at an aligned address; src and the fresh memory cannot overlap; T: Copy so no drop glue.
         unsafe {
             std::ptr::copy_nonoverlapping(src.as_ptr(), p, src.len());
             Some(std::slice::from_raw_parts_mut(p, src.len()))
         }
     }
-    fn alloc_slice_fill_with<T>(&self, n: usize, mut f: impl FnMut(usize) -> T) -> Option<&mut [T]> {
-        let p = self.alloc(Layout::array::<T>(n).ok()?)?.cast::<T>().as_ptr();
+    fn alloc_slice_fill_with<T>(
+        &self,
+        n: usize,
+        mut f: impl FnMut(usize) -> T,
+    ) -> Option<&mut [T]> {
+        let p = self
+            .alloc(Layout::array::<T>(n).ok()?)?
+            .cast::<T>()
+            .as_ptr();
         for i in 0..n {
             // SAFETY: slot i is inside the fresh, aligned region of n Ts.
             unsafe { p.add(i).write(f(i)) };
@@ -180,7 +203,11 @@ impl Arena {
 
     fn checkpoint(&self) -> Checkpoint {
         let g = self.inner.borrow();
-        Checkpoint { chunks: g.chunks.len(), used: g.chunks.last().unwrap().used, drops: g.drops.len() }
+        Checkpoint {
+            chunks: g.chunks.len(),
+            used: g.chunks.last().unwrap().used,
+            drops: g.drops.len(),
+        }
     }
     fn run_drops(g: &mut Inner, to: usize) {
         while g.drops.len() > to {
@@ -192,7 +219,10 @@ impl Arena {
     }
     fn rewind(&mut self, cp: Checkpoint) {
         let g = self.inner.get_mut();
-        assert!(cp.chunks >= 1 && cp.chunks <= g.chunks.len() && cp.drops <= g.drops.len(), "stale checkpoint");
+        assert!(
+            cp.chunks >= 1 && cp.chunks <= g.chunks.len() && cp.drops <= g.drops.len(),
+            "stale checkpoint"
+        );
         Self::run_drops(g, cp.drops);
         while g.chunks.len() > cp.chunks {
             g.total -= g.chunks.pop().unwrap().cap;
@@ -200,7 +230,11 @@ impl Arena {
         g.chunks.last_mut().unwrap().used = cp.used;
     }
     fn reset(&mut self) {
-        self.rewind(Checkpoint { chunks: 1, used: 0, drops: 0 });
+        self.rewind(Checkpoint {
+            chunks: 1,
+            used: 0,
+            drops: 0,
+        });
     }
     /// Scoped arena: everything allocated inside `f` is released afterwards. `R` cannot borrow from the arena.
     fn scope<R>(&mut self, f: impl FnOnce(&Arena) -> R) -> R {
@@ -265,20 +299,31 @@ fn main() {
     let mut iv: Vec<(usize, usize)> = live.iter().map(|&(a, s, _)| (a, a + s)).collect();
     iv.sort();
     assert!(iv.windows(2).all(|w| w[0].1 <= w[1].0), "overlap");
-    println!("random layouts: 20000 aligned, disjoint, intact; {} chunks, {} bytes used", arena.chunk_count(), arena.used_bytes());
+    println!(
+        "random layouts: 20000 aligned, disjoint, intact; {} chunks, {} bytes used",
+        arena.chunk_count(),
+        arena.used_bytes()
+    );
     drop(arena);
 
     // 2. exhaustion and overflow
     let fixed = Arena::fixed(256);
     let mut n = 0;
-    while fixed.alloc(Layout::from_size_align(16, 16).unwrap()).is_some() {
+    while fixed
+        .alloc(Layout::from_size_align(16, 16).unwrap())
+        .is_some()
+    {
         n += 1;
     }
     assert_eq!(n, 16);
     let huge = Layout::from_size_align(isize::MAX as usize - 63, 64).unwrap();
     assert!(Arena::fixed(64).alloc(huge).is_none());
     assert!(Arena::growing(64, usize::MAX).alloc(huge).is_none()); // checked_add / allocator failure, no wraparound
-    assert!(Arena::growing(64, 1024).alloc(Layout::from_size_align(4096, 8).unwrap()).is_none()); // over limit
+    assert!(
+        Arena::growing(64, 1024)
+            .alloc(Layout::from_size_align(4096, 8).unwrap())
+            .is_none()
+    ); // over limit
     assert!(fixed.try_alloc_value(7u8).is_none());
     println!("exhaustion: fixed arena held exactly {n} x16B; huge/over-limit layouts -> None");
 
@@ -310,7 +355,11 @@ fn main() {
         let arena = Arena::fixed(1024);
         arena.alloc_value(rc.clone());
     }
-    assert_eq!(Rc::strong_count(&rc), 2, "alloc_value never drops: the clone leaked");
+    assert_eq!(
+        Rc::strong_count(&rc),
+        2,
+        "alloc_value never drops: the clone leaked"
+    );
     let log = Rc::new(RefCell::new(Vec::new()));
     {
         let mut arena = Arena::fixed(1024);
@@ -325,7 +374,10 @@ fn main() {
     }
     assert_eq!(*log.borrow(), vec![11, 10, 2, 1, 0]);
     assert_eq!(Rc::strong_count(&log), 1);
-    println!("drop glue: alloc_value leaked an Rc clone; alloc_with_drop ran drops {:?}", log.borrow());
+    println!(
+        "drop glue: alloc_value leaked an Rc clone; alloc_with_drop ran drops {:?}",
+        log.borrow()
+    );
 
     // 5. throughput (printed, not asserted: machine dependent)
     const N: usize = 2_000_000;
@@ -350,6 +402,10 @@ fn main() {
         }
     }
     let t_box = t.elapsed();
-    println!("{N} allocs of 16 B: arena {t_arena:?} vs Box::new {t_box:?} (x{:.1}) [{}]", t_box.as_secs_f64() / t_arena.as_secs_f64(), sum & 1);
+    println!(
+        "{N} allocs of 16 B: arena {t_arena:?} vs Box::new {t_box:?} (x{:.1}) [{}]",
+        t_box.as_secs_f64() / t_arena.as_secs_f64(),
+        sum & 1
+    );
     println!("ok");
 }

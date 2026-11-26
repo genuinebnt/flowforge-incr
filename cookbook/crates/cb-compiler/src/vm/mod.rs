@@ -51,7 +51,12 @@ fn values_eq(a: &Value, b: &Value) -> bool {
         (Value::Unit, Value::Unit) => true,
         (Value::Str(x), Value::Str(y)) => x == y,
         (Value::Fn(x), Value::Fn(y)) => x == y,
-        (Value::Agg(x), Value::Agg(y)) => Rc::ptr_eq(x, y) || (x.tag == y.tag && x.fields.len() == y.fields.len() && x.fields.iter().zip(&y.fields).all(|(p, q)| values_eq(p, q))),
+        (Value::Agg(x), Value::Agg(y)) => {
+            Rc::ptr_eq(x, y)
+                || (x.tag == y.tag
+                    && x.fields.len() == y.fields.len()
+                    && x.fields.iter().zip(&y.fields).all(|(p, q)| values_eq(p, q)))
+        }
         (Value::Array(x), Value::Array(y)) => {
             Rc::ptr_eq(x, y) || {
                 let (x, y) = (x.borrow(), y.borrow());
@@ -81,11 +86,17 @@ struct Trap {
 type Res<T> = Result<T, Box<Trap>>;
 
 fn trap(kind: RuntimeErrorKind, message: impl Into<String>) -> Box<Trap> {
-    Box::new(Trap { kind, message: message.into() })
+    Box::new(Trap {
+        kind,
+        message: message.into(),
+    })
 }
 
 fn internal(what: &str) -> Box<Trap> {
-    trap(RuntimeErrorKind::Internal, format!("internal error: {what}"))
+    trap(
+        RuntimeErrorKind::Internal,
+        format!("internal error: {what}"),
+    )
 }
 
 struct Frame {
@@ -110,21 +121,43 @@ fn display(v: &Value) -> Res<String> {
 }
 
 fn bounds(idx: i64, len: usize) -> Box<Trap> {
-    trap(RuntimeErrorKind::Bounds, format!("index out of bounds: the length is {len} but the index is {idx}"))
+    trap(
+        RuntimeErrorKind::Bounds,
+        format!("index out of bounds: the length is {len} but the index is {idx}"),
+    )
 }
 
 fn overflow(what: &str) -> Box<Trap> {
-    trap(RuntimeErrorKind::Overflow, format!("integer overflow in {what}"))
+    trap(
+        RuntimeErrorKind::Overflow,
+        format!("integer overflow in {what}"),
+    )
 }
 
 /// Run `main` of a verified chunk. Output is buffered and written at the end
 /// (also on error), exactly like the tree-walking interpreter.
-pub fn run(chunk: &Chunk, out: &mut dyn Write, opts: &RunOptions) -> (Result<(), RuntimeError>, VmStats) {
-    let mut vm = Vm { chunk, regs: Vec::new(), frames: Vec::new(), out: Vec::new(), consts: vec![None; chunk.funcs.len()], stats: VmStats::default() };
+pub fn run(
+    chunk: &Chunk,
+    out: &mut dyn Write,
+    opts: &RunOptions,
+) -> (Result<(), RuntimeError>, VmStats) {
+    let mut vm = Vm {
+        chunk,
+        regs: Vec::new(),
+        frames: Vec::new(),
+        out: Vec::new(),
+        consts: vec![None; chunk.funcs.len()],
+        stats: VmStats::default(),
+    };
     let res = vm.exec(opts);
     let write_failed = out.write_all(&vm.out).and_then(|_| out.flush()).is_err();
     let res = match (res, write_failed) {
-        (Ok(()), true) => Err(RuntimeError { kind: RuntimeErrorKind::Internal, message: "could not write program output".into(), span: None, trace: vec![] }),
+        (Ok(()), true) => Err(RuntimeError {
+            kind: RuntimeErrorKind::Internal,
+            message: "could not write program output".into(),
+            span: None,
+            trace: vec![],
+        }),
         (r, _) => r,
     };
     (res, vm.stats)
@@ -143,43 +176,82 @@ impl Vm<'_> {
     fn exec(&mut self, opts: &RunOptions) -> Result<(), RuntimeError> {
         let main = self.chunk.main as usize;
         let Some(mf) = self.chunk.funcs.get(main) else {
-            return Err(self.error(trap(RuntimeErrorKind::Internal, "internal error: no `main` function"), 0));
+            return Err(self.error(
+                *trap(
+                    RuntimeErrorKind::Internal,
+                    "internal error: no `main` function",
+                ),
+                0,
+            ));
         };
         self.regs.resize(mf.nregs as usize, Value::Unit);
-        self.frames.push(Frame { func: main as u32, pc: 0, base: 0, dest: 0, memo: false });
+        self.frames.push(Frame {
+            func: main as u32,
+            pc: 0,
+            base: 0,
+            dest: 0,
+            memo: false,
+        });
         match self.run_loop(opts) {
             Ok(()) => Ok(()),
-            Err((t, pc)) => Err(self.error(t, pc)),
+            Err((t, pc)) => Err(self.error(*t, pc)),
         }
     }
 
     /// Build the runtime error with a stack trace: the innermost frame first;
     /// scope chains expand inlined callees into their logical frames.
-    fn error(&self, t: Box<Trap>, pc: usize) -> RuntimeError {
+    fn error(&self, t: Trap, pc: usize) -> RuntimeError {
         let n = self.frames.len();
-        let at = |i: usize, fr: &Frame| if i + 1 == n { pc } else { fr.pc.saturating_sub(1) };
-        let span_at = |i: usize, fr: &Frame| self.chunk.funcs[fr.func as usize].pc_span.get(at(i, fr)).copied().filter(|s| *s != Span::default());
+        let at = |i: usize, fr: &Frame| {
+            if i + 1 == n {
+                pc
+            } else {
+                fr.pc.saturating_sub(1)
+            }
+        };
+        let span_at = |i: usize, fr: &Frame| {
+            self.chunk.funcs[fr.func as usize]
+                .pc_span
+                .get(at(i, fr))
+                .copied()
+                .filter(|s| *s != Span::default())
+        };
         // The span of the failing instruction, and for every other frame the span of its call instruction.
         let span = self.frames.last().and_then(|fr| span_at(n - 1, fr));
         let mut trace = Vec::new();
         for (i, fr) in self.frames.iter().enumerate().rev() {
             let f = &self.chunk.funcs[fr.func as usize];
             // Physical frame `i` was entered by the call instruction of frame `i - 1`.
-            let entered_at = if i > 0 { span_at(i - 1, &self.frames[i - 1]) } else { None };
+            let entered_at = if i > 0 {
+                span_at(i - 1, &self.frames[i - 1])
+            } else {
+                None
+            };
             let mut scope = f.pc_scope.get(at(i, fr)).copied();
             while let Some(s) = scope {
-                let Some(sc) = f.scopes.get(s as usize) else { break };
+                let Some(sc) = f.scopes.get(s as usize) else {
+                    break;
+                };
                 if !(f.is_const && sc.parent.is_none()) {
                     let (call_site, inlined) = match sc.parent {
                         Some(_) => (sc.call_site, true),
                         None => (entered_at.unwrap_or_default(), false),
                     };
-                    trace.push(TraceFrame { function: sc.name.clone(), call_site, inlined });
+                    trace.push(TraceFrame {
+                        function: sc.name.clone(),
+                        call_site,
+                        inlined,
+                    });
                 }
                 scope = sc.parent;
             }
         }
-        RuntimeError { kind: t.kind, message: t.message, span, trace }
+        RuntimeError {
+            kind: t.kind,
+            message: t.message,
+            span,
+            trace,
+        }
     }
 
     #[inline(always)]
@@ -251,8 +323,12 @@ impl Vm<'_> {
             ($callee_id:expr, $dest:expr, $args:expr) => {{
                 let callee_id: u32 = $callee_id;
                 let dest: u16 = $dest;
-                let Some(callee) = chunk.funcs.get(callee_id as usize) else { fail!(internal("call of unknown function")) };
-                let Some(arglist) = func.lists.get($args.0 as usize) else { fail!(internal("bad list")) };
+                let Some(callee) = chunk.funcs.get(callee_id as usize) else {
+                    fail!(internal("call of unknown function"))
+                };
+                let Some(arglist) = func.lists.get($args.0 as usize) else {
+                    fail!(internal("bad list"))
+                };
                 if arglist.len() != callee.nparams as usize {
                     fail!(internal("call arity mismatch"));
                 }
@@ -264,14 +340,21 @@ impl Vm<'_> {
                     continue;
                 }
                 if self.frames.len() >= opts.max_depth {
-                    fail!(trap(RuntimeErrorKind::DepthLimit, format!("recursion depth limit ({}) exceeded", opts.max_depth)));
+                    fail!(trap(
+                        RuntimeErrorKind::DepthLimit,
+                        format!("recursion depth limit ({}) exceeded", opts.max_depth)
+                    ));
                 }
                 let new_base = base + func.nregs as usize;
                 if new_base + callee.nregs as usize > MAX_STACK_SLOTS {
-                    fail!(trap(RuntimeErrorKind::DepthLimit, "register stack exhausted"));
+                    fail!(trap(
+                        RuntimeErrorKind::DepthLimit,
+                        "register stack exhausted"
+                    ));
                 }
                 if self.regs.len() < new_base + callee.nregs as usize {
-                    self.regs.resize(new_base + callee.nregs as usize, Value::Unit);
+                    self.regs
+                        .resize(new_base + callee.nregs as usize, Value::Unit);
                 }
                 for (i, r) in arglist.iter().enumerate() {
                     self.regs[new_base + i] = self.regs[base + *r as usize].clone();
@@ -279,7 +362,13 @@ impl Vm<'_> {
                 if let Some(top) = self.frames.last_mut() {
                     top.pc = pc;
                 }
-                self.frames.push(Frame { func: callee_id, pc: 0, base: new_base, dest, memo: callee.is_const });
+                self.frames.push(Frame {
+                    func: callee_id,
+                    pc: 0,
+                    base: new_base,
+                    dest,
+                    memo: callee.is_const,
+                });
                 self.stats.max_depth = self.stats.max_depth.max(self.frames.len());
                 fi = callee_id as usize;
                 func = callee;
@@ -293,9 +382,17 @@ impl Vm<'_> {
             if steps > fuel {
                 // `pc` has not advanced yet: report the instruction that would have run.
                 self.stats.instructions += steps - 1;
-                return Err((trap(RuntimeErrorKind::FuelExhausted, "step limit exceeded (possible infinite loop)"), pc));
+                return Err((
+                    trap(
+                        RuntimeErrorKind::FuelExhausted,
+                        "step limit exceeded (possible infinite loop)",
+                    ),
+                    pc,
+                ));
             }
-            let Some(ins) = code.get(pc) else { fail!(internal("pc out of range")) };
+            let Some(ins) = code.get(pc) else {
+                fail!(internal("pc out of range"))
+            };
             pc += 1;
             match ins {
                 Instr::Move { d, s } => reg!(d) = reg!(s).clone(),
@@ -318,9 +415,20 @@ impl Vm<'_> {
                     let x = tryv!(Self::int(&reg!(a)));
                     let y = tryv!(Self::int(&reg!(b)));
                     if y == 0 {
-                        fail!(trap(RuntimeErrorKind::DivZero, if is_div { "division by zero" } else { "remainder by zero" }));
+                        fail!(trap(
+                            RuntimeErrorKind::DivZero,
+                            if is_div {
+                                "division by zero"
+                            } else {
+                                "remainder by zero"
+                            }
+                        ));
                     }
-                    match if is_div { x.checked_div(y) } else { x.checked_rem(y) } {
+                    match if is_div {
+                        x.checked_div(y)
+                    } else {
+                        x.checked_rem(y)
+                    } {
                         Some(v) => reg!(d) = Value::Int(v),
                         None => fail!(overflow("division")),
                     }
@@ -375,7 +483,9 @@ impl Vm<'_> {
                 },
                 Instr::Concat { d, a, b } => {
                     let s = match (&reg!(a), &reg!(b)) {
-                        (Value::Str(x), Value::Str(y)) if x.len() + y.len() > MAX_STRING_BYTES => fail!(internal("string too large")),
+                        (Value::Str(x), Value::Str(y)) if x.len() + y.len() > MAX_STRING_BYTES => {
+                            fail!(internal("string too large"))
+                        }
                         (Value::Str(x), Value::Str(y)) => {
                             let mut s = String::with_capacity(x.len() + y.len());
                             s.push_str(x);
@@ -387,13 +497,26 @@ impl Vm<'_> {
                     reg!(d) = Value::Str(Rc::from(s));
                 }
                 Instr::MkAgg { d, tag, list } => {
-                    let Some(l) = func.lists.get(list.0 as usize) else { fail!(internal("bad list")) };
-                    let fields: Vec<Value> = l.iter().map(|r| self.regs[base + *r as usize].clone()).collect();
-                    reg!(d) = Value::Agg(Rc::new(Agg { tag: tag.0 as u32, fields }));
+                    let Some(l) = func.lists.get(list.0 as usize) else {
+                        fail!(internal("bad list"))
+                    };
+                    let fields: Vec<Value> = l
+                        .iter()
+                        .map(|r| self.regs[base + *r as usize].clone())
+                        .collect();
+                    reg!(d) = Value::Agg(Rc::new(Agg {
+                        tag: tag.0 as u32,
+                        fields,
+                    }));
                 }
                 Instr::MkArray { d, list } => {
-                    let Some(l) = func.lists.get(list.0 as usize) else { fail!(internal("bad list")) };
-                    let items: Vec<Value> = l.iter().map(|r| self.regs[base + *r as usize].clone()).collect();
+                    let Some(l) = func.lists.get(list.0 as usize) else {
+                        fail!(internal("bad list"))
+                    };
+                    let items: Vec<Value> = l
+                        .iter()
+                        .map(|r| self.regs[base + *r as usize].clone())
+                        .collect();
                     reg!(d) = Value::Array(Rc::new(RefCell::new(items)));
                 }
                 Instr::GetField { d, a, i } => {
@@ -430,7 +553,11 @@ impl Vm<'_> {
                             let arr = arr.borrow();
                             match usize::try_from(idx).ok().and_then(|u| arr.get(u)) {
                                 Some(v) => Ok(v.clone()),
-                                None => Err(if matches!(ins, Instr::Index { .. }) { bounds(idx, arr.len()) } else { internal("unchecked index out of range") }),
+                                None => Err(if matches!(ins, Instr::Index { .. }) {
+                                    bounds(idx, arr.len())
+                                } else {
+                                    internal("unchecked index out of range")
+                                }),
                             }
                         }
                         _ => Err(internal("index of non-array")),
@@ -449,7 +576,11 @@ impl Vm<'_> {
                                     *slot = val;
                                     Ok(())
                                 }
-                                None => Err(if matches!(ins, Instr::SetIndex { .. }) { bounds(idx, len) } else { internal("unchecked index out of range") }),
+                                None => Err(if matches!(ins, Instr::SetIndex { .. }) {
+                                    bounds(idx, len)
+                                } else {
+                                    internal("unchecked index out of range")
+                                }),
                             }
                         }
                         _ => Err(internal("index of non-array")),
@@ -473,14 +604,19 @@ impl Vm<'_> {
                 }
                 Instr::Pop { d, a } => {
                     let r = match &reg!(a) {
-                        Value::Array(arr) => arr.borrow_mut().pop().ok_or_else(|| trap(RuntimeErrorKind::EmptyPop, "pop from an empty array")),
+                        Value::Array(arr) => arr.borrow_mut().pop().ok_or_else(|| {
+                            trap(RuntimeErrorKind::EmptyPop, "pop from an empty array")
+                        }),
                         _ => Err(internal("pop from non-array")),
                     };
                     reg!(d) = tryv!(r);
                 }
                 Instr::Chars { d, a } => {
                     let cs: Vec<Value> = match &reg!(a) {
-                        Value::Str(s) => s.chars().map(|c| Value::Str(Rc::from(c.to_string().as_str()))).collect(),
+                        Value::Str(s) => s
+                            .chars()
+                            .map(|c| Value::Str(Rc::from(c.to_string().as_str())))
+                            .collect(),
                         _ => fail!(internal("chars of non-string")),
                     };
                     reg!(d) = Value::Array(Rc::new(RefCell::new(cs)));
@@ -501,14 +637,19 @@ impl Vm<'_> {
                 Instr::PrintlnEmpty {} => self.out.push(b'\n'),
                 Instr::Assert { c } => match reg!(c) {
                     Value::Bool(true) => {}
-                    Value::Bool(false) => fail!(trap(RuntimeErrorKind::AssertFail, "assertion failed")),
+                    Value::Bool(false) => {
+                        fail!(trap(RuntimeErrorKind::AssertFail, "assertion failed"))
+                    }
                     _ => fail!(internal("expected bool")),
                 },
                 Instr::AssertMsg { c, m } => match reg!(c) {
                     Value::Bool(true) => {}
                     Value::Bool(false) => {
                         let s = tryv!(display(&reg!(m)));
-                        fail!(trap(RuntimeErrorKind::AssertFail, format!("assertion failed: {s}")))
+                        fail!(trap(
+                            RuntimeErrorKind::AssertFail,
+                            format!("assertion failed: {s}")
+                        ))
                     }
                     _ => fail!(internal("expected bool")),
                 },
@@ -563,8 +704,14 @@ impl Vm<'_> {
                 }
                 Instr::Switch { r, s } => {
                     let v = tryv!(Self::int(&reg!(r)));
-                    let Some(tab) = func.switches.get(s.0 as usize) else { fail!(internal("bad switch")) };
-                    pc = tab.cases.iter().find(|c| c.0 == v).map_or(tab.default, |c| c.1) as usize;
+                    let Some(tab) = func.switches.get(s.0 as usize) else {
+                        fail!(internal("bad switch"))
+                    };
+                    pc = tab
+                        .cases
+                        .iter()
+                        .find(|c| c.0 == v)
+                        .map_or(tab.default, |c| c.1) as usize;
                 }
                 Instr::Call { d, f, args } => call!(f.0, d.0, args),
                 Instr::CallInd { d, fr, args } => {

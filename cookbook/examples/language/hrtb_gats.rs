@@ -82,7 +82,10 @@ trait LendingIterator {
     where
         Self: Sized,
     {
-        TakeN { inner: self, left: n }
+        TakeN {
+            inner: self,
+            left: n,
+        }
     }
     // NOTE: a `for_each(F) where F: FnMut(Self::Item<'_>)` helper currently fails to compile at call sites: the implied
     // `for<'a> Self: 'a` forces `Self: 'static`. Drive lending iterators with `while let` instead.
@@ -158,7 +161,11 @@ fn main() {
 
     // lending iterator: each window sees the previous window's writes (Fibonacci in place)
     let mut v = vec![1u64, 1, 0, 0, 0, 0, 0, 0];
-    let mut w = WindowsMut { slice: &mut v, start: 0, size: 3 };
+    let mut w = WindowsMut {
+        slice: &mut v,
+        start: 0,
+        size: 3,
+    };
     while let Some(win) = w.next() {
         win[2] = win[0] + win[1];
     }
@@ -167,7 +174,12 @@ fn main() {
     // adapter + closure over lent items
     let mut data = [1, 2, 3, 4, 5];
     let mut visited = 0;
-    let mut it = WindowsMut { slice: &mut data, start: 0, size: 2 }.take_n(3);
+    let mut it = WindowsMut {
+        slice: &mut data,
+        start: 0,
+        size: 2,
+    }
+    .take_n(3);
     while let Some(win) = it.next() {
         win[1] *= 10;
         visited += 1;

@@ -148,13 +148,18 @@ fn crc32(data: &[u8]) -> u32 {
 // ---------------------------------------------------------------- labels, regex, matchers
 type Labels = Vec<(String, String)>; // sorted by key, includes ("__name__", measurement)
 fn labels(name: &str, tags: &[(&str, &str)]) -> Labels {
-    let mut l: Labels = tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let mut l: Labels = tags
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
     l.push(("__name__".into(), name.into()));
     l.sort();
     l
 }
 fn label_value<'a>(l: &'a Labels, name: &str) -> &'a str {
-    l.iter().find(|(k, _)| k == name).map_or("", |(_, v)| v.as_str())
+    l.iter()
+        .find(|(k, _)| k == name)
+        .map_or("", |(_, v)| v.as_str())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -191,7 +196,9 @@ impl Regex {
                         _ => Quant::Opt,
                     };
                 }
-                '(' | ')' | '[' | ']' | '{' | '}' | '^' | '$' => return Err(format!("unsupported {c:?}")),
+                '(' | ')' | '[' | ']' | '{' | '}' | '^' | '$' => {
+                    return Err(format!("unsupported {c:?}"));
+                }
                 c => cur.push((Some(c), Quant::One)),
             }
         }
@@ -202,7 +209,9 @@ impl Regex {
         self.alts.iter().any(|a| Self::m(a, &chars))
     }
     fn m(seq: &[(Option<char>, Quant)], s: &[char]) -> bool {
-        let Some(&(atom, q)) = seq.first() else { return s.is_empty() };
+        let Some(&(atom, q)) = seq.first() else {
+            return s.is_empty();
+        };
         let hit = !s.is_empty() && atom.is_none_or(|a| a == s[0]);
         match q {
             Quant::One => hit && Self::m(&seq[1..], &s[1..]),
@@ -229,8 +238,15 @@ struct Matcher {
 }
 impl Matcher {
     fn new(name: &str, op: Op, value: &str) -> Result<Matcher, String> {
-        let re = matches!(op, Op::Re | Op::Nre).then(|| Regex::new(value)).transpose()?;
-        Ok(Matcher { name: name.into(), op, value: value.into(), re })
+        let re = matches!(op, Op::Re | Op::Nre)
+            .then(|| Regex::new(value))
+            .transpose()?;
+        Ok(Matcher {
+            name: name.into(),
+            op,
+            value: value.into(),
+            re,
+        })
     }
     /// A missing label has the value "" (so `dc!="a"` also selects series without `dc`), as in Prometheus.
     fn matches(&self, v: &str) -> bool {
@@ -369,8 +385,15 @@ fn decode_chunk(b: &[u8]) -> Option<Vec<(i64, u64)>> {
 
 // ---------------------------------------------------------------- WAL
 enum Record {
-    Write { series: Vec<(u32, Labels)>, samples: Vec<(u32, i64, u64)> },
-    Delete { ids: Vec<u32>, mint: i64, maxt: i64 },
+    Write {
+        series: Vec<(u32, Labels)>,
+        samples: Vec<(u32, i64, u64)>,
+    },
+    Delete {
+        ids: Vec<u32>,
+        mint: i64,
+        maxt: i64,
+    },
 }
 fn frame(payload: &[u8]) -> Vec<u8> {
     let mut out = (payload.len() as u32).to_le_bytes().to_vec();
@@ -429,8 +452,14 @@ fn decode_record(p: &[u8]) -> Option<Record> {
             Some(Record::Write { series, samples })
         }
         2 => {
-            let ids = (0..c.varint()?).map(|_| c.varint().map(|v| v as u32)).collect::<Option<_>>()?;
-            Some(Record::Delete { ids, mint: c.zz()?, maxt: c.zz()? })
+            let ids = (0..c.varint()?)
+                .map(|_| c.varint().map(|v| v as u32))
+                .collect::<Option<_>>()?;
+            Some(Record::Delete {
+                ids,
+                mint: c.zz()?,
+                maxt: c.zz()?,
+            })
         }
         _ => None,
     }
@@ -441,11 +470,15 @@ fn scan_wal(wal: &[u8]) -> (Vec<Record>, usize) {
     while pos + 8 <= wal.len() {
         let len = u32::from_le_bytes(wal[pos..pos + 4].try_into().unwrap()) as usize;
         let crc = u32::from_le_bytes(wal[pos + 4..pos + 8].try_into().unwrap());
-        let Some(payload) = wal.get(pos + 8..pos + 8 + len) else { break };
+        let Some(payload) = wal.get(pos + 8..pos + 8 + len) else {
+            break;
+        };
         if crc32(payload) != crc {
             break;
         }
-        let Some(r) = decode_record(payload) else { break };
+        let Some(r) = decode_record(payload) else {
+            break;
+        };
         recs.push(r);
         pos += 8 + len;
     }
@@ -464,9 +497,18 @@ struct Block {
 }
 impl Block {
     fn series_points(&self, sid: u32) -> Vec<(i64, u64)> {
-        let Some(chunk) = self.chunks.get(&sid) else { return vec![] };
+        let Some(chunk) = self.chunks.get(&sid) else {
+            return vec![];
+        };
         let pts = decode_chunk(chunk).expect("block chunk is valid");
-        pts.into_iter().filter(|&(t, _)| !self.tombstones.iter().any(|&(s, a, b)| s == sid && t >= a && t <= b)).collect()
+        pts.into_iter()
+            .filter(|&(t, _)| {
+                !self
+                    .tombstones
+                    .iter()
+                    .any(|&(s, a, b)| s == sid && t >= a && t <= b)
+            })
+            .collect()
     }
 }
 #[derive(Clone)]
@@ -478,7 +520,12 @@ struct Disk {
 }
 impl Disk {
     fn new() -> Self {
-        Disk { wal: vec![], blocks: vec![], floor: i64::MIN, next_block: 1 }
+        Disk {
+            wal: vec![],
+            blocks: vec![],
+            floor: i64::MIN,
+            next_block: 1,
+        }
     }
 }
 
@@ -536,7 +583,10 @@ impl Engine {
     fn register(&mut self, l: &Labels) -> u32 {
         let id = self.series.len() as u32;
         for (k, v) in l {
-            self.postings.entry((k.clone(), v.clone())).or_default().push(id); // ids grow, so lists stay sorted
+            self.postings
+                .entry((k.clone(), v.clone()))
+                .or_default()
+                .push(id); // ids grow, so lists stay sorted
             self.values.entry(k.clone()).or_default().insert(v.clone());
         }
         self.by_labels.insert(l.clone(), id);
@@ -557,23 +607,45 @@ impl Engine {
         let mut fresh: Vec<Labels> = Vec::new();
         for (l, t, _) in batch {
             if *t < self.disk.floor {
-                return Err(EngineError::TooOld { ts: *t, floor: self.disk.floor });
+                return Err(EngineError::TooOld {
+                    ts: *t,
+                    floor: self.disk.floor,
+                });
             }
             if !self.by_labels.contains_key(l) && !fresh.contains(l) {
                 fresh.push(l.clone());
             }
         }
         if self.series.len() + fresh.len() > self.max_series {
-            return Err(EngineError::SeriesLimit { limit: self.max_series });
+            return Err(EngineError::SeriesLimit {
+                limit: self.max_series,
+            });
         }
         if batch.is_empty() {
             return Ok(());
         }
         // 2. durable log record: new series defs + samples
-        let new_series: Vec<(u32, Labels)> = fresh.iter().enumerate().map(|(i, l)| ((self.series.len() + i) as u32, l.clone())).collect();
-        let id_of = |l: &Labels| new_series.iter().find(|(_, x)| x == l).map(|(i, _)| *i).or_else(|| self.by_labels.get(l).copied()).unwrap();
-        let samples: Vec<(u32, i64, u64)> = batch.iter().map(|(l, t, v)| (id_of(l), *t, v.to_bits())).collect();
-        let rec = encode_record(&Record::Write { series: new_series.clone(), samples: samples.clone() });
+        let new_series: Vec<(u32, Labels)> = fresh
+            .iter()
+            .enumerate()
+            .map(|(i, l)| ((self.series.len() + i) as u32, l.clone()))
+            .collect();
+        let id_of = |l: &Labels| {
+            new_series
+                .iter()
+                .find(|(_, x)| x == l)
+                .map(|(i, _)| *i)
+                .or_else(|| self.by_labels.get(l).copied())
+                .unwrap()
+        };
+        let samples: Vec<(u32, i64, u64)> = batch
+            .iter()
+            .map(|(l, t, v)| (id_of(l), *t, v.to_bits()))
+            .collect();
+        let rec = encode_record(&Record::Write {
+            series: new_series.clone(),
+            samples: samples.clone(),
+        });
         if let Some(Failpoint::TornWal(seed)) = self.fail.take() {
             let cut = (seed % rec.len() as u64) as usize; // strictly inside the record: never acknowledged
             self.disk.wal.extend_from_slice(&rec[..cut]);
@@ -627,10 +699,20 @@ impl Engine {
     }
 
     // ---- read path
-    fn query_raw(&mut self, ms: &[Matcher], mint: i64, maxt: i64) -> Vec<(Labels, Vec<(i64, u64)>)> {
+    fn query_raw(
+        &mut self,
+        ms: &[Matcher],
+        mint: i64,
+        maxt: i64,
+    ) -> Vec<(Labels, Vec<(i64, u64)>)> {
         let lo = mint.max(self.disk.floor);
         let ids = self.select_ids(ms);
-        let blocks: Vec<&Block> = self.disk.blocks.iter().filter(|b| b.maxt >= lo && b.mint <= maxt).collect();
+        let blocks: Vec<&Block> = self
+            .disk
+            .blocks
+            .iter()
+            .filter(|b| b.maxt >= lo && b.mint <= maxt)
+            .collect();
         self.stats.blocks_total_seen += self.disk.blocks.len() as u64;
         self.stats.blocks_scanned += blocks.len() as u64;
         let mut out = vec![];
@@ -642,7 +724,10 @@ impl Engine {
             if let Some(h) = self.head.get(&id) {
                 merged.extend(h.iter().map(|(&t, &v)| (t, v)));
             }
-            let pts: Vec<(i64, u64)> = merged.into_iter().filter(|&(t, _)| t >= lo && t <= maxt).collect();
+            let pts: Vec<(i64, u64)> = merged
+                .into_iter()
+                .filter(|&(t, _)| t >= lo && t <= maxt)
+                .collect();
             if !pts.is_empty() {
                 out.push((self.series[id as usize].clone(), pts));
             }
@@ -650,7 +735,14 @@ impl Engine {
         out.sort_by(|a, b| a.0.cmp(&b.0));
         out
     }
-    fn query_range(&mut self, ms: &[Matcher], start: i64, end: i64, step: i64, agg: Agg) -> Vec<(Labels, Vec<(i64, f64)>)> {
+    fn query_range(
+        &mut self,
+        ms: &[Matcher],
+        start: i64,
+        end: i64,
+        step: i64,
+        agg: Agg,
+    ) -> Vec<(Labels, Vec<(i64, f64)>)> {
         self.query_raw(ms, start, end - 1)
             .into_iter()
             .map(|(l, pts)| (l, downsample(&pts, start, end, step, agg)))
@@ -660,18 +752,59 @@ impl Engine {
 
     // ---- maintenance
     fn rewrite_wal(&mut self) {
-        let series: Vec<(u32, Labels)> = self.series.iter().cloned().enumerate().map(|(i, l)| (i as u32, l)).collect();
-        let samples: Vec<(u32, i64, u64)> = self.head.iter().flat_map(|(&id, m)| m.iter().map(move |(&t, &v)| (id, t, v))).collect();
-        self.disk.wal = if series.is_empty() { vec![] } else { encode_record(&Record::Write { series, samples }) };
+        let series: Vec<(u32, Labels)> = self
+            .series
+            .iter()
+            .cloned()
+            .enumerate()
+            .map(|(i, l)| (i as u32, l))
+            .collect();
+        let samples: Vec<(u32, i64, u64)> = self
+            .head
+            .iter()
+            .flat_map(|(&id, m)| m.iter().map(move |(&t, &v)| (id, t, v)))
+            .collect();
+        self.disk.wal = if series.is_empty() {
+            vec![]
+        } else {
+            encode_record(&Record::Write { series, samples })
+        };
     }
-    fn build_block(&mut self, data: BTreeMap<u32, BTreeMap<i64, u64>>, parents: Vec<u64>) -> Option<Block> {
+    fn build_block(
+        &mut self,
+        data: BTreeMap<u32, BTreeMap<i64, u64>>,
+        parents: Vec<u64>,
+    ) -> Option<Block> {
         let data: BTreeMap<_, _> = data.into_iter().filter(|(_, m)| !m.is_empty()).collect();
-        let mint = data.values().filter_map(|m| m.keys().next()).min().copied()?;
-        let maxt = data.values().filter_map(|m| m.keys().next_back()).max().copied()?;
-        let chunks = data.iter().map(|(&id, m)| (id, encode_chunk(&m.iter().map(|(&t, &v)| (t, v)).collect::<Vec<_>>()))).collect();
+        let mint = data
+            .values()
+            .filter_map(|m| m.keys().next())
+            .min()
+            .copied()?;
+        let maxt = data
+            .values()
+            .filter_map(|m| m.keys().next_back())
+            .max()
+            .copied()?;
+        let chunks = data
+            .iter()
+            .map(|(&id, m)| {
+                (
+                    id,
+                    encode_chunk(&m.iter().map(|(&t, &v)| (t, v)).collect::<Vec<_>>()),
+                )
+            })
+            .collect();
         let id = self.disk.next_block;
         self.disk.next_block += 1;
-        Some(Block { id, mint, maxt, parents, chunks, tombstones: vec![] })
+        Some(Block {
+            id,
+            mint,
+            maxt,
+            parents,
+            chunks,
+            tombstones: vec![],
+        })
     }
     /// Move head samples with ts < `upto` into a new immutable block.
     fn flush(&mut self, upto: i64) -> Result<(), EngineError> {
@@ -712,11 +845,19 @@ impl Engine {
         }
         for g in groups {
             let blocks: Vec<Block> = {
-                let mut v: Vec<Block> = self.disk.blocks.iter().filter(|b| g.contains(&b.id)).cloned().collect();
+                let mut v: Vec<Block> = self
+                    .disk
+                    .blocks
+                    .iter()
+                    .filter(|b| g.contains(&b.id))
+                    .cloned()
+                    .collect();
                 v.sort_by_key(|b| b.id);
                 v
             };
-            let dirty = blocks.len() > 1 || !blocks[0].tombstones.is_empty() || blocks[0].mint < self.disk.floor;
+            let dirty = blocks.len() > 1
+                || !blocks[0].tombstones.is_empty()
+                || blocks[0].mint < self.disk.floor;
             if !dirty {
                 continue;
             }
@@ -724,7 +865,11 @@ impl Engine {
             for b in &blocks {
                 for &sid in b.chunks.keys() {
                     let m = merged.entry(sid).or_default();
-                    m.extend(b.series_points(sid).into_iter().filter(|&(t, _)| t >= self.disk.floor));
+                    m.extend(
+                        b.series_points(sid)
+                            .into_iter()
+                            .filter(|&(t, _)| t >= self.disk.floor),
+                    );
                 }
             }
             let parents: Vec<u64> = blocks.iter().map(|b| b.id).collect();
@@ -756,14 +901,25 @@ impl Engine {
         if ids.is_empty() {
             return;
         }
-        for b in self.disk.blocks.iter_mut().filter(|b| b.maxt >= mint && b.mint <= maxt) {
+        for b in self
+            .disk
+            .blocks
+            .iter_mut()
+            .filter(|b| b.maxt >= mint && b.mint <= maxt)
+        {
             for &id in &ids {
                 if b.chunks.contains_key(&id) {
                     b.tombstones.push((id, mint, maxt));
                 }
             }
         }
-        self.disk.wal.extend_from_slice(&encode_record(&Record::Delete { ids: ids.clone(), mint, maxt }));
+        self.disk
+            .wal
+            .extend_from_slice(&encode_record(&Record::Delete {
+                ids: ids.clone(),
+                mint,
+                maxt,
+            }));
         self.apply_delete_head(&ids, mint, maxt);
     }
     fn apply_delete_head(&mut self, ids: &[u32], mint: i64, maxt: i64) {
@@ -782,14 +938,22 @@ impl Engine {
     fn recover(mut disk: Disk, max_series: usize) -> Engine {
         let (records, valid) = scan_wal(&disk.wal);
         disk.wal.truncate(valid); // a torn tail must go, or new appends would sit behind garbage
-        let parents: BTreeSet<u64> = disk.blocks.iter().flat_map(|b| b.parents.iter().copied()).collect();
+        let parents: BTreeSet<u64> = disk
+            .blocks
+            .iter()
+            .flat_map(|b| b.parents.iter().copied())
+            .collect();
         disk.blocks.retain(|b| !parents.contains(&b.id)); // finish an interrupted compaction
         let mut e = Engine::from_parts(disk, max_series);
         for r in records {
             match r {
                 Record::Write { series, samples } => {
                     for (id, l) in series {
-                        assert_eq!(id as usize, e.series.len(), "series ids are dense and replayed in order");
+                        assert_eq!(
+                            id as usize,
+                            e.series.len(),
+                            "series ids are dense and replayed in order"
+                        );
                         e.register(&l);
                     }
                     for (id, t, bits) in samples {
@@ -809,7 +973,11 @@ impl Engine {
     }
 
     fn cardinality_report(&self) -> Vec<(String, usize)> {
-        let mut v: Vec<(String, usize)> = self.values.iter().map(|(k, s)| (k.clone(), s.len())).collect();
+        let mut v: Vec<(String, usize)> = self
+            .values
+            .iter()
+            .map(|(k, s)| (k.clone(), s.len()))
+            .collect();
         v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         v
     }
@@ -829,7 +997,15 @@ enum Agg {
     Last,
     Rate,
 }
-const AGGS: [Agg; 7] = [Agg::Sum, Agg::Avg, Agg::Min, Agg::Max, Agg::Count, Agg::Last, Agg::Rate];
+const AGGS: [Agg; 7] = [
+    Agg::Sum,
+    Agg::Avg,
+    Agg::Min,
+    Agg::Max,
+    Agg::Count,
+    Agg::Last,
+    Agg::Rate,
+];
 
 /// Aggregate non-stale, time-ordered points. Rate = counter-reset-aware increase / elapsed time (needs 2 points).
 fn aggregate(agg: Agg, pts: &[(i64, f64)]) -> Option<f64> {
@@ -845,7 +1021,16 @@ fn aggregate(agg: Agg, pts: &[(i64, f64)]) -> Option<f64> {
             if pts.len() < 2 || last.0 == first.0 {
                 return None;
             }
-            let inc: f64 = pts.windows(2).map(|w| if w[1].1 >= w[0].1 { w[1].1 - w[0].1 } else { w[1].1 }).sum(); // drop = reset to 0
+            let inc: f64 = pts
+                .windows(2)
+                .map(|w| {
+                    if w[1].1 >= w[0].1 {
+                        w[1].1 - w[0].1
+                    } else {
+                        w[1].1
+                    }
+                })
+                .sum(); // drop = reset to 0
             inc / (last.0 - first.0) as f64
         }
     })
@@ -855,9 +1040,17 @@ fn downsample(raw: &[(i64, u64)], start: i64, end: i64, step: i64, agg: Agg) -> 
     let mut out = vec![];
     let mut b = start;
     while b < end {
-        let in_bucket: Vec<(i64, u64)> = raw.iter().copied().filter(|&(t, _)| t >= b && t < b + step).collect();
+        let in_bucket: Vec<(i64, u64)> = raw
+            .iter()
+            .copied()
+            .filter(|&(t, _)| t >= b && t < b + step)
+            .collect();
         let went_stale = agg == Agg::Last && in_bucket.last().is_some_and(|&(_, v)| is_stale(v));
-        let live: Vec<(i64, f64)> = in_bucket.iter().filter(|&&(_, v)| !is_stale(v)).map(|&(t, v)| (t, f64::from_bits(v))).collect();
+        let live: Vec<(i64, f64)> = in_bucket
+            .iter()
+            .filter(|&&(_, v)| !is_stale(v))
+            .map(|&(t, v)| (t, f64::from_bits(v)))
+            .collect();
         if !went_stale {
             if let Some(x) = aggregate(agg, &live) {
                 out.push((b, x));
@@ -869,7 +1062,10 @@ fn downsample(raw: &[(i64, u64)], start: i64, end: i64, step: i64, agg: Agg) -> 
 }
 /// Instant-vector lookback: newest sample in (t - lookback, t]; none if it is a stale marker.
 fn eval_at(raw: &[(i64, u64)], t: i64, lookback: i64) -> Option<f64> {
-    let &(_, v) = raw.iter().rev().find(|&&(ts, _)| ts <= t && ts > t - lookback)?;
+    let &(_, v) = raw
+        .iter()
+        .rev()
+        .find(|&&(ts, _)| ts <= t && ts > t - lookback)?;
     (!is_stale(v)).then(|| f64::from_bits(v))
 }
 
@@ -880,29 +1076,47 @@ struct Oracle {
 }
 impl Oracle {
     fn new() -> Self {
-        Oracle { data: BTreeMap::new(), floor: i64::MIN }
+        Oracle {
+            data: BTreeMap::new(),
+            floor: i64::MIN,
+        }
     }
     fn write(&mut self, batch: &[(Labels, i64, f64)]) -> Result<(), EngineError> {
         if let Some((_, t, _)) = batch.iter().find(|(_, t, _)| *t < self.floor) {
-            return Err(EngineError::TooOld { ts: *t, floor: self.floor });
+            return Err(EngineError::TooOld {
+                ts: *t,
+                floor: self.floor,
+            });
         }
         for (l, t, v) in batch {
-            self.data.entry(l.clone()).or_default().insert(*t, v.to_bits());
+            self.data
+                .entry(l.clone())
+                .or_default()
+                .insert(*t, v.to_bits());
         }
         Ok(())
     }
     fn selected(&self, ms: &[Matcher]) -> Vec<Labels> {
-        self.data.keys().filter(|l| ms.iter().all(|m| m.matches(label_value(l, &m.name)))).cloned().collect()
+        self.data
+            .keys()
+            .filter(|l| ms.iter().all(|m| m.matches(label_value(l, &m.name))))
+            .cloned()
+            .collect()
     }
     fn delete(&mut self, ms: &[Matcher], mint: i64, maxt: i64) {
         for l in self.selected(ms) {
-            self.data.get_mut(&l).unwrap().retain(|&t, _| t < mint || t > maxt);
+            self.data
+                .get_mut(&l)
+                .unwrap()
+                .retain(|&t, _| t < mint || t > maxt);
         }
     }
     fn retention(&mut self, cutoff: i64) {
         if cutoff > self.floor {
             self.floor = cutoff;
-            self.data.values_mut().for_each(|m| m.retain(|&t, _| t >= cutoff));
+            self.data
+                .values_mut()
+                .for_each(|m| m.retain(|&t, _| t >= cutoff));
         }
     }
     fn query_raw(&self, ms: &[Matcher], mint: i64, maxt: i64) -> Vec<(Labels, Vec<(i64, u64)>)> {
@@ -911,7 +1125,11 @@ impl Oracle {
             .selected(ms)
             .into_iter()
             .map(|l| {
-                let pts: Vec<(i64, u64)> = self.data[&l].iter().filter(|&(&t, _)| t >= lo && t <= maxt).map(|(&t, &v)| (t, v)).collect();
+                let pts: Vec<(i64, u64)> = self.data[&l]
+                    .iter()
+                    .filter(|&(&t, _)| t >= lo && t <= maxt)
+                    .map(|(&t, &v)| (t, v))
+                    .collect();
                 (l, pts)
             })
             .filter(|(_, p)| !p.is_empty())
@@ -941,7 +1159,9 @@ fn rand_matchers(rng: &mut Rng) -> Vec<Matcher> {
             2 => ("dc", &["a", "b", "c", ""]),
             _ => ("zone", &["z", ""]), // label no series has
         };
-        let re_pool = ["h.", "h1|h2", "c.*", ".*", "a|", "", "d?c?", ".+", "m.m|cpu", "h0|h3|"];
+        let re_pool = [
+            "h.", "h1|h2", "c.*", ".*", "a|", "", "d?c?", ".+", "m.m|cpu", "h0|h3|",
+        ];
         let m = match rng.below(4) {
             0 => Matcher::new(name, Op::Eq, rng.pick(pool)),
             1 => Matcher::new(name, Op::Neq, rng.pick(pool)),
@@ -955,7 +1175,11 @@ fn rand_matchers(rng: &mut Rng) -> Vec<Matcher> {
 fn rand_batch(rng: &mut Rng, base: i64) -> Vec<(Labels, i64, f64)> {
     (0..1 + rng.below(6))
         .map(|_| {
-            let t = if rng.chance(60) { base + rng.range(0, 10) } else { rng.range(0, 300) }; // mostly "now", sometimes far in the past
+            let t = if rng.chance(60) {
+                base + rng.range(0, 10)
+            } else {
+                rng.range(0, 300)
+            }; // mostly "now", sometimes far in the past
             let v = match rng.below(40) {
                 0 => f64::NAN,
                 1 => f64::from_bits(STALE),
@@ -984,19 +1208,41 @@ fn same_raw(a: &[(Labels, Vec<(i64, u64)>)], b: &[(Labels, Vec<(i64, u64)>)]) ->
 }
 fn full_check(e: &mut Engine, o: &Oracle, rng: &mut Rng, ctx: &str, st: &mut WorkloadStats) {
     let all = [Matcher::new("__name__", Op::Re, ".*").unwrap()];
-    assert!(same_raw(&e.query_raw(&all, i64::MIN, i64::MAX), &o.query_raw(&all, i64::MIN, i64::MAX)), "{ctx}: full scan differs");
+    assert!(
+        same_raw(
+            &e.query_raw(&all, i64::MIN, i64::MAX),
+            &o.query_raw(&all, i64::MIN, i64::MAX)
+        ),
+        "{ctx}: full scan differs"
+    );
     for _ in 0..3 {
         let ms = rand_matchers(rng);
         let (a, b) = (rng.range(0, 300), rng.range(0, 300));
         let (mint, maxt) = (a.min(b), a.max(b));
         let (got, want) = (e.query_raw(&ms, mint, maxt), o.query_raw(&ms, mint, maxt));
-        assert!(same_raw(&got, &want), "{ctx}: raw query {ms:?} [{mint},{maxt}] differs\n got {got:?}\nwant {want:?}");
+        assert!(
+            same_raw(&got, &want),
+            "{ctx}: raw query {ms:?} [{mint},{maxt}] differs\n got {got:?}\nwant {want:?}"
+        );
         let step = rng.range(1, 40);
         let agg = *rng.pick(&AGGS);
         let (g, w) = (e.query_range(&ms, mint, maxt + 1, step, agg), {
-            o.query_raw(&ms, mint, maxt).into_iter().map(|(l, p)| (l, downsample(&p, mint, maxt + 1, step, agg))).filter(|(_, v)| !v.is_empty()).collect::<Vec<_>>()
+            o.query_raw(&ms, mint, maxt)
+                .into_iter()
+                .map(|(l, p)| (l, downsample(&p, mint, maxt + 1, step, agg)))
+                .filter(|(_, v)| !v.is_empty())
+                .collect::<Vec<_>>()
         });
-        let bits = |x: &[(Labels, Vec<(i64, f64)>)]| x.iter().map(|(l, v)| (l.clone(), v.iter().map(|&(t, f)| (t, f.to_bits())).collect::<Vec<_>>())).collect::<Vec<_>>();
+        let bits = |x: &[(Labels, Vec<(i64, f64)>)]| {
+            x.iter()
+                .map(|(l, v)| {
+                    (
+                        l.clone(),
+                        v.iter().map(|&(t, f)| (t, f.to_bits())).collect::<Vec<_>>(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
         assert_eq!(bits(&g), bits(&w), "{ctx}: {agg:?} step {step} differs");
         st.checks += 1;
     }
@@ -1025,10 +1271,17 @@ fn run_workload(seed: u64, st: &mut WorkloadStats, ooo: &mut u64) {
             }
             55..=62 => {
                 e.compact().unwrap();
-                let mut spans: Vec<(i64, i64)> = e.disk.blocks.iter().map(|b| (b.mint, b.maxt)).collect();
+                let mut spans: Vec<(i64, i64)> =
+                    e.disk.blocks.iter().map(|b| (b.mint, b.maxt)).collect();
                 spans.sort();
-                assert!(spans.windows(2).all(|w| w[0].1 < w[1].0), "{ctx}: blocks overlap after compaction {spans:?}");
-                assert!(e.disk.blocks.iter().all(|b| b.tombstones.is_empty()), "{ctx}: tombstones remain");
+                assert!(
+                    spans.windows(2).all(|w| w[0].1 < w[1].0),
+                    "{ctx}: blocks overlap after compaction {spans:?}"
+                );
+                assert!(
+                    e.disk.blocks.iter().all(|b| b.tombstones.is_empty()),
+                    "{ctx}: tombstones remain"
+                );
             }
             63..=70 => {
                 let ms = rand_matchers(&mut rng);
@@ -1051,7 +1304,11 @@ fn run_workload(seed: u64, st: &mut WorkloadStats, ooo: &mut u64) {
                     1 => {
                         e.fail = Some(Failpoint::TornWal(rng.next()));
                         let batch = rand_batch(&mut rng, base);
-                        assert_eq!(e.write(&batch), e_result(&batch, o.floor), "{ctx}: torn write verdict");
+                        assert_eq!(
+                            e.write(&batch),
+                            e_result(&batch, o.floor),
+                            "{ctx}: torn write verdict"
+                        );
                         st.torn += 1;
                     }
                     2 => {
@@ -1072,9 +1329,23 @@ fn run_workload(seed: u64, st: &mut WorkloadStats, ooo: &mut u64) {
                 let disk = e.into_disk();
                 e = Engine::recover(disk, usize::MAX);
                 assert!(e.disk.wal.len() <= wal_before + 1_000_000);
-                let parents: BTreeSet<u64> = e.disk.blocks.iter().flat_map(|b| b.parents.iter().copied()).collect();
-                assert!(e.disk.blocks.iter().all(|b| !parents.contains(&b.id)), "{ctx}: parent block survived recovery");
-                full_check(&mut e, &o, &mut rng, &format!("{ctx} after crash kind {kind}"), st);
+                let parents: BTreeSet<u64> = e
+                    .disk
+                    .blocks
+                    .iter()
+                    .flat_map(|b| b.parents.iter().copied())
+                    .collect();
+                assert!(
+                    e.disk.blocks.iter().all(|b| !parents.contains(&b.id)),
+                    "{ctx}: parent block survived recovery"
+                );
+                full_check(
+                    &mut e,
+                    &o,
+                    &mut rng,
+                    &format!("{ctx} after crash kind {kind}"),
+                    st,
+                );
             }
         }
         st.max_blocks = st.max_blocks.max(e.disk.blocks.len());
@@ -1100,35 +1371,71 @@ fn e_result(batch: &[(Labels, i64, f64)], floor: i64) -> Result<(), EngineError>
 // ---------------------------------------------------------------- unit tests and demos
 fn test_regex_and_matchers() {
     let re = |p: &str, s: &str| Regex::new(p).unwrap().is_match(s);
-    assert!(re("h.", "h1") && !re("h.", "h12") && re("h.*", "h12") && re("a|b", "b") && !re("a|b", "ab"));
-    assert!(re("", "") && !re("", "x") && re("a|", "") && re("d?c?", "") && re("d?c?", "dc") && !re("d?c?", "cd"));
+    assert!(
+        re("h.", "h1")
+            && !re("h.", "h12")
+            && re("h.*", "h12")
+            && re("a|b", "b")
+            && !re("a|b", "ab")
+    );
+    assert!(
+        re("", "")
+            && !re("", "x")
+            && re("a|", "")
+            && re("d?c?", "")
+            && re("d?c?", "dc")
+            && !re("d?c?", "cd")
+    );
     assert!(re("a+b", "aaab") && !re("a+b", "b") && re(r"a\.b", "a.b") && !re(r"a\.b", "axb"));
     assert!(Regex::new("(a)").is_err() && Regex::new("*a").is_err() && Regex::new("a**").is_err());
     let m = Matcher::new("dc", Op::Neq, "a").unwrap();
-    assert!(m.matches("") && m.matches("b") && !m.matches("a"), "absent label matches !=");
+    assert!(
+        m.matches("") && m.matches("b") && !m.matches("a"),
+        "absent label matches !="
+    );
     println!("regex + matcher semantics: ok");
 }
 
 fn test_postings(rng: &mut Rng) {
     for _ in 0..2000 {
         let gen_list = |rng: &mut Rng, max_len: u64| -> Vec<u32> {
-            let s: BTreeSet<u32> = (0..rng.below(max_len)).map(|_| rng.below(300) as u32).collect();
+            let s: BTreeSet<u32> = (0..rng.below(max_len))
+                .map(|_| rng.below(300) as u32)
+                .collect();
             s.into_iter().collect()
         };
         let (a, b) = (gen_list(rng, 40), gen_list(rng, 250));
-        let (sa, sb): (BTreeSet<u32>, BTreeSet<u32>) = (a.iter().copied().collect(), b.iter().copied().collect());
-        assert_eq!(intersect(&a, &b), sa.intersection(&sb).copied().collect::<Vec<_>>());
-        assert_eq!(intersect(&b, &a), sa.intersection(&sb).copied().collect::<Vec<_>>());
+        let (sa, sb): (BTreeSet<u32>, BTreeSet<u32>) =
+            (a.iter().copied().collect(), b.iter().copied().collect());
+        assert_eq!(
+            intersect(&a, &b),
+            sa.intersection(&sb).copied().collect::<Vec<_>>()
+        );
+        assert_eq!(
+            intersect(&b, &a),
+            sa.intersection(&sb).copied().collect::<Vec<_>>()
+        );
         assert_eq!(union(&a, &b), sa.union(&sb).copied().collect::<Vec<_>>());
-        assert_eq!(difference(&a, &b), sa.difference(&sb).copied().collect::<Vec<_>>());
+        assert_eq!(
+            difference(&a, &b),
+            sa.difference(&sb).copied().collect::<Vec<_>>()
+        );
     }
     println!("postings intersect/union/difference vs BTreeSet on 2000 pairs: ok");
 }
 
 fn gallop_demo() {
     println!("\ngalloping intersect vs linear merge (probe counts, not time):");
-    println!("{:>10} {:>10} {:>14} {:>14}", "small", "big", "gallop probes", "linear steps");
-    for (s, b) in [(10usize, 1_000_000usize), (1000, 1_000_000), (100_000, 1_000_000), (500_000, 1_000_000)] {
+    println!(
+        "{:>10} {:>10} {:>14} {:>14}",
+        "small", "big", "gallop probes", "linear steps"
+    );
+    for (s, b) in [
+        (10usize, 1_000_000usize),
+        (1000, 1_000_000),
+        (100_000, 1_000_000),
+        (500_000, 1_000_000),
+    ] {
         let big: Vec<u32> = (0..b as u32).collect();
         let small: Vec<u32> = (0..s as u32).map(|i| i * (b / s) as u32 + 1).collect();
         let mut probes = 0;
@@ -1137,7 +1444,10 @@ fn gallop_demo() {
         let linear = (s + b) as u64;
         println!("{s:>10} {b:>10} {probes:>14} {linear:>14}");
         if s == 10 {
-            assert!(probes < 1000 && probes * 1000 < linear, "galloping must beat the merge by orders of magnitude on skew");
+            assert!(
+                probes < 1000 && probes * 1000 < linear,
+                "galloping must beat the merge by orders of magnitude on skew"
+            );
         }
     }
 }
@@ -1161,9 +1471,15 @@ fn test_chunk_codec(rng: &mut Rng) {
     }
     let regular: Vec<(i64, u64)> = (0..1000).map(|i| (i * 10, 42.0f64.to_bits())).collect();
     let bytes = encode_chunk(&regular).len();
-    println!("chunk codec round trips; 1000 regular constant samples = {bytes} bytes ({:.2} bytes/sample vs 16 raw)", bytes as f64 / 1000.0);
+    println!(
+        "chunk codec round trips; 1000 regular constant samples = {bytes} bytes ({:.2} bytes/sample vs 16 raw)",
+        bytes as f64 / 1000.0
+    );
     assert!(bytes < 2200);
-    assert!(decode_chunk(&[5, 0]).is_none(), "truncated chunk is an error");
+    assert!(
+        decode_chunk(&[5, 0]).is_none(),
+        "truncated chunk is an error"
+    );
 }
 
 fn test_semantics_demo() {
@@ -1182,10 +1498,22 @@ fn test_semantics_demo() {
     e.write_stale(&l, 50).unwrap();
     let raw = e.query_raw(&ms, 0, 100).remove(0).1;
     assert_eq!(eval_at(&raw, 45, 30), Some(15.0));
-    assert_eq!(eval_at(&raw, 55, 30), None, "stale marker hides the series immediately, not after the lookback");
+    assert_eq!(
+        eval_at(&raw, 55, 30),
+        None,
+        "stale marker hides the series immediately, not after the lookback"
+    );
     assert_eq!(eval_at(&raw, 100, 30), None);
-    assert_eq!(downsample(&raw, 40, 60, 20, Agg::Last), vec![], "newest sample in the bucket is stale");
-    assert_eq!(downsample(&raw, 40, 60, 20, Agg::Count), vec![(40, 1.0)], "other aggregates just ignore the marker");
+    assert_eq!(
+        downsample(&raw, 40, 60, 20, Agg::Last),
+        vec![],
+        "newest sample in the bucket is stale"
+    );
+    assert_eq!(
+        downsample(&raw, 40, 60, 20, Agg::Count),
+        vec![(40, 1.0)],
+        "other aggregates just ignore the marker"
+    );
     // a real NaN is NOT a stale marker
     e.write(&[(l.clone(), 60, f64::NAN)]).unwrap();
     let raw = e.query_raw(&ms, 0, 100).remove(0).1;
@@ -1193,7 +1521,10 @@ fn test_semantics_demo() {
     // rejected writes below the floor change nothing
     e.flush(100).unwrap();
     e.apply_retention(35);
-    assert_eq!(e.write(&[(l.clone(), 10, 1.0)]), Err(EngineError::TooOld { ts: 10, floor: 35 }));
+    assert_eq!(
+        e.write(&[(l.clone(), 10, 1.0)]),
+        Err(EngineError::TooOld { ts: 10, floor: 35 })
+    );
     let kept = e.query_raw(&ms, 0, 100).remove(0).1;
     assert!(kept.iter().all(|&(t, _)| t >= 35));
     println!("semantics demo (counter reset rate, staleness, retention floor): ok");
@@ -1208,18 +1539,28 @@ fn test_series_limit_and_cardinality() {
             for r in 0..4 {
                 for ep in 0..5 {
                     let (hs, rs, es) = (format!("host-{h}"), format!("r{r}"), format!("/api/{ep}"));
-                    let mut tags = vec![("host", hs.as_str()), ("region", rs.as_str()), ("endpoint", es.as_str())];
+                    let mut tags = vec![
+                        ("host", hs.as_str()),
+                        ("region", rs.as_str()),
+                        ("endpoint", es.as_str()),
+                    ];
                     let us;
                     if let Some(u) = extra {
                         // 1 user id per series would be one series per request: the classic explosion
                         us = format!("user-{}", (h * 20 + r * 5 + ep) % u);
                         tags.push(("user_id", us.as_str()));
                     }
-                    e.write(&[(labels("http_requests", &tags), 1, 1.0)]).unwrap();
+                    e.write(&[(labels("http_requests", &tags), 1, 1.0)])
+                        .unwrap();
                 }
             }
         }
-        println!("  {label:<34} series {:>6} (+{:>5})  index entries {:>7}", e.series.len(), e.series.len() - before, e.index_entries());
+        println!(
+            "  {label:<34} series {:>6} (+{:>5})  index entries {:>7}",
+            e.series.len(),
+            e.series.len() - before,
+            e.index_entries()
+        );
     };
     step(&mut e, None, "host(20) x region(4) x endpoint(5)");
     step(&mut e, Some(10), "+ user_id with 10 values");
@@ -1230,14 +1571,22 @@ fn test_series_limit_and_cardinality() {
     let mut rejected = 0;
     for u in 0..1000 {
         let us = format!("u{u}");
-        if limited.write(&[(labels("m", &[("user", &us)]), 1, 1.0)]) == Err(EngineError::SeriesLimit { limit: 450 }) {
+        if limited.write(&[(labels("m", &[("user", &us)]), 1, 1.0)])
+            == Err(EngineError::SeriesLimit { limit: 450 })
+        {
             rejected += 1;
         }
     }
     assert_eq!((limited.series.len(), rejected), (450, 550));
     // existing series still accept samples at the limit
-    assert!(limited.write(&[(labels("m", &[("user", "u3")]), 2, 2.0)]).is_ok());
-    println!("  max_series=450: accepted 450 series, rejected 550 new ones, existing series still writable");
+    assert!(
+        limited
+            .write(&[(labels("m", &[("user", "u3")]), 2, 2.0)])
+            .is_ok()
+    );
+    println!(
+        "  max_series=450: accepted 450 series, rejected 550 new ones, existing series still writable"
+    );
 }
 
 fn test_block_pruning() {
@@ -1276,7 +1625,13 @@ fn main() {
     println!("\n2000 random workloads vs brute-force oracle: all equal");
     println!("  {st:?}");
     println!("  out-of-order head writes absorbed: {ooo}");
-    assert!(st.torn > 300 && st.clean_crashes > 300 && st.flush_crashes > 300 && st.compact_crashes > 300, "every crash kind must be exercised");
+    assert!(
+        st.torn > 300
+            && st.clean_crashes > 300
+            && st.flush_crashes > 300
+            && st.compact_crashes > 300,
+        "every crash kind must be exercised"
+    );
     assert!(st.checks > 5000 && ooo > 1000);
     println!("\nall tsm_time_series_engine checks passed");
 }

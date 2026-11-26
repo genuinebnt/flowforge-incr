@@ -27,10 +27,18 @@ struct Request {
 
 impl RequestBuilder<NoUrl> {
     fn new() -> Self {
-        RequestBuilder { url: None, retries: 0, _state: PhantomData }
+        RequestBuilder {
+            url: None,
+            retries: 0,
+            _state: PhantomData,
+        }
     }
     fn url(self, url: &str) -> RequestBuilder<HasUrl> {
-        RequestBuilder { url: Some(url.to_string()), retries: self.retries, _state: PhantomData }
+        RequestBuilder {
+            url: Some(url.to_string()),
+            retries: self.retries,
+            _state: PhantomData,
+        }
     }
 }
 
@@ -43,12 +51,18 @@ impl<S> RequestBuilder<S> {
 
 impl RequestBuilder<HasUrl> {
     fn build(self) -> Request {
-        Request { url: self.url.expect("typestate guarantees the url is set"), retries: self.retries }
+        Request {
+            url: self.url.expect("typestate guarantees the url is set"),
+            retries: self.retries,
+        }
     }
 }
 
 fn main() {
-    let req = RequestBuilder::new().retries(3).url("https://example.com").build();
+    let req = RequestBuilder::new()
+        .retries(3)
+        .url("https://example.com")
+        .build();
     println!("{req:?}");
     // RequestBuilder::new().build(); // <- does not compile: `build` not found for RequestBuilder<NoUrl>
 }

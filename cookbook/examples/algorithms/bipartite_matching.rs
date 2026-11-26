@@ -8,7 +8,12 @@
 //! (recursively): that chain is an "augmenting path". Each success grows the matching by one. O(V*E).
 //! For big inputs use Hopcroft-Karp O(E sqrt V); for COSTS use the Hungarian algorithm / min-cost flow.
 //! Read: https://cp-algorithms.com/graph/kuhn_maximum_bipartite_matching.html
-fn try_assign(worker: usize, can_do: &[Vec<usize>], visited: &mut [bool], owner: &mut [Option<usize>]) -> bool {
+fn try_assign(
+    worker: usize,
+    can_do: &[Vec<usize>],
+    visited: &mut [bool],
+    owner: &mut [Option<usize>],
+) -> bool {
     for &job in &can_do[worker] {
         if visited[job] {
             continue;
@@ -44,7 +49,11 @@ fn main() {
     for (j, o) in owner.iter().enumerate() {
         println!("{:>6} -> {}", jobs[j], o.map_or("nobody", |w| workers[w]));
     }
-    println!("matched {n} of {} workers / {} jobs", workers.len(), jobs.len());
+    println!(
+        "matched {n} of {} workers / {} jobs",
+        workers.len(),
+        jobs.len()
+    );
     assert_eq!(n, 3); // everyone cannot be matched: 4 workers, 3 jobs; greedy would get stuck at 2
     // every assigned worker really is allowed to do that job, and no worker is used twice
     let mut used = vec![false; workers.len()];

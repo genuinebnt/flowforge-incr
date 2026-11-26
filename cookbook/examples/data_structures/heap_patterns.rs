@@ -34,7 +34,9 @@ impl Rng {
         self.next() % n
     }
     fn vec(&mut self, len: usize, max: u64) -> Vec<i64> {
-        (0..len).map(|_| self.below(max) as i64 - (max / 2) as i64).collect()
+        (0..len)
+            .map(|_| self.below(max) as i64 - (max / 2) as i64)
+            .collect()
     }
 }
 
@@ -103,7 +105,9 @@ impl<T: Ord, const D: usize> DHeap<T, D> {
                 return;
             }
             let last = (first + D).min(self.v.len());
-            let smallest_child = (first..last).min_by(|&a, &b| self.v[a].cmp(&self.v[b])).unwrap();
+            let smallest_child = (first..last)
+                .min_by(|&a, &b| self.v[a].cmp(&self.v[b]))
+                .unwrap();
             if self.v[smallest_child] >= self.v[i] {
                 return;
             }
@@ -151,7 +155,11 @@ struct IndexedHeap {
 
 impl IndexedHeap {
     fn new(n: usize) -> Self {
-        IndexedHeap { heap: vec![], pos: vec![None; n], key: vec![u64::MAX; n] }
+        IndexedHeap {
+            heap: vec![],
+            pos: vec![None; n],
+            key: vec![u64::MAX; n],
+        }
     }
 
     fn is_empty(&self) -> bool {
@@ -224,7 +232,11 @@ type Graph = Vec<Vec<(usize, u64)>>;
 fn random_graph(rng: &mut Rng, n: usize, m: usize) -> Graph {
     let mut g: Graph = vec![vec![]; n];
     for _ in 0..m {
-        let (a, b, w) = (rng.below(n as u64) as usize, rng.below(n as u64) as usize, 1 + rng.below(50));
+        let (a, b, w) = (
+            rng.below(n as u64) as usize,
+            rng.below(n as u64) as usize,
+            1 + rng.below(50),
+        );
         g[a].push((b, w));
     }
     g
@@ -412,7 +424,11 @@ fn main() {
         let v = rng.vec(round, 40);
         let mut want = v.clone();
         want.sort_unstable();
-        let (mut b2, mut b4, mut b8) = (DHeap::<i64, 2>::heapify(v.clone()), DHeap::<i64, 4>::new(), DHeap::<i64, 8>::new());
+        let (mut b2, mut b4, mut b8) = (
+            DHeap::<i64, 2>::heapify(v.clone()),
+            DHeap::<i64, 4>::new(),
+            DHeap::<i64, 8>::new(),
+        );
         v.iter().for_each(|&x| b4.push(x));
         v.iter().for_each(|&x| b8.push(x));
         assert_eq!(b2.peek(), want.first());
@@ -424,7 +440,9 @@ fn main() {
         heapsort(&mut hs);
         assert_eq!(hs, want);
     }
-    println!("binary / 4-ary / 8-ary heaps, heapify and heapsort agree with sort (200 random sizes)");
+    println!(
+        "binary / 4-ary / 8-ary heaps, heapify and heapsort agree with sort (200 random sizes)"
+    );
 
     // 2. Dijkstra: lazy BinaryHeap (as dijkstra) vs d-ary vs indexed decrease-key
     for seed in 0..30 {
@@ -435,7 +453,9 @@ fn main() {
         assert_eq!(lazy, dijkstra_dary(&g, src));
         assert_eq!(lazy, dijkstra_indexed(&g, src));
     }
-    println!("Dijkstra: lazy-deletion, 4-ary and indexed decrease-key give identical distances (30 graphs)");
+    println!(
+        "Dijkstra: lazy-deletion, 4-ary and indexed decrease-key give identical distances (30 graphs)"
+    );
 
     // 3. top-k stream
     for k in [1, 3, 10] {
@@ -478,7 +498,10 @@ fn main() {
     // 6. sliding window maximum
     for w in [1, 2, 5, 17] {
         let data = rng.vec(300, 50); // small range: many ties
-        let want: Vec<i64> = data.windows(w).map(|win| *win.iter().max().unwrap()).collect();
+        let want: Vec<i64> = data
+            .windows(w)
+            .map(|win| *win.iter().max().unwrap())
+            .collect();
         assert_eq!(sliding_max(&data, w), want);
     }
     println!("sliding-window maximum ok");
@@ -511,7 +534,9 @@ fn main() {
 
     // 8. k closest points
     for k in [1, 4, 9] {
-        let pts: Vec<(i64, i64)> = (0..200).map(|_| (rng.below(41) as i64 - 20, rng.below(41) as i64 - 20)).collect();
+        let pts: Vec<(i64, i64)> = (0..200)
+            .map(|_| (rng.below(41) as i64 - 20, rng.below(41) as i64 - 20))
+            .collect();
         let mut want = pts.clone();
         want.sort_by_key(|&(x, y)| (x * x + y * y, x, y));
         want.truncate(k);

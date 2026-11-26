@@ -38,13 +38,37 @@ struct TasksSoa {
 }
 
 fn main() {
-    println!("repr(C) {} bytes, repr(Rust) {} bytes (align {})", size_of::<CLayout>(), size_of::<RustLayout>(), align_of::<RustLayout>());
-    println!("niche: Option<Box<u8>>={} Box<u8>={} | Option<u32>={} u32={} | Option<&u8>={}", size_of::<Option<Box<u8>>>(), size_of::<Box<u8>>(), size_of::<Option<u32>>(), size_of::<u32>(), size_of::<Option<&u8>>());
-    println!("&str={} String={} Vec<u8>={} Box<dyn Fn()>={}", size_of::<&str>(), size_of::<String>(), size_of::<Vec<u8>>(), size_of::<Box<dyn Fn()>>());
+    println!(
+        "repr(C) {} bytes, repr(Rust) {} bytes (align {})",
+        size_of::<CLayout>(),
+        size_of::<RustLayout>(),
+        align_of::<RustLayout>()
+    );
+    println!(
+        "niche: Option<Box<u8>>={} Box<u8>={} | Option<u32>={} u32={} | Option<&u8>={}",
+        size_of::<Option<Box<u8>>>(),
+        size_of::<Box<u8>>(),
+        size_of::<Option<u32>>(),
+        size_of::<u32>(),
+        size_of::<Option<&u8>>()
+    );
+    println!(
+        "&str={} String={} Vec<u8>={} Box<dyn Fn()>={}",
+        size_of::<&str>(),
+        size_of::<String>(),
+        size_of::<Vec<u8>>(),
+        size_of::<Box<dyn Fn()>>()
+    );
     println!("TaskAos={} bytes", size_of::<TaskAos>());
 
     let n = 2_000_000;
-    let aos: Vec<TaskAos> = (0..n).map(|i| TaskAos { id: i as u64, duration_ms: (i % 100) as u32, payload: [0; 52] }).collect();
+    let aos: Vec<TaskAos> = (0..n)
+        .map(|i| TaskAos {
+            id: i as u64,
+            duration_ms: (i % 100) as u32,
+            payload: [0; 52],
+        })
+        .collect();
     let soa = TasksSoa {
         id: (0..n as u64).collect(),
         duration_ms: (0..n).map(|i| (i % 100) as u32).collect(),
@@ -59,6 +83,9 @@ fn main() {
     let sum_soa: u64 = black_box(&soa.duration_ms).iter().map(|&d| d as u64).sum();
     let soa_time = t.elapsed();
     assert_eq!(sum_aos, sum_soa);
-    println!("sum of one field over {n} tasks: AoS {aos_time:.2?} vs SoA {soa_time:.2?} (SoA reads {}x less memory)", size_of::<TaskAos>() / size_of::<u32>());
+    println!(
+        "sum of one field over {n} tasks: AoS {aos_time:.2?} vs SoA {soa_time:.2?} (SoA reads {}x less memory)",
+        size_of::<TaskAos>() / size_of::<u32>()
+    );
     println!("(timings vary by machine; the memory ratio is the point)");
 }

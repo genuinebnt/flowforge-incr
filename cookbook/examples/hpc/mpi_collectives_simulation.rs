@@ -94,7 +94,13 @@ impl Rank<'_> {
         assert_ne!(dst, self.rank, "self-sends are a bug in a collective");
         self.stats.msgs.fetch_add(1, SeqCst);
         self.stats.elems.fetch_add(data.len() as u64, SeqCst);
-        self.tx[dst].send(Msg { src: self.rank, tag, data }).unwrap();
+        self.tx[dst]
+            .send(Msg {
+                src: self.rank,
+                tag,
+                data,
+            })
+            .unwrap();
     }
 
     fn recv(&mut self, src: usize, tag: u32) -> Vec<i64> {
@@ -113,7 +119,10 @@ impl Rank<'_> {
 
 /// Spawn `p` rank threads running `f`; returns each rank's result plus total (messages, elements) sent.
 fn run_world<T: Send>(p: usize, f: impl Fn(&mut Rank) -> T + Sync) -> (Vec<T>, u64, u64) {
-    let stats = Stats { msgs: AtomicU64::new(0), elems: AtomicU64::new(0) };
+    let stats = Stats {
+        msgs: AtomicU64::new(0),
+        elems: AtomicU64::new(0),
+    };
     let (txs, rxs): (Vec<_>, Vec<_>) = (0..p).map(|_| channel::<Msg>()).unzip();
     let f = &f;
     let stats_ref = &stats;
@@ -124,13 +133,22 @@ fn run_world<T: Send>(p: usize, f: impl Fn(&mut Rank) -> T + Sync) -> (Vec<T>, u
             .map(|(rank, rx)| {
                 let tx = txs.clone();
                 s.spawn(move || {
-                    let mut r = Rank { rank, size: p, tx, rx, stash: vec![], stats: stats_ref };
+                    let mut r = Rank {
+                        rank,
+                        size: p,
+                        tx,
+                        rx,
+                        stash: vec![],
+                        stats: stats_ref,
+                    };
                     f(&mut r)
                 })
             })
             .collect();
         drop(txs);
-        hs.into_iter().map(|h| h.join().unwrap()).collect::<Vec<_>>()
+        hs.into_iter()
+            .map(|h| h.join().unwrap())
+            .collect::<Vec<_>>()
     });
     (out, stats.msgs.load(SeqCst), stats.elems.load(SeqCst))
 }
@@ -145,7 +163,11 @@ fn add_into(acc: &mut [i64], other: &[i64]) {
 }
 
 fn lg_ceil(p: usize) -> u32 {
-    if p <= 1 { 0 } else { usize::BITS - (p - 1).leading_zeros() }
+    if p <= 1 {
+        0
+    } else {
+        usize::BITS - (p - 1).leading_zeros()
+    }
 }
 
 fn pof2_floor(p: usize) -> usize {
@@ -278,7 +300,11 @@ fn fold_out(r: &mut Rank, data: &mut Vec<i64>) {
 
 /// map an index in the reduced world back to the real rank
 fn unfold_rank(newrank: usize, rem: usize) -> usize {
-    if newrank < rem { newrank * 2 + 1 } else { newrank + rem }
+    if newrank < rem {
+        newrank * 2 + 1
+    } else {
+        newrank + rem
+    }
 }
 
 /// Recursive doubling: in round k, exchange the WHOLE vector with partner newrank ^ 2^k and add. lg(pof2) rounds.
@@ -304,7 +330,11 @@ fn allreduce_rabenseifner(r: &mut Rank, data: &mut Vec<i64>) {
     let n = data.len();
     let pof2 = pof2_floor(r.size);
     let rem = r.size - pof2;
-    assert_eq!(n % pof2, 0, "this teaching version needs n divisible by the power-of-two core");
+    assert_eq!(
+        n % pof2,
+        0,
+        "this teaching version needs n divisible by the power-of-two core"
+    );
     if let Some(nr) = fold_in(r, data) {
         let (mut lo, mut hi) = (0, n);
         // phase 1: recursive halving. Highest bit first; the rank whose bit is 0 keeps the lower half.
@@ -313,8 +343,16 @@ fn allreduce_rabenseifner(r: &mut Rank, data: &mut Vec<i64>) {
             let partner = unfold_rank(nr ^ mask, rem);
             let mid = (lo + hi) / 2;
             let keep_low = nr & mask == 0;
-            let (send_rng, keep_rng) = if keep_low { ((mid, hi), (lo, mid)) } else { ((lo, mid), (mid, hi)) };
-            r.send(partner, T_RAB_RS + 100 * mask as u32, data[send_rng.0..send_rng.1].to_vec());
+            let (send_rng, keep_rng) = if keep_low {
+                ((mid, hi), (lo, mid))
+            } else {
+                ((lo, mid), (mid, hi))
+            };
+            r.send(
+                partner,
+                T_RAB_RS + 100 * mask as u32,
+                data[send_rng.0..send_rng.1].to_vec(),
+            );
             let got = r.recv(partner, T_RAB_RS + 100 * mask as u32);
             add_into(&mut data[keep_rng.0..keep_rng.1], &got);
             (lo, hi) = keep_rng;
@@ -328,7 +366,11 @@ fn allreduce_rabenseifner(r: &mut Rank, data: &mut Vec<i64>) {
             let size = hi - lo;
             r.send(partner, T_RAB_AG + 100 * mask as u32, data[lo..hi].to_vec());
             let got = r.recv(partner, T_RAB_AG + 100 * mask as u32);
-            let (plo, phi) = if nr & mask == 0 { (hi, hi + size) } else { (lo - size, lo) };
+            let (plo, phi) = if nr & mask == 0 {
+                (hi, hi + size)
+            } else {
+                (lo - size, lo)
+            };
             data[plo..phi].copy_from_slice(&got);
             lo = lo.min(plo);
             hi = hi.max(phi);
@@ -348,7 +390,11 @@ fn allgather_ring(r: &mut Rank, block: &[i64]) -> Vec<i64> {
     let left = (me + p - 1) % p;
     for s in 0..p - 1 {
         let send_idx = (me + p - s) % p;
-        r.send(right, T_ALLGATHER, out[send_idx * b..(send_idx + 1) * b].to_vec());
+        r.send(
+            right,
+            T_ALLGATHER,
+            out[send_idx * b..(send_idx + 1) * b].to_vec(),
+        );
         let got = r.recv(left, T_ALLGATHER);
         let recv_idx = (me + p - s - 1) % p;
         out[recv_idx * b..(recv_idx + 1) * b].copy_from_slice(&got);
@@ -426,41 +472,65 @@ struct Traffic {
 }
 
 fn bcast_formula(p: usize, n: usize) -> Traffic {
-    Traffic { msgs: (p - 1) as u64, elems: ((p - 1) * n) as u64 }
+    Traffic {
+        msgs: (p - 1) as u64,
+        elems: ((p - 1) * n) as u64,
+    }
 }
 fn reduce_formula(p: usize, n: usize) -> Traffic {
     bcast_formula(p, n)
 }
 fn tree_allreduce_formula(p: usize, n: usize) -> Traffic {
     let t = bcast_formula(p, n);
-    Traffic { msgs: 2 * t.msgs, elems: 2 * t.elems }
+    Traffic {
+        msgs: 2 * t.msgs,
+        elems: 2 * t.elems,
+    }
 }
 fn ring_formula(p: usize, n: usize) -> Traffic {
-    Traffic { msgs: (2 * p * (p - 1)) as u64, elems: (2 * (p - 1) * n) as u64 }
+    Traffic {
+        msgs: (2 * p * (p - 1)) as u64,
+        elems: (2 * (p - 1) * n) as u64,
+    }
 }
 fn rd_formula(p: usize, n: usize) -> Traffic {
     let pof2 = pof2_floor(p);
     let rem = p - pof2;
     let lg = pof2.trailing_zeros() as usize;
-    Traffic { msgs: (2 * rem + pof2 * lg) as u64, elems: ((2 * rem + pof2 * lg) * n) as u64 }
+    Traffic {
+        msgs: (2 * rem + pof2 * lg) as u64,
+        elems: ((2 * rem + pof2 * lg) * n) as u64,
+    }
 }
 fn rabenseifner_formula(p: usize, n: usize) -> Traffic {
     let pof2 = pof2_floor(p);
     let rem = p - pof2;
     let lg = pof2.trailing_zeros() as usize;
-    Traffic { msgs: (2 * rem + 2 * pof2 * lg) as u64, elems: (2 * n * (rem + pof2 - 1)) as u64 }
+    Traffic {
+        msgs: (2 * rem + 2 * pof2 * lg) as u64,
+        elems: (2 * n * (rem + pof2 - 1)) as u64,
+    }
 }
 fn allgather_formula(p: usize, b: usize) -> Traffic {
-    Traffic { msgs: (p * (p - 1)) as u64, elems: (p * (p - 1) * b) as u64 }
+    Traffic {
+        msgs: (p * (p - 1)) as u64,
+        elems: (p * (p - 1) * b) as u64,
+    }
 }
 fn alltoall_formula(p: usize, b: usize) -> Traffic {
     allgather_formula(p, b)
 }
 fn scatter_formula(p: usize, b: usize) -> Traffic {
-    Traffic { msgs: (p - 1) as u64, elems: ((p - 1) * b) as u64 }
+    Traffic {
+        msgs: (p - 1) as u64,
+        elems: ((p - 1) * b) as u64,
+    }
 }
 fn barrier_formula(p: usize) -> Traffic {
-    Traffic { msgs: (p as u64) * lg_ceil(p) as u64, elems: 0 }
+    Traffic {
+        msgs: (p as u64) * lg_ceil(p) as u64,
+        elems: 0,
+    }
 }
 
 /// Critical-path time in the alpha-beta model (gamma = 0). `n_bytes` is the vector size in bytes.
@@ -487,7 +557,9 @@ fn model_cost(algo: Algo, p: usize, n_bytes: f64, alpha: f64, beta: f64) -> f64 
 
 fn make_input(seed: u64, rank: usize, n: usize) -> Vec<i64> {
     let mut rng = Rng::new(seed ^ (rank as u64 + 1).wrapping_mul(0x1234_5678_9ABC_DEF1));
-    (0..n).map(|_| (rng.next_u64() >> 3) as i64 - (1 << 60)).collect()
+    (0..n)
+        .map(|_| (rng.next_u64() >> 3) as i64 - (1 << 60))
+        .collect()
 }
 
 fn oracle_sum(seed: u64, p: usize, n: usize) -> Vec<i64> {
@@ -500,7 +572,10 @@ fn oracle_sum(seed: u64, p: usize, n: usize) -> Vec<i64> {
 
 fn check_traffic(name: &str, p: usize, got: (u64, u64), want: Traffic) {
     assert_eq!(
-        Traffic { msgs: got.0, elems: got.1 },
+        Traffic {
+            msgs: got.0,
+            elems: got.1
+        },
         want,
         "{name} p={p}: measured traffic differs from the cost-model formula"
     );
@@ -512,8 +587,16 @@ fn verify_allreduces(seed: u64, p: usize, n: usize) {
     let algs: [(&str, Alg, Traffic); 4] = [
         ("tree", allreduce_tree, tree_allreduce_formula(p, n)),
         ("ring", allreduce_ring, ring_formula(p, n)),
-        ("recursive-doubling", allreduce_recursive_doubling, rd_formula(p, n)),
-        ("rabenseifner", allreduce_rabenseifner, rabenseifner_formula(p, n)),
+        (
+            "recursive-doubling",
+            allreduce_recursive_doubling,
+            rd_formula(p, n),
+        ),
+        (
+            "rabenseifner",
+            allreduce_rabenseifner,
+            rabenseifner_formula(p, n),
+        ),
     ];
     for (name, alg, formula) in algs {
         let (res, m, e) = run_world(p, |r| {
@@ -522,7 +605,10 @@ fn verify_allreduces(seed: u64, p: usize, n: usize) {
             d
         });
         for (rank, d) in res.iter().enumerate() {
-            assert_eq!(*d, want, "{name} p={p} n={n}: rank {rank} result differs from sequential sum");
+            assert_eq!(
+                *d, want,
+                "{name} p={p} n={n}: rank {rank} result differs from sequential sum"
+            );
         }
         check_traffic(name, p, (m, e), formula);
     }
@@ -532,7 +618,11 @@ fn verify_bcast_reduce(seed: u64, p: usize, n: usize) {
     for root in [0, p / 2, p - 1] {
         let payload = make_input(seed, 99, n);
         let (res, m, e) = run_world(p, |r| {
-            let mut d = if r.rank == root { payload.clone() } else { vec![0; n] };
+            let mut d = if r.rank == root {
+                payload.clone()
+            } else {
+                vec![0; n]
+            };
             bcast(r, root, &mut d);
             d
         });
@@ -562,7 +652,11 @@ fn verify_data_movement(seed: u64, p: usize, b: usize) {
     for r in 0..p {
         for i in 0..p {
             let src = make_input(seed, i, p * b);
-            assert_eq!(res[r][i * b..(i + 1) * b], src[r * b..(r + 1) * b], "alltoall p={p} r={r} i={i}");
+            assert_eq!(
+                res[r][i * b..(i + 1) * b],
+                src[r * b..(r + 1) * b],
+                "alltoall p={p} r={r} i={i}"
+            );
         }
     }
     check_traffic("alltoall", p, (m, e), alltoall_formula(p, b));
@@ -575,10 +669,22 @@ fn verify_data_movement(seed: u64, p: usize, b: usize) {
         assert_eq!(mine, all[r.rank * b..(r.rank + 1) * b]);
         gather(r, root, &mine)
     });
-    assert_eq!(res[root].as_deref(), Some(&all[..]), "gather roundtrip p={p}");
+    assert_eq!(
+        res[root].as_deref(),
+        Some(&all[..]),
+        "gather roundtrip p={p}"
+    );
     // scatter p-1 msgs + gather p-1 msgs
     let sf = scatter_formula(p, b);
-    check_traffic("scatter+gather", p, (m, e), Traffic { msgs: 2 * sf.msgs, elems: 2 * sf.elems });
+    check_traffic(
+        "scatter+gather",
+        p,
+        (m, e),
+        Traffic {
+            msgs: 2 * sf.msgs,
+            elems: 2 * sf.elems,
+        },
+    );
 }
 
 fn verify_barrier(p: usize) {
@@ -587,7 +693,12 @@ fn verify_barrier(p: usize) {
         arrived.fetch_add(1, SeqCst);
         barrier(r);
         // nobody may pass the barrier before everybody has arrived
-        assert_eq!(arrived.load(SeqCst), p, "rank {} left barrier early", r.rank);
+        assert_eq!(
+            arrived.load(SeqCst),
+            p,
+            "rank {} left barrier early",
+            r.rank
+        );
     });
     check_traffic("barrier", p, (m, e), barrier_formula(p));
 }
@@ -601,11 +712,18 @@ fn crossover_analysis() {
         let mut best_seq: Vec<(f64, Algo)> = vec![];
         let mut n = 8.0f64;
         while n <= 1.0e9 {
-            let algos = [Algo::RecursiveDoubling, Algo::Ring, Algo::Rabenseifner, Algo::TreeReduceBcast];
+            let algos = [
+                Algo::RecursiveDoubling,
+                Algo::Ring,
+                Algo::Rabenseifner,
+                Algo::TreeReduceBcast,
+            ];
             let best = algos
                 .iter()
                 .copied()
-                .min_by(|a, b| model_cost(*a, p, n, alpha, beta).total_cmp(&model_cost(*b, p, n, alpha, beta)))
+                .min_by(|a, b| {
+                    model_cost(*a, p, n, alpha, beta).total_cmp(&model_cost(*b, p, n, alpha, beta))
+                })
                 .unwrap();
             best_seq.push((n, best));
             n *= 2.0;
@@ -618,7 +736,10 @@ fn crossover_analysis() {
         assert!(matches!(last, Algo::Ring | Algo::Rabenseifner));
         // Single switch point from recursive doubling to something else.
         let switches = best_seq.windows(2).filter(|w| w[0].1 != w[1].1).count();
-        assert!(switches <= 2, "p={p}: expected at most 2 regime changes, got {switches}");
+        assert!(
+            switches <= 2,
+            "p={p}: expected at most 2 regime changes, got {switches}"
+        );
         // analytic RD <-> Rabenseifner crossover: lg*(a + n b) = 2 lg a + 2 (p-1)/p n b  =>  n* = lg a / (b (lg - 2(p-1)/p))
         let lg = lg_ceil(p) as f64;
         let denom = beta * (lg - 2.0 * (p as f64 - 1.0) / p as f64);
@@ -628,10 +749,18 @@ fn crossover_analysis() {
                 < model_cost(Algo::Rabenseifner, p, nstar * 0.9, alpha, beta);
             let above = model_cost(Algo::RecursiveDoubling, p, nstar * 1.1, alpha, beta)
                 > model_cost(Algo::Rabenseifner, p, nstar * 1.1, alpha, beta);
-            assert!(below && above, "analytic crossover {nstar} must bracket the sign change (p={p})");
-            println!("   p={p:>3}: recursive doubling -> Rabenseifner at n* = {:>9.0} bytes (analytic)", nstar);
+            assert!(
+                below && above,
+                "analytic crossover {nstar} must bracket the sign change (p={p})"
+            );
+            println!(
+                "   p={p:>3}: recursive doubling -> Rabenseifner at n* = {:>9.0} bytes (analytic)",
+                nstar
+            );
         } else {
-            println!("   p={p:>3}: recursive doubling always wins against Rabenseifner (lg p <= 2(p-1)/p)");
+            println!(
+                "   p={p:>3}: recursive doubling always wins against Rabenseifner (lg p <= 2(p-1)/p)"
+            );
         }
         let desc: Vec<String> = {
             let mut v: Vec<String> = vec![];
@@ -676,12 +805,16 @@ fn main() {
         }
         let b = 1 + (rng.next_u64() % 5) as usize;
         verify_data_movement(rng.next_u64(), p, b);
-        *counts.entry("allgather/alltoall/scatter/gather").or_default() += 1;
+        *counts
+            .entry("allgather/alltoall/scatter/gather")
+            .or_default() += 1;
         verify_barrier(p);
         *counts.entry("barrier").or_default() += 1;
     }
     for (k, v) in &counts {
-        println!("verified {v:>3} configurations of {k} for p = 1..=16 (results == sequential; traffic == formula)");
+        println!(
+            "verified {v:>3} configurations of {k} for p = 1..=16 (results == sequential; traffic == formula)"
+        );
     }
 
     // The ring allreduce also works when n < p (some chunks are empty).

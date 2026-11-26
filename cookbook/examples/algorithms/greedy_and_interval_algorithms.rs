@@ -44,8 +44,12 @@ impl Rng {
         self.0 = x;
         x
     }
-    fn below(&mut self, n: u64) -> u64 { self.next() % n }
-    fn range(&mut self, lo: i64, hi: i64) -> i64 { lo + (self.next() % (hi - lo + 1) as u64) as i64 }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+    fn range(&mut self, lo: i64, hi: i64) -> i64 {
+        lo + (self.next() % (hi - lo + 1) as u64) as i64
+    }
     fn shuffle<T>(&mut self, v: &mut [T]) {
         for i in (1..v.len()).rev() {
             v.swap(i, self.below(i as u64 + 1) as usize);
@@ -58,23 +62,35 @@ struct Iv {
     s: i32,
     e: i32,
 }
-fn iv(s: i32, e: i32) -> Iv { Iv { s, e } }
+fn iv(s: i32, e: i32) -> Iv {
+    Iv { s, e }
+}
 /// Half-open overlap: [1,2) and [2,3) do NOT overlap.
-fn overlaps_open(a: Iv, b: Iv) -> bool { a.s < b.e && b.s < a.e }
+fn overlaps_open(a: Iv, b: Iv) -> bool {
+    a.s < b.e && b.s < a.e
+}
 /// Closed overlap: [1,2] and [2,3] share the point 2.
-fn overlaps_closed(a: Iv, b: Iv) -> bool { a.s <= b.e && b.s <= a.e }
+fn overlaps_closed(a: Iv, b: Iv) -> bool {
+    a.s <= b.e && b.s <= a.e
+}
 fn rand_ivs(r: &mut Rng, n: usize, max_start: i64, max_len: i64, min_len: i64) -> Vec<Iv> {
-    (0..n).map(|_| {
-        let s = r.range(0, max_start) as i32;
-        iv(s, s + r.range(min_len, max_len) as i32)
-    }).collect()
+    (0..n)
+        .map(|_| {
+            let s = r.range(0, max_start) as i32;
+            iv(s, s + r.range(min_len, max_len) as i32)
+        })
+        .collect()
 }
 
 struct Dsu {
     p: Vec<usize>,
 }
 impl Dsu {
-    fn new(n: usize) -> Self { Dsu { p: (0..n).collect() } }
+    fn new(n: usize) -> Self {
+        Dsu {
+            p: (0..n).collect(),
+        }
+    }
     fn find(&mut self, x: usize) -> usize {
         if self.p[x] != x {
             let root = self.find(self.p[x]);
@@ -138,10 +154,16 @@ fn shortest_first(v: &[Iv]) -> usize {
 /// Brute force over all subsets (n <= 10).
 fn max_nonoverlapping_brute(v: &[Iv]) -> usize {
     let n = v.len();
-    (0u32..1 << n).filter(|&m| {
-        let sel: Vec<Iv> = (0..n).filter(|&i| m >> i & 1 == 1).map(|i| v[i]).collect();
-        sel.iter().enumerate().all(|(i, &a)| sel[i + 1..].iter().all(|&b| !overlaps_open(a, b)))
-    }).map(|m| m.count_ones() as usize).max().unwrap()
+    (0u32..1 << n)
+        .filter(|&m| {
+            let sel: Vec<Iv> = (0..n).filter(|&i| m >> i & 1 == 1).map(|i| v[i]).collect();
+            sel.iter()
+                .enumerate()
+                .all(|(i, &a)| sel[i + 1..].iter().all(|&b| !overlaps_open(a, b)))
+        })
+        .map(|m| m.count_ones() as usize)
+        .max()
+        .unwrap()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -167,7 +189,10 @@ fn weighted_greedy_by_weight(v: &[Wiv]) -> i64 {
     v.sort_by_key(|x| Reverse(x.w));
     let mut chosen: Vec<Wiv> = Vec::new();
     for x in v {
-        if chosen.iter().all(|c| !overlaps_open(iv(c.s, c.e), iv(x.s, x.e))) {
+        if chosen
+            .iter()
+            .all(|c| !overlaps_open(iv(c.s, c.e), iv(x.s, x.e)))
+        {
             chosen.push(x);
         }
     }
@@ -175,10 +200,20 @@ fn weighted_greedy_by_weight(v: &[Wiv]) -> i64 {
 }
 fn weighted_brute(v: &[Wiv]) -> i64 {
     let n = v.len();
-    (0u32..1 << n).filter_map(|m| {
-        let sel: Vec<Wiv> = (0..n).filter(|&i| m >> i & 1 == 1).map(|i| v[i]).collect();
-        sel.iter().enumerate().all(|(i, a)| sel[i + 1..].iter().all(|b| !overlaps_open(iv(a.s, a.e), iv(b.s, b.e)))).then(|| sel.iter().map(|x| x.w).sum())
-    }).max().unwrap()
+    (0u32..1 << n)
+        .filter_map(|m| {
+            let sel: Vec<Wiv> = (0..n).filter(|&i| m >> i & 1 == 1).map(|i| v[i]).collect();
+            sel.iter()
+                .enumerate()
+                .all(|(i, a)| {
+                    sel[i + 1..]
+                        .iter()
+                        .all(|b| !overlaps_open(iv(a.s, a.e), iv(b.s, b.e)))
+                })
+                .then(|| sel.iter().map(|x| x.w).sum())
+        })
+        .max()
+        .unwrap()
 }
 
 fn section1_scheduling() {
@@ -199,11 +234,21 @@ fn section1_scheduling() {
             lose_short += 1;
         }
     }
-    assert!(lose_start > 0 && lose_short > 0, "both tempting greedies must be shown to fail");
+    assert!(
+        lose_start > 0 && lose_short > 0,
+        "both tempting greedies must be shown to fail"
+    );
     // Weighted: DP equals brute force; greedy by weight loses on some instances.
     for _ in 0..1000 {
         let n = 1 + r.below(9) as usize;
-        let v: Vec<Wiv> = rand_ivs(&mut r, n, 12, 8, 1).into_iter().map(|x| Wiv { s: x.s, e: x.e, w: r.range(1, 20) }).collect();
+        let v: Vec<Wiv> = rand_ivs(&mut r, n, 12, 8, 1)
+            .into_iter()
+            .map(|x| Wiv {
+                s: x.s,
+                e: x.e,
+                w: r.range(1, 20),
+            })
+            .collect();
         let opt = weighted_brute(&v);
         assert_eq!(weighted_dp(&v), opt);
         assert!(weighted_greedy_by_weight(&v) <= opt);
@@ -213,9 +258,19 @@ fn section1_scheduling() {
     }
     assert!(lose_weight > 0);
     // Hand-made minimal counterexample: the heaviest interval blocks two that sum to more.
-    let hand = [Wiv { s: 0, e: 10, w: 10 }, Wiv { s: 0, e: 5, w: 6 }, Wiv { s: 5, e: 10, w: 6 }];
-    assert_eq!((weighted_greedy_by_weight(&hand), weighted_dp(&hand)), (10, 12));
-    println!("1. scheduling: earliest-finish optimal on 1500 instances; earliest-start lost {lose_start}x, shortest-first {lose_short}x; weight-greedy lost {lose_weight}/1000 to DP; e.g. {:?}", example_start.unwrap());
+    let hand = [
+        Wiv { s: 0, e: 10, w: 10 },
+        Wiv { s: 0, e: 5, w: 6 },
+        Wiv { s: 5, e: 10, w: 6 },
+    ];
+    assert_eq!(
+        (weighted_greedy_by_weight(&hand), weighted_dp(&hand)),
+        (10, 12)
+    );
+    println!(
+        "1. scheduling: earliest-finish optimal on 1500 instances; earliest-start lost {lose_start}x, shortest-first {lose_short}x; weight-greedy lost {lose_weight}/1000 to DP; e.g. {:?}",
+        example_start.unwrap()
+    );
 }
 
 // =====================================================================================================================
@@ -258,7 +313,10 @@ fn schedule_rooms(v: &[Iv]) -> Vec<usize> {
     room_of
 }
 fn depth_brute(v: &[Iv]) -> usize {
-    v.iter().map(|p| v.iter().filter(|x| x.s <= p.s && p.s < x.e).count()).max().unwrap_or(0)
+    v.iter()
+        .map(|p| v.iter().filter(|x| x.s <= p.s && p.s < x.e).count())
+        .max()
+        .unwrap_or(0)
 }
 
 fn section2_rooms() {
@@ -273,12 +331,21 @@ fn section2_rooms() {
         assert_eq!(used, depth, "heap schedule uses exactly depth rooms");
         for i in 0..v.len() {
             for j in i + 1..v.len() {
-                assert!(assign[i] != assign[j] || !overlaps_open(v[i], v[j]), "two overlapping meetings share a room");
+                assert!(
+                    assign[i] != assign[j] || !overlaps_open(v[i], v[j]),
+                    "two overlapping meetings share a room"
+                );
             }
         }
     }
-    assert_eq!(rooms_sweep(&[iv(0, 5), iv(5, 10)]), 1, "touching half-open intervals share a room");
-    println!("2. rooms: sweep and heap agree with max-depth brute force; assignments conflict-free on 1500 instances");
+    assert_eq!(
+        rooms_sweep(&[iv(0, 5), iv(5, 10)]),
+        1,
+        "touching half-open intervals share a room"
+    );
+    println!(
+        "2. rooms: sweep and heap agree with max-depth brute force; assignments conflict-free on 1500 instances"
+    );
 }
 
 // =====================================================================================================================
@@ -302,7 +369,11 @@ fn merge_oracle(v: &[Iv], touching: bool) -> Vec<Iv> {
     let mut d = Dsu::new(v.len());
     for i in 0..v.len() {
         for j in i + 1..v.len() {
-            if if touching { overlaps_closed(v[i], v[j]) } else { overlaps_open(v[i], v[j]) } {
+            if if touching {
+                overlaps_closed(v[i], v[j])
+            } else {
+                overlaps_open(v[i], v[j])
+            } {
                 d.union(i, j);
             }
         }
@@ -348,7 +419,12 @@ fn intersect_lists(a: &[Iv], b: &[Iv]) -> Vec<Iv> {
     out
 }
 /// Length of the union of 1-D intervals: sum of merged lengths. Oracle: count covered unit cells.
-fn union_length(v: &[Iv]) -> i64 { merge_intervals(v, false).iter().map(|x| (x.e - x.s) as i64).sum() }
+fn union_length(v: &[Iv]) -> i64 {
+    merge_intervals(v, false)
+        .iter()
+        .map(|x| (x.e - x.s) as i64)
+        .sum()
+}
 
 fn section3_merge() {
     let mut r = Rng(0x3E46E);
@@ -368,10 +444,15 @@ fn section3_merge() {
         assert_eq!(insert_interval(&base, new), merge_intervals(&all, true));
         // intersection vs all pairs.
         let other = merge_intervals(&rand_ivs(&mut r, n, 25, 6, 0), true);
-        let mut brute: Vec<Iv> = base.iter().flat_map(|&a| other.iter().filter_map(move |&b| {
-            let (lo, hi) = (a.s.max(b.s), a.e.min(b.e));
-            (lo <= hi).then(|| iv(lo, hi))
-        })).collect();
+        let mut brute: Vec<Iv> = base
+            .iter()
+            .flat_map(|&a| {
+                other.iter().filter_map(move |&b| {
+                    let (lo, hi) = (a.s.max(b.s), a.e.min(b.e));
+                    (lo <= hi).then(|| iv(lo, hi))
+                })
+            })
+            .collect();
         brute.sort();
         assert_eq!(intersect_lists(&base, &other), brute);
     }
@@ -380,11 +461,20 @@ fn section3_merge() {
     assert_eq!(merge_intervals(&touch, true), [iv(1, 3)]);
     assert_eq!(merge_intervals(&touch, false), [iv(1, 2), iv(2, 3)]);
     assert_eq!(merge_intervals(&[], true), []);
-    assert_eq!(merge_intervals(&[iv(1, 10), iv(2, 3), iv(4, 5)], false), [iv(1, 10)], "a contained interval must not shrink the end (use max)");
+    assert_eq!(
+        merge_intervals(&[iv(1, 10), iv(2, 3), iv(4, 5)], false),
+        [iv(1, 10)],
+        "a contained interval must not shrink the end (use max)"
+    );
     // The comparator trap: `a.s - b.s` overflows for extreme coordinates; Ord on the struct (or cmp) does not.
     let extreme = [iv(i32::MAX - 1, i32::MAX), iv(i32::MIN, i32::MIN + 1)];
-    assert_eq!(merge_intervals(&extreme, false), [iv(i32::MIN, i32::MIN + 1), iv(i32::MAX - 1, i32::MAX)]);
-    println!("3. merge/insert/intersect verified against union-find components and all-pairs on 1500 closed and half-open instances");
+    assert_eq!(
+        merge_intervals(&extreme, false),
+        [iv(i32::MIN, i32::MIN + 1), iv(i32::MAX - 1, i32::MAX)]
+    );
+    println!(
+        "3. merge/insert/intersect verified against union-find components and all-pairs on 1500 closed and half-open instances"
+    );
 }
 
 // =====================================================================================================================
@@ -406,19 +496,34 @@ fn min_points(v: &[Iv]) -> usize {
 }
 /// Oracle: coordinates are 0..=12; try every subset of those 13 candidate points.
 fn min_points_brute(v: &[Iv]) -> usize {
-    (0u32..1 << 13).filter(|&m| v.iter().all(|x| m & ((1u32 << (x.e + 1)) - (1 << x.s)) != 0)).map(|m| m.count_ones() as usize).min().unwrap()
+    (0u32..1 << 13)
+        .filter(|&m| {
+            v.iter()
+                .all(|x| m & ((1u32 << (x.e + 1)) - (1 << x.s)) != 0)
+        })
+        .map(|m| m.count_ones() as usize)
+        .min()
+        .unwrap()
 }
 fn section4_stabbing() {
     let mut r = Rng(0xA880);
     for _ in 0..1500 {
         let n = 1 + r.below(10) as usize;
-        let v: Vec<Iv> = (0..n).map(|_| { let s = r.range(0, 12) as i32; iv(s, (s + r.range(0, 5) as i32).min(12)) }).collect();
+        let v: Vec<Iv> = (0..n)
+            .map(|_| {
+                let s = r.range(0, 12) as i32;
+                iv(s, (s + r.range(0, 5) as i32).min(12))
+            })
+            .collect();
         assert_eq!(min_points(&v), min_points_brute(&v), "{v:?}");
     }
     // Balloons that only touch at a point share an arrow (closed), unlike rooms where touching meetings are separate.
     assert_eq!(min_points(&[iv(1, 2), iv(2, 3), iv(3, 4), iv(4, 5)]), 2);
     // Extreme coordinates: sorting by `end` with key (not a subtraction comparator) is safe.
-    assert_eq!(min_points(&[iv(i32::MIN, i32::MAX), iv(i32::MAX - 1, i32::MAX)]), 1);
+    assert_eq!(
+        min_points(&[iv(i32::MIN, i32::MAX), iv(i32::MAX - 1, i32::MAX)]),
+        1
+    );
     println!("4. stabbing: min arrows equals brute force on 1500 instances");
 }
 
@@ -485,8 +590,13 @@ impl MyCalendar3 {
 fn section5_calendar() {
     let mut r = Rng(0xCA1);
     for _ in 0..400 {
-        let (mut c1, mut c2, mut c3) = (MyCalendar1::default(), MyCalendar2::default(), MyCalendar3::default());
-        let (mut list1, mut list2, mut list3): (Vec<Iv>, Vec<Iv>, Vec<Iv>) = (vec![], vec![], vec![]);
+        let (mut c1, mut c2, mut c3) = (
+            MyCalendar1::default(),
+            MyCalendar2::default(),
+            MyCalendar3::default(),
+        );
+        let (mut list1, mut list2, mut list3): (Vec<Iv>, Vec<Iv>, Vec<Iv>) =
+            (vec![], vec![], vec![]);
         for _ in 0..40 {
             let s = r.range(0, 40) as i32;
             let e = s + r.range(1, 8) as i32;
@@ -510,7 +620,10 @@ fn section5_calendar() {
         }
     }
     let mut c = MyCalendar1::default();
-    assert!(c.book(10, 20) && !c.book(15, 25) && c.book(20, 30), "touching bookings are fine");
+    assert!(
+        c.book(10, 20) && !c.book(15, 25) && c.book(20, 30),
+        "touching bookings are fine"
+    );
     println!("5. calendars I/II/III match naive recomputation on 400 sessions of 40 bookings");
 }
 
@@ -543,7 +656,13 @@ fn skyline(b: &[(i32, i32, i32)]) -> Vec<(i32, i32)> {
     out
 }
 fn skyline_oracle(b: &[(i32, i32, i32)]) -> Vec<(i32, i32)> {
-    let height = |x: i32| b.iter().filter(|&&(l, r, _)| l <= x && x < r).map(|&(_, _, h)| h).max().unwrap_or(0);
+    let height = |x: i32| {
+        b.iter()
+            .filter(|&&(l, r, _)| l <= x && x < r)
+            .map(|&(_, _, h)| h)
+            .max()
+            .unwrap_or(0)
+    };
     let mut out = Vec::new();
     let mut prev = 0;
     for x in 0..=40 {
@@ -562,7 +681,10 @@ fn union_area(rects: &[(i32, i32, i32, i32)]) -> i64 {
     ys.dedup();
     let mut events: Vec<(i32, i32, usize, usize)> = Vec::new(); // (x, +1/-1, y1 idx, y2 idx)
     for &(x1, y1, x2, y2) in rects {
-        let (a, b) = (ys.binary_search(&y1).unwrap(), ys.binary_search(&y2).unwrap());
+        let (a, b) = (
+            ys.binary_search(&y1).unwrap(),
+            ys.binary_search(&y2).unwrap(),
+        );
         events.push((x1, 1, a, b));
         events.push((x2, -1, a, b));
     }
@@ -570,7 +692,10 @@ fn union_area(rects: &[(i32, i32, i32, i32)]) -> i64 {
     let mut cover = vec![0i32; ys.len()];
     let (mut area, mut prev_x) = (0i64, 0);
     for (x, d, a, b) in events {
-        let covered: i64 = (0..ys.len().saturating_sub(1)).filter(|&k| cover[k] > 0).map(|k| (ys[k + 1] - ys[k]) as i64).sum();
+        let covered: i64 = (0..ys.len().saturating_sub(1))
+            .filter(|&k| cover[k] > 0)
+            .map(|k| (ys[k + 1] - ys[k]) as i64)
+            .sum();
         area += covered * (x - prev_x) as i64;
         prev_x = x;
         for c in &mut cover[a..b] {
@@ -583,16 +708,44 @@ fn section6_sweep() {
     let mut r = Rng(0x5B71);
     for _ in 0..800 {
         let n = r.below(8) as usize;
-        let b: Vec<(i32, i32, i32)> = (0..n).map(|_| { let l = r.range(0, 30) as i32; (l, l + r.range(1, 10) as i32, r.range(1, 15) as i32) }).collect();
+        let b: Vec<(i32, i32, i32)> = (0..n)
+            .map(|_| {
+                let l = r.range(0, 30) as i32;
+                (l, l + r.range(1, 10) as i32, r.range(1, 15) as i32)
+            })
+            .collect();
         assert_eq!(skyline(&b), skyline_oracle(&b), "{b:?}");
-        let rects: Vec<(i32, i32, i32, i32)> = (0..n).map(|_| {
-            let (x, y) = (r.range(0, 12) as i32, r.range(0, 12) as i32);
-            (x, y, x + r.range(1, 6) as i32, y + r.range(1, 6) as i32)
-        }).collect();
-        let cells: HashSet<(i32, i32)> = rects.iter().flat_map(|&(x1, y1, x2, y2)| (x1..x2).flat_map(move |x| (y1..y2).map(move |y| (x, y)))).collect();
+        let rects: Vec<(i32, i32, i32, i32)> = (0..n)
+            .map(|_| {
+                let (x, y) = (r.range(0, 12) as i32, r.range(0, 12) as i32);
+                (x, y, x + r.range(1, 6) as i32, y + r.range(1, 6) as i32)
+            })
+            .collect();
+        let cells: HashSet<(i32, i32)> = rects
+            .iter()
+            .flat_map(|&(x1, y1, x2, y2)| (x1..x2).flat_map(move |x| (y1..y2).map(move |y| (x, y))))
+            .collect();
         assert_eq!(union_area(&rects), cells.len() as i64);
     }
-    assert_eq!(skyline(&[(2, 9, 10), (3, 7, 15), (5, 12, 12), (15, 20, 10), (19, 24, 8)]), [(2, 10), (3, 15), (7, 12), (12, 0), (15, 10), (20, 8), (24, 0)], "the classic LeetCode 218 example");
+    assert_eq!(
+        skyline(&[
+            (2, 9, 10),
+            (3, 7, 15),
+            (5, 12, 12),
+            (15, 20, 10),
+            (19, 24, 8)
+        ]),
+        [
+            (2, 10),
+            (3, 15),
+            (7, 12),
+            (12, 0),
+            (15, 10),
+            (20, 8),
+            (24, 0)
+        ],
+        "the classic LeetCode 218 example"
+    );
     println!("6. sweep: skyline and rectangle-union area match brute-force grids on 800 instances");
 }
 
@@ -604,7 +757,11 @@ fn huffman_lengths(w: &[u64]) -> (Vec<u32>, u64) {
     if w.len() == 1 {
         return (vec![0], 0);
     }
-    let mut heap: BinaryHeap<Reverse<(u64, usize)>> = w.iter().enumerate().map(|(i, &x)| Reverse((x, i))).collect();
+    let mut heap: BinaryHeap<Reverse<(u64, usize)>> = w
+        .iter()
+        .enumerate()
+        .map(|(i, &x)| Reverse((x, i)))
+        .collect();
     let mut members: Vec<Vec<usize>> = (0..w.len()).map(|i| vec![i]).collect(); // group id -> leaves
     let (mut len, mut cost) = (vec![0u32; w.len()], 0);
     while heap.len() > 1 {
@@ -650,7 +807,12 @@ fn optimal_cost_brute(w: &[u64], memo: &mut HashMap<Vec<u64>, u64>) -> u64 {
     let mut best = u64::MAX;
     for i in 0..key.len() {
         for j in i + 1..key.len() {
-            let mut next: Vec<u64> = key.iter().enumerate().filter(|&(k, _)| k != i && k != j).map(|(_, &x)| x).collect();
+            let mut next: Vec<u64> = key
+                .iter()
+                .enumerate()
+                .filter(|&(k, _)| k != i && k != j)
+                .map(|(_, &x)| x)
+                .collect();
             next.push(key[i] + key[j]);
             best = best.min(key[i] + key[j] + optimal_cost_brute(&next, memo));
         }
@@ -666,16 +828,25 @@ fn section7_huffman() {
         let w: Vec<u64> = (0..n).map(|_| r.range(1, 30) as u64).collect();
         let (len, cost) = huffman_lengths(&w);
         assert_eq!(cost, optimal_cost_brute(&w, &mut memo), "{w:?}");
-        assert_eq!(cost, w.iter().zip(&len).map(|(&x, &l)| x * l as u64).sum::<u64>());
+        assert_eq!(
+            cost,
+            w.iter().zip(&len).map(|(&x, &l)| x * l as u64).sum::<u64>()
+        );
         if n > 1 {
             // Kraft equality: a FULL binary tree has sum 2^-len == 1 exactly.
             let max = *len.iter().max().unwrap();
-            assert_eq!(len.iter().map(|&l| 1u64 << (max - l)).sum::<u64>(), 1 << max);
+            assert_eq!(
+                len.iter().map(|&l| 1u64 << (max - l)).sum::<u64>(),
+                1 << max
+            );
             // Prefix-free: no code is a prefix of another.
             let codes = canonical_codes(&len);
             for (i, &(ci, li)) in codes.iter().enumerate() {
                 for (j, &(cj, lj)) in codes.iter().enumerate() {
-                    assert!(i == j || li > lj || (cj >> (lj - li)) != ci, "code {i} is a prefix of {j}");
+                    assert!(
+                        i == j || li > lj || (cj >> (lj - li)) != ci,
+                        "code {i} is a prefix of {j}"
+                    );
                 }
             }
             // Fixed-length coding is never better.
@@ -683,8 +854,14 @@ fn section7_huffman() {
             assert!(cost <= w.iter().sum::<u64>() * fixed);
         }
     }
-    assert_eq!(huffman_lengths(&[1, 1, 2, 4, 8]).1, 2 + 4 + 8 + 16, "Fibonacci-like weights give a maximally skewed tree");
-    println!("7. huffman: cost equals the brute-force optimal merge order on 600 alphabets; Kraft equality and prefix-freeness hold");
+    assert_eq!(
+        huffman_lengths(&[1, 1, 2, 4, 8]).1,
+        2 + 4 + 8 + 16,
+        "Fibonacci-like weights give a maximally skewed tree"
+    );
+    println!(
+        "7. huffman: cost equals the brute-force optimal merge order on 600 alphabets; Kraft equality and prefix-freeness hold"
+    );
 }
 
 // =====================================================================================================================
@@ -704,7 +881,10 @@ fn fractional_knapsack(items: &[(u32, u32)], cap: u32) -> f64 {
 }
 /// Oracle: with integer weights and integer capacity the fractional optimum only ever splits at unit boundaries, so it equals a 0/1 DP over unit pieces of value v/w.
 fn fractional_oracle(items: &[(u32, u32)], cap: u32) -> f64 {
-    let pieces: Vec<f64> = items.iter().flat_map(|&(w, v)| std::iter::repeat_n(v as f64 / w as f64, w as usize)).collect();
+    let pieces: Vec<f64> = items
+        .iter()
+        .flat_map(|&(w, v)| std::iter::repeat_n(v as f64 / w as f64, w as usize))
+        .collect();
     let mut dp = vec![0.0f64; cap as usize + 1];
     for p in pieces {
         for c in (1..=cap as usize).rev() {
@@ -746,7 +926,12 @@ fn half_approx(items: &[(u32, u32)], cap: u32) -> u64 {
         left -= w;
         prefix += val as u64;
     }
-    let single = items.iter().filter(|&&(w, _)| w <= cap).map(|&(_, v)| v as u64).max().unwrap_or(0);
+    let single = items
+        .iter()
+        .filter(|&&(w, _)| w <= cap)
+        .map(|&(_, v)| v as u64)
+        .max()
+        .unwrap_or(0);
     prefix.max(single)
 }
 fn section8_knapsack() {
@@ -754,22 +939,38 @@ fn section8_knapsack() {
     let mut fails = 0;
     for _ in 0..1000 {
         let n = 1 + r.below(7) as usize;
-        let items: Vec<(u32, u32)> = (0..n).map(|_| (r.range(1, 9) as u32, r.range(1, 30) as u32)).collect();
+        let items: Vec<(u32, u32)> = (0..n)
+            .map(|_| (r.range(1, 9) as u32, r.range(1, 30) as u32))
+            .collect();
         let cap = r.range(1, 25) as u32;
-        let (f, o) = (fractional_knapsack(&items, cap), fractional_oracle(&items, cap));
+        let (f, o) = (
+            fractional_knapsack(&items, cap),
+            fractional_oracle(&items, cap),
+        );
         assert!((f - o).abs() < 1e-6, "{items:?} cap {cap}: {f} vs {o}");
         let opt = knapsack_01(&items, cap);
-        assert!(opt as f64 <= f + 1e-9, "fractional is a relaxation: an upper bound");
+        assert!(
+            opt as f64 <= f + 1e-9,
+            "fractional is a relaxation: an upper bound"
+        );
         assert!(greedy_01_by_ratio(&items, cap) <= opt);
         fails += (greedy_01_by_ratio(&items, cap) < opt) as u32;
-        assert!(2 * half_approx(&items, cap) >= opt, "1/2-approximation bound");
+        assert!(
+            2 * half_approx(&items, cap) >= opt,
+            "1/2-approximation bound"
+        );
     }
     assert!(fails > 0);
     // Hand-made: capacity 50, items (10,60), (20,100), (30,120): ratio greedy takes 160, optimum is 220.
     let items = [(10, 60), (20, 100), (30, 120)];
-    assert_eq!((greedy_01_by_ratio(&items, 50), knapsack_01(&items, 50)), (160, 220));
+    assert_eq!(
+        (greedy_01_by_ratio(&items, 50), knapsack_01(&items, 50)),
+        (160, 220)
+    );
     assert!((fractional_knapsack(&items, 50) - 240.0).abs() < 1e-9);
-    println!("8. knapsack: fractional greedy == unit-piece DP; ratio greedy lost to the 0/1 DP on {fails}/1000; half-approx bound held");
+    println!(
+        "8. knapsack: fractional greedy == unit-piece DP; ratio greedy lost to the 0/1 DP on {fails}/1000; half-approx bound held"
+    );
 }
 
 // =====================================================================================================================
@@ -809,12 +1010,18 @@ fn is_canonical(coins: &[u32]) -> bool {
 }
 fn section9_coins() {
     assert!(is_canonical(&[1, 5, 10, 25]) && is_canonical(&[1, 2, 5, 10, 20, 50, 100, 200]));
-    assert_eq!(first_counterexample(&[1, 3, 4], 100), Some(6), "6 = 3 + 3, greedy says 4 + 1 + 1");
+    assert_eq!(
+        first_counterexample(&[1, 3, 4], 100),
+        Some(6),
+        "6 = 3 + 3, greedy says 4 + 1 + 1"
+    );
     let mut r = Rng(0xC014);
     let (mut non_canon, total) = (0, 3000);
     for _ in 0..total {
         let k = 3 + r.below(3) as usize;
-        let mut coins: Vec<u32> = std::iter::once(1).chain((1..k).map(|_| r.range(2, 40) as u32)).collect();
+        let mut coins: Vec<u32> = std::iter::once(1)
+            .chain((1..k).map(|_| r.range(2, 40) as u32))
+            .collect();
         coins.sort();
         coins.dedup();
         if coins.len() < 3 {
@@ -824,7 +1031,9 @@ fn section9_coins() {
         assert_eq!(is_canonical(&coins), truth, "{coins:?}");
         non_canon += !truth as u32;
     }
-    println!("9. coins: Kozen-Zaks bound check agrees with a 600-amount check on random systems ({non_canon} of ~{total} were non-canonical)");
+    println!(
+        "9. coins: Kozen-Zaks bound check agrees with a 600-amount check on random systems ({non_canon} of ~{total} were non-canonical)"
+    );
 }
 
 // =====================================================================================================================
@@ -848,20 +1057,37 @@ fn job_sequencing(jobs: &[(usize, u32)]) -> u32 {
 }
 fn job_sequencing_brute(jobs: &[(usize, u32)]) -> u32 {
     let n = jobs.len();
-    (0u32..1 << n).filter_map(|m| {
-        let mut ds: Vec<usize> = (0..n).filter(|&i| m >> i & 1 == 1).map(|i| jobs[i].0).collect();
-        ds.sort();
-        ds.iter().enumerate().all(|(i, &d)| d >= i + 1).then(|| (0..n).filter(|&i| m >> i & 1 == 1).map(|i| jobs[i].1).sum())
-    }).max().unwrap()
+    (0u32..1 << n)
+        .filter_map(|m| {
+            let mut ds: Vec<usize> = (0..n)
+                .filter(|&i| m >> i & 1 == 1)
+                .map(|i| jobs[i].0)
+                .collect();
+            ds.sort();
+            ds.iter()
+                .enumerate()
+                .all(|(i, &d)| d >= i + 1)
+                .then(|| (0..n).filter(|&i| m >> i & 1 == 1).map(|i| jobs[i].1).sum())
+        })
+        .max()
+        .unwrap()
 }
 fn section10_jobs() {
     let mut r = Rng(0x10B5);
     for _ in 0..800 {
         let n = 1 + r.below(10) as usize;
-        let jobs: Vec<(usize, u32)> = (0..n).map(|_| (r.range(1, 6) as usize, r.range(1, 50) as u32)).collect();
-        assert_eq!(job_sequencing(&jobs), job_sequencing_brute(&jobs), "{jobs:?}");
+        let jobs: Vec<(usize, u32)> = (0..n)
+            .map(|_| (r.range(1, 6) as usize, r.range(1, 50) as u32))
+            .collect();
+        assert_eq!(
+            job_sequencing(&jobs),
+            job_sequencing_brute(&jobs),
+            "{jobs:?}"
+        );
     }
-    println!("10. job sequencing: DSU slot assignment equals the subset brute force on 800 instances");
+    println!(
+        "10. job sequencing: DSU slot assignment equals the subset brute force on 800 instances"
+    );
 }
 
 // =====================================================================================================================
@@ -871,7 +1097,13 @@ fn section10_jobs() {
 fn max_lateness(jobs: &[(i64, i64)]) -> i64 {
     // Back to back from time 0 in the given order; lateness = finish - due (may be negative, which means early).
     let mut t = 0;
-    jobs.iter().map(|&(len, due)| { t += len; t - due }).max().unwrap_or(0)
+    jobs.iter()
+        .map(|&(len, due)| {
+            t += len;
+            t - due
+        })
+        .max()
+        .unwrap_or(0)
 }
 fn edf(jobs: &[(i64, i64)]) -> i64 {
     let mut v = jobs.to_vec();
@@ -922,7 +1154,8 @@ fn task_scheduler_bfs(counts: &[u32], n: u32) -> u32 {
         }
         let mut next = HashSet::new();
         for (rem, cd) in &layer {
-            let tick = |cd: &Vec<u32>| -> Vec<u32> { cd.iter().map(|&c| c.saturating_sub(1)).collect() };
+            let tick =
+                |cd: &Vec<u32>| -> Vec<u32> { cd.iter().map(|&c| c.saturating_sub(1)).collect() };
             next.insert((rem.clone(), tick(cd))); // idle
             for i in 0..k {
                 if rem[i] > 0 && cd[i] == 0 {
@@ -943,20 +1176,33 @@ fn section11_lateness_cooldown() {
     for _ in 0..600 {
         let n = 1 + r.below(6) as usize;
         let jobs: Vec<(i64, i64)> = (0..n).map(|_| (r.range(1, 8), r.range(1, 20))).collect();
-        let best = permutations(n).iter().map(|p| max_lateness(&p.iter().map(|&i| jobs[i]).collect::<Vec<_>>())).min().unwrap();
+        let best = permutations(n)
+            .iter()
+            .map(|p| max_lateness(&p.iter().map(|&i| jobs[i]).collect::<Vec<_>>()))
+            .min()
+            .unwrap();
         assert_eq!(edf(&jobs), best, "{jobs:?}");
         assert!(shortest_job_first(&jobs) >= best);
         sjf_loses += (shortest_job_first(&jobs) > best) as u32;
     }
-    assert!(sjf_loses > 0, "shortest-job-first is the wrong greedy for lateness");
+    assert!(
+        sjf_loses > 0,
+        "shortest-job-first is the wrong greedy for lateness"
+    );
     for _ in 0..300 {
         let k = 1 + r.below(4) as usize;
         let counts: Vec<u32> = (0..k).map(|_| r.range(1, 3) as u32).collect();
         let n = r.below(4) as u32;
-        assert_eq!(task_scheduler(&counts, n), task_scheduler_bfs(&counts, n), "{counts:?} n={n}");
+        assert_eq!(
+            task_scheduler(&counts, n),
+            task_scheduler_bfs(&counts, n),
+            "{counts:?} n={n}"
+        );
     }
     assert_eq!(task_scheduler(&[3, 3], 2), 8, "A B _ A B _ A B");
-    println!("11. EDF equals the best of all permutations on 600 instances (SJF lost {sjf_loses}x); cooldown formula equals BFS on 300");
+    println!(
+        "11. EDF equals the best of all permutations on 600 instances (SJF lost {sjf_loses}x); cooldown formula equals BFS on 300"
+    );
 }
 
 // =====================================================================================================================
@@ -978,14 +1224,16 @@ fn gas_station(gas: &[i32], cost: &[i32]) -> Option<usize> {
 }
 fn gas_valid_starts(gas: &[i32], cost: &[i32]) -> Vec<usize> {
     let n = gas.len();
-    (0..n).filter(|&s| {
-        let mut tank = 0i64;
-        (0..n).all(|k| {
-            let i = (s + k) % n;
-            tank += (gas[i] - cost[i]) as i64;
-            tank >= 0
+    (0..n)
+        .filter(|&s| {
+            let mut tank = 0i64;
+            (0..n).all(|k| {
+                let i = (s + k) % n;
+                tank += (gas[i] - cost[i]) as i64;
+                tank >= 0
+            })
         })
-    }).collect()
+        .collect()
 }
 fn can_jump(a: &[usize]) -> bool {
     let mut far = 0;
@@ -1128,10 +1376,18 @@ fn section12_arrays() {
         assert_eq!(candy(&ratings), candy_fixpoint(&ratings), "{ratings:?}");
         let g: Vec<u32> = (0..r.below(6)).map(|_| r.range(1, 6) as u32).collect();
         let s: Vec<u32> = (0..r.below(6)).map(|_| r.range(1, 6) as u32).collect();
-        assert_eq!(assign_cookies(&g, &s), cookies_brute(&g, &s, 0, 0), "{g:?} {s:?}");
+        assert_eq!(
+            assign_cookies(&g, &s),
+            cookies_brute(&g, &s, 0, 0),
+            "{g:?} {s:?}"
+        );
         // Queue: build a true queue, derive k's, shuffle, reconstruct, check every constraint.
         let heights: Vec<u32> = (0..n + 3).map(|_| r.range(1, 5) as u32).collect();
-        let people: Vec<(u32, usize)> = heights.iter().enumerate().map(|(i, &h)| (h, heights[..i].iter().filter(|&&x| x >= h).count())).collect();
+        let people: Vec<(u32, usize)> = heights
+            .iter()
+            .enumerate()
+            .map(|(i, &h)| (h, heights[..i].iter().filter(|&&x| x >= h).count()))
+            .collect();
         let mut shuffled = people.clone();
         r.shuffle(&mut shuffled);
         let q = reconstruct_queue(shuffled.clone());
@@ -1146,7 +1402,9 @@ fn section12_arrays() {
     assert_eq!(gas_station(&[1, 2, 3, 4, 5], &[3, 4, 5, 1, 2]), Some(3));
     assert_eq!(gas_station(&[2, 3, 4], &[3, 4, 3]), None);
     assert_eq!(candy(&[1, 0, 2]), 5);
-    println!("12. gas station, jump I/II, candy, cookies, queue reconstruction agree with DP/brute-force/fixpoint oracles on 1500 instances");
+    println!(
+        "12. gas station, jump I/II, candy, cookies, queue reconstruction agree with DP/brute-force/fixpoint oracles on 1500 instances"
+    );
 }
 
 // =====================================================================================================================
@@ -1170,11 +1428,24 @@ fn remove_k_digits(num: &str, k: usize) -> String {
     let kept = smallest_subsequence(num.as_bytes(), num.len().saturating_sub(k));
     let s: String = kept.iter().map(|&b| b as char).collect();
     let t = s.trim_start_matches('0');
-    if t.is_empty() { "0".to_string() } else { t.to_string() }
+    if t.is_empty() {
+        "0".to_string()
+    } else {
+        t.to_string()
+    }
 }
 fn smallest_subseq_brute(s: &[u8], m: usize) -> Vec<u8> {
     let n = s.len();
-    (0u32..1 << n).filter(|x| x.count_ones() as usize == m).map(|x| (0..n).filter(|&i| x >> i & 1 == 1).map(|i| s[i]).collect::<Vec<u8>>()).min().unwrap()
+    (0u32..1 << n)
+        .filter(|x| x.count_ones() as usize == m)
+        .map(|x| {
+            (0..n)
+                .filter(|&i| x >> i & 1 == 1)
+                .map(|i| s[i])
+                .collect::<Vec<u8>>()
+        })
+        .min()
+        .unwrap()
 }
 fn section13_monotonic() {
     let mut r = Rng(0x5E0);
@@ -1182,16 +1453,29 @@ fn section13_monotonic() {
         let n = 1 + r.below(10) as usize;
         let s: Vec<u8> = (0..n).map(|_| b'0' + r.below(4) as u8).collect();
         let m = r.below(n as u64 + 1) as usize;
-        assert_eq!(smallest_subsequence(&s, m), smallest_subseq_brute(&s, m), "{:?} {m}", String::from_utf8_lossy(&s));
+        assert_eq!(
+            smallest_subsequence(&s, m),
+            smallest_subseq_brute(&s, m),
+            "{:?} {m}",
+            String::from_utf8_lossy(&s)
+        );
         let k = n - m;
         let digits = String::from_utf8(s.clone()).unwrap();
-        let brute: u64 = smallest_subseq_brute(&s, m).iter().fold(0, |a, &b| a * 10 + (b - b'0') as u64);
+        let brute: u64 = smallest_subseq_brute(&s, m)
+            .iter()
+            .fold(0, |a, &b| a * 10 + (b - b'0') as u64);
         assert_eq!(remove_k_digits(&digits, k).parse::<u64>().unwrap(), brute);
     }
     assert_eq!(remove_k_digits("1432219", 3), "1219");
     assert_eq!(remove_k_digits("10200", 1), "200", "leading zeros stripped");
-    assert_eq!(remove_k_digits("10", 2), "0", "removing everything yields 0");
-    println!("13. monotonic stack: smallest subsequence / remove-k-digits equal the subset brute force on 1000 strings");
+    assert_eq!(
+        remove_k_digits("10", 2),
+        "0",
+        "removing everything yields 0"
+    );
+    println!(
+        "13. monotonic stack: smallest subsequence / remove-k-digits equal the subset brute force on 1000 strings"
+    );
 }
 
 // =====================================================================================================================
@@ -1236,12 +1520,18 @@ fn prim(n: usize, edges: &[Edge]) -> Option<u64> {
     (count == n).then_some(total)
 }
 fn mst_brute(n: usize, edges: &[Edge]) -> Option<u64> {
-    (0u32..1 << edges.len()).filter(|m| m.count_ones() as usize == n - 1).filter_map(|m| {
-        let mut d = Dsu::new(n);
-        let mut w = 0u64;
-        let tree = (0..edges.len()).filter(|&i| m >> i & 1 == 1).all(|i| { w += edges[i].2 as u64; d.union(edges[i].0, edges[i].1) });
-        tree.then_some(w)
-    }).min()
+    (0u32..1 << edges.len())
+        .filter(|m| m.count_ones() as usize == n - 1)
+        .filter_map(|m| {
+            let mut d = Dsu::new(n);
+            let mut w = 0u64;
+            let tree = (0..edges.len()).filter(|&i| m >> i & 1 == 1).all(|i| {
+                w += edges[i].2 as u64;
+                d.union(edges[i].0, edges[i].1)
+            });
+            tree.then_some(w)
+        })
+        .min()
 }
 /// Dijkstra with a switch. `allow_reopen = false` is the textbook version: a settled node is final. `true` re-processes improved nodes (label-correcting; survives negative edges
 /// but can take exponential time in the worst case, and loops forever on a negative cycle).
@@ -1288,7 +1578,9 @@ fn section14_graphs() {
     let mut r = Rng(0x6EA9);
     for _ in 0..600 {
         let n = 2 + r.below(5) as usize;
-        let mut edges: Vec<Edge> = (1..n).map(|i| (r.below(i as u64) as usize, i, r.range(1, 20) as u32)).collect(); // spanning tree => connected
+        let mut edges: Vec<Edge> = (1..n)
+            .map(|i| (r.below(i as u64) as usize, i, r.range(1, 20) as u32))
+            .collect(); // spanning tree => connected
         while edges.len() < 10 && r.below(4) != 0 {
             let (a, b) = (r.below(n as u64) as usize, r.below(n as u64) as usize);
             if a != b {
@@ -1299,14 +1591,20 @@ fn section14_graphs() {
         assert_eq!(kruskal(n, &edges), brute);
         assert_eq!(prim(n, &edges), brute);
     }
-    let mut big: Vec<Edge> = (1..200).map(|i| (r.below(i as u64) as usize, i, r.range(1, 1000) as u32)).collect();
+    let mut big: Vec<Edge> = (1..200)
+        .map(|i| (r.below(i as u64) as usize, i, r.range(1, 1000) as u32))
+        .collect();
     for _ in 0..800 {
         let (a, b) = (r.below(200) as usize, r.below(200) as usize);
         if a != b {
             big.push((a, b, r.range(1, 1000) as u32));
         }
     }
-    assert_eq!(kruskal(200, &big), prim(200, &big), "two different greedy algorithms, one answer");
+    assert_eq!(
+        kruskal(200, &big),
+        prim(200, &big),
+        "two different greedy algorithms, one answer"
+    );
     // Dijkstra vs Bellman-Ford on non-negative graphs.
     for _ in 0..500 {
         let n = 2 + r.below(8) as usize;
@@ -1322,9 +1620,19 @@ fn section14_graphs() {
     adj[0].push((2, 5));
     adj[2].push((1, -10));
     assert_eq!(bellman_ford(&adj, 0)[1], -5);
-    assert_eq!(dijkstra(&adj, 0, false)[1], 1, "greedy settled `a` too early");
-    assert_eq!(dijkstra(&adj, 0, true)[1], -5, "re-opening repairs it (at a cost)");
-    println!("14. Kruskal == Prim == brute-force MST (600 small, one n=200); Dijkstra == Bellman-Ford; negative edge counterexample shown");
+    assert_eq!(
+        dijkstra(&adj, 0, false)[1],
+        1,
+        "greedy settled `a` too early"
+    );
+    assert_eq!(
+        dijkstra(&adj, 0, true)[1],
+        -5,
+        "re-opening repairs it (at a cost)"
+    );
+    println!(
+        "14. Kruskal == Prim == brute-force MST (600 small, one n=200); Dijkstra == Bellman-Ford; negative edge counterexample shown"
+    );
 }
 
 // =====================================================================================================================
@@ -1335,7 +1643,10 @@ fn section14_graphs() {
 fn greedy_set_cover(universe: u32, sets: &[u32]) -> usize {
     let (mut covered, mut picked) = (0u32, 0);
     while covered & universe != universe {
-        let best = sets.iter().max_by_key(|&&s| (s & !covered).count_ones()).unwrap();
+        let best = sets
+            .iter()
+            .max_by_key(|&&s| (s & !covered).count_ones())
+            .unwrap();
         assert!(best & !covered != 0, "universe must be coverable");
         covered |= best;
         picked += 1;
@@ -1343,24 +1654,44 @@ fn greedy_set_cover(universe: u32, sets: &[u32]) -> usize {
     picked
 }
 fn optimal_set_cover(universe: u32, sets: &[u32]) -> usize {
-    (0u32..1 << sets.len()).filter(|&m| (0..sets.len()).filter(|&i| m >> i & 1 == 1).fold(0, |a, i| a | sets[i]) & universe == universe).map(|m| m.count_ones() as usize).min().unwrap()
+    (0u32..1 << sets.len())
+        .filter(|&m| {
+            (0..sets.len())
+                .filter(|&i| m >> i & 1 == 1)
+                .fold(0, |a, i| a | sets[i])
+                & universe
+                == universe
+        })
+        .map(|m| m.count_ones() as usize)
+        .min()
+        .unwrap()
 }
-fn harmonic(d: u32) -> f64 { (1..=d).map(|i| 1.0 / i as f64).sum() }
+fn harmonic(d: u32) -> f64 {
+    (1..=d).map(|i| 1.0 / i as f64).sum()
+}
 fn section15_set_cover() {
     let mut r = Rng(0x5E7C);
     let (mut worst_ratio, mut suboptimal) = (1.0f64, 0);
     for _ in 0..1500 {
         let n_elems = 4 + r.below(9) as u32; // universe of 4..=12 elements
         let universe = (1u32 << n_elems) - 1;
-        let mut sets: Vec<u32> = (0..3 + r.below(8)).map(|_| (r.next() as u32 & r.next() as u32 | 1 << r.below(n_elems as u64)) & universe).collect();
+        let mut sets: Vec<u32> = (0..3 + r.below(8))
+            .map(|_| (r.next() as u32 & r.next() as u32 | 1 << r.below(n_elems as u64)) & universe)
+            .collect();
         let union = sets.iter().fold(0, |a, &s| a | s);
         if union & universe != universe {
             sets.push(universe & !union); // make the instance coverable
         }
-        let (g, o) = (greedy_set_cover(universe, &sets), optimal_set_cover(universe, &sets));
+        let (g, o) = (
+            greedy_set_cover(universe, &sets),
+            optimal_set_cover(universe, &sets),
+        );
         let d = sets.iter().map(|s| s.count_ones()).max().unwrap();
         assert!(g >= o);
-        assert!(g as f64 <= harmonic(d) * o as f64 + 1e-9, "greedy {g} opt {o} d {d}");
+        assert!(
+            g as f64 <= harmonic(d) * o as f64 + 1e-9,
+            "greedy {g} opt {o} d {d}"
+        );
         worst_ratio = worst_ratio.max(g as f64 / o as f64);
         suboptimal += (g > o) as u32;
     }
@@ -1369,7 +1700,9 @@ fn section15_set_cover() {
     let sets = [0b001111, 0b110000, 0b000111, 0b111000, 0b001110];
     assert_eq!(optimal_set_cover(universe, &sets), 2);
     assert!(greedy_set_cover(universe, &sets) >= 2);
-    println!("15. set cover: greedy within H(d) * OPT on 1500 instances (worst observed ratio {worst_ratio:.2}, suboptimal {suboptimal}x)");
+    println!(
+        "15. set cover: greedy within H(d) * OPT on 1500 instances (worst observed ratio {worst_ratio:.2}, suboptimal {suboptimal}x)"
+    );
 }
 
 fn main() {

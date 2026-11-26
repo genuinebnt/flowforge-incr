@@ -63,7 +63,10 @@ struct Node {
 
 /// total order: best first (higher weight, then smaller text)
 fn better(words: &[Entry], a: usize, b: usize) -> Ordering {
-    words[b].weight.total_cmp(&words[a].weight).then_with(|| words[a].text.cmp(&words[b].text))
+    words[b]
+        .weight
+        .total_cmp(&words[a].weight)
+        .then_with(|| words[a].text.cmp(&words[b].text))
 }
 
 struct Engine<C: Clock> {
@@ -77,12 +80,27 @@ struct Engine<C: Clock> {
 
 impl<C: Clock> Engine<C> {
     fn new(clock: C, half_life: f64, k: usize) -> Self {
-        let root = Node { kids: vec![], word: None, top: vec![] };
-        Engine { clock, half_life, k, nodes: vec![root], words: vec![], index: HashMap::new() }
+        let root = Node {
+            kids: vec![],
+            word: None,
+            top: vec![],
+        };
+        Engine {
+            clock,
+            half_life,
+            k,
+            nodes: vec![root],
+            words: vec![],
+            index: HashMap::new(),
+        }
     }
 
     fn child(&self, node: usize, b: u8) -> Option<usize> {
-        self.nodes[node].kids.iter().find(|(c, _)| *c == b).map(|(_, n)| *n)
+        self.nodes[node]
+            .kids
+            .iter()
+            .find(|(c, _)| *c == b)
+            .map(|(_, n)| *n)
     }
 
     fn insert_path(&mut self, text: &str) -> Vec<usize> {
@@ -92,7 +110,11 @@ impl<C: Clock> Engine<C> {
             cur = match self.child(cur, b) {
                 Some(n) => n,
                 None => {
-                    self.nodes.push(Node { kids: vec![], word: None, top: vec![] });
+                    self.nodes.push(Node {
+                        kids: vec![],
+                        word: None,
+                        top: vec![],
+                    });
                     let n = self.nodes.len() - 1;
                     self.nodes[cur].kids.push((b, n));
                     n
@@ -108,7 +130,10 @@ impl<C: Clock> Engine<C> {
         let gain = (self.clock.now() as f64 / self.half_life).exp2();
         let path = self.insert_path(text);
         let id = *self.index.entry(text.to_string()).or_insert_with(|| {
-            self.words.push(Entry { text: text.to_string(), weight: 0.0 });
+            self.words.push(Entry {
+                text: text.to_string(),
+                weight: 0.0,
+            });
             self.words.len() - 1
         });
         self.nodes[*path.last().unwrap()].word = Some(id);
@@ -168,7 +193,9 @@ impl<C: Clock> Engine<C> {
 
     // ---------- oracles: scan everything ----------
     fn brute_complete(&self, prefix: &str) -> Vec<usize> {
-        let mut ids: Vec<usize> = (0..self.words.len()).filter(|&i| self.words[i].text.starts_with(prefix)).collect();
+        let mut ids: Vec<usize> = (0..self.words.len())
+            .filter(|&i| self.words[i].text.starts_with(prefix))
+            .collect();
         ids.sort_by(|&a, &b| better(&self.words, a, b));
         ids.truncate(self.k);
         ids
@@ -224,7 +251,9 @@ impl Rng {
 
 fn random_word(rng: &mut Rng) -> String {
     // small alphabet on purpose: many shared prefixes and many fuzzy hits make the test meaningful
-    (0..3 + rng.below(7)).map(|_| (b'a' + rng.below(8) as u8) as char).collect()
+    (0..3 + rng.below(7))
+        .map(|_| (b'a' + rng.below(8) as u8) as char)
+        .collect()
 }
 
 fn typo(rng: &mut Rng, s: &str, n: usize) -> String {
@@ -262,7 +291,10 @@ fn demo_decay() {
         t.record(w);
     }
     assert_eq!(t.texts(&t.complete("pe")), ["pea", "peach", "pear"]);
-    println!("fuzzy 'peqch' (1 typo) -> {:?}", t.texts(&t.complete_fuzzy("peqch", 1)));
+    println!(
+        "fuzzy 'peqch' (1 typo) -> {:?}",
+        t.texts(&t.complete_fuzzy("peqch", 1))
+    );
     assert_eq!(t.complete_fuzzy("peqch", 1), t.brute_fuzzy("peqch", 1));
 }
 
@@ -282,7 +314,12 @@ fn main() {
         let skew = rng.below(vocab.len()) * rng.below(vocab.len()) / vocab.len(); // few hot words
         engine.record(&vocab[skew]);
     }
-    println!("{} words, {} trie nodes, clock at {}", engine.words.len(), engine.nodes.len(), engine.clock.now());
+    println!(
+        "{} words, {} trie nodes, clock at {}",
+        engine.words.len(),
+        engine.nodes.len(),
+        engine.clock.now()
+    );
 
     // queries: prefixes of real words, then typo'd prefixes
     let prefixes: Vec<String> = (0..2000)
@@ -291,7 +328,9 @@ fn main() {
             w[..1 + rng.below(w.len().min(4))].to_string()
         })
         .collect();
-    let typos: Vec<(String, usize)> = (0..300).map(|i| (typo(&mut rng, &prefixes[i], 1 + i % 2), 1 + i % 2)).collect();
+    let typos: Vec<(String, usize)> = (0..300)
+        .map(|i| (typo(&mut rng, &prefixes[i], 1 + i % 2), 1 + i % 2))
+        .collect();
 
     let t = Instant::now();
     let fast: Vec<Vec<usize>> = prefixes.iter().map(|p| engine.complete(p)).collect();
@@ -302,17 +341,36 @@ fn main() {
     assert_eq!(fast, slow, "trie top-k must equal brute-force scan");
 
     let t = Instant::now();
-    let fz: Vec<Vec<usize>> = typos.iter().map(|(q, d)| engine.complete_fuzzy(q, *d)).collect();
+    let fz: Vec<Vec<usize>> = typos
+        .iter()
+        .map(|(q, d)| engine.complete_fuzzy(q, *d))
+        .collect();
     let fuzzy_time = t.elapsed();
     let t = Instant::now();
-    let fz_slow: Vec<Vec<usize>> = typos.iter().map(|(q, d)| engine.brute_fuzzy(q, *d)).collect();
+    let fz_slow: Vec<Vec<usize>> = typos
+        .iter()
+        .map(|(q, d)| engine.brute_fuzzy(q, *d))
+        .collect();
     let fuzzy_brute_time = t.elapsed();
-    assert_eq!(fz, fz_slow, "bounded-Levenshtein trie walk must equal brute-force scan");
+    assert_eq!(
+        fz, fz_slow,
+        "bounded-Levenshtein trie walk must equal brute-force scan"
+    );
 
     let non_empty = fz.iter().filter(|r| !r.is_empty()).count();
     assert!(non_empty > 250, "fuzzy test should mostly produce matches");
-    println!("exact  : {:>9.2?} for {} queries (trie)   vs {:>9.2?} brute force", exact_time, prefixes.len(), brute_time);
-    println!("fuzzy  : {:>9.2?} for {} queries (trie)   vs {:>9.2?} brute force", fuzzy_time, typos.len(), fuzzy_brute_time);
+    println!(
+        "exact  : {:>9.2?} for {} queries (trie)   vs {:>9.2?} brute force",
+        exact_time,
+        prefixes.len(),
+        brute_time
+    );
+    println!(
+        "fuzzy  : {:>9.2?} for {} queries (trie)   vs {:>9.2?} brute force",
+        fuzzy_time,
+        typos.len(),
+        fuzzy_brute_time
+    );
     let (q, d) = &typos[0];
     println!("example: {q:?} (budget {d}) -> {:?}", engine.texts(&fz[0]));
     println!("all differential checks passed");

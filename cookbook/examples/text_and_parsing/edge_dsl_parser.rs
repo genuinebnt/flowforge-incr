@@ -34,11 +34,17 @@ fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
         match b[i] {
             b' ' | b'\t' | b'\r' => i += 1,
             b';' | b'\n' => {
-                out.push(Token { kind: Kind::Sep, span: i..i + 1 });
+                out.push(Token {
+                    kind: Kind::Sep,
+                    span: i..i + 1,
+                });
                 i += 1;
             }
             b'-' if b.get(i + 1) == Some(&b'>') => {
-                out.push(Token { kind: Kind::Arrow, span: i..i + 2 });
+                out.push(Token {
+                    kind: Kind::Arrow,
+                    span: i..i + 2,
+                });
                 i += 2;
             }
             c if c.is_ascii_alphabetic() || c == b'_' => {
@@ -46,11 +52,17 @@ fn lex(src: &str) -> Result<Vec<Token>, ParseError> {
                 while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
                     i += 1;
                 }
-                out.push(Token { kind: Kind::Name(src[start..i].to_string()), span: start..i });
+                out.push(Token {
+                    kind: Kind::Name(src[start..i].to_string()),
+                    span: start..i,
+                });
             }
             _ => {
                 let ch = src[i..].chars().next().unwrap();
-                return Err(ParseError { message: format!("unexpected character `{ch}`"), span: i..i + ch.len_utf8() });
+                return Err(ParseError {
+                    message: format!("unexpected character `{ch}`"),
+                    span: i..i + ch.len_utf8(),
+                });
             }
         }
     }
@@ -68,18 +80,31 @@ impl Parser {
     }
     fn name(&mut self, what: &str, after: Range<usize>) -> Result<String, ParseError> {
         match self.toks.get(self.pos) {
-            Some(Token { kind: Kind::Name(n), .. }) => {
+            Some(Token {
+                kind: Kind::Name(n),
+                ..
+            }) => {
                 self.pos += 1;
                 Ok(n.clone())
             }
-            Some(t) => Err(ParseError { message: format!("expected {what}, found {:?}", t.kind), span: t.span.clone() }),
-            None => Err(ParseError { message: format!("expected {what}, found end of input"), span: after }),
+            Some(t) => Err(ParseError {
+                message: format!("expected {what}, found {:?}", t.kind),
+                span: t.span.clone(),
+            }),
+            None => Err(ParseError {
+                message: format!("expected {what}, found end of input"),
+                span: after,
+            }),
         }
     }
     // stmt := name ("->" name)*
     fn stmt(&mut self, edges: &mut Vec<(String, String)>) -> Result<(), ParseError> {
         let mut prev = self.name("a name", self.eof..self.eof)?;
-        while let Some(Token { kind: Kind::Arrow, span }) = self.peek().cloned() {
+        while let Some(Token {
+            kind: Kind::Arrow,
+            span,
+        }) = self.peek().cloned()
+        {
             self.pos += 1;
             let next = self.name("a name after `->`", span.clone())?;
             edges.push((prev, next.clone()));
@@ -87,11 +112,16 @@ impl Parser {
         }
         match self.peek() {
             None => Ok(()),
-            Some(Token { kind: Kind::Sep, .. }) => {
+            Some(Token {
+                kind: Kind::Sep, ..
+            }) => {
                 self.pos += 1;
                 Ok(())
             }
-            Some(t) => Err(ParseError { message: "expected `->` or end of statement".into(), span: t.span.clone() }),
+            Some(t) => Err(ParseError {
+                message: "expected `->` or end of statement".into(),
+                span: t.span.clone(),
+            }),
         }
     }
     fn program(&mut self) -> Result<Vec<(String, String)>, ParseError> {
@@ -109,7 +139,12 @@ impl Parser {
 
 fn parse(src: &str) -> Result<Vec<(String, String)>, ParseError> {
     let toks = lex(src)?;
-    Parser { toks, pos: 0, eof: src.len() }.program()
+    Parser {
+        toks,
+        pos: 0,
+        eof: src.len(),
+    }
+    .program()
 }
 
 fn main() {
@@ -118,7 +153,12 @@ fn main() {
     for bad in ["a -> -> b", "a -> ", "a b", "a -> b $", "->"] {
         match parse(bad) {
             Ok(e) => println!("{bad:?}: ok {e:?}"),
-            Err(e) => println!("{bad:?}: {} at {:?} = {:?}", e.message, e.span, bad.get(e.span.clone()).unwrap_or("<eof>")),
+            Err(e) => println!(
+                "{bad:?}: {} at {:?} = {:?}",
+                e.message,
+                e.span,
+                bad.get(e.span.clone()).unwrap_or("<eof>")
+            ),
         }
     }
     assert_eq!(parse("a -> b -> c").unwrap().len(), 2);

@@ -65,7 +65,13 @@ struct Plot {
 }
 impl Plot {
     fn new(w: usize, h: usize, min: V2, max: V2) -> Self {
-        Plot { w, h, cells: vec![vec![' '; w]; h], min, max }
+        Plot {
+            w,
+            h,
+            cells: vec![vec![' '; w]; h],
+            min,
+            max,
+        }
     }
     fn put(&mut self, q: V2, ch: char, overwrite: bool) {
         let gx = ((q[0] - self.min[0]) / (self.max[0] - self.min[0]) * (self.w - 1) as f64).round();
@@ -90,7 +96,9 @@ impl Plot {
         }
     }
     fn gallery(&self, name: &str) {
-        let Ok(dir) = std::env::var("COOKBOOK_GALLERY") else { return };
+        let Ok(dir) = std::env::var("COOKBOOK_GALLERY") else {
+            return;
+        };
         let s = 8;
         let mut out = format!("P6\n{} {}\n255\n", self.w * s, self.h * s).into_bytes();
         for gy in 0..self.h * s {
@@ -114,7 +122,12 @@ enum Method {
     Verlet,
     Rk4,
 }
-const METHODS: [Method; 4] = [Method::Euler, Method::Symplectic, Method::Verlet, Method::Rk4];
+const METHODS: [Method; 4] = [
+    Method::Euler,
+    Method::Symplectic,
+    Method::Verlet,
+    Method::Rk4,
+];
 
 fn step(m: Method, x: &mut V2, v: &mut V2, dt: f64, acc: &dyn Fn(V2) -> V2) {
     match m {
@@ -135,8 +148,14 @@ fn step(m: Method, x: &mut V2, v: &mut V2, dt: f64, acc: &dyn Fn(V2) -> V2) {
         }
         Method::Rk4 => {
             let (k1x, k1v) = (*v, acc(*x));
-            let (k2x, k2v) = (add(*v, mul(k1v, dt / 2.0)), acc(add(*x, mul(k1x, dt / 2.0))));
-            let (k3x, k3v) = (add(*v, mul(k2v, dt / 2.0)), acc(add(*x, mul(k2x, dt / 2.0))));
+            let (k2x, k2v) = (
+                add(*v, mul(k1v, dt / 2.0)),
+                acc(add(*x, mul(k1x, dt / 2.0))),
+            );
+            let (k3x, k3v) = (
+                add(*v, mul(k2v, dt / 2.0)),
+                acc(add(*x, mul(k2x, dt / 2.0))),
+            );
             let (k4x, k4v) = (add(*v, mul(k3v, dt)), acc(add(*x, mul(k3x, dt))));
             for k in 0..2 {
                 x[k] += dt / 6.0 * (k1x[k] + 2.0 * k2x[k] + 2.0 * k3x[k] + k4x[k]);
@@ -160,7 +179,15 @@ fn kepler_energy(x: V2, v: V2) -> f64 {
 }
 
 /// Returns (max relative energy deviation, final energy / initial energy).
-fn energy_run(m: Method, x0: V2, v0: V2, dt: f64, steps: usize, acc: &dyn Fn(V2) -> V2, energy: &dyn Fn(V2, V2) -> f64) -> (f64, f64) {
+fn energy_run(
+    m: Method,
+    x0: V2,
+    v0: V2,
+    dt: f64,
+    steps: usize,
+    acc: &dyn Fn(V2) -> V2,
+    energy: &dyn Fn(V2, V2) -> f64,
+) -> (f64, f64) {
     let (mut x, mut v) = (x0, v0);
     let e0 = energy(x, v);
     let mut worst = 0f64;
@@ -173,25 +200,56 @@ fn energy_run(m: Method, x0: V2, v0: V2, dt: f64, steps: usize, acc: &dyn Fn(V2)
 
 fn integrators_section() {
     println!("1. integrators: oscillator x''=-x (dt=0.1) and Kepler orbit (dt=0.01, 10 orbits)");
-    println!("   {:<11} {:>12} {:>12} {:>14} {:>13}", "method", "osc E(100)/E0", "osc max dE/E", "osc err at t=10", "kepler max dE/E");
+    println!(
+        "   {:<11} {:>12} {:>12} {:>14} {:>13}",
+        "method", "osc E(100)/E0", "osc max dE/E", "osc err at t=10", "kepler max dE/E"
+    );
     let mut res = Vec::new();
     for &m in &METHODS {
-        let (worst, ratio) = energy_run(m, [1.0, 0.0], [0.0, 0.0], 0.1, 1000, &osc_acc, &osc_energy);
+        let (worst, ratio) =
+            energy_run(m, [1.0, 0.0], [0.0, 0.0], 0.1, 1000, &osc_acc, &osc_energy);
         let (mut x, mut v) = ([1.0, 0.0], [0.0, 0.0]);
         for _ in 0..100 {
             step(m, &mut x, &mut v, 0.1, &osc_acc);
         }
         let err = (x[0] - 10f64.cos()).abs();
-        let (kw, _) = energy_run(m, [1.0, 0.0], [0.0, 0.8], 0.01, 4000, &kepler_acc, &kepler_energy);
-        println!("   {:<11} {:>12.4} {:>12.2e} {:>14.2e} {:>13.2e}", format!("{m:?}"), ratio, worst, err, kw);
+        let (kw, _) = energy_run(
+            m,
+            [1.0, 0.0],
+            [0.0, 0.8],
+            0.01,
+            4000,
+            &kepler_acc,
+            &kepler_energy,
+        );
+        println!(
+            "   {:<11} {:>12.4} {:>12.2e} {:>14.2e} {:>13.2e}",
+            format!("{m:?}"),
+            ratio,
+            worst,
+            err,
+            kw
+        );
         res.push((worst, ratio, err, kw));
     }
     let [eu, sy, ve, rk] = [res[0], res[1], res[2], res[3]];
-    assert!(eu.1 > 1e3, "explicit Euler explodes: E multiplies by (1+dt^2) every step");
-    assert!(sy.0 < 0.1 && ve.0 < 0.02, "symplectic and Verlet stay bounded");
-    assert!(rk.2 < ve.2 && ve.2 < sy.2 && sy.2 < eu.2, "short-term position error ordering RK4 < Verlet < symplectic < Euler");
+    assert!(
+        eu.1 > 1e3,
+        "explicit Euler explodes: E multiplies by (1+dt^2) every step"
+    );
+    assert!(
+        sy.0 < 0.1 && ve.0 < 0.02,
+        "symplectic and Verlet stay bounded"
+    );
+    assert!(
+        rk.2 < ve.2 && ve.2 < sy.2 && sy.2 < eu.2,
+        "short-term position error ordering RK4 < Verlet < symplectic < Euler"
+    );
     assert!(eu.3 > 10.0 * sy.3, "Euler Kepler drift dwarfs symplectic");
-    assert!(sy.3 < 0.1 && ve.3 < 5e-3 && rk.3 < ve.3, "Kepler: bounded for symplectic/Verlet, RK4 smallest");
+    assert!(
+        sy.3 < 0.1 && ve.3 < 5e-3 && rk.3 < ve.3,
+        "Kepler: bounded for symplectic/Verlet, RK4 smallest"
+    );
 
     // ASCII orbit from the Verlet run
     let mut pl = Plot::new(61, 21, [-1.5, -1.0], [0.5, 1.0]);
@@ -203,7 +261,9 @@ fn integrators_section() {
         }
     }
     pl.put([0.0, 0.0], 'O', true);
-    println!("   Kepler orbit (velocity Verlet, 10 revolutions overlap exactly: the ellipse does not precess or spiral):");
+    println!(
+        "   Kepler orbit (velocity Verlet, 10 revolutions overlap exactly: the ellipse does not precess or spiral):"
+    );
     pl.print();
     pl.gallery("r258_orbit");
 }
@@ -245,13 +305,32 @@ fn timestep_section(rng: &mut Rng) {
     let (a, b) = (frames(rng, 5_000_000), frames(rng, 5_000_000));
     assert_ne!(a.len(), b.len());
     let (fa, fb) = (run_fixed(&a), run_fixed(&b));
-    assert_eq!((fa.0.to_bits(), fa.1.to_bits()), (fb.0.to_bits(), fb.1.to_bits()), "fixed timestep: identical for any frame pacing");
+    assert_eq!(
+        (fa.0.to_bits(), fa.1.to_bits()),
+        (fb.0.to_bits(), fb.1.to_bits()),
+        "fixed timestep: identical for any frame pacing"
+    );
     assert_eq!(run_fixed(&a).0.to_bits(), fa.0.to_bits(), "and repeatable");
     let (va, vb) = (run_variable(&a), run_variable(&b));
-    assert!((va.0 - vb.0).abs() > 1e-6, "variable timestep depends on the frame pacing");
-    println!("2. 5 s pendulum, two different frame pacings ({} vs {} frames):", a.len(), b.len());
-    println!("   fixed step    theta = {:.15} / {:.15}  (bit-identical)", fa.0, fb.0);
-    println!("   variable step theta = {:.15} / {:.15}  (differ by {:.1e})", va.0, vb.0, (va.0 - vb.0).abs());
+    assert!(
+        (va.0 - vb.0).abs() > 1e-6,
+        "variable timestep depends on the frame pacing"
+    );
+    println!(
+        "2. 5 s pendulum, two different frame pacings ({} vs {} frames):",
+        a.len(),
+        b.len()
+    );
+    println!(
+        "   fixed step    theta = {:.15} / {:.15}  (bit-identical)",
+        fa.0, fb.0
+    );
+    println!(
+        "   variable step theta = {:.15} / {:.15}  (differ by {:.1e})",
+        va.0,
+        vb.0,
+        (va.0 - vb.0).abs()
+    );
 }
 
 // ---------------- 3. cloth ----------------
@@ -286,7 +365,12 @@ impl Cloth {
             }
         }
         // squeeze the pins together so the net must hang in a curve
-        let mut c = Cloth { prev: pos.clone(), pos, pinned, links };
+        let mut c = Cloth {
+            prev: pos.clone(),
+            pos,
+            pinned,
+            links,
+        };
         let pins: Vec<usize> = (0..w * h).filter(|&i| c.pinned[i]).collect();
         let (l, r) = (pins[0], pins[pins.len() - 1]);
         c.pos[l][0] = -pin_gap / 2.0;
@@ -308,7 +392,10 @@ impl Cloth {
                 let d = sub(self.pos[b], self.pos[a]);
                 let dist = len(d);
                 let corr = mul(d, (dist - rest) / dist);
-                let (wa, wb) = (if self.pinned[a] { 0.0 } else { 1.0 }, if self.pinned[b] { 0.0 } else { 1.0 });
+                let (wa, wb) = (
+                    if self.pinned[a] { 0.0 } else { 1.0 },
+                    if self.pinned[b] { 0.0 } else { 1.0 },
+                );
                 let tot = wa + wb;
                 self.pos[a] = add(self.pos[a], mul(corr, wa / tot));
                 self.pos[b] = sub(self.pos[b], mul(corr, wb / tot));
@@ -316,10 +403,15 @@ impl Cloth {
         }
     }
     fn max_stretch(&self) -> f64 {
-        self.links.iter().map(|&(a, b, rest)| ((len(sub(self.pos[b], self.pos[a])) - rest) / rest).abs()).fold(0.0, f64::max)
+        self.links
+            .iter()
+            .map(|&(a, b, rest)| ((len(sub(self.pos[b], self.pos[a])) - rest) / rest).abs())
+            .fold(0.0, f64::max)
     }
     fn max_speed(&self, dt: f64) -> f64 {
-        (0..self.pos.len()).map(|i| len(sub(self.pos[i], self.prev[i])) / dt).fold(0.0, f64::max)
+        (0..self.pos.len())
+            .map(|i| len(sub(self.pos[i], self.prev[i])) / dt)
+            .fold(0.0, f64::max)
     }
 }
 fn cloth_section() {
@@ -333,9 +425,15 @@ fn cloth_section() {
         }
     }
     let (speed, stretch) = (c.max_speed(dt), c.max_stretch());
-    println!("3. cloth {w}x{h}, 2 pins 9 apart: speed {early:.2} (t=0.5s) -> {speed:.1e} (t=50s), worst link stretch {:.2}%", stretch * 100.0);
+    println!(
+        "3. cloth {w}x{h}, 2 pins 9 apart: speed {early:.2} (t=0.5s) -> {speed:.1e} (t=50s), worst link stretch {:.2}%",
+        stretch * 100.0
+    );
     assert!(speed < 1e-3 && speed < early, "settles");
-    assert!(stretch < 0.05, "constraint relaxation keeps edges within 5% of rest length under gravity");
+    assert!(
+        stretch < 0.05,
+        "constraint relaxation keeps edges within 5% of rest length under gravity"
+    );
     let mut pl = Plot::new(61, 16, [-8.0, -9.5], [8.0, 1.0]);
     for &(a, b, _) in &c.links {
         pl.line(c.pos[a], c.pos[b], '-');
@@ -385,9 +483,19 @@ fn kinetic(cs: &[Circle]) -> f64 {
 }
 fn collisions_section(rng: &mut Rng) {
     for _ in 0..10_000 {
-        let mut a = Circle { p: [0.0, 0.0], v: [rng.range(-3.0, 3.0), rng.range(-3.0, 3.0)], m: rng.range(0.5, 5.0), r: 1.0 };
+        let mut a = Circle {
+            p: [0.0, 0.0],
+            v: [rng.range(-3.0, 3.0), rng.range(-3.0, 3.0)],
+            m: rng.range(0.5, 5.0),
+            r: 1.0,
+        };
         let ang = rng.range(0.0, std::f64::consts::TAU);
-        let mut b = Circle { p: [1.9 * ang.cos(), 1.9 * ang.sin()], v: [rng.range(-3.0, 3.0), rng.range(-3.0, 3.0)], m: rng.range(0.5, 5.0), r: 1.0 };
+        let mut b = Circle {
+            p: [1.9 * ang.cos(), 1.9 * ang.sin()],
+            v: [rng.range(-3.0, 3.0), rng.range(-3.0, 3.0)],
+            m: rng.range(0.5, 5.0),
+            r: 1.0,
+        };
         let mom = |a: &Circle, b: &Circle| add(mul(a.v, a.m), mul(b.v, b.m));
         let (p0, k0) = (mom(&a, &b), kinetic(&[a.clone(), b.clone()]));
         let before = dot(sub(b.v, a.v), sub(b.p, a.p));
@@ -395,14 +503,22 @@ fn collisions_section(rng: &mut Rng) {
         let (p1, k1) = (mom(&a, &b), kinetic(&[a.clone(), b.clone()]));
         assert!(len(sub(p1, p0)) < 1e-9 && (k1 - k0).abs() < 1e-9 * k0.max(1.0));
         if before < 0.0 {
-            assert!(dot(sub(b.v, a.v), sub(b.p, a.p)) >= -1e-12, "approaching pair now separates");
+            assert!(
+                dot(sub(b.v, a.v), sub(b.p, a.p)) >= -1e-12,
+                "approaching pair now separates"
+            );
         }
     }
     // a box full of circles: walls reflect, collisions elastic -> kinetic energy constant
     let (bw, bh) = (40.0, 30.0);
     let mut cs: Vec<Circle> = Vec::new();
     while cs.len() < 40 {
-        let c = Circle { p: [rng.range(1.0, bw - 1.0), rng.range(1.0, bh - 1.0)], v: [rng.range(-5.0, 5.0), rng.range(-5.0, 5.0)], m: rng.range(0.5, 3.0), r: rng.range(0.5, 1.0) };
+        let c = Circle {
+            p: [rng.range(1.0, bw - 1.0), rng.range(1.0, bh - 1.0)],
+            v: [rng.range(-5.0, 5.0), rng.range(-5.0, 5.0)],
+            m: rng.range(0.5, 3.0),
+            r: rng.range(0.5, 1.0),
+        };
         if cs.iter().all(|o| len(sub(o.p, c.p)) > o.r + c.r) {
             cs.push(c);
         }
@@ -430,7 +546,9 @@ fn collisions_section(rng: &mut Rng) {
     }
     let k1 = kinetic(&cs);
     assert!((k1 - k0).abs() < 1e-9 * k0, "elastic: KE conserved");
-    println!("4. impulse collisions: 10000 random pairs conserve momentum+KE to 1e-9; box of 40 circles: {hits} contacts, KE {k0:.6} -> {k1:.6}");
+    println!(
+        "4. impulse collisions: 10000 random pairs conserve momentum+KE to 1e-9; box of 40 circles: {hits} contacts, KE {k0:.6} -> {k1:.6}"
+    );
 }
 
 // ---------------- 5. broad phase ----------------
@@ -472,7 +590,14 @@ fn pairs_grid(cs: &[Circle], world: f64) -> BTreeSet<(usize, usize)> {
 }
 fn broadphase_section(rng: &mut Rng) {
     let world = 300.0;
-    let cs: Vec<Circle> = (0..2000).map(|_| Circle { p: [rng.range(0.0, world), rng.range(0.0, world)], v: [0.0; 2], m: 1.0, r: rng.range(0.5, 2.0) }).collect();
+    let cs: Vec<Circle> = (0..2000)
+        .map(|_| Circle {
+            p: [rng.range(0.0, world), rng.range(0.0, world)],
+            v: [0.0; 2],
+            m: 1.0,
+            r: rng.range(0.5, 2.0),
+        })
+        .collect();
     let (a, b) = (pairs_brute(&cs), pairs_grid(&cs, world));
     assert_eq!(a, b);
     assert!(a.len() > 50);
@@ -487,7 +612,13 @@ fn broadphase_section(rng: &mut Rng) {
         std::hint::black_box(pairs_grid(std::hint::black_box(&cs), world));
     }
     let tg = t.elapsed();
-    println!("5. broad phase on 2000 circles: {} identical colliding pairs; brute {:?}, grid {:?}, speed-up x{:.1}", a.len(), tb / reps, tg / reps, tb.as_secs_f64() / tg.as_secs_f64());
+    println!(
+        "5. broad phase on 2000 circles: {} identical colliding pairs; brute {:?}, grid {:?}, speed-up x{:.1}",
+        a.len(),
+        tb / reps,
+        tg / reps,
+        tb.as_secs_f64() / tg.as_secs_f64()
+    );
 }
 
 // ---------------- 6. Barnes-Hut ----------------
@@ -506,7 +637,15 @@ struct QuadTree {
 }
 impl QuadTree {
     fn new_node(cx: f64, cy: f64, half: f64) -> Node {
-        Node { cx, cy, half, mass: 0.0, com: [0.0; 2], kids: [NONE; 4], body: NONE }
+        Node {
+            cx,
+            cy,
+            half,
+            mass: 0.0,
+            com: [0.0; 2],
+            kids: [NONE; 4],
+            body: NONE,
+        }
     }
     fn build(pos: &[V2], mass: &[f64]) -> Self {
         let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
@@ -517,7 +656,13 @@ impl QuadTree {
             }
         }
         let half = (hi[0] - lo[0]).max(hi[1] - lo[1]) / 2.0 * 1.0001 + 1e-9;
-        let mut t = QuadTree { nodes: vec![Self::new_node((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, half)] };
+        let mut t = QuadTree {
+            nodes: vec![Self::new_node(
+                (lo[0] + hi[0]) / 2.0,
+                (lo[1] + hi[1]) / 2.0,
+                half,
+            )],
+        };
         for i in 0..pos.len() {
             t.insert(0, i, pos);
         }
@@ -529,7 +674,10 @@ impl QuadTree {
         let q = (p[0] >= n.cx) as usize + 2 * (p[1] >= n.cy) as usize;
         if n.kids[q] == NONE {
             let h = n.half / 2.0;
-            let (cx, cy) = (n.cx + if q & 1 == 1 { h } else { -h }, n.cy + if q & 2 == 2 { h } else { -h });
+            let (cx, cy) = (
+                n.cx + if q & 1 == 1 { h } else { -h },
+                n.cy + if q & 2 == 2 { h } else { -h },
+            );
             self.nodes.push(Self::new_node(cx, cy, h));
             let id = self.nodes.len() - 1;
             self.nodes[node].kids[q] = id;
@@ -612,31 +760,51 @@ fn total_energy(pos: &[V2], vel: &[V2], mass: &[f64], eps2: f64) -> f64 {
 fn nbody_section(rng: &mut Rng) {
     let n = 600;
     let eps2 = 1e-4;
-    let pos: Vec<V2> = (0..n).map(|_| [rng.range(0.0, 1.0) + rng.range(0.0, 1.0), rng.range(0.0, 1.0)]).collect();
+    let pos: Vec<V2> = (0..n)
+        .map(|_| {
+            [
+                rng.range(0.0, 1.0) + rng.range(0.0, 1.0),
+                rng.range(0.0, 1.0),
+            ]
+        })
+        .collect();
     let mass: Vec<f64> = (0..n).map(|_| rng.range(0.5, 1.5) / n as f64).collect();
     let tree = QuadTree::build(&pos, &mass);
     let mut errs = Vec::new();
-    println!("6. Barnes-Hut, {n} bodies, {} tree nodes: mean relative force error vs brute force", tree.nodes.len());
+    println!(
+        "6. Barnes-Hut, {n} bodies, {} tree nodes: mean relative force error vs brute force",
+        tree.nodes.len()
+    );
     for theta in [1.0, 0.5, 0.2, 0.0] {
         let mut sum = 0.0;
         for i in 0..n {
-            let (a, b) = (tree.accel(0, i, &pos, eps2, theta), accel_brute(&pos, &mass, i, eps2));
+            let (a, b) = (
+                tree.accel(0, i, &pos, eps2, theta),
+                accel_brute(&pos, &mass, i, eps2),
+            );
             sum += len(sub(a, b)) / len(b);
         }
         errs.push(sum / n as f64);
         println!("   theta={theta:<4} error {:.2e}", sum / n as f64);
     }
     assert!(errs[1] < 0.02, "theta=0.5 is accurate to ~1%");
-    assert!(errs[0] > errs[1] && errs[1] > errs[2] && errs[3] < 1e-12, "error shrinks with theta; theta=0 is exact");
+    assert!(
+        errs[0] > errs[1] && errs[1] > errs[2] && errs[3] < 1e-12,
+        "error shrinks with theta; theta=0 is exact"
+    );
 
     // short leapfrog (kick-drift-kick) run using the tree for forces
     let m = 150;
-    let mut pos: Vec<V2> = (0..m).map(|_| loop {
-        let q = [rng.range(-1.0, 1.0), rng.range(-1.0, 1.0)];
-        if dot(q, q) < 1.0 {
-            break q;
-        }
-    }).collect();
+    let mut pos: Vec<V2> = (0..m)
+        .map(|_| {
+            loop {
+                let q = [rng.range(-1.0, 1.0), rng.range(-1.0, 1.0)];
+                if dot(q, q) < 1.0 {
+                    break q;
+                }
+            }
+        })
+        .collect();
     let mass: Vec<f64> = vec![1.0 / m as f64; m];
     let mut vel: Vec<V2> = pos.iter().map(|q| [-q[1] * 0.4, q[0] * 0.4]).collect(); // gentle rotation
     let (eps2, dt) = (0.05f64.powi(2), 0.002);
@@ -657,8 +825,14 @@ fn nbody_section(rng: &mut Rng) {
         }
     }
     let e1 = total_energy(&pos, &vel, &mass, eps2);
-    println!("   leapfrog + tree, {m} bodies, 250 steps: energy {e0:.6} -> {e1:.6} (drift {:.2e})", ((e1 - e0) / e0).abs());
-    assert!(((e1 - e0) / e0).abs() < 0.01, "energy approximately conserved");
+    println!(
+        "   leapfrog + tree, {m} bodies, 250 steps: energy {e0:.6} -> {e1:.6} (drift {:.2e})",
+        ((e1 - e0) / e0).abs()
+    );
+    assert!(
+        ((e1 - e0) / e0).abs() < 0.01,
+        "energy approximately conserved"
+    );
 }
 
 fn main() {

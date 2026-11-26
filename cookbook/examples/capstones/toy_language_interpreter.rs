@@ -65,13 +65,23 @@ struct Diag {
 fn line_col(src: &str, pos: usize) -> (usize, usize) {
     let before = &src[..pos.min(src.len())];
     let line = before.matches('\n').count() + 1;
-    let col = before.rfind('\n').map_or(before, |i| &before[i + 1..]).chars().count() + 1;
+    let col = before
+        .rfind('\n')
+        .map_or(before, |i| &before[i + 1..])
+        .chars()
+        .count()
+        + 1;
     (line, col)
 }
 
 impl Diag {
     fn error(span: Span, at: At, msg: &str) -> Diag {
-        Diag { span, at, msg: msg.to_string(), warn: false }
+        Diag {
+            span,
+            at,
+            msg: msg.to_string(),
+            warn: false,
+        }
     }
     /// One-line form used by the tests, e.g. `[line 2:7] Error at ';': Expect expression.`
     fn short(&self, src: &str) -> String {
@@ -88,8 +98,16 @@ impl Diag {
     fn render(&self, src: &str) -> String {
         let (line, col) = line_col(src, self.span.start);
         let text = src.lines().nth(line - 1).unwrap_or("");
-        let width = src[self.span.start..self.span.end.min(src.len())].chars().count().clamp(1, 40);
-        format!("{}\n{line:>4} | {text}\n     | {}{}", self.short(src), " ".repeat(col - 1), "^".repeat(width))
+        let width = src[self.span.start..self.span.end.min(src.len())]
+            .chars()
+            .count()
+            .clamp(1, 40);
+        format!(
+            "{}\n{line:>4} | {text}\n     | {}{}",
+            self.short(src),
+            " ".repeat(col - 1),
+            "^".repeat(width)
+        )
     }
 }
 
@@ -234,8 +252,16 @@ fn scan(src: &str) -> (Vec<Token>, Vec<Diag>) {
                         }
                     }
                     if depth > 0 {
-                        let span = Span { start, end: start + 2, line: tok_line };
-                        diags.push(Diag::error(span, At::Nowhere, "Unterminated block comment."));
+                        let span = Span {
+                            start,
+                            end: start + 2,
+                            line: tok_line,
+                        };
+                        diags.push(Diag::error(
+                            span,
+                            At::Nowhere,
+                            "Unterminated block comment.",
+                        ));
                     }
                     continue;
                 }
@@ -262,8 +288,16 @@ fn scan(src: &str) -> (Vec<Token>, Vec<Diag>) {
                             match esc {
                                 Some(e) => buf.push(e),
                                 None => {
-                                    let span = Span { start: i - 1, end: (i + 1).min(b.len()), line };
-                                    diags.push(Diag::error(span, At::Nowhere, "Invalid escape sequence."));
+                                    let span = Span {
+                                        start: i - 1,
+                                        end: (i + 1).min(b.len()),
+                                        line,
+                                    };
+                                    diags.push(Diag::error(
+                                        span,
+                                        At::Nowhere,
+                                        "Invalid escape sequence.",
+                                    ));
                                 }
                             }
                             i += 1;
@@ -276,7 +310,11 @@ fn scan(src: &str) -> (Vec<Token>, Vec<Diag>) {
                     }
                 }
                 if !closed {
-                    let span = Span { start, end: b.len().min(start + 1), line: tok_line };
+                    let span = Span {
+                        start,
+                        end: b.len().min(start + 1),
+                        line: tok_line,
+                    };
                     diags.push(Diag::error(span, At::Nowhere, "Unterminated string."));
                     continue;
                 }
@@ -305,14 +343,36 @@ fn scan(src: &str) -> (Vec<Token>, Vec<Diag>) {
                 // Not ASCII-significant: decode the whole char so the span never splits a UTF-8 sequence.
                 let ch = src[start..].chars().next().unwrap_or('?');
                 i = start + ch.len_utf8();
-                let span = Span { start, end: i, line: tok_line };
-                diags.push(Diag::error(span, At::Nowhere, &format!("Unexpected character '{ch}'.")));
+                let span = Span {
+                    start,
+                    end: i,
+                    line: tok_line,
+                };
+                diags.push(Diag::error(
+                    span,
+                    At::Nowhere,
+                    &format!("Unexpected character '{ch}'."),
+                ));
                 continue;
             }
         };
-        toks.push(Token { t, span: Span { start, end: i, line: tok_line } });
+        toks.push(Token {
+            t,
+            span: Span {
+                start,
+                end: i,
+                line: tok_line,
+            },
+        });
     }
-    toks.push(Token { t: T::Eof, span: Span { start: b.len(), end: b.len(), line } });
+    toks.push(Token {
+        t: T::Eof,
+        span: Span {
+            start: b.len(),
+            end: b.len(),
+            line,
+        },
+    });
     (toks, diags)
 }
 
@@ -328,7 +388,11 @@ struct Name {
 }
 impl Name {
     fn new(name: Rc<str>, span: Span) -> Name {
-        Name { name, span, depth: Cell::new(None) }
+        Name {
+            name,
+            span,
+            depth: Cell::new(None),
+        }
     }
     fn synthetic(name: &str, span: Span) -> Name {
         Name::new(Rc::from(name), span)
@@ -482,7 +546,11 @@ impl Parser {
         Err(())
     }
     fn consume(&mut self, t: &T, msg: &str) -> PR<Token> {
-        if self.is(t) { Ok(self.advance()) } else { self.fail(msg) }
+        if self.is(t) {
+            Ok(self.advance())
+        } else {
+            self.fail(msg)
+        }
     }
     fn ident(&mut self, msg: &str) -> PR<Name> {
         if let T::Ident(s) = &self.peek().t {
@@ -501,7 +569,10 @@ impl Parser {
             if self.prev().t == T::Semi {
                 return;
             }
-            if matches!(self.peek().t, T::Class | T::Fun | T::Var | T::For | T::If | T::While | T::Return) {
+            if matches!(
+                self.peek().t,
+                T::Class | T::Fun | T::Var | T::For | T::If | T::While | T::Return
+            ) {
                 return;
             }
             self.advance();
@@ -535,7 +606,11 @@ impl Parser {
     }
     fn var_decl(&mut self) -> PR<Stmt> {
         let name = self.ident("Expect variable name.")?;
-        let init = if self.eat(&T::Eq) { Some(self.expression()?) } else { None };
+        let init = if self.eat(&T::Eq) {
+            Some(self.expression()?)
+        } else {
+            None
+        };
         self.consume(&T::Semi, "Expect ';' after variable declaration.")?;
         Ok(Stmt::Var(name, init))
     }
@@ -564,18 +639,31 @@ impl Parser {
             (true, "init") => FnKind::Initializer,
             (true, _) => FnKind::Method,
         };
-        Ok(FunDecl { name, params, body, kind })
+        Ok(FunDecl {
+            name,
+            params,
+            body,
+            kind,
+        })
     }
     fn class_decl(&mut self) -> PR<Stmt> {
         let name = self.ident("Expect class name.")?;
-        let superclass = if self.eat(&T::Lt) { Some(self.ident("Expect superclass name.")?) } else { None };
+        let superclass = if self.eat(&T::Lt) {
+            Some(self.ident("Expect superclass name.")?)
+        } else {
+            None
+        };
         self.consume(&T::LBrace, "Expect '{' before class body.")?;
         let mut methods = vec![];
         while !self.is(&T::RBrace) && !self.at_end() {
             methods.push(Rc::new(self.function(true)?));
         }
         self.consume(&T::RBrace, "Expect '}' after class body.")?;
-        Ok(Stmt::Class(ClassDecl { name, superclass, methods }))
+        Ok(Stmt::Class(ClassDecl {
+            name,
+            superclass,
+            methods,
+        }))
     }
     fn block(&mut self) -> PR<Vec<Stmt>> {
         let mut out = vec![];
@@ -603,7 +691,11 @@ impl Parser {
         }
         if self.eat(&T::Return) {
             let kw = self.prev().span;
-            let value = if self.is(&T::Semi) { None } else { Some(self.expression()?) };
+            let value = if self.is(&T::Semi) {
+                None
+            } else {
+                Some(self.expression()?)
+            };
             self.consume(&T::Semi, "Expect ';' after return value.")?;
             return Ok(Stmt::Return(kw, value));
         }
@@ -626,7 +718,11 @@ impl Parser {
         let cond = self.expression()?;
         self.consume(&T::RParen, "Expect ')' after if condition.")?;
         let then = Box::new(self.statement()?);
-        let other = if self.eat(&T::Else) { Some(Box::new(self.statement()?)) } else { None };
+        let other = if self.eat(&T::Else) {
+            Some(Box::new(self.statement()?))
+        } else {
+            None
+        };
         Ok(Stmt::If(cond, then, other))
     }
     /// `for (init; cond; incr) body`  ==>  `{ init; while (cond) body  [incr runs after each iteration] }`
@@ -641,9 +737,17 @@ impl Parser {
             self.consume(&T::Semi, "Expect ';' after loop initializer.")?;
             Some(Stmt::Expr(e))
         };
-        let cond = if self.is(&T::Semi) { Expr::Bool(true) } else { self.expression()? };
+        let cond = if self.is(&T::Semi) {
+            Expr::Bool(true)
+        } else {
+            self.expression()?
+        };
         self.consume(&T::Semi, "Expect ';' after loop condition.")?;
-        let incr = if self.is(&T::RParen) { None } else { Some(self.expression()?) };
+        let incr = if self.is(&T::RParen) {
+            None
+        } else {
+            Some(self.expression()?)
+        };
         self.consume(&T::RParen, "Expect ')' after for clauses.")?;
         let body = self.statement()?;
         let looped = Stmt::While(cond, Box::new(body), incr);
@@ -737,7 +841,11 @@ impl Parser {
                 self.cur += 1;
                 self.consume(&T::Dot, "Expect '.' after 'super'.")?;
                 let m = self.ident("Expect superclass method name.")?;
-                return Ok(Expr::Super(Name::synthetic("super", tok.span), m.name, m.span));
+                return Ok(Expr::Super(
+                    Name::synthetic("super", tok.span),
+                    m.name,
+                    m.span,
+                ));
             }
             T::LParen => {
                 self.cur += 1;
@@ -786,7 +894,12 @@ impl Resolver {
         if let Some(scope) = self.scopes.pop() {
             for (_, v) in scope {
                 if v.warn && !v.used {
-                    self.diags.push(Diag { span: v.span, at: At::Token, msg: "Local variable is never used.".into(), warn: true });
+                    self.diags.push(Diag {
+                        span: v.span,
+                        at: At::Token,
+                        msg: "Local variable is never used.".into(),
+                        warn: true,
+                    });
                 }
             }
         }
@@ -795,7 +908,17 @@ impl Resolver {
     fn declare(&mut self, n: &Name, warn: bool) {
         let dup = match self.scopes.last_mut() {
             None => return, // globals are not tracked statically
-            Some(s) => s.insert(n.name.clone(), VarInfo { defined: false, used: false, span: n.span, warn }).is_some(),
+            Some(s) => s
+                .insert(
+                    n.name.clone(),
+                    VarInfo {
+                        defined: false,
+                        used: false,
+                        span: n.span,
+                        warn,
+                    },
+                )
+                .is_some(),
         };
         n.depth.set(Some(0)); // marks "this declaration is a local" for the interpreters
         if dup {
@@ -858,7 +981,11 @@ impl Resolver {
             }
             Stmt::Break(sp) | Stmt::Continue(sp) => {
                 if self.loops == 0 {
-                    let kw = if matches!(s, Stmt::Break(_)) { "break" } else { "continue" };
+                    let kw = if matches!(s, Stmt::Break(_)) {
+                        "break"
+                    } else {
+                        "continue"
+                    };
                     self.error(*sp, &format!("Can't use '{kw}' outside of a loop."));
                 }
             }
@@ -920,7 +1047,12 @@ impl Resolver {
     }
     /// `this` / `super` live in synthetic scopes that mirror the environments the interpreter creates when binding methods.
     fn implicit(&mut self, name: &str) {
-        let info = VarInfo { defined: true, used: true, span: Span::default(), warn: false };
+        let info = VarInfo {
+            defined: true,
+            used: true,
+            span: Span::default(),
+            warn: false,
+        };
         if let Some(s) = self.scopes.last_mut() {
             s.insert(Rc::from(name), info);
         }
@@ -929,7 +1061,12 @@ impl Resolver {
         match e {
             Expr::Nil | Expr::Bool(_) | Expr::Num(_) | Expr::Str(_) => {}
             Expr::Var(n) => {
-                if self.scopes.last().and_then(|s| s.get(&n.name)).is_some_and(|v| !v.defined) {
+                if self
+                    .scopes
+                    .last()
+                    .and_then(|s| s.get(&n.name))
+                    .is_some_and(|v| !v.defined)
+                {
                     self.error(n.span, "Can't read local variable in its own initializer.");
                 }
                 self.local(n, true);
@@ -961,7 +1098,9 @@ impl Resolver {
             }
             Expr::Super(n, _, _) => match self.class {
                 ClassKind::None => self.error(n.span, "Can't use 'super' outside of a class."),
-                ClassKind::Class => self.error(n.span, "Can't use 'super' in a class with no superclass."),
+                ClassKind::Class => {
+                    self.error(n.span, "Can't use 'super' in a class with no superclass.")
+                }
                 ClassKind::Subclass => self.local(n, true),
             },
         }
@@ -1005,7 +1144,10 @@ struct Class {
 }
 impl Class {
     fn find_method(&self, name: &str) -> Option<Rc<TwFunc>> {
-        self.methods.get(name).cloned().or_else(|| self.superclass.as_ref().and_then(|s| s.find_method(name)))
+        self.methods
+            .get(name)
+            .cloned()
+            .or_else(|| self.superclass.as_ref().and_then(|s| s.find_method(name)))
     }
 }
 struct Instance {
@@ -1053,7 +1195,11 @@ fn stringify_depth(v: &Value, depth: usize) -> String {
         Value::Str(s) => s.to_string(),
         Value::List(_) if depth > 8 => "[...]".into(), // a list that contains itself must not recurse forever
         Value::List(l) => {
-            let items: Vec<String> = l.borrow().iter().map(|x| stringify_depth(x, depth + 1)).collect();
+            let items: Vec<String> = l
+                .borrow()
+                .iter()
+                .map(|x| stringify_depth(x, depth + 1))
+                .collect();
             format!("[{}]", items.join(", "))
         }
         Value::Native(n) => format!("<native {}>", n.name),
@@ -1090,7 +1236,9 @@ fn arith(op: BinOp, l: &Value, r: &Value) -> NR {
 }
 fn num_op(op: BinOp, l: &Value, r: &Value) -> NR {
     use BinOp::*;
-    let (Value::Num(a), Value::Num(b)) = (l, r) else { return Err("Operands must be numbers.".into()) };
+    let (Value::Num(a), Value::Num(b)) = (l, r) else {
+        return Err("Operands must be numbers.".into());
+    };
     let (a, b) = (*a, *b);
     Ok(match op {
         Add => Value::Num(a + b),
@@ -1143,7 +1291,12 @@ fn n_str(_: &mut String, a: &[Value]) -> NR {
 fn n_num(_: &mut String, a: &[Value]) -> NR {
     Ok(match &a[0] {
         Value::Num(n) => Value::Num(*n),
-        Value::Str(s) => s.trim().parse::<f64>().ok().filter(|n| n.is_finite()).map_or(Value::Nil, Value::Num),
+        Value::Str(s) => s
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .map_or(Value::Nil, Value::Num),
         _ => Value::Nil,
     })
 }
@@ -1167,7 +1320,10 @@ fn n_push(_: &mut String, a: &[Value]) -> NR {
     Ok(Value::Nil)
 }
 fn n_pop(_: &mut String, a: &[Value]) -> NR {
-    Ok(as_list(&a[0], "pop")?.borrow_mut().pop().unwrap_or(Value::Nil))
+    Ok(as_list(&a[0], "pop")?
+        .borrow_mut()
+        .pop()
+        .unwrap_or(Value::Nil))
 }
 fn n_get(_: &mut String, a: &[Value]) -> NR {
     let l = as_list(&a[0], "get")?;
@@ -1182,20 +1338,78 @@ fn n_set(_: &mut String, a: &[Value]) -> NR {
     Ok(Value::Nil)
 }
 static NATIVES: [NativeFn; 11] = [
-    NativeFn { name: "print", min: 1, max: 1, f: n_print },
-    NativeFn { name: "len", min: 1, max: 1, f: n_len },
-    NativeFn { name: "str", min: 1, max: 1, f: n_str },
-    NativeFn { name: "num", min: 1, max: 1, f: n_num },
-    NativeFn { name: "type", min: 1, max: 1, f: n_type },
-    NativeFn { name: "assert", min: 1, max: 2, f: n_assert },
-    NativeFn { name: "list", min: 0, max: 0, f: n_list },
-    NativeFn { name: "push", min: 2, max: 2, f: n_push },
-    NativeFn { name: "pop", min: 1, max: 1, f: n_pop },
-    NativeFn { name: "get", min: 2, max: 2, f: n_get },
-    NativeFn { name: "set", min: 3, max: 3, f: n_set },
+    NativeFn {
+        name: "print",
+        min: 1,
+        max: 1,
+        f: n_print,
+    },
+    NativeFn {
+        name: "len",
+        min: 1,
+        max: 1,
+        f: n_len,
+    },
+    NativeFn {
+        name: "str",
+        min: 1,
+        max: 1,
+        f: n_str,
+    },
+    NativeFn {
+        name: "num",
+        min: 1,
+        max: 1,
+        f: n_num,
+    },
+    NativeFn {
+        name: "type",
+        min: 1,
+        max: 1,
+        f: n_type,
+    },
+    NativeFn {
+        name: "assert",
+        min: 1,
+        max: 2,
+        f: n_assert,
+    },
+    NativeFn {
+        name: "list",
+        min: 0,
+        max: 0,
+        f: n_list,
+    },
+    NativeFn {
+        name: "push",
+        min: 2,
+        max: 2,
+        f: n_push,
+    },
+    NativeFn {
+        name: "pop",
+        min: 1,
+        max: 1,
+        f: n_pop,
+    },
+    NativeFn {
+        name: "get",
+        min: 2,
+        max: 2,
+        f: n_get,
+    },
+    NativeFn {
+        name: "set",
+        min: 3,
+        max: 3,
+        f: n_set,
+    },
 ];
 fn native_globals() -> HashMap<Rc<str>, Value> {
-    NATIVES.iter().map(|n| (Rc::from(n.name), Value::Native(n))).collect()
+    NATIVES
+        .iter()
+        .map(|n| (Rc::from(n.name), Value::Native(n)))
+        .collect()
 }
 fn check_native_arity(n: &NativeFn, argc: usize) -> Result<(), String> {
     if argc >= n.min && argc <= n.max {
@@ -1203,7 +1417,10 @@ fn check_native_arity(n: &NativeFn, argc: usize) -> Result<(), String> {
     } else if n.min == n.max {
         Err(format!("Expected {} arguments but got {argc}.", n.min))
     } else {
-        Err(format!("Expected {} to {} arguments but got {argc}.", n.min, n.max))
+        Err(format!(
+            "Expected {} to {} arguments but got {argc}.",
+            n.min, n.max
+        ))
     }
 }
 
@@ -1230,7 +1447,10 @@ struct Env {
 }
 impl Env {
     fn new(parent: Option<Rc<Env>>) -> Rc<Env> {
-        Rc::new(Env { vars: RefCell::new(Vec::new()), parent })
+        Rc::new(Env {
+            vars: RefCell::new(Vec::new()),
+            parent,
+        })
     }
     fn define(&self, name: Rc<str>, v: Value) {
         self.vars.borrow_mut().push((name, v));
@@ -1244,10 +1464,21 @@ impl Env {
         e
     }
     fn get(&self, name: &str) -> Option<Value> {
-        self.vars.borrow().iter().rev().find(|(k, _)| &**k == name).map(|(_, v)| v.clone())
+        self.vars
+            .borrow()
+            .iter()
+            .rev()
+            .find(|(k, _)| &**k == name)
+            .map(|(_, v)| v.clone())
     }
     fn set(&self, name: &str, v: Value) -> bool {
-        match self.vars.borrow_mut().iter_mut().rev().find(|(k, _)| &**k == name) {
+        match self
+            .vars
+            .borrow_mut()
+            .iter_mut()
+            .rev()
+            .find(|(k, _)| &**k == name)
+        {
             Some(slot) => {
                 slot.1 = v;
                 true
@@ -1286,7 +1517,10 @@ impl Interp {
             fuel,
             steps: 0,
             line: 1,
-            frames: vec![Frame { name: Rc::from("script"), call_line: 0 }],
+            frames: vec![Frame {
+                name: Rc::from("script"),
+                call_line: 0,
+            }],
         }
     }
     /// Build an error whose trace lists `[line N] in f()` from the innermost call outwards.
@@ -1295,11 +1529,22 @@ impl Interp {
         let trace = (0..n)
             .rev()
             .map(|i| {
-                let l = if i == n - 1 { line } else { self.frames[i + 1].call_line };
-                if i == 0 { format!("[line {l}] in script") } else { format!("[line {l}] in {}()", self.frames[i].name) }
+                let l = if i == n - 1 {
+                    line
+                } else {
+                    self.frames[i + 1].call_line
+                };
+                if i == 0 {
+                    format!("[line {l}] in script")
+                } else {
+                    format!("[line {l}] in {}()", self.frames[i].name)
+                }
             })
             .collect();
-        RtErr { msg: msg.into(), trace }
+        RtErr {
+            msg: msg.into(),
+            trace,
+        }
     }
     fn tick(&mut self) -> Ev<()> {
         self.steps += 1;
@@ -1375,7 +1620,11 @@ impl Interp {
                 return Ok(Flow::Return(v));
             }
             Stmt::Fun(d) => {
-                let f = Value::Func(Rc::new(TwFunc { decl: d.clone(), closure: env.clone(), is_init: false }));
+                let f = Value::Func(Rc::new(TwFunc {
+                    decl: d.clone(),
+                    closure: env.clone(),
+                    is_init: false,
+                }));
                 self.declare(&d.name, f, env);
             }
             Stmt::Class(c) => self.exec_class(c, env)?,
@@ -1402,9 +1651,22 @@ impl Interp {
         let methods = c
             .methods
             .iter()
-            .map(|m| (m.name.name.clone(), Rc::new(TwFunc { decl: m.clone(), closure: method_env.clone(), is_init: m.kind == FnKind::Initializer })))
+            .map(|m| {
+                (
+                    m.name.name.clone(),
+                    Rc::new(TwFunc {
+                        decl: m.clone(),
+                        closure: method_env.clone(),
+                        is_init: m.kind == FnKind::Initializer,
+                    }),
+                )
+            })
             .collect();
-        let class = Value::Class(Rc::new(Class { name: c.name.name.clone(), superclass, methods }));
+        let class = Value::Class(Rc::new(Class {
+            name: c.name.name.clone(),
+            superclass,
+            methods,
+        }));
         self.declare(&c.name, class, env);
         Ok(())
     }
@@ -1438,7 +1700,11 @@ impl Interp {
                     None if self.globals.contains_key(&n.name) => {
                         self.globals.insert(n.name.clone(), value.clone());
                     }
-                    None => return Err(self.rt(n.span.line, format!("Undefined variable '{}'.", n.name))),
+                    None => {
+                        return Err(
+                            self.rt(n.span.line, format!("Undefined variable '{}'.", n.name))
+                        );
+                    }
                 }
                 Ok(value)
             }
@@ -1458,7 +1724,11 @@ impl Interp {
             }
             Expr::Logical(l, is_and, r) => {
                 let a = self.eval(l, env)?;
-                if truthy(&a) == *is_and { self.eval(r, env) } else { Ok(a) } // short-circuit
+                if truthy(&a) == *is_and {
+                    self.eval(r, env)
+                } else {
+                    Ok(a)
+                } // short-circuit
             }
             Expr::Call(c, args, sp) => {
                 let callee = self.eval(c, env)?;
@@ -1472,7 +1742,9 @@ impl Interp {
             Expr::Get(o, name, sp) => {
                 let obj = self.eval(o, env)?;
                 self.line = sp.line;
-                let Value::Instance(inst) = obj else { return Err(self.rt(sp.line, "Only instances have properties.")) };
+                let Value::Instance(inst) = obj else {
+                    return Err(self.rt(sp.line, "Only instances have properties."));
+                };
                 if let Some(v) = inst.fields.borrow().get(name) {
                     return Ok(v.clone());
                 }
@@ -1484,7 +1756,9 @@ impl Interp {
             Expr::Set(o, name, v, sp) => {
                 let obj = self.eval(o, env)?;
                 self.line = sp.line;
-                let Value::Instance(inst) = obj else { return Err(self.rt(sp.line, "Only instances have fields.")) };
+                let Value::Instance(inst) = obj else {
+                    return Err(self.rt(sp.line, "Only instances have fields."));
+                };
                 let value = self.eval(v, env)?;
                 inst.fields.borrow_mut().insert(name.clone(), value.clone());
                 Ok(value)
@@ -1493,8 +1767,14 @@ impl Interp {
                 self.line = sp.line;
                 let d = n.depth.get().unwrap_or(0);
                 let sup = env.ancestor(d).get("super");
-                let this = if d > 0 { env.ancestor(d - 1).get("this") } else { None };
-                let (Some(Value::Class(sup)), Some(this)) = (sup, this) else { return Err(self.rt(sp.line, "Invalid use of 'super'.")) };
+                let this = if d > 0 {
+                    env.ancestor(d - 1).get("this")
+                } else {
+                    None
+                };
+                let (Some(Value::Class(sup)), Some(this)) = (sup, this) else {
+                    return Err(self.rt(sp.line, "Invalid use of 'super'."));
+                };
                 match sup.find_method(method) {
                     Some(m) => Ok(Value::Func(bind(&m, this))),
                     None => Err(self.rt(sp.line, format!("Undefined property '{method}'."))),
@@ -1511,13 +1791,21 @@ impl Interp {
                 (n.f)(&mut self.out, &args).map_err(|m| self.rt(line, m))
             }
             Value::Class(k) => {
-                let inst = Value::Instance(Rc::new(Instance { class: k.clone(), fields: RefCell::new(HashMap::new()) }));
+                let inst = Value::Instance(Rc::new(Instance {
+                    class: k.clone(),
+                    fields: RefCell::new(HashMap::new()),
+                }));
                 match k.find_method("init") {
                     Some(init) => {
                         self.call_function(&bind(&init, inst.clone()), args, line)?;
                     }
                     None if args.is_empty() => {}
-                    None => return Err(self.rt(line, format!("Expected 0 arguments but got {}.", args.len()))),
+                    None => {
+                        return Err(self.rt(
+                            line,
+                            format!("Expected 0 arguments but got {}.", args.len()),
+                        ));
+                    }
                 }
                 Ok(inst)
             }
@@ -1526,7 +1814,14 @@ impl Interp {
     }
     fn call_function(&mut self, f: &Rc<TwFunc>, args: Vec<Value>, line: u32) -> Ev<Value> {
         if args.len() != f.decl.params.len() {
-            return Err(self.rt(line, format!("Expected {} arguments but got {}.", f.decl.params.len(), args.len())));
+            return Err(self.rt(
+                line,
+                format!(
+                    "Expected {} arguments but got {}.",
+                    f.decl.params.len(),
+                    args.len()
+                ),
+            ));
         }
         if self.frames.len() > MAX_CALL_DEPTH {
             return Err(self.rt(line, "Stack overflow."));
@@ -1535,7 +1830,10 @@ impl Interp {
         for (p, v) in f.decl.params.iter().zip(args) {
             env.define(p.name.clone(), v);
         }
-        self.frames.push(Frame { name: f.decl.name.name.clone(), call_line: line });
+        self.frames.push(Frame {
+            name: f.decl.name.name.clone(),
+            call_line: line,
+        });
         let flow = self.exec_block(&f.decl.body, &env)?;
         self.frames.pop();
         if f.is_init {
@@ -1552,7 +1850,11 @@ impl Interp {
 fn bind(m: &Rc<TwFunc>, this: Value) -> Rc<TwFunc> {
     let env = Env::new(Some(m.closure.clone()));
     env.define(Rc::from("this"), this);
-    Rc::new(TwFunc { decl: m.decl.clone(), closure: env, is_init: m.is_init })
+    Rc::new(TwFunc {
+        decl: m.decl.clone(),
+        closure: env,
+        is_init: m.is_init,
+    })
 }
 
 // =====================================================================================================================
@@ -1629,8 +1931,23 @@ struct FnState {
 impl FnState {
     fn new(name: Rc<str>, depth: usize) -> FnState {
         // slot 0 holds the callee itself, as in clox, so locals start at 1
-        let slot0 = Local { name: Rc::from(""), depth: 0, captured: false };
-        FnState { name, arity: 0, code: vec![], lines: vec![], consts: vec![], protos: vec![], upvals: vec![], locals: vec![slot0], depth, loops: vec![] }
+        let slot0 = Local {
+            name: Rc::from(""),
+            depth: 0,
+            captured: false,
+        };
+        FnState {
+            name,
+            arity: 0,
+            code: vec![],
+            lines: vec![],
+            consts: vec![],
+            protos: vec![],
+            upvals: vec![],
+            locals: vec![slot0],
+            depth,
+            loops: vec![],
+        }
     }
 }
 struct Compiler {
@@ -1640,7 +1957,9 @@ type CR = Result<(), String>;
 
 impl Compiler {
     fn f(&mut self) -> &mut FnState {
-        self.fns.last_mut().expect("compiler always has an active function")
+        self.fns
+            .last_mut()
+            .expect("compiler always has an active function")
     }
     fn emit(&mut self, op: Op, line: u32) -> usize {
         let f = self.f();
@@ -1673,7 +1992,11 @@ impl Compiler {
             let d = f.depth;
             match f.locals.last() {
                 Some(l) if l.depth > d => {
-                    let op = if l.captured { Op::CloseUpvalue } else { Op::Pop };
+                    let op = if l.captured {
+                        Op::CloseUpvalue
+                    } else {
+                        Op::Pop
+                    };
                     f.locals.pop();
                     self.emit(op, line);
                 }
@@ -1683,14 +2006,31 @@ impl Compiler {
     }
     /// Pops for locals that die when jumping out of loop bodies (without forgetting them: the code after the jump still uses them).
     fn emit_exits(&mut self, depth: usize, line: u32) {
-        let ops: Vec<Op> = self.f().locals.iter().rev().take_while(|l| l.depth > depth).map(|l| if l.captured { Op::CloseUpvalue } else { Op::Pop }).collect();
+        let ops: Vec<Op> = self
+            .f()
+            .locals
+            .iter()
+            .rev()
+            .take_while(|l| l.depth > depth)
+            .map(|l| {
+                if l.captured {
+                    Op::CloseUpvalue
+                } else {
+                    Op::Pop
+                }
+            })
+            .collect();
         for op in ops {
             self.emit(op, line);
         }
     }
     fn add_local(&mut self, name: Rc<str>) {
         let depth = self.f().depth;
-        self.f().locals.push(Local { name, depth, captured: false });
+        self.f().locals.push(Local {
+            name,
+            depth,
+            captured: false,
+        });
     }
     fn resolve_local(&self, fi: usize, name: &str) -> Option<usize> {
         self.fns[fi].locals.iter().rposition(|l| &*l.name == name)
@@ -1790,7 +2130,11 @@ impl Compiler {
                 self.emit_exits(depth, sp.line);
                 let j = self.emit(Op::Jump(0), sp.line);
                 if let Some(l) = self.f().loops.last_mut() {
-                    if matches!(s, Stmt::Break(_)) { l.breaks.push(j) } else { l.continues.push(j) }
+                    if matches!(s, Stmt::Break(_)) {
+                        l.breaks.push(j)
+                    } else {
+                        l.continues.push(j)
+                    }
                 }
             }
             Stmt::Return(sp, v) => {
@@ -1823,7 +2167,11 @@ impl Compiler {
         let exit = self.emit(Op::JumpIfFalse(0), 0);
         self.emit(Op::Pop, 0);
         let depth = self.f().depth;
-        self.f().loops.push(LoopCtx { depth, breaks: vec![], continues: vec![] });
+        self.f().loops.push(LoopCtx {
+            depth,
+            breaks: vec![],
+            continues: vec![],
+        });
         self.stmt(body)?;
         let ctx = self.f().loops.pop().expect("loop context pushed above");
         for j in ctx.continues {
@@ -1853,7 +2201,15 @@ impl Compiler {
         self.emit(Op::Nil, line);
         self.emit(Op::Return, line);
         let st = self.fns.pop().expect("function state pushed above");
-        let proto = Rc::new(Proto { name: st.name, arity: st.arity, code: st.code, lines: st.lines, consts: st.consts, protos: st.protos, upvals: st.upvals });
+        let proto = Rc::new(Proto {
+            name: st.name,
+            arity: st.arity,
+            code: st.code,
+            lines: st.lines,
+            consts: st.consts,
+            protos: st.protos,
+            upvals: st.upvals,
+        });
         let f = self.f();
         f.protos.push(proto);
         let idx = f.protos.len() - 1;
@@ -1913,19 +2269,31 @@ impl Compiler {
                 }
                 self.emit(Op::Call(args.len()), sp.line);
             }
-            Expr::Get(..) | Expr::Set(..) | Expr::This(_) | Expr::Super(..) => return Err("the bytecode back end does not support classes".into()),
+            Expr::Get(..) | Expr::Set(..) | Expr::This(_) | Expr::Super(..) => {
+                return Err("the bytecode back end does not support classes".into());
+            }
         }
         Ok(())
     }
 }
 
 fn compile(prog: &[Stmt]) -> Result<Rc<Proto>, String> {
-    let mut c = Compiler { fns: vec![FnState::new(Rc::from("script"), 0)] };
+    let mut c = Compiler {
+        fns: vec![FnState::new(Rc::from("script"), 0)],
+    };
     c.stmts(prog)?;
     c.emit(Op::Nil, 0);
     c.emit(Op::Return, 0);
     let st = c.fns.pop().expect("script state");
-    Ok(Rc::new(Proto { name: st.name, arity: 0, code: st.code, lines: st.lines, consts: st.consts, protos: st.protos, upvals: st.upvals }))
+    Ok(Rc::new(Proto {
+        name: st.name,
+        arity: 0,
+        code: st.code,
+        lines: st.lines,
+        consts: st.consts,
+        protos: st.protos,
+        upvals: st.upvals,
+    }))
 }
 
 struct CallFrame {
@@ -1945,7 +2313,15 @@ struct Vm {
 
 impl Vm {
     fn new(fuel: u64) -> Vm {
-        Vm { stack: vec![], frames: vec![], globals: native_globals(), open: vec![], out: String::new(), fuel, steps: 0 }
+        Vm {
+            stack: vec![],
+            frames: vec![],
+            globals: native_globals(),
+            open: vec![],
+            out: String::new(),
+            fuel,
+            steps: 0,
+        }
     }
     fn pop(&mut self) -> Value {
         self.stack.pop().unwrap_or(Value::Nil) // the compiler keeps the stack balanced; Nil is only a panic-free fallback
@@ -1963,11 +2339,24 @@ impl Vm {
             .rev()
             .map(|i| {
                 let f = &self.frames[i];
-                let line = f.closure.proto.lines.get(f.ip.wrapping_sub(1)).copied().unwrap_or(0);
-                if i == 0 { format!("[line {line}] in script") } else { format!("[line {line}] in {}()", f.closure.proto.name) }
+                let line = f
+                    .closure
+                    .proto
+                    .lines
+                    .get(f.ip.wrapping_sub(1))
+                    .copied()
+                    .unwrap_or(0);
+                if i == 0 {
+                    format!("[line {line}] in script")
+                } else {
+                    format!("[line {line}] in {}()", f.closure.proto.name)
+                }
             })
             .collect();
-        RtErr { msg: msg.into(), trace }
+        RtErr {
+            msg: msg.into(),
+            trace,
+        }
     }
     fn capture(&mut self, slot: usize) -> Rc<RefCell<Upv>> {
         for u in &self.open {
@@ -1997,9 +2386,16 @@ impl Vm {
         });
     }
     fn run(&mut self, script: Rc<Proto>) -> Ev<()> {
-        let closure = Rc::new(VmClosure { proto: script, upvalues: vec![] });
+        let closure = Rc::new(VmClosure {
+            proto: script,
+            upvalues: vec![],
+        });
         self.stack.push(Value::Closure(closure.clone()));
-        self.frames.push(CallFrame { closure, ip: 0, base: 0 });
+        self.frames.push(CallFrame {
+            closure,
+            ip: 0,
+            base: 0,
+        });
         self.exec()
     }
     fn exec(&mut self) -> Ev<()> {
@@ -2086,9 +2482,16 @@ impl Vm {
                     let upvalues = proto
                         .upvals
                         .iter()
-                        .map(|&(is_local, idx)| if is_local { self.capture(base + idx) } else { closure.upvalues[idx].clone() })
+                        .map(|&(is_local, idx)| {
+                            if is_local {
+                                self.capture(base + idx)
+                            } else {
+                                closure.upvalues[idx].clone()
+                            }
+                        })
                         .collect();
-                    self.stack.push(Value::Closure(Rc::new(VmClosure { proto, upvalues })));
+                    self.stack
+                        .push(Value::Closure(Rc::new(VmClosure { proto, upvalues })));
                 }
                 Op::CloseUpvalue => {
                     self.close_upvalues(self.stack.len().saturating_sub(1));
@@ -2099,7 +2502,10 @@ impl Vm {
                     match callee {
                         Value::Closure(c) => {
                             if c.proto.arity != argc {
-                                return Err(self.err(ip, format!("Expected {} arguments but got {argc}.", c.proto.arity)));
+                                return Err(self.err(
+                                    ip,
+                                    format!("Expected {} arguments but got {argc}.", c.proto.arity),
+                                ));
                             }
                             if self.frames.len() > MAX_CALL_DEPTH {
                                 return Err(self.err(ip, "Stack overflow."));
@@ -2108,7 +2514,11 @@ impl Vm {
                                 f.ip = ip;
                             }
                             base = self.stack.len() - 1 - argc;
-                            self.frames.push(CallFrame { closure: c.clone(), ip: 0, base });
+                            self.frames.push(CallFrame {
+                                closure: c.clone(),
+                                ip: 0,
+                                base,
+                            });
                             closure = c;
                             ip = 0;
                         }
@@ -2131,7 +2541,9 @@ impl Vm {
                     self.close_upvalues(base);
                     self.stack.truncate(base);
                     self.frames.pop();
-                    let Some(f) = self.frames.last() else { return Ok(()) };
+                    let Some(f) = self.frames.last() else {
+                        return Ok(());
+                    };
                     (closure, ip, base) = (f.closure.clone(), f.ip, f.base);
                     self.stack.push(result);
                 }
@@ -2166,27 +2578,51 @@ struct Outcome {
 /// Front end shared by both back ends. Returns the AST, or all diagnostics (sorted by position) if any is an error.
 fn front_end(src: &str) -> Result<(Vec<Stmt>, Vec<Diag>), Vec<Diag>> {
     let (toks, mut diags) = scan(src);
-    let mut p = Parser { toks, cur: 0, diags: vec![] };
+    let mut p = Parser {
+        toks,
+        cur: 0,
+        diags: vec![],
+    };
     let prog = p.program();
     diags.extend(p.diags);
     if diags.is_empty() {
-        let mut r = Resolver { scopes: vec![], func: FnKind::None, class: ClassKind::None, loops: 0, diags: vec![] };
+        let mut r = Resolver {
+            scopes: vec![],
+            func: FnKind::None,
+            class: ClassKind::None,
+            loops: 0,
+            diags: vec![],
+        };
         r.stmts(&prog);
         diags.extend(r.diags);
     }
     diags.sort_by_key(|d| d.span.start);
-    if diags.iter().any(|d| !d.warn) { Err(diags) } else { Ok((prog, diags)) }
+    if diags.iter().any(|d| !d.warn) {
+        Err(diags)
+    } else {
+        Ok((prog, diags))
+    }
 }
 
 fn run_source(src: &str, backend: Backend, fuel: u64) -> Outcome {
     let (prog, diags) = match front_end(src) {
         Ok(ok) => ok,
         Err(diags) => {
-            let shorts = diags.iter().filter(|d| !d.warn).map(|d| d.short(src)).collect();
-            return Outcome { compile_errors: shorts, ..Default::default() };
+            let shorts = diags
+                .iter()
+                .filter(|d| !d.warn)
+                .map(|d| d.short(src))
+                .collect();
+            return Outcome {
+                compile_errors: shorts,
+                ..Default::default()
+            };
         }
     };
-    let mut o = Outcome { warnings: diags.iter().map(|d| d.short(src)).collect(), ..Default::default() };
+    let mut o = Outcome {
+        warnings: diags.iter().map(|d| d.short(src)).collect(),
+        ..Default::default()
+    };
     match backend {
         Backend::Tree => {
             let mut it = Interp::new(fuel);
@@ -2218,30 +2654,65 @@ struct Case {
     vm: bool, // does the bytecode back end support it (no classes)?
 }
 const fn ok(name: &'static str, src: &'static str, out: &'static str, vm: bool) -> Case {
-    Case { name, src, out, err: None, vm }
+    Case {
+        name,
+        src,
+        out,
+        err: None,
+        vm,
+    }
 }
-const fn fails(name: &'static str, src: &'static str, out: &'static str, err: &'static str, vm: bool) -> Case {
-    Case { name, src, out, err: Some(err), vm }
+const fn fails(
+    name: &'static str,
+    src: &'static str,
+    out: &'static str,
+    err: &'static str,
+    vm: bool,
+) -> Case {
+    Case {
+        name,
+        src,
+        out,
+        err: Some(err),
+        vm,
+    }
 }
 
 fn suite() -> Vec<Case> {
     vec![
-        ok("fib recursive", r##"fun fib(n) {
+        ok(
+            "fib recursive",
+            r##"fun fib(n) {
   if (n < 2) return n;
   return fib(n - 1) + fib(n - 2);
 }
 for (var i = 0; i < 10; i = i + 1) print(fib(i));
-print(fib(20));"##, "0\n1\n1\n2\n3\n5\n8\n13\n21\n34\n6765\n", true),
-        ok("fib iterative", r##"fun fib(n) {
+print(fib(20));"##,
+            "0\n1\n1\n2\n3\n5\n8\n13\n21\n34\n6765\n",
+            true,
+        ),
+        ok(
+            "fib iterative",
+            r##"fun fib(n) {
   var a = 0; var b = 1;
   for (var i = 0; i < n; i = i + 1) { var t = a + b; a = b; b = t; }
   return a;
 }
-print(fib(30)); print(fib(1));"##, "832040\n1\n", true),
-        ok("closure counter", r##"fun makeCounter() { var n = 0; fun inc() { n = n + 1; return n; } return inc; }
+print(fib(30)); print(fib(1));"##,
+            "832040\n1\n",
+            true,
+        ),
+        ok(
+            "closure counter",
+            r##"fun makeCounter() { var n = 0; fun inc() { n = n + 1; return n; } return inc; }
 var a = makeCounter(); var b = makeCounter();
-print(a()); print(a()); print(b()); print(a());"##, "1\n2\n1\n3\n", true),
-        ok("map/filter/reduce", r##"fun map(l, f) { var r = list(); for (var i = 0; i < len(l); i = i + 1) push(r, f(get(l, i))); return r; }
+print(a()); print(a()); print(b()); print(a());"##,
+            "1\n2\n1\n3\n",
+            true,
+        ),
+        ok(
+            "map/filter/reduce",
+            r##"fun map(l, f) { var r = list(); for (var i = 0; i < len(l); i = i + 1) push(r, f(get(l, i))); return r; }
 fun filter(l, p) { var r = list(); for (var i = 0; i < len(l); i = i + 1) { var x = get(l, i); if (p(x)) push(r, x); } return r; }
 fun reduce(l, f, acc) { for (var i = 0; i < len(l); i = i + 1) acc = f(acc, get(l, i)); return acc; }
 fun range(n) { var r = list(); for (var i = 1; i <= n; i = i + 1) push(r, i); return r; }
@@ -2250,21 +2721,36 @@ fun even(x) { return x % 2 == 0; }
 fun add(a, b) { return a + b; }
 print(reduce(map(range(5), sq), add, 0));
 print(len(filter(range(10), even)));
-print(str(map(range(4), sq)));"##, "55\n5\n[1, 4, 9, 16]\n", true),
-        ok("sieve", r##"var n = 30; var sieve = list();
+print(str(map(range(4), sq)));"##,
+            "55\n5\n[1, 4, 9, 16]\n",
+            true,
+        ),
+        ok(
+            "sieve",
+            r##"var n = 30; var sieve = list();
 for (var i = 0; i <= n; i = i + 1) push(sieve, true);
 for (var i = 2; i * i <= n; i = i + 1) {
   if (get(sieve, i)) { for (var j = i * i; j <= n; j = j + i) set(sieve, j, false); }
 }
 var out = "";
 for (var i = 2; i <= n; i = i + 1) { if (get(sieve, i)) out = out + str(i) + " "; }
-print(out);"##, "2 3 5 7 11 13 17 19 23 29 \n", true),
-        ok("string building and escapes", r##"var s = "";
+print(out);"##,
+            "2 3 5 7 11 13 17 19 23 29 \n",
+            true,
+        ),
+        ok(
+            "string building and escapes",
+            r##"var s = "";
 for (var i = 1; i <= 5; i = i + 1) { s = s + str(i * i); if (i < 5) s = s + ","; }
 print(s); print(len(s));
 var esc = "tab\there \"quoted\" \\ done";
-print(esc); print(len(esc));"##, "1,4,9,16,25\n11\ntab\there \"quoted\" \\ done\n24\n", true),
-        ok("class hierarchy and super", r##"class Animal {
+print(esc); print(len(esc));"##,
+            "1,4,9,16,25\n11\ntab\there \"quoted\" \\ done\n24\n",
+            true,
+        ),
+        ok(
+            "class hierarchy and super",
+            r##"class Animal {
   init(name) { this.name = name; }
   speak() { return this.name + " makes a sound"; }
   describe() { return "Animal:" + this.name; }
@@ -2275,8 +2761,13 @@ class Dog < Animal {
 }
 var d = Dog("Rex", "lab");
 print(d.speak()); print(d.describe()); print(d.breed); print(d); print(Dog);
-var m = d.speak; print(m());"##, "Rex makes a sound (woof)\nAnimal:Rex\nlab\nDog instance\n<class Dog>\nRex makes a sound (woof)\n", false),
-        ok("bubble sort and quicksort", r##"fun bubble(l) {
+var m = d.speak; print(m());"##,
+            "Rex makes a sound (woof)\nAnimal:Rex\nlab\nDog instance\n<class Dog>\nRex makes a sound (woof)\n",
+            false,
+        ),
+        ok(
+            "bubble sort and quicksort",
+            r##"fun bubble(l) {
   var n = len(l);
   for (var i = 0; i < n; i = i + 1) {
     for (var j = 0; j + 1 < n - i; j = j + 1) {
@@ -2298,8 +2789,13 @@ fun qsort(l) {
 var data = list();
 push(data, 5); push(data, 2); push(data, 9); push(data, 1); push(data, 7); push(data, 3); push(data, 2);
 print(str(qsort(data)));
-print(str(bubble(data)));"##, "[1, 2, 2, 3, 5, 7, 9]\n[1, 2, 2, 3, 5, 7, 9]\n", true),
-        ok("tiny JSON printer", r##"fun json(v) {
+print(str(bubble(data)));"##,
+            "[1, 2, 2, 3, 5, 7, 9]\n[1, 2, 2, 3, 5, 7, 9]\n",
+            true,
+        ),
+        ok(
+            "tiny JSON printer",
+            r##"fun json(v) {
   var t = type(v);
   if (t == "list") {
     var s = "[";
@@ -2311,79 +2807,262 @@ print(str(bubble(data)));"##, "[1, 2, 2, 3, 5, 7, 9]\n[1, 2, 2, 3, 5, 7, 9]\n", 
 }
 var inner = list(); push(inner, 2); push(inner, 3.5);
 var doc = list(); push(doc, 1); push(doc, "a\nb"); push(doc, inner); push(doc, list()); push(doc, true); push(doc, nil);
-print(json(doc));"##, "[1,\"a\nb\",[2,3.5],[],true,nil]\n", true),
-        ok("mutual recursion", r##"fun isEven(n) { if (n == 0) return true; return isOdd(n - 1); }
+print(json(doc));"##,
+            "[1,\"a\nb\",[2,3.5],[],true,nil]\n",
+            true,
+        ),
+        ok(
+            "mutual recursion",
+            r##"fun isEven(n) { if (n == 0) return true; return isOdd(n - 1); }
 fun isOdd(n) { if (n == 0) return false; return isEven(n - 1); }
-print(isEven(10)); print(isOdd(7)); print(isEven(7));"##, "true\ntrue\nfalse\n", true),
-        ok("loop closure capture", r##"var fs = list(); var gs = list();
+print(isEven(10)); print(isOdd(7)); print(isEven(7));"##,
+            "true\ntrue\nfalse\n",
+            true,
+        ),
+        ok(
+            "loop closure capture",
+            r##"var fs = list(); var gs = list();
 for (var i = 0; i < 3; i = i + 1) {
   var j = i;
   fun f() { return j; }
   fun g() { return i; }
   push(fs, f); push(gs, g);
 }
-for (var k = 0; k < 3; k = k + 1) print(str(get(fs, k)()) + "/" + str(get(gs, k)()));"##, "0/3\n1/3\n2/3\n", true),
-        ok("break and continue", r##"var s = 0;
+for (var k = 0; k < 3; k = k + 1) print(str(get(fs, k)()) + "/" + str(get(gs, k)()));"##,
+            "0/3\n1/3\n2/3\n",
+            true,
+        ),
+        ok(
+            "break and continue",
+            r##"var s = 0;
 for (var i = 0; i < 10; i = i + 1) { if (i % 2 == 0) continue; if (i > 7) break; s = s + i; }
 print(s);
 var w = 0; while (true) { w = w + 1; if (w >= 5) break; } print(w);
-var c = 0; var n = 0; while (n < 6) { n = n + 1; if (n == 3) continue; c = c + n; } print(c);"##, "16\n5\n18\n", true),
-        ok("natives and types", r##"print(type(nil)); print(type(true)); print(type(1)); print(type("s")); print(type(print)); print(type(list()));
+var c = 0; var n = 0; while (n < 6) { n = n + 1; if (n == 3) continue; c = c + n; } print(c);"##,
+            "16\n5\n18\n",
+            true,
+        ),
+        ok(
+            "natives and types",
+            r##"print(type(nil)); print(type(true)); print(type(1)); print(type("s")); print(type(print)); print(type(list()));
 fun f() {} print(type(f));
 print(num("12") + 1); print(num("x")); print(len("héllo")); print(str(1.5) + "!");
-assert(1 < 2, "ok"); print("assert ok");"##, "nil\nbool\nnumber\nstring\nnative\nlist\nfunction\n13\nnil\n5\n1.5!\nassert ok\n", true),
-        ok("short circuit", r##"var calls = 0;
+assert(1 < 2, "ok"); print("assert ok");"##,
+            "nil\nbool\nnumber\nstring\nnative\nlist\nfunction\n13\nnil\n5\n1.5!\nassert ok\n",
+            true,
+        ),
+        ok(
+            "short circuit",
+            r##"var calls = 0;
 fun boom() { calls = calls + 1; return true; }
 print(false and boom()); print(true or boom()); print(nil or "default"); print(1 and 2); print(calls);
-print(true and boom()); print(calls);"##, "false\ntrue\ndefault\n2\n0\ntrue\n1\n", true),
-        ok("static scoping (resolver)", r##"var a = "global";
-{ fun show() { print(a); } show(); var a = "local"; show(); print(a); }"##, "global\nglobal\nlocal\n", true),
-        ok("bound methods, init, chains", r##"class Counter { init() { this.n = 0; } inc() { this.n = this.n + 1; return this; } get() { return this.n; } }
+print(true and boom()); print(calls);"##,
+            "false\ntrue\ndefault\n2\n0\ntrue\n1\n",
+            true,
+        ),
+        ok(
+            "static scoping (resolver)",
+            r##"var a = "global";
+{ fun show() { print(a); } show(); var a = "local"; show(); print(a); }"##,
+            "global\nglobal\nlocal\n",
+            true,
+        ),
+        ok(
+            "bound methods, init, chains",
+            r##"class Counter { init() { this.n = 0; } inc() { this.n = this.n + 1; return this; } get() { return this.n; } }
 var c = Counter(); c.inc().inc().inc(); print(c.get());
 var f = c.inc; f(); print(c.n);
 print(c.init() == c);
 class A { m() { return "A"; } }
 class B < A { m() { return "B>" + super.m(); } }
 class C < B { m() { return "C>" + super.m(); } }
-print(C().m()); print(type(C)); print(type(C()));"##, "3\n4\ntrue\nC>B>A\nclass\ninstance\n", false),
-        ok("nested comments", "/* a /* nested */ still comment */ print(1); // trailing\n/* multi\nline */ print(2);", "1\n2\n", true),
-        ok("recursion depth 300", "fun sum(n) { if (n == 0) return 0; return n + sum(n - 1); } print(sum(300));", "45150\n", true),
+print(C().m()); print(type(C)); print(type(C()));"##,
+            "3\n4\ntrue\nC>B>A\nclass\ninstance\n",
+            false,
+        ),
+        ok(
+            "nested comments",
+            "/* a /* nested */ still comment */ print(1); // trailing\n/* multi\nline */ print(2);",
+            "1\n2\n",
+            true,
+        ),
+        ok(
+            "recursion depth 300",
+            "fun sum(n) { if (n == 0) return 0; return n + sum(n - 1); } print(sum(300));",
+            "45150\n",
+            true,
+        ),
         // ---- runtime errors: exact message + stack trace ----
-        fails("undefined variable", "print(1);\nprint(x);", "1\n", "Undefined variable 'x'.\n[line 2] in script", true),
-        fails("wrong arity", "fun f(a, b) {}\nf(1);", "", "Expected 2 arguments but got 1.\n[line 2] in script", true),
-        fails("call a non-function", "var x = 3;\nx();", "", "Can only call functions and classes.\n[line 2] in script", true),
-        fails("trace through frames", "fun inner() {\n  return missing;\n}\nfun outer() {\n  return inner();\n}\nouter();", "", "Undefined variable 'missing'.\n[line 2] in inner()\n[line 5] in outer()\n[line 7] in script", true),
-        fails("operand types", "print(1 + \"a\");", "", "Operands must be two numbers or two strings.\n[line 1] in script", true),
-        fails("negate a string", "print(-\"x\");", "", "Operand must be a number.\n[line 1] in script", true),
-        fails("compare number and string", "print(1 < \"a\");", "", "Operands must be numbers.\n[line 1] in script", true),
-        fails("division by zero", "var z = 0;\nprint(10 / z);", "", "Division by zero.\n[line 2] in script", true),
-        fails("assert failure", "assert(1 == 2, \"math\");", "", "Assertion failed: math\n[line 1] in script", true),
-        fails("list index", "var l = list();\nprint(get(l, 0));", "", "Index out of range.\n[line 2] in script", true),
-        fails("native arity", "len();", "", "Expected 1 arguments but got 0.\n[line 1] in script", true),
-        fails("assign to undefined global", "x = 1;", "", "Undefined variable 'x'.\n[line 1] in script", true),
-        fails("property on non-instance", "var x = 1;\nprint(x.y);", "", "Only instances have properties.\n[line 2] in script", false),
-        fails("undefined property", "class A {}\nprint(A().z);", "", "Undefined property 'z'.\n[line 2] in script", false),
-        fails("superclass not a class", "var A = 1;\nclass B < A {}", "", "Superclass must be a class.\n[line 2] in script", false),
-        fails("class constructor arity", "class A { init(x) {} }\nA();", "", "Expected 1 arguments but got 0.\n[line 2] in script", false),
+        fails(
+            "undefined variable",
+            "print(1);\nprint(x);",
+            "1\n",
+            "Undefined variable 'x'.\n[line 2] in script",
+            true,
+        ),
+        fails(
+            "wrong arity",
+            "fun f(a, b) {}\nf(1);",
+            "",
+            "Expected 2 arguments but got 1.\n[line 2] in script",
+            true,
+        ),
+        fails(
+            "call a non-function",
+            "var x = 3;\nx();",
+            "",
+            "Can only call functions and classes.\n[line 2] in script",
+            true,
+        ),
+        fails(
+            "trace through frames",
+            "fun inner() {\n  return missing;\n}\nfun outer() {\n  return inner();\n}\nouter();",
+            "",
+            "Undefined variable 'missing'.\n[line 2] in inner()\n[line 5] in outer()\n[line 7] in script",
+            true,
+        ),
+        fails(
+            "operand types",
+            "print(1 + \"a\");",
+            "",
+            "Operands must be two numbers or two strings.\n[line 1] in script",
+            true,
+        ),
+        fails(
+            "negate a string",
+            "print(-\"x\");",
+            "",
+            "Operand must be a number.\n[line 1] in script",
+            true,
+        ),
+        fails(
+            "compare number and string",
+            "print(1 < \"a\");",
+            "",
+            "Operands must be numbers.\n[line 1] in script",
+            true,
+        ),
+        fails(
+            "division by zero",
+            "var z = 0;\nprint(10 / z);",
+            "",
+            "Division by zero.\n[line 2] in script",
+            true,
+        ),
+        fails(
+            "assert failure",
+            "assert(1 == 2, \"math\");",
+            "",
+            "Assertion failed: math\n[line 1] in script",
+            true,
+        ),
+        fails(
+            "list index",
+            "var l = list();\nprint(get(l, 0));",
+            "",
+            "Index out of range.\n[line 2] in script",
+            true,
+        ),
+        fails(
+            "native arity",
+            "len();",
+            "",
+            "Expected 1 arguments but got 0.\n[line 1] in script",
+            true,
+        ),
+        fails(
+            "assign to undefined global",
+            "x = 1;",
+            "",
+            "Undefined variable 'x'.\n[line 1] in script",
+            true,
+        ),
+        fails(
+            "property on non-instance",
+            "var x = 1;\nprint(x.y);",
+            "",
+            "Only instances have properties.\n[line 2] in script",
+            false,
+        ),
+        fails(
+            "undefined property",
+            "class A {}\nprint(A().z);",
+            "",
+            "Undefined property 'z'.\n[line 2] in script",
+            false,
+        ),
+        fails(
+            "superclass not a class",
+            "var A = 1;\nclass B < A {}",
+            "",
+            "Superclass must be a class.\n[line 2] in script",
+            false,
+        ),
+        fails(
+            "class constructor arity",
+            "class A { init(x) {} }\nA();",
+            "",
+            "Expected 1 arguments but got 0.\n[line 2] in script",
+            false,
+        ),
     ]
 }
 
 /// (source, expected diagnostics as one-liners). Errors are found statically: nothing runs.
 fn compile_error_cases() -> Vec<(&'static str, Vec<&'static str>)> {
     vec![
-        ("{ var a = a; }", vec!["[line 1:11] Error at 'a': Can't read local variable in its own initializer."]),
-        ("return 1;", vec!["[line 1:1] Error at 'return': Can't return from top-level code."]),
-        ("print(this);", vec!["[line 1:7] Error at 'this': Can't use 'this' outside of a class."]),
-        ("{ var a = 1; var a = 2; }", vec!["[line 1:18] Error at 'a': Already a variable with this name in this scope."]),
-        ("break;", vec!["[line 1:1] Error at 'break': Can't use 'break' outside of a loop."]),
-        ("fun f() { break; }\nwhile (true) { f(); break; }", vec!["[line 1:11] Error at 'break': Can't use 'break' outside of a loop."]),
-        ("1 + 2 = 3;", vec!["[line 1:7] Error at '=': Invalid assignment target."]),
-        ("class A < A {}", vec!["[line 1:11] Error at 'A': A class can't inherit from itself."]),
-        ("super.x();", vec!["[line 1:1] Error at 'super': Can't use 'super' outside of a class."]),
-        ("class A { m() { return super.m(); } }", vec!["[line 1:24] Error at 'super': Can't use 'super' in a class with no superclass."]),
-        ("class A { init() { return 1; } }", vec!["[line 1:20] Error at 'return': Can't return a value from an initializer."]),
-        ("/* open", vec!["[line 1:1] Error: Unterminated block comment."]),
-        ("var $x = 1;", vec!["[line 1:5] Error: Unexpected character '$'."]),
+        (
+            "{ var a = a; }",
+            vec!["[line 1:11] Error at 'a': Can't read local variable in its own initializer."],
+        ),
+        (
+            "return 1;",
+            vec!["[line 1:1] Error at 'return': Can't return from top-level code."],
+        ),
+        (
+            "print(this);",
+            vec!["[line 1:7] Error at 'this': Can't use 'this' outside of a class."],
+        ),
+        (
+            "{ var a = 1; var a = 2; }",
+            vec!["[line 1:18] Error at 'a': Already a variable with this name in this scope."],
+        ),
+        (
+            "break;",
+            vec!["[line 1:1] Error at 'break': Can't use 'break' outside of a loop."],
+        ),
+        (
+            "fun f() { break; }\nwhile (true) { f(); break; }",
+            vec!["[line 1:11] Error at 'break': Can't use 'break' outside of a loop."],
+        ),
+        (
+            "1 + 2 = 3;",
+            vec!["[line 1:7] Error at '=': Invalid assignment target."],
+        ),
+        (
+            "class A < A {}",
+            vec!["[line 1:11] Error at 'A': A class can't inherit from itself."],
+        ),
+        (
+            "super.x();",
+            vec!["[line 1:1] Error at 'super': Can't use 'super' outside of a class."],
+        ),
+        (
+            "class A { m() { return super.m(); } }",
+            vec!["[line 1:24] Error at 'super': Can't use 'super' in a class with no superclass."],
+        ),
+        (
+            "class A { init() { return 1; } }",
+            vec!["[line 1:20] Error at 'return': Can't return a value from an initializer."],
+        ),
+        (
+            "/* open",
+            vec!["[line 1:1] Error: Unterminated block comment."],
+        ),
+        (
+            "var $x = 1;",
+            vec!["[line 1:5] Error: Unexpected character '$'."],
+        ),
         // panic-mode recovery: three independent syntax errors are all reported in one run
         (
             "var = 1;\nprint(;\nfun (){}\nprint(2);",
@@ -2431,18 +3110,34 @@ impl Gen {
         format!("{p}{}", self.n)
     }
     fn readable(&self) -> Vec<String> {
-        self.scopes.iter().flat_map(|s| s.vars.iter().chain(&s.ro)).cloned().collect()
+        self.scopes
+            .iter()
+            .flat_map(|s| s.vars.iter().chain(&s.ro))
+            .cloned()
+            .collect()
     }
     fn assignable(&self) -> Vec<String> {
-        self.scopes.iter().flat_map(|s| s.vars.iter()).cloned().collect()
+        self.scopes
+            .iter()
+            .flat_map(|s| s.vars.iter())
+            .cloned()
+            .collect()
     }
     fn funcs(&self) -> Vec<(String, usize)> {
-        self.scopes.iter().flat_map(|s| s.funcs.iter()).cloned().collect()
+        self.scopes
+            .iter()
+            .flat_map(|s| s.funcs.iter())
+            .cloned()
+            .collect()
     }
     fn num(&mut self, d: u32) -> String {
         let vars = self.readable();
         let leaf = |g: &mut Gen| {
-            if !vars.is_empty() && g.r.below(3) > 0 { vars[g.r.below(vars.len())].clone() } else { ["0", "1", "2", "3", "7", "2.5", "10"][g.r.below(7)].to_string() }
+            if !vars.is_empty() && g.r.below(3) > 0 {
+                vars[g.r.below(vars.len())].clone()
+            } else {
+                ["0", "1", "2", "3", "7", "2.5", "10"][g.r.below(7)].to_string()
+            }
         };
         if d == 0 {
             return leaf(self);
@@ -2455,7 +3150,11 @@ impl Gen {
             4 => {
                 let a = self.num(d - 1);
                 // mostly a literal divisor; sometimes a computed one, which can be zero and exercise the error path
-                let div = if self.r.below(4) == 0 { self.num(d - 1) } else { (1 + self.r.below(4)).to_string() };
+                let div = if self.r.below(4) == 0 {
+                    self.num(d - 1)
+                } else {
+                    (1 + self.r.below(4)).to_string()
+                };
                 format!("({a} {} {div})", ["/", "%"][self.r.below(2)])
             }
             5 => match self.funcs() {
@@ -2478,7 +3177,10 @@ impl Gen {
         match if d == 0 { 0 } else { self.r.below(5) } {
             0..=2 => {
                 let (a, b) = (self.num(d.saturating_sub(1)), self.num(d.saturating_sub(1)));
-                format!("({a} {} {b})", ["<", "<=", ">", ">=", "==", "!="][self.r.below(6)])
+                format!(
+                    "({a} {} {b})",
+                    ["<", "<=", ">", ">=", "==", "!="][self.r.below(6)]
+                )
             }
             3 => {
                 let (a, b) = (self.cond(d - 1), self.cond(d - 1));
@@ -2489,7 +3191,11 @@ impl Gen {
     }
     fn block(&mut self, n: usize, d: u32, in_loop: bool, ro: &[String], vars: &[String]) {
         self.out.push_str("{\n");
-        self.scopes.push(Scope { vars: vars.to_vec(), ro: ro.to_vec(), funcs: vec![] });
+        self.scopes.push(Scope {
+            vars: vars.to_vec(),
+            ro: ro.to_vec(),
+            funcs: vec![],
+        });
         for _ in 0..1 + self.r.below(n) {
             self.stmt(d, in_loop);
         }
@@ -2497,7 +3203,13 @@ impl Gen {
         self.out.push_str("}\n");
     }
     fn stmt(&mut self, d: u32, in_loop: bool) {
-        let k = if in_loop && self.r.below(9) == 0 { 99 } else if d == 0 { self.r.below(7) } else { self.r.below(14) };
+        let k = if in_loop && self.r.below(9) == 0 {
+            99
+        } else if d == 0 {
+            self.r.below(7)
+        } else {
+            self.r.below(14)
+        };
         match k {
             0..=2 => {
                 let (e, v) = (self.num(2), self.fresh("v"));
@@ -2547,7 +3259,11 @@ impl Gen {
                 let _ = writeln!(self.out, "while ({w} < {bound})");
                 // the counter is bumped FIRST so `continue` can never skip it
                 self.out.push_str(&format!("{{\n{w} = {w} + 1;\n"));
-                self.scopes.push(Scope { vars: vec![], ro: vec![w.clone()], funcs: vec![] });
+                self.scopes.push(Scope {
+                    vars: vec![],
+                    ro: vec![w.clone()],
+                    funcs: vec![],
+                });
                 for _ in 0..1 + self.r.below(3) {
                     self.stmt(d - 1, true);
                 }
@@ -2558,7 +3274,11 @@ impl Gen {
                 let (name, arity) = (self.fresh("f"), self.r.below(3));
                 let params: Vec<String> = (0..arity).map(|_| self.fresh("p")).collect();
                 let _ = writeln!(self.out, "fun {name}({}) {{", params.join(", "));
-                self.scopes.push(Scope { vars: params, ro: vec![], funcs: vec![] });
+                self.scopes.push(Scope {
+                    vars: params,
+                    ro: vec![],
+                    funcs: vec![],
+                });
                 for _ in 0..self.r.below(3) {
                     self.stmt(d - 1, false);
                 }
@@ -2575,24 +3295,42 @@ impl Gen {
             }
             12 => {
                 let (mk, g, step) = (self.fresh("mk"), self.fresh("g"), self.r.below(4) + 1);
-                let _ = writeln!(self.out, "fun {mk}() {{ var c = 0; fun inc() {{ c = c + {step}; return c; }} return inc; }}");
-                let _ = writeln!(self.out, "var {g} = {mk}(); print({g}()); print({g}()); print({g}());");
+                let _ = writeln!(
+                    self.out,
+                    "fun {mk}() {{ var c = 0; fun inc() {{ c = c + {step}; return c; }} return inc; }}"
+                );
+                let _ = writeln!(
+                    self.out,
+                    "var {g} = {mk}(); print({g}()); print({g}()); print({g}());"
+                );
             }
             99 => {
                 let c = self.cond(1);
-                let kw = if self.r.below(2) == 0 { "break" } else { "continue" };
+                let kw = if self.r.below(2) == 0 {
+                    "break"
+                } else {
+                    "continue"
+                };
                 let _ = writeln!(self.out, "if {c} {kw};");
             }
             _ => {
                 let (l, a, b) = (self.fresh("L"), self.num(1), self.num(1));
-                let _ = writeln!(self.out, "var {l} = list(); push({l}, {a}); push({l}, {b}); print(len({l})); print(get({l}, 1)); print(str({l}));");
+                let _ = writeln!(
+                    self.out,
+                    "var {l} = list(); push({l}, {a}); push({l}, {b}); print(len({l})); print(get({l}, 1)); print(str({l}));"
+                );
             }
         }
     }
 }
 
 fn gen_program(seed: u64) -> String {
-    let mut g = Gen { r: Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1), scopes: vec![Scope::default()], n: 0, out: String::new() };
+    let mut g = Gen {
+        r: Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1),
+        scopes: vec![Scope::default()],
+        n: 0,
+        out: String::new(),
+    };
     for _ in 0..4 + g.r.below(6) {
         g.stmt(3, false);
     }
@@ -2606,7 +3344,12 @@ fn run_suite() -> (usize, usize) {
     let (mut tree_runs, mut vm_runs) = (0, 0);
     for c in suite() {
         let t = run_source(c.src, Backend::Tree, DEFAULT_FUEL);
-        assert!(t.compile_errors.is_empty(), "{}: unexpected compile errors {:?}", c.name, t.compile_errors);
+        assert!(
+            t.compile_errors.is_empty(),
+            "{}: unexpected compile errors {:?}",
+            c.name,
+            t.compile_errors
+        );
         assert_eq!(t.out, c.out, "{} (tree-walk): output", c.name);
         assert_eq!(t.error.as_deref(), c.err, "{} (tree-walk): error", c.name);
         tree_runs += 1;
@@ -2617,7 +3360,11 @@ fn run_suite() -> (usize, usize) {
             assert_eq!(v.error.as_deref(), c.err, "{} (bytecode): error", c.name);
             vm_runs += 1;
         } else {
-            assert!(run_source(c.src, Backend::Vm, DEFAULT_FUEL).unsupported, "{}: classes must be reported as unsupported by the VM", c.name);
+            assert!(
+                run_source(c.src, Backend::Vm, DEFAULT_FUEL).unsupported,
+                "{}: classes must be reported as unsupported by the VM",
+                c.name
+            );
         }
     }
     (tree_runs, vm_runs)
@@ -2627,17 +3374,37 @@ fn check_static_errors() {
     for (src, want) in compile_error_cases() {
         let got = run_source(src, Backend::Tree, DEFAULT_FUEL);
         assert_eq!(got.compile_errors, want, "diagnostics for {src:?}");
-        assert!(got.out.is_empty() && got.error.is_none(), "nothing may run when there are compile errors: {src:?}");
+        assert!(
+            got.out.is_empty() && got.error.is_none(),
+            "nothing may run when there are compile errors: {src:?}"
+        );
     }
     // unterminated string: the scanner error comes first (a follow-on parse error is allowed)
     let o = run_source("print(\"abc);", Backend::Tree, DEFAULT_FUEL);
-    assert_eq!(o.compile_errors[0], "[line 1:7] Error: Unterminated string.");
+    assert_eq!(
+        o.compile_errors[0],
+        "[line 1:7] Error: Unterminated string."
+    );
     // warnings do not stop execution
-    let o = run_source("{ var unused = 1; var used = 2; print(used); }", Backend::Tree, DEFAULT_FUEL);
-    assert_eq!(o.warnings, ["[line 1:7] Warning at 'unused': Local variable is never used."]);
+    let o = run_source(
+        "{ var unused = 1; var used = 2; print(used); }",
+        Backend::Tree,
+        DEFAULT_FUEL,
+    );
+    assert_eq!(
+        o.warnings,
+        ["[line 1:7] Warning at 'unused': Local variable is never used."]
+    );
     assert_eq!(o.out, "2\n");
-    let o = run_source("fun f(a) { var x = 1; return a; }\nprint(f(1));", Backend::Vm, DEFAULT_FUEL);
-    assert_eq!(o.warnings, ["[line 1:16] Warning at 'x': Local variable is never used."]);
+    let o = run_source(
+        "fun f(a) { var x = 1; return a; }\nprint(f(1));",
+        Backend::Vm,
+        DEFAULT_FUEL,
+    );
+    assert_eq!(
+        o.warnings,
+        ["[line 1:16] Warning at 'x': Local variable is never used."]
+    );
     assert_eq!(o.out, "1\n");
 }
 
@@ -2645,12 +3412,29 @@ fn check_limits() {
     for be in [Backend::Tree, Backend::Vm] {
         let o = run_source("fun f() { return f(); }\nf();", be, DEFAULT_FUEL);
         let e = o.error.unwrap_or_default();
-        assert!(e.starts_with("Stack overflow.\n[line 1] in f()"), "{be:?}: {}", e.lines().next().unwrap_or(""));
-        assert_eq!(e.lines().count(), MAX_CALL_DEPTH + 2, "{be:?}: trace has every frame");
+        assert!(
+            e.starts_with("Stack overflow.\n[line 1] in f()"),
+            "{be:?}: {}",
+            e.lines().next().unwrap_or("")
+        );
+        assert_eq!(
+            e.lines().count(),
+            MAX_CALL_DEPTH + 2,
+            "{be:?}: trace has every frame"
+        );
         let o = run_source("var n = 0;\nwhile (true) { n = n + 1; }", be, 10_000);
-        assert!(o.error.unwrap_or_default().starts_with("Fuel exhausted: step limit (10000) exceeded."), "{be:?}");
+        assert!(
+            o.error
+                .unwrap_or_default()
+                .starts_with("Fuel exhausted: step limit (10000) exceeded."),
+            "{be:?}"
+        );
         // a program that fits in the budget is untouched
-        let o = run_source("var n = 0; while (n < 100) n = n + 1; print(n);", be, 100_000);
+        let o = run_source(
+            "var n = 0; while (n < 100) n = n + 1; print(n);",
+            be,
+            100_000,
+        );
         assert_eq!((o.out.as_str(), o.error), ("100\n", None));
     }
 }
@@ -2660,13 +3444,27 @@ fn check_differential(n: u64) -> (usize, usize, usize) {
     for seed in 1..=n {
         let src = gen_program(seed);
         let t = run_source(&src, Backend::Tree, 50_000_000);
-        assert!(t.compile_errors.is_empty(), "generated program {seed} must be valid: {:?}\n{src}", t.compile_errors);
+        assert!(
+            t.compile_errors.is_empty(),
+            "generated program {seed} must be valid: {:?}\n{src}",
+            t.compile_errors
+        );
         let v = run_source(&src, Backend::Vm, 50_000_000);
         assert!(!v.unsupported, "program {seed} uses no classes");
-        assert_eq!(t.out, v.out, "output differs for generated program {seed}:\n{src}");
-        assert_eq!(t.error, v.error, "error differs for generated program {seed}:\n{src}");
+        assert_eq!(
+            t.out, v.out,
+            "output differs for generated program {seed}:\n{src}"
+        );
+        assert_eq!(
+            t.error, v.error,
+            "error differs for generated program {seed}:\n{src}"
+        );
         lines += src.lines().count();
-        if v.error.is_some() { with_error += 1 } else if !v.out.is_empty() { with_output += 1 }
+        if v.error.is_some() {
+            with_error += 1
+        } else if !v.out.is_empty() {
+            with_output += 1
+        }
     }
     (with_output, with_error, lines)
 }
@@ -2677,14 +3475,24 @@ fn show_script(title: &str, src: &str, be: Backend) {
         println!("{:>3} | {l}", i + 1);
     }
     let o = run_source(src, be, DEFAULT_FUEL);
-    print!("{}", o.out.lines().map(|l| format!("  => {l}\n")).collect::<String>());
+    print!(
+        "{}",
+        o.out
+            .lines()
+            .map(|l| format!("  => {l}\n"))
+            .collect::<String>()
+    );
     if let Some(e) = &o.error {
-        println!("  runtime error: {}", e.replace('\n', "\n                 "));
+        println!(
+            "  runtime error: {}",
+            e.replace('\n', "\n                 ")
+        );
     }
 }
 
 fn timing() {
-    let src = "fun fib(n) { if (n < 2) return n; return fib(n - 1) + fib(n - 2); }\nprint(fib(27));";
+    let src =
+        "fun fib(n) { if (n < 2) return n; return fib(n - 1) + fib(n - 2); }\nprint(fib(27));";
     let mut times = vec![];
     for be in [Backend::Tree, Backend::Vm] {
         let t0 = Instant::now();
@@ -2703,13 +3511,23 @@ fn timing() {
 fn run_all() {
     let t0 = Instant::now();
     let (tree_runs, vm_runs) = run_suite();
-    println!("hand-written suite: {tree_runs} programs on the tree-walker, {vm_runs} on the bytecode VM, exact output and exact errors/stack traces");
+    println!(
+        "hand-written suite: {tree_runs} programs on the tree-walker, {vm_runs} on the bytecode VM, exact output and exact errors/stack traces"
+    );
     check_static_errors();
-    println!("static diagnostics: {} cases (resolver rules, panic-mode recovery reports 3 syntax errors at once, warnings)", compile_error_cases().len() + 4);
+    println!(
+        "static diagnostics: {} cases (resolver rules, panic-mode recovery reports 3 syntax errors at once, warnings)",
+        compile_error_cases().len() + 4
+    );
     check_limits();
-    println!("limits: call depth {MAX_CALL_DEPTH} -> 'Stack overflow.' with a {}-frame trace, fuel limit stops runaway loops (both back ends)", MAX_CALL_DEPTH + 1);
+    println!(
+        "limits: call depth {MAX_CALL_DEPTH} -> 'Stack overflow.' with a {}-frame trace, fuel limit stops runaway loops (both back ends)",
+        MAX_CALL_DEPTH + 1
+    );
     let (ok_n, err_n, lines) = check_differential(300);
-    println!("differential: 300 generated programs ({lines} lines) give identical output and errors on both back ends ({ok_n} printed output, {err_n} ended in the same runtime error)");
+    println!(
+        "differential: 300 generated programs ({lines} lines) give identical output and errors on both back ends ({ok_n} printed output, {err_n} ended in the same runtime error)"
+    );
 
     println!();
     show_script(
@@ -2718,10 +3536,17 @@ fn run_all() {
         Backend::Tree,
     );
     let class_src = "class Account {\n  init(owner, balance) { this.owner = owner; this.balance = balance; }\n  withdraw(n) {\n    if (n > this.balance) return this.fail(n);\n    this.balance = this.balance - n;\n    return this.balance;\n  }\n}\nvar a = Account(\"ann\", 100);\nprint(a.withdraw(30));\nprint(a.withdraw(500));";
-    show_script("sample 2: classes and a runtime error with a stack trace (tree-walk)", class_src, Backend::Tree);
+    show_script(
+        "sample 2: classes and a runtime error with a stack trace (tree-walk)",
+        class_src,
+        Backend::Tree,
+    );
     let o = run_source(class_src, Backend::Tree, DEFAULT_FUEL);
     assert_eq!(o.out, "70\n");
-    assert_eq!(o.error.as_deref(), Some("Undefined property 'fail'.\n[line 4] in withdraw()\n[line 11] in script"));
+    assert_eq!(
+        o.error.as_deref(),
+        Some("Undefined property 'fail'.\n[line 4] in withdraw()\n[line 11] in script")
+    );
     let bad = "var greeting = \"hi\";\nprint(greeting + );\nfun 42() {}\nvar ok = 1;";
     println!("--- sample 3: syntax errors with carets (panic-mode recovery reports both) ---");
     if let Err(diags) = front_end(bad) {
@@ -2737,7 +3562,10 @@ fn run_all() {
 
 fn main() {
     // Tree-walking recursion uses several Rust frames per script call, so give the interpreter a roomy stack.
-    let h = std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(run_all).expect("spawn interpreter thread");
+    let h = std::thread::Builder::new()
+        .stack_size(256 * 1024 * 1024)
+        .spawn(run_all)
+        .expect("spawn interpreter thread");
     if h.join().is_err() {
         std::process::exit(1);
     }

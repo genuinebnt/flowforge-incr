@@ -31,14 +31,14 @@
 //! Martelli and Montanari, "An Efficient Unification Algorithm" (1982, title only); Byrd, "Relational programming in miniKanren" (title only);
 //! Friedman et al., "microKanren: A Minimal Functional Core for Relational Programming" (title only); miniKanren http://minikanren.org/ ;
 //! https://en.wikipedia.org/wiki/Unification_(computer_science) ; https://en.wikipedia.org/wiki/Knuth%E2%80%93Bendix_completion_algorithm ;
-//! https://en.wikipedia.org/wiki/Datalog ; https://en.wikipedia.org/wiki/Selective_Linear_Definite_clause_resolution
+//! https://en.wikipedia.org/wiki/Datalog ; https://en.wikipedia.org/wiki/SLD_resolution
 //! TRY NEXT:
 //!   - [S] Remove the occurs check from `unify_r` and run the `x = f(x)` case through `apply_full`: predict what happens, then guard `resolve` against cycles.
 //!   - [S] Add `mul(X,e) = X` as a fourth input equation to `complete` and check that the final rule set is unchanged (it should be redundant); then try the order `e > mul > i` and report whether completion still terminates.
 //!   - [M] Experiment: in `semi_naive` count `work` versus `naive` as the chain graph grows from 10 to 200 nodes; predict the asymptotic ratio before running.
 //!   - [M] Port: encode a tiny Rust trait solver (`impl Display for Vec<T> where T: Display`) as Horn clauses and query "which types implement Display?" with `run_query`.
 //!   - [A] Project: use the union-find unifier from section 1 to build the type inferencer of `hindley_milner_inference`, or feed critical-pair completion results into `egraph_equality_saturation` as rewrite rules and compare how far each gets on the group axioms.
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 struct Rng(u64);
@@ -152,7 +152,11 @@ fn tokenize(src: &str) -> Vec<Tok> {
                 i += 1;
             }
             let w: String = cs[st..i].iter().collect();
-            out.push(if c.is_uppercase() || c == '_' { Tok::Var(w) } else { Tok::Atom(w) });
+            out.push(if c.is_uppercase() || c == '_' {
+                Tok::Var(w)
+            } else {
+                Tok::Atom(w)
+            });
         } else {
             let three: String = cs[i..(i + 3).min(cs.len())].iter().collect();
             let two: String = cs[i..(i + 2).min(cs.len())].iter().collect();
@@ -177,11 +181,30 @@ struct Parser {
     next_anon: usize,
 }
 const INFIX: [(&str, u8); 14] = [
-    ("=", 7), ("\\=", 7), ("<", 7), (">", 7), ("=<", 7), (">=", 7), ("=:=", 7), ("=\\=", 7), ("is", 7), ("+", 5), ("-", 5), ("*", 4), ("/", 4), ("mod", 4),
+    ("=", 7),
+    ("\\=", 7),
+    ("<", 7),
+    (">", 7),
+    ("=<", 7),
+    (">=", 7),
+    ("=:=", 7),
+    ("=\\=", 7),
+    ("is", 7),
+    ("+", 5),
+    ("-", 5),
+    ("*", 4),
+    ("/", 4),
+    ("mod", 4),
 ];
 impl Parser {
     fn new(src: &str) -> Parser {
-        Parser { toks: tokenize(src), pos: 0, names: HashMap::new(), order: vec![], next_anon: 0 }
+        Parser {
+            toks: tokenize(src),
+            pos: 0,
+            names: HashMap::new(),
+            order: vec![],
+            next_anon: 0,
+        }
     }
     fn peek(&self) -> Option<&Tok> {
         self.toks.get(self.pos)
@@ -195,7 +218,12 @@ impl Parser {
         }
     }
     fn expect(&mut self, p: &str) {
-        assert!(self.eat(p), "expected `{p}` at token {} ({:?})", self.pos, self.peek());
+        assert!(
+            self.eat(p),
+            "expected `{p}` at token {} ({:?})",
+            self.pos,
+            self.peek()
+        );
     }
     fn var(&mut self, n: &str) -> T {
         if n == "_" {
@@ -265,12 +293,18 @@ impl Parser {
                 Some(Tok::Atom(a)) if a == "is" || a == "mod" => a.clone(),
                 _ => break,
             };
-            let Some(&(_, p)) = INFIX.iter().find(|(o, _)| *o == op) else { break };
+            let Some(&(_, p)) = INFIX.iter().find(|(o, _)| *o == op) else {
+                break;
+            };
             if p > maxp.min(8) && !(maxp == 10) && p > maxp {
                 break;
             }
             self.pos += 1;
-            let rhs = if p == 7 { self.term(6) } else { self.term(p - 1) };
+            let rhs = if p == 7 {
+                self.term(6)
+            } else {
+                self.term(p - 1)
+            };
             lhs = F(op, vec![lhs, rhs]);
         }
         lhs
@@ -296,7 +330,13 @@ fn renumber(c: Clause) -> (Clause, usize) {
             F(f, a) => F(f.clone(), a.iter().map(|x| re(x, m)).collect()),
         }
     }
-    (Clause { head: re(&c.head, &map), body: c.body.iter().map(|g| re(g, &map)).collect() }, vs.len())
+    (
+        Clause {
+            head: re(&c.head, &map),
+            body: c.body.iter().map(|g| re(g, &map)).collect(),
+        },
+        vs.len(),
+    )
 }
 fn parse_program(src: &str) -> Vec<(Clause, usize)> {
     let mut p = Parser::new(src);
@@ -337,6 +377,15 @@ fn parse_query(src: &str) -> (Vec<T>, Vec<String>, usize) {
     let base = p.names.len();
     let goals = goals.iter().map(|g| re(g, base)).collect();
     (goals, p.order.clone(), n + 1)
+}
+/// Parse both sides of an equation with ONE parser, so that a name means the same variable on both sides (and different names differ).
+fn parse_pair(a: &str, b: &str) -> (T, T) {
+    let mut p = Parser::new(&format!("pair({a},{b})"));
+    let F(_, mut args) = p.term(9) else {
+        panic!("pair expected")
+    };
+    let right = args.pop().expect("two sides");
+    (args.pop().expect("two sides"), right)
 }
 fn parse_one(src: &str) -> T {
     let mut p = Parser::new(src);
@@ -388,7 +437,9 @@ fn unify_r(a: &T, b: &T, s: &mut Sub) -> bool {
                 true
             }
         }
-        (F(f, xs), F(g, ys)) => f == g && xs.len() == ys.len() && xs.iter().zip(&ys).all(|(p, q)| unify_r(p, q, s)),
+        (F(f, xs), F(g, ys)) => {
+            f == g && xs.len() == ys.len() && xs.iter().zip(&ys).all(|(p, q)| unify_r(p, q, s))
+        }
     }
 }
 /// Robinson, made idempotent at the end.
@@ -487,7 +538,8 @@ impl Dag {
                     if f != g || xs.len() != ys.len() {
                         return false;
                     }
-                    let pairs: Vec<(usize, usize)> = xs.iter().copied().zip(ys.iter().copied()).collect();
+                    let pairs: Vec<(usize, usize)> =
+                        xs.iter().copied().zip(ys.iter().copied()).collect();
                     self.parent[ra] = rb; // merge FIRST: revisiting this pair is now a no-op, which is what makes it near-linear
                     work.extend(pairs);
                 }
@@ -506,7 +558,11 @@ impl Dag {
                 _ => {}
             }
             st[r] = 1;
-            let kids = if let Kind::Fun(_, k) = &d.kind[r] { k.clone() } else { vec![] };
+            let kids = if let Kind::Fun(_, k) = &d.kind[r] {
+                k.clone()
+            } else {
+                vec![]
+            };
             for k in kids {
                 if !dfs(d, k, st) {
                     return false;
@@ -534,7 +590,10 @@ impl Dag {
     }
 }
 fn mgu_uf(a: &T, b: &T) -> Option<Sub> {
-    let mut d = Dag { parent: vec![], kind: vec![] };
+    let mut d = Dag {
+        parent: vec![],
+        kind: vec![],
+    };
     let mut vars = HashMap::new();
     let (na, nb) = (d.build(a, &mut vars), d.build(b, &mut vars));
     if !d.unify(na, nb) || !d.acyclic() {
@@ -558,9 +617,20 @@ fn canon(t: &T) -> T {
 }
 fn rand_term(rng: &mut Rng, depth: u32) -> T {
     if depth == 0 || rng.chance(25) {
-        return if rng.chance(55) { V(rng.below(3) as usize) } else { atom(["a", "b"][rng.below(2) as usize]) };
+        return if rng.chance(55) {
+            V(rng.below(3) as usize)
+        } else {
+            atom(["a", "b"][rng.below(2) as usize])
+        };
     }
-    if rng.chance(45) { app("f", vec![rand_term(rng, depth - 1)]) } else { app("g", vec![rand_term(rng, depth - 1), rand_term(rng, depth - 1)]) }
+    if rng.chance(45) {
+        app("f", vec![rand_term(rng, depth - 1)])
+    } else {
+        app(
+            "g",
+            vec![rand_term(rng, depth - 1), rand_term(rng, depth - 1)],
+        )
+    }
 }
 /// Replace random subterms by random terms so that pairs are often (but not always) unifiable.
 fn perturb(rng: &mut Rng, t: &T) -> T {
@@ -587,10 +657,19 @@ fn check_unification(rng: &mut Rng) {
     let (mut unifiable, mut total, mut theta_checked) = (0, 0, 0u64);
     for _ in 0..1500 {
         let s = rand_term(rng, 3);
-        let t = if rng.chance(55) { perturb(rng, &s) } else { rand_term(rng, 3) };
+        let t = if rng.chance(55) {
+            perturb(rng, &s)
+        } else {
+            rand_term(rng, 3)
+        };
         total += 1;
         let results = [mgu_robinson(&s, &t), mgu_mm(&s, &t), mgu_uf(&s, &t)];
-        assert!(results.iter().all(|r| r.is_some() == results[0].is_some()), "algorithms disagree on {} =? {}", show(&s), show(&t));
+        assert!(
+            results.iter().all(|r| r.is_some() == results[0].is_some()),
+            "algorithms disagree on {} =? {}",
+            show(&s),
+            show(&t)
+        );
         let mut vs = vec![];
         vars_of(&s, &mut vs);
         vars_of(&t, &mut vs);
@@ -610,19 +689,39 @@ fn check_unification(rng: &mut Rng) {
             None => {
                 for code in 0..assignments {
                     let th = theta_of(code);
-                    assert_ne!(subst1(&s, &th), subst1(&t, &th), "no unifier reported but theta unifies {} and {}", show(&s), show(&t));
+                    assert_ne!(
+                        subst1(&s, &th),
+                        subst1(&t, &th),
+                        "no unifier reported but theta unifies {} and {}",
+                        show(&s),
+                        show(&t)
+                    );
                     theta_checked += 1;
                 }
             }
             Some(_) => {
                 unifiable += 1;
-                let canon_u: Vec<T> = results.iter().map(|r| canon(&subst1(&s, r.as_ref().unwrap()))).collect();
-                assert!(canon_u.iter().all(|u| *u == canon_u[0]), "unified terms differ up to renaming");
+                let canon_u: Vec<T> = results
+                    .iter()
+                    .map(|r| canon(&subst1(&s, r.as_ref().unwrap())))
+                    .collect();
+                assert!(
+                    canon_u.iter().all(|u| *u == canon_u[0]),
+                    "unified terms differ up to renaming"
+                );
                 for r in &results {
                     let sg = r.as_ref().unwrap();
                     let ap = |x: &T| apply_full(x, sg);
                     assert_eq!(ap(&s), ap(&t), "not a unifier");
-                    assert!(sg.iter().all(|(k, v)| apply_full(v, sg) == *v && !{ let mut o = vec![]; vars_of(v, &mut o); o.contains(k) }), "not idempotent");
+                    assert!(
+                        sg.iter().all(|(k, v)| apply_full(v, sg) == *v
+                            && !{
+                                let mut o = vec![];
+                                vars_of(v, &mut o);
+                                o.contains(k)
+                            }),
+                        "not idempotent"
+                    );
                 }
                 let sg = results[0].as_ref().unwrap();
                 for code in 0..assignments {
@@ -630,14 +729,62 @@ fn check_unification(rng: &mut Rng) {
                     theta_checked += 1;
                     if subst1(&s, &th) == subst1(&t, &th) {
                         for v in &vs {
-                            assert_eq!(subst1(&apply_full(&V(*v), sg), &th), th[v], "sigma is not most general for {} =? {}", show(&s), show(&t));
+                            assert_eq!(
+                                subst1(&apply_full(&V(*v), sg), &th),
+                                th[v],
+                                "sigma is not most general for {} =? {}",
+                                show(&s),
+                                show(&t)
+                            );
                         }
                     }
                 }
             }
         }
     }
-    println!("  {total} random pairs ({unifiable} unifiable): 3 algorithms agree, mgu property checked against {theta_checked} ground substitutions");
+    println!(
+        "  {total} random pairs ({unifiable} unifiable): 3 algorithms agree, mgu property checked against {theta_checked} ground substitutions"
+    );
+}
+
+/// f(x1, ..., xn) =? f(g(x0,x0), ..., g(x(n-1),x(n-1))): the INPUT has O(n) nodes but sigma(xn) written as a tree has 2^(n+1)-1 nodes.
+/// A shared graph plus union-find only ever touches the O(n) input nodes, as long as nobody asks for the answer to be written out as a tree.
+fn exponential_family() {
+    let family = |n: usize| {
+        (
+            app("f", (1..=n).map(V).collect()),
+            app("f", (0..n).map(|i| app("g", vec![V(i), V(i)])).collect()),
+        )
+    };
+    // small n: the extracted answer really is exponential, and all three algorithms agree on it
+    for n in [1usize, 4, 10] {
+        let (a, b) = family(n);
+        for sg in [mgu_robinson(&a, &b), mgu_mm(&a, &b), mgu_uf(&a, &b)] {
+            let sg = sg.expect("the family is unifiable");
+            assert_eq!(term_size(&sg[&n]), (1 << (n + 1)) - 1);
+        }
+    }
+    let n = 2000; // sigma(x2000) has about 2^2001 tree nodes: it could never be built
+    let (a, b) = family(n);
+    let mut d = Dag {
+        parent: vec![],
+        kind: vec![],
+    };
+    let mut vars = HashMap::new();
+    let (na, nb) = (d.build(&a, &mut vars), d.build(&b, &mut vars));
+    let t0 = std::time::Instant::now();
+    assert!(d.unify(na, nb) && d.acyclic());
+    assert!(
+        d.kind.len() <= 5 * n + 4,
+        "the graph stays linear in n: {}",
+        d.kind.len()
+    );
+    println!(
+        "  exponential family, n = {n}: unified on a {}-node graph in {:?}; written as a tree the answer would have ~2^{} nodes",
+        d.kind.len(),
+        t0.elapsed(),
+        n + 1
+    );
 }
 
 // ---------------------------------------------------------------- 2. term rewriting and completion
@@ -656,7 +803,9 @@ fn matches(p: &T, t: &T, s: &mut Sub) -> bool {
                 true
             }
         },
-        (F(f, ps), F(g, ts)) => f == g && ps.len() == ts.len() && ps.iter().zip(ts).all(|(a, b)| matches(a, b, s)),
+        (F(f, ps), F(g, ts)) => {
+            f == g && ps.len() == ts.len() && ps.iter().zip(ts).all(|(a, b)| matches(a, b, s))
+        }
         _ => false,
     }
 }
@@ -738,10 +887,19 @@ fn replace_at(t: &T, pos: &[usize], new: &T) -> T {
     }
 }
 fn rename_rule(r: &Rule, off: usize) -> Rule {
-    Rule { l: shift(&r.l, off), r: shift(&r.r, off) }
+    Rule {
+        l: shift(&r.l, off),
+        r: shift(&r.r, off),
+    }
 }
 /// Critical pairs of r1 overlapped by r2 (r2 renamed apart); the trivial root overlap of a rule with itself is skipped.
 fn critical_pairs(r1: &Rule, r2: &Rule, same: bool) -> Vec<(T, T)> {
+    let mut v1 = vec![];
+    vars_of(&r1.l, &mut v1);
+    assert!(
+        v1.iter().all(|v| *v < 1000),
+        "r1 must not use the ids reserved for the renamed copy of r2"
+    );
     let r2 = rename_rule(r2, 1000);
     let mut ps = vec![];
     positions(&r1.l, &mut vec![], &mut ps);
@@ -751,7 +909,10 @@ fn critical_pairs(r1: &Rule, r2: &Rule, same: bool) -> Vec<(T, T)> {
             continue;
         }
         if let Some(s) = mgu_robinson(&sub, &r2.l) {
-            out.push((apply_full(&r1.r, &s), apply_full(&replace_at(&r1.l, &pos, &r2.r), &s)));
+            out.push((
+                apply_full(&r1.r, &s),
+                apply_full(&replace_at(&r1.l, &pos, &r2.r), &s),
+            ));
         }
     }
     out
@@ -766,19 +927,35 @@ fn all_critical_pairs(rules: &[Rule]) -> Vec<(T, T)> {
     out
 }
 fn confluent(rules: &[Rule]) -> bool {
-    all_critical_pairs(rules).iter().all(|(a, b)| nf(a, rules) == nf(b, rules))
+    all_critical_pairs(rules)
+        .iter()
+        .all(|(a, b)| nf(a, rules) == nf(b, rules))
 }
 fn reducible_at_any(t: &T, rule: &Rule) -> bool {
     let mut ps = vec![];
     positions(t, &mut vec![], &mut ps);
-    ps.iter().any(|(_, sub)| matches(&rule.l, sub, &mut Sub::new()))
+    ps.iter()
+        .any(|(_, sub)| matches(&rule.l, sub, &mut Sub::new()))
+}
+fn term_size(t: &T) -> usize {
+    match t {
+        V(_) => 1,
+        F(_, a) => 1 + a.iter().map(term_size).sum::<usize>(),
+    }
 }
 /// Knuth-Bendix completion. Err = an equation that the order cannot orient.
+/// Two details matter. (1) The SMALLEST pending equation is processed first. This is fair (no equation waits forever, as only finitely many terms
+/// are smaller). With a LIFO stack this program did not finish the group axioms within 40 s: it keeps expanding the newest critical pairs.
+/// (2) Every stored rule has its variables renumbered to 0..n. `critical_pairs` renames apart with a fixed offset, which is only sound if no rule
+/// already uses ids at or above that offset, and terms taken from critical pairs do until renumbered (the assertion there guards this).
 fn complete(eqs: &[(T, T)], prec: &HashMap<String, usize>) -> Result<Vec<Rule>, String> {
     let mut rules: Vec<Rule> = vec![];
-    let mut todo: Vec<(T, T)> = eqs.iter().rev().cloned().collect();
+    let mut todo: Vec<(T, T)> = eqs.to_vec();
     let mut steps = 0;
-    while let Some((a, b)) = todo.pop() {
+    while let Some(next) =
+        (0..todo.len()).min_by_key(|&i| term_size(&todo[i].0) + term_size(&todo[i].1))
+    {
+        let (a, b) = todo.swap_remove(next);
         steps += 1;
         if steps > 5000 {
             return Err("gave up after 5000 steps".into());
@@ -787,6 +964,7 @@ fn complete(eqs: &[(T, T)], prec: &HashMap<String, usize>) -> Result<Vec<Rule>, 
         if a == b {
             continue;
         }
+        let (a, b) = canon_pair(&a, &b);
         let new = if lpo_gt(&a, &b, prec) {
             Rule { l: a, r: b }
         } else if lpo_gt(&b, &a, prec) {
@@ -816,17 +994,14 @@ fn complete(eqs: &[(T, T)], prec: &HashMap<String, usize>) -> Result<Vec<Rule>, 
     Ok(rules)
 }
 fn rule_text(r: &Rule) -> String {
-    let (l, rr) = (canon(&r.l), canon(&r.r));
-    // canonical naming over both sides jointly
-    let mut vs = vec![];
-    vars_of(&r.l, &mut vs);
-    vars_of(&r.r, &mut vs);
-    let m: Sub = vs.iter().enumerate().map(|(i, v)| (*v, V(i))).collect();
-    let _ = (l, rr);
-    format!("{} -> {}", show(&subst1(&r.l, &m)), show(&subst1(&r.r, &m)))
+    let (l, rhs) = canon_pair(&r.l, &r.r); // canonical naming over both sides jointly
+    format!("{} -> {}", show(&l), show(&rhs))
 }
 fn group_prec() -> HashMap<String, usize> {
-    [("i", 3), ("mul", 2), ("e", 1)].iter().map(|(k, v)| (k.to_string(), *v)).collect()
+    [("i", 3), ("mul", 2), ("e", 1)]
+        .iter()
+        .map(|(k, v)| (k.to_string(), *v))
+        .collect()
 }
 // concrete S3 as the semantic oracle
 type Perm = [usize; 3];
@@ -853,43 +1028,94 @@ fn eval_group(t: &T, env: &[Perm; 3]) -> Perm {
 }
 fn rand_group_term(rng: &mut Rng, depth: u32) -> T {
     if depth == 0 || rng.chance(20) {
-        return if rng.chance(75) { V(rng.below(3) as usize) } else { atom("e") };
+        return if rng.chance(75) {
+            V(rng.below(3) as usize)
+        } else {
+            atom("e")
+        };
     }
-    if rng.chance(25) { app("i", vec![rand_group_term(rng, depth - 1)]) } else { app("mul", vec![rand_group_term(rng, depth - 1), rand_group_term(rng, depth - 1)]) }
+    if rng.chance(25) {
+        app("i", vec![rand_group_term(rng, depth - 1)])
+    } else {
+        app(
+            "mul",
+            vec![
+                rand_group_term(rng, depth - 1),
+                rand_group_term(rng, depth - 1),
+            ],
+        )
+    }
 }
 fn check_group_completion(rng: &mut Rng) {
     let eq = |s: &str| {
-        let t = parse_one(s);
-        let F(_, a) = t else { panic!() };
-        (canon_pair(&a[0], &a[1]).0, canon_pair(&a[0], &a[1]).1)
+        let F(_, a) = parse_one(s) else {
+            panic!("equation expected")
+        };
+        canon_pair(&a[0], &a[1])
     };
-    let axioms = [eq("mul(e,X) = X"), eq("mul(i(X),X) = e"), eq("mul(mul(X,Y),Z) = mul(X,mul(Y,Z))")];
+    let axioms = [
+        eq("mul(e,X) = X"),
+        eq("mul(i(X),X) = e"),
+        eq("mul(mul(X,Y),Z) = mul(X,mul(Y,Z))"),
+    ];
     let rules = complete(&axioms, &group_prec()).expect("group axioms must complete");
     let mut got: Vec<String> = rules.iter().map(rule_text).collect();
     got.sort();
     let known = [
-        "mul(e,_0) -> _0", "mul(i(_0),_0) -> e", "mul(mul(_0,_1),_2) -> mul(_0,mul(_1,_2))", "mul(i(_0),mul(_0,_1)) -> _1", "i(e) -> e",
-        "mul(_0,e) -> _0", "i(i(_0)) -> _0", "mul(_0,i(_0)) -> e", "mul(_0,mul(i(_0),_1)) -> _1", "i(mul(_0,_1)) -> mul(i(_1),i(_0))",
+        "mul(e,_0) -> _0",
+        "mul(i(_0),_0) -> e",
+        "mul(mul(_0,_1),_2) -> mul(_0,mul(_1,_2))",
+        "mul(i(_0),mul(_0,_1)) -> _1",
+        "i(e) -> e",
+        "mul(_0,e) -> _0",
+        "i(i(_0)) -> _0",
+        "mul(_0,i(_0)) -> e",
+        "mul(_0,mul(i(_0),_1)) -> _1",
+        "i(mul(_0,_1)) -> mul(i(_1),i(_0))",
     ];
-    let mut want: Vec<String> = known.iter().map(|s| rule_text(&{ let t = parse_one(&format!("x({s})")); let _ = t; parse_rule(s) })).collect();
+    let mut want: Vec<String> = known.iter().map(|s| rule_text(&parse_rule(s))).collect();
     want.sort();
     println!("  completed the 3 group axioms into {} rules:", rules.len());
     for r in &got {
         println!("    {r}");
     }
-    assert_eq!(got, want, "completion must reproduce the classic ten-rule system");
-    assert!(rules.iter().all(|r| lpo_gt(&r.l, &r.r, &group_prec())), "every rule decreases in the LPO, so the system terminates");
-    assert!(confluent(&rules), "all critical pairs of the result are joinable");
+    assert_eq!(
+        got, want,
+        "completion must reproduce the classic ten-rule system"
+    );
+    assert!(
+        rules.iter().all(|r| lpo_gt(&r.l, &r.r, &group_prec())),
+        "every rule decreases in the LPO, so the system terminates"
+    );
+    assert!(
+        confluent(&rules),
+        "all critical pairs of the result are joinable"
+    );
     // semantics: normal forms agree with S3 evaluation, and equal normal forms imply equality in S3
-    let perms: [Perm; 6] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
-    let envs: Vec<[Perm; 3]> = (0..216).map(|c| [perms[c % 6], perms[c / 6 % 6], perms[c / 36]]).collect();
+    let perms: [Perm; 6] = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    let envs: Vec<[Perm; 3]> = (0..216)
+        .map(|c| [perms[c % 6], perms[c / 6 % 6], perms[c / 36]])
+        .collect();
     let (mut shrunk, mut equal_nf) = (0, 0);
     for _ in 0..400 {
         let (s, t) = (rand_group_term(rng, 4), rand_group_term(rng, 4));
         let (ns, nt) = (nf(&s, &rules), nf(&t, &rules));
         assert_eq!(nf(&ns, &rules), ns, "normal form is stable");
         for env in &envs {
-            assert_eq!(eval_group(&s, env), eval_group(&ns, env), "rewriting must preserve meaning: {} vs {}", show(&s), show(&ns));
+            assert_eq!(
+                eval_group(&s, env),
+                eval_group(&ns, env),
+                "rewriting must preserve meaning: {} vs {}",
+                show(&s),
+                show(&ns)
+            );
         }
         if ns == nt {
             equal_nf += 1;
@@ -900,20 +1126,47 @@ fn check_group_completion(rng: &mut Rng) {
         }
     }
     // also: terms that are provably equal but syntactically different now have equal normal forms
-    let (l, r) = (parse_one("i(mul(X,mul(Y,i(X))))"), parse_one("mul(X,mul(i(Y),i(X)))"));
+    let (l, r) = (
+        parse_one("i(mul(X,mul(Y,i(X))))"),
+        parse_one("mul(X,mul(i(Y),i(X)))"),
+    );
     assert_eq!(nf(&l, &rules), nf(&r, &rules));
-    println!("  400 random terms: normal forms preserve meaning in S3 for all 216 assignments ({shrunk} got smaller, {equal_nf} random pairs had equal normal forms)");
+    println!(
+        "  400 random terms: normal forms preserve meaning in S3 for all 216 assignments ({shrunk} got smaller, {equal_nf} random pairs had equal normal forms)"
+    );
     // commutativity cannot be oriented by any reduction order
     let comm = eq("mul(X,Y) = mul(Y,X)");
     let r = complete(&[comm], &group_prec());
     println!("  completion of commutativity: {:?}", r.as_ref().err());
     assert!(r.is_err());
     // a non-confluent system gains the rule that joins its critical pair
-    let prec: HashMap<String, usize> = [("f", 2), ("a", 1), ("b", 1), ("c", 0)].iter().map(|(k, v)| (k.to_string(), *v)).collect();
-    let start = [Rule { l: parse_one("f(a)"), r: parse_one("b") }, Rule { l: parse_one("a"), r: parse_one("c") }];
+    let prec: HashMap<String, usize> = [("f", 2), ("a", 1), ("b", 1), ("c", 0)]
+        .iter()
+        .map(|(k, v)| (k.to_string(), *v))
+        .collect();
+    let start = [
+        Rule {
+            l: parse_one("f(a)"),
+            r: parse_one("b"),
+        },
+        Rule {
+            l: parse_one("a"),
+            r: parse_one("c"),
+        },
+    ];
     assert!(!confluent(&start));
-    let done = complete(&start.iter().map(|r| (r.l.clone(), r.r.clone())).collect::<Vec<_>>(), &prec).unwrap();
-    println!("  {{f(a)->b, a->c}} is not confluent (f(c) vs b); completion yields {:?}", done.iter().map(rule_text).collect::<Vec<_>>());
+    let done = complete(
+        &start
+            .iter()
+            .map(|r| (r.l.clone(), r.r.clone()))
+            .collect::<Vec<_>>(),
+        &prec,
+    )
+    .unwrap();
+    println!(
+        "  {{f(a)->b, a->c}} is not confluent (f(c) vs b); completion yields {:?}",
+        done.iter().map(rule_text).collect::<Vec<_>>()
+    );
     assert!(confluent(&done));
 }
 fn canon_pair(a: &T, b: &T) -> (T, T) {
@@ -935,10 +1188,16 @@ fn parse_rule(s: &str) -> Rule {
         let t = p.term(9);
         // variables were numbered by first occurrence per parse; renumber by the digit in their name instead
         let names = p.order.clone();
-        let m: Sub = names.iter().map(|n| (p.names[n], V(n[1..].parse::<usize>().unwrap()))).collect();
+        let m: Sub = names
+            .iter()
+            .map(|n| (p.names[n], V(n[1..].parse::<usize>().unwrap())))
+            .collect();
         subst1(&t, &m)
     };
-    Rule { l: fix(l), r: fix(r) }
+    Rule {
+        l: fix(l),
+        r: fix(r),
+    }
 }
 
 // ---------------------------------------------------------------- 3. a Prolog engine (SLD resolution, cut, negation, arithmetic)
@@ -980,7 +1239,15 @@ impl Eng {
                 index.entry((f.clone(), a.len())).or_default().push(i);
             }
         }
-        Eng { db, index, bind: vec![], trail: vec![], cut_ids: 0, depth_exceeded: false, max_depth: 3000 }
+        Eng {
+            db,
+            index,
+            bind: vec![],
+            trail: vec![],
+            cut_ids: 0,
+            depth_exceeded: false,
+            max_depth: 3000,
+        }
     }
     fn walk(&self, t: &T) -> T {
         let mut t = t.clone();
@@ -1016,7 +1283,9 @@ impl Eng {
                 self.trail.push(x);
                 true
             }
-            (F(f, xs), F(g, ys)) => f == g && xs.len() == ys.len() && xs.iter().zip(&ys).all(|(p, q)| self.unify(p, q)),
+            (F(f, xs), F(g, ys)) => {
+                f == g && xs.len() == ys.len() && xs.iter().zip(&ys).all(|(p, q)| self.unify(p, q))
+            }
         }
     }
     fn undo(&mut self, mark: usize) {
@@ -1046,11 +1315,17 @@ impl Eng {
         let Some(n) = gl else {
             let sol = sink.vars.iter().map(|v| self.resolve(&V(*v))).collect();
             sink.sols.push(sol);
-            return if sink.sols.len() >= sink.limit { Flow::Stop } else { Flow::Cont };
+            return if sink.sols.len() >= sink.limit {
+                Flow::Stop
+            } else {
+                Flow::Cont
+            };
         };
         let goal = self.walk(&n.goal);
         let (rest, cut) = (n.next.clone(), n.cut);
-        let F(name, args) = goal else { return Flow::Cont }; // unbound goal: fail
+        let F(name, args) = goal else {
+            return Flow::Cont;
+        }; // unbound goal: fail
         match (name.as_str(), args.len()) {
             ("true", 0) => self.solve(&rest, depth, sink),
             ("fail", 0) => Flow::Cont,
@@ -1064,7 +1339,11 @@ impl Eng {
             }
             ("=", 2) => {
                 let mark = self.trail.len();
-                let r = if self.unify(&args[0], &args[1]) { self.solve(&rest, depth, sink) } else { Flow::Cont };
+                let r = if self.unify(&args[0], &args[1]) {
+                    self.solve(&rest, depth, sink)
+                } else {
+                    Flow::Cont
+                };
                 self.undo(mark);
                 r
             }
@@ -1072,17 +1351,29 @@ impl Eng {
                 let mark = self.trail.len();
                 let ok = !self.unify(&args[0], &args[1]);
                 self.undo(mark);
-                if ok { self.solve(&rest, depth, sink) } else { Flow::Cont }
+                if ok {
+                    self.solve(&rest, depth, sink)
+                } else {
+                    Flow::Cont
+                }
             }
             ("is", 2) => {
-                let Some(v) = self.eval(&args[1]) else { return Flow::Cont };
+                let Some(v) = self.eval(&args[1]) else {
+                    return Flow::Cont;
+                };
                 let mark = self.trail.len();
-                let r = if self.unify(&args[0], &num(v)) { self.solve(&rest, depth, sink) } else { Flow::Cont };
+                let r = if self.unify(&args[0], &num(v)) {
+                    self.solve(&rest, depth, sink)
+                } else {
+                    Flow::Cont
+                };
                 self.undo(mark);
                 r
             }
             ("<" | ">" | "=<" | ">=" | "=:=" | "=\\=", 2) => {
-                let (Some(x), Some(y)) = (self.eval(&args[0]), self.eval(&args[1])) else { return Flow::Cont };
+                let (Some(x), Some(y)) = (self.eval(&args[0]), self.eval(&args[1])) else {
+                    return Flow::Cont;
+                };
                 let ok = match name.as_str() {
                     "<" => x < y,
                     ">" => x > y,
@@ -1091,14 +1382,26 @@ impl Eng {
                     "=:=" => x == y,
                     _ => x != y,
                 };
-                if ok { self.solve(&rest, depth, sink) } else { Flow::Cont }
+                if ok {
+                    self.solve(&rest, depth, sink)
+                } else {
+                    Flow::Cont
+                }
             }
             ("\\+", 1) => {
                 self.cut_ids += 1;
-                let mut sub = Sink { vars: vec![], sols: vec![], limit: 1 };
+                let mut sub = Sink {
+                    vars: vec![],
+                    sols: vec![],
+                    limit: 1,
+                };
                 let g = push_goal(args[0].clone(), self.cut_ids, None);
                 let _ = self.solve(&g, depth + 1, &mut sub);
-                if sub.sols.is_empty() { self.solve(&rest, depth, sink) } else { Flow::Cont }
+                if sub.sols.is_empty() {
+                    self.solve(&rest, depth, sink)
+                } else {
+                    Flow::Cont
+                }
             }
             _ => {
                 if depth > self.max_depth {
@@ -1107,17 +1410,25 @@ impl Eng {
                 }
                 self.cut_ids += 1;
                 let me = self.cut_ids;
-                let Some(cands) = self.index.get(&(name.clone(), args.len())).cloned() else { return Flow::Cont };
+                let Some(cands) = self.index.get(&(name.clone(), args.len())).cloned() else {
+                    return Flow::Cont;
+                };
                 let goal = F(name, args);
                 for ci in cands {
                     let (cl, nv) = self.db[ci].clone();
                     let off = self.bind.len();
                     self.bind.extend(std::iter::repeat_n(None, nv));
-                    let (head, body) = (shift(&cl.head, off), cl.body.iter().map(|g| shift(g, off)).collect::<Vec<_>>());
+                    let (head, body) = (
+                        shift(&cl.head, off),
+                        cl.body.iter().map(|g| shift(g, off)).collect::<Vec<_>>(),
+                    );
                     let mark = self.trail.len();
                     let mut r = Flow::Cont;
                     if self.unify(&head, &goal) {
-                        let gl2 = body.into_iter().rev().fold(rest.clone(), |nx, g| push_goal(g, me, nx));
+                        let gl2 = body
+                            .into_iter()
+                            .rev()
+                            .fold(rest.clone(), |nx, g| push_goal(g, me, nx));
                         r = self.solve(&gl2, depth + 1, sink);
                     }
                     self.undo(mark);
@@ -1141,14 +1452,36 @@ fn run_query(program: &str, query: &str, limit: usize) -> QueryResult {
     let mut eng = Eng::new(parse_program(program));
     let (goals, names, nvars) = parse_query(query);
     eng.bind = vec![None; nvars];
-    let mut sink = Sink { vars: (0..names.len()).collect(), sols: vec![], limit };
-    let gl = goals.into_iter().rev().fold(None, |nx, g| push_goal(g, 0, nx));
+    let mut sink = Sink {
+        vars: (0..names.len()).collect(),
+        sols: vec![],
+        limit,
+    };
+    let gl = goals
+        .into_iter()
+        .rev()
+        .fold(None, |nx, g| push_goal(g, 0, nx));
     eng.solve(&gl, 0, &mut sink);
-    let sols = sink.sols.into_iter().map(|s| names.iter().cloned().zip(s).collect()).collect();
-    QueryResult { sols, exceeded: eng.depth_exceeded }
+    let sols = sink
+        .sols
+        .into_iter()
+        .map(|s| names.iter().cloned().zip(s).collect())
+        .collect();
+    QueryResult {
+        sols,
+        exceeded: eng.depth_exceeded,
+    }
 }
 fn sol_strings(r: &QueryResult) -> Vec<String> {
-    r.sols.iter().map(|s| s.iter().map(|(n, t)| format!("{n}={}", show(t))).collect::<Vec<_>>().join(", ")).collect()
+    r.sols
+        .iter()
+        .map(|s| {
+            s.iter()
+                .map(|(n, t)| format!("{n}={}", show(t)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .collect()
 }
 
 const LISTS: &str = "
@@ -1171,7 +1504,13 @@ absent(X,L) :- \\+ member(X,L).
 ";
 
 fn list_text(v: &[i64]) -> String {
-    format!("[{}]", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","))
+    format!(
+        "[{}]",
+        v.iter()
+            .map(|x| x.to_string())
+            .collect::<Vec<_>>()
+            .join(",")
+    )
 }
 fn perms_of(v: &[i64]) -> Vec<Vec<i64>> {
     if v.is_empty() {
@@ -1208,7 +1547,12 @@ fn check_prolog(rng: &mut Rng) {
         let mut cnt = vec![vec![0usize; n]; n];
         for x in (0..n).rev() {
             for y in 0..n {
-                cnt[x][y] = edges.iter().filter(|(a, b)| *a == x && *b == y).count() + edges.iter().filter(|(a, _)| *a == x).map(|(_, z)| cnt[*z][y]).sum::<usize>();
+                cnt[x][y] = edges.iter().filter(|(a, b)| *a == x && *b == y).count()
+                    + edges
+                        .iter()
+                        .filter(|(a, _)| *a == x)
+                        .map(|(_, z)| cnt[*z][y])
+                        .sum::<usize>();
             }
         }
         let a = rng.below(n as u64) as usize;
@@ -1219,7 +1563,10 @@ fn check_prolog(rng: &mut Rng) {
             let F(name, _) = &s[0].1 else { panic!() };
             got[name[1..].parse::<usize>().unwrap()] += 1;
         }
-        assert_eq!(got, cnt[a], "solution multiplicities must equal path counts (start n{a})\n{text}");
+        assert_eq!(
+            got, cnt[a],
+            "solution multiplicities must equal path counts (start n{a})\n{text}"
+        );
         let b = rng.below(n as u64) as usize;
         let r = run_query(&text, &format!("path(n{a},n{b})."), 100_000);
         assert_eq!(r.sols.len(), cnt[a][b]);
@@ -1238,7 +1585,9 @@ fn check_prolog(rng: &mut Rng) {
         match rng.below(6) {
             0 => {
                 let r = run_query(LISTS, &format!("append(X,Y,{l})."), 1000);
-                let want: Vec<String> = (0..=v.len()).map(|k| format!("X={}, Y={}", list_text(&v[..k]), list_text(&v[k..]))).collect();
+                let want: Vec<String> = (0..=v.len())
+                    .map(|k| format!("X={}, Y={}", list_text(&v[..k]), list_text(&v[k..])))
+                    .collect();
                 assert_eq!(sol_strings(&r), want);
                 solutions_checked += want.len();
             }
@@ -1261,7 +1610,10 @@ fn check_prolog(rng: &mut Rng) {
                 u.dedup();
                 u.truncate(5);
                 let r = run_query(LISTS, &format!("perm({},P).", list_text(&u)), 1000);
-                let mut want: Vec<String> = perms_of(&u).iter().map(|p| format!("P={}", list_text(p))).collect();
+                let mut want: Vec<String> = perms_of(&u)
+                    .iter()
+                    .map(|p| format!("P={}", list_text(p)))
+                    .collect();
                 let mut got = sol_strings(&r);
                 want.sort();
                 got.sort();
@@ -1271,10 +1623,18 @@ fn check_prolog(rng: &mut Rng) {
             4 => {
                 let (x, y) = (rng.below(20) as i64, rng.below(20) as i64);
                 let r = run_query(LISTS, &format!("max({x},{y},Z)."), 10);
-                assert_eq!(sol_strings(&r), vec![format!("Z={}", x.max(y))], "cut must commit to the first clause (exactly one answer)");
+                assert_eq!(
+                    sol_strings(&r),
+                    vec![format!("Z={}", x.max(y))],
+                    "cut must commit to the first clause (exactly one answer)"
+                );
                 let z = rng.below(6) as i64;
                 let r = run_query(LISTS, &format!("absent({z},{l})."), 10);
-                assert_eq!(r.sols.len(), usize::from(!v.contains(&z)), "negation as failure");
+                assert_eq!(
+                    r.sols.len(),
+                    usize::from(!v.contains(&z)),
+                    "negation as failure"
+                );
                 let r = run_query(LISTS, &format!("len({l},N)."), 10);
                 assert_eq!(sol_strings(&r), vec![format!("N={}", v.len())]);
                 solutions_checked += 3;
@@ -1282,14 +1642,22 @@ fn check_prolog(rng: &mut Rng) {
             _ => {
                 // select enumerates every way to remove one element
                 let r = run_query(LISTS, &format!("select(X,{l},R)."), 1000);
-                let want: Vec<String> = (0..v.len()).map(|i| { let mut rest = v.clone(); let x = rest.remove(i); format!("X={x}, R={}", list_text(&rest)) }).collect();
+                let want: Vec<String> = (0..v.len())
+                    .map(|i| {
+                        let mut rest = v.clone();
+                        let x = rest.remove(i);
+                        format!("X={x}, R={}", list_text(&rest))
+                    })
+                    .collect();
                 assert_eq!(sol_strings(&r), want);
                 solutions_checked += want.len();
             }
         }
         programs += 1;
     }
-    println!("  {programs} random program/query pairs agree with brute-force oracles ({solutions_checked} answers compared, order included where Prolog fixes it)");
+    println!(
+        "  {programs} random program/query pairs agree with brute-force oracles ({solutions_checked} answers compared, order included where Prolog fixes it)"
+    );
 }
 
 // ---------------------------------------------------------------- 4. miniKanren (microKanren core)
@@ -1342,7 +1710,15 @@ fn kunify(a: &T, b: &T, s: &KSub) -> Option<KSub> {
     match (a, b) {
         (V(x), V(y)) if x == y => Some(s.clone()),
         (V(x), t) | (t, V(x)) => {
-            if kocc(x, &t, s) { None } else { Some(Some(Rc::new(SNode { v: x, t, next: s.clone() }))) }
+            if kocc(x, &t, s) {
+                None
+            } else {
+                Some(Some(Rc::new(SNode {
+                    v: x,
+                    t,
+                    next: s.clone(),
+                })))
+            }
         }
         (F(f, xs), F(g, ys)) => {
             if f != g || xs.len() != ys.len() {
@@ -1372,7 +1748,13 @@ fn bind(a: Stream, g: Goal) -> Stream {
 }
 fn eq(a: T, b: T) -> Goal {
     Rc::new(move |st: State| match kunify(&a, &b, &st.sub) {
-        Some(s) => Stream::Cons(State { sub: s, next: st.next }, Box::new(Stream::Nil)),
+        Some(s) => Stream::Cons(
+            State {
+                sub: s,
+                next: st.next,
+            },
+            Box::new(Stream::Nil),
+        ),
         None => Stream::Nil,
     })
 }
@@ -1388,7 +1770,10 @@ fn all(gs: Vec<Goal>) -> Goal {
 fn fresh(f: impl Fn(T) -> Goal + 'static) -> Goal {
     Rc::new(move |st: State| {
         let v = V(st.next);
-        f(v)(State { sub: st.sub, next: st.next + 1 })
+        f(v)(State {
+            sub: st.sub,
+            next: st.next + 1,
+        })
     })
 }
 fn fresh2(f: impl Fn(T, T) -> Goal + 'static) -> Goal {
@@ -1422,7 +1807,11 @@ fn reify(q: &T, s: &KSub) -> T {
     let t = walk_star(q, s);
     let mut vs = vec![];
     vars_of(&t, &mut vs);
-    let m: Sub = vs.iter().enumerate().map(|(i, v)| (*v, atom(&format!("_.{i}")))).collect();
+    let m: Sub = vs
+        .iter()
+        .enumerate()
+        .map(|(i, v)| (*v, atom(&format!("_.{i}"))))
+        .collect();
     subst1(&t, &m)
 }
 fn run(n: usize, f: impl Fn(T) -> Goal) -> Vec<T> {
@@ -1448,7 +1837,13 @@ fn appendo(l: T, s: T, out: T) -> Goal {
     delay(move || {
         let (l1, s1, o1) = (l.clone(), s.clone(), out.clone());
         let base = conj(eq(l.clone(), nil()), eq(s.clone(), out.clone()));
-        let step = fresh3(move |a, d, r| all(vec![eq(l1.clone(), cons(a.clone(), d.clone())), eq(o1.clone(), cons(a, r.clone())), appendo(d, s1.clone(), r)]));
+        let step = fresh3(move |a, d, r| {
+            all(vec![
+                eq(l1.clone(), cons(a.clone(), d.clone())),
+                eq(o1.clone(), cons(a, r.clone())),
+                appendo(d, s1.clone(), r),
+            ])
+        });
         disj(base, step)
     })
 }
@@ -1472,7 +1867,13 @@ fn addo(n: T, m: T, k: T) -> Goal {
     delay(move || {
         let (n1, m1, k1) = (n.clone(), m.clone(), k.clone());
         let base = conj(eq(n.clone(), z()), eq(m.clone(), k.clone()));
-        let step = fresh2(move |n2, k2| all(vec![eq(n1.clone(), sc(n2.clone())), eq(k1.clone(), sc(k2.clone())), addo(n2, m1.clone(), k2)]));
+        let step = fresh2(move |n2, k2| {
+            all(vec![
+                eq(n1.clone(), sc(n2.clone())),
+                eq(k1.clone(), sc(k2.clone())),
+                addo(n2, m1.clone(), k2),
+            ])
+        });
         disj(base, step)
     })
 }
@@ -1482,9 +1883,20 @@ fn mulo(n: T, m: T, k: T) -> Goal {
         let (n1, m1, k1) = (n.clone(), m.clone(), k.clone());
         let (n2, m2, k2) = (n.clone(), m.clone(), k.clone());
         let c1 = conj(eq(n.clone(), z()), eq(k.clone(), z()));
-        let c2 = fresh(move |n_| all(vec![eq(n1.clone(), sc(n_)), eq(m1.clone(), z()), eq(k1.clone(), z())]));
+        let c2 = fresh(move |n_| {
+            all(vec![
+                eq(n1.clone(), sc(n_)),
+                eq(m1.clone(), z()),
+                eq(k1.clone(), z()),
+            ])
+        });
         let c3 = fresh3(move |n_, m_, p| {
-            all(vec![eq(n2.clone(), sc(n_.clone())), eq(m2.clone(), sc(m_)), addo(m2.clone(), p.clone(), k2.clone()), mulo(n_, m2.clone(), p)])
+            all(vec![
+                eq(n2.clone(), sc(n_.clone())),
+                eq(m2.clone(), sc(m_)),
+                addo(m2.clone(), p.clone(), k2.clone()),
+                mulo(n_, m2.clone(), p),
+            ])
         });
         disj(c1, disj(c2, c3))
     })
@@ -1496,18 +1908,31 @@ fn evalo(e: T, x: T, v: T) -> Goal {
         let (e2, x2, v2) = (e.clone(), x.clone(), v.clone());
         let leaf = disj(
             conj(eq(e.clone(), atom("x")), eq(v.clone(), x.clone())),
-            disj(conj(eq(e.clone(), atom("one")), eq(v.clone(), peano(1))), conj(eq(e.clone(), atom("two")), eq(v.clone(), peano(2)))),
+            disj(
+                conj(eq(e.clone(), atom("one")), eq(v.clone(), peano(1))),
+                conj(eq(e.clone(), atom("two")), eq(v.clone(), peano(2))),
+            ),
         );
         let plus = fresh2(move |a, b| {
             let (x1, v1, e1) = (x1.clone(), v1.clone(), e1.clone());
             fresh2(move |va, vb| {
-                all(vec![eq(e1.clone(), app("plus", vec![a.clone(), b.clone()])), evalo(a.clone(), x1.clone(), va.clone()), evalo(b.clone(), x1.clone(), vb.clone()), addo(va, vb, v1.clone())])
+                all(vec![
+                    eq(e1.clone(), app("plus", vec![a.clone(), b.clone()])),
+                    evalo(a.clone(), x1.clone(), va.clone()),
+                    evalo(b.clone(), x1.clone(), vb.clone()),
+                    addo(va, vb, v1.clone()),
+                ])
             })
         });
         let times = fresh2(move |a, b| {
             let (x2, v2, e2) = (x2.clone(), v2.clone(), e2.clone());
             fresh2(move |va, vb| {
-                all(vec![eq(e2.clone(), app("times", vec![a.clone(), b.clone()])), evalo(a.clone(), x2.clone(), va.clone()), evalo(b.clone(), x2.clone(), vb.clone()), mulo(va, vb, v2.clone())])
+                all(vec![
+                    eq(e2.clone(), app("times", vec![a.clone(), b.clone()])),
+                    evalo(a.clone(), x2.clone(), va.clone()),
+                    evalo(b.clone(), x2.clone(), vb.clone()),
+                    mulo(va, vb, v2.clone()),
+                ])
             })
         });
         disj(leaf, disj(plus, times))
@@ -1525,15 +1950,38 @@ fn eval_expr(t: &T, x: usize) -> usize {
 }
 fn kanren_section(rng: &mut Rng) {
     // appendo forwards and backwards
-    let fwd = run(5, |q| appendo(list(vec![atom("a"), atom("b")]), list(vec![atom("c")]), q));
-    println!("  appendo([a,b],[c],Q)        forwards : {}", fwd.iter().map(show).collect::<Vec<_>>().join(" "));
+    let fwd = run(5, |q| {
+        appendo(list(vec![atom("a"), atom("b")]), list(vec![atom("c")]), q)
+    });
+    println!(
+        "  appendo([a,b],[c],Q)        forwards : {}",
+        fwd.iter().map(show).collect::<Vec<_>>().join(" ")
+    );
     assert_eq!(fwd.iter().map(show).collect::<Vec<_>>(), ["[a,b,c]"]);
-    let back = run(100, |q| fresh2(move |x, y| conj(eq(q.clone(), list(vec![x.clone(), y.clone()])), appendo(x, y, list(vec![atom("a"), atom("b"), atom("c")])))));
-    println!("  appendo(X,Y,[a,b,c])        backwards: {}", back.iter().map(show).collect::<Vec<_>>().join(" "));
+    let back = run(100, |q| {
+        fresh2(move |x, y| {
+            conj(
+                eq(q.clone(), list(vec![x.clone(), y.clone()])),
+                appendo(x, y, list(vec![atom("a"), atom("b"), atom("c")])),
+            )
+        })
+    });
+    println!(
+        "  appendo(X,Y,[a,b,c])        backwards: {}",
+        back.iter().map(show).collect::<Vec<_>>().join(" ")
+    );
     assert_eq!(back.len(), 4);
-    let mid = run(10, |q| appendo(q, list(vec![atom("c")]), list(vec![atom("a"), atom("b"), atom("c")])));
+    let mid = run(10, |q| {
+        appendo(
+            q,
+            list(vec![atom("c")]),
+            list(vec![atom("a"), atom("b"), atom("c")]),
+        )
+    });
     assert_eq!(mid.iter().map(show).collect::<Vec<_>>(), ["[a,b]"]);
-    let open = run(3, |q| appendo(list(vec![atom("a")]), q, list(vec![atom("a"), atom("b")])));
+    let open = run(3, |q| {
+        appendo(list(vec![atom("a")]), q, list(vec![atom("a"), atom("b")]))
+    });
     assert_eq!(open.iter().map(show).collect::<Vec<_>>(), ["[b]"]);
     // cross-check against the Prolog engine on random lists
     let mut agree = 0;
@@ -1541,36 +1989,92 @@ fn kanren_section(rng: &mut Rng) {
         let n = rng.below(6) as usize;
         let v: Vec<i64> = (0..n).map(|_| rng.below(4) as i64).collect();
         let l = list(v.iter().map(|x| num(*x)).collect());
-        let k = run(1000, |q| fresh2({ let l = l.clone(); move |x, y| conj(eq(q.clone(), cons(x.clone(), y.clone())), appendo(x, y, l.clone())) }));
-        let p = run_query(LISTS, &format!("append(X,Y,{})." , list_text(&v)), 1000);
+        let k = run(1000, |q| {
+            fresh2({
+                let l = l.clone();
+                move |x, y| {
+                    conj(
+                        eq(q.clone(), cons(x.clone(), y.clone())),
+                        appendo(x, y, l.clone()),
+                    )
+                }
+            })
+        });
+        let p = run_query(LISTS, &format!("append(X,Y,{}).", list_text(&v)), 1000);
         let mut a: Vec<String> = k.iter().map(show).collect();
-        let mut b: Vec<String> = p.sols.iter().map(|s| format!("{}", show(&cons(s[0].1.clone(), s[1].1.clone())))).collect();
+        let mut b: Vec<String> = p
+            .sols
+            .iter()
+            .map(|s| format!("{}", show(&cons(s[0].1.clone(), s[1].1.clone()))))
+            .collect();
         a.sort();
         b.sort();
-        assert_eq!(a, b, "miniKanren and the Prolog engine must agree on append");
+        assert_eq!(
+            a, b,
+            "miniKanren and the Prolog engine must agree on append"
+        );
         agree += 1;
     }
     println!("  miniKanren appendo agrees with the Prolog engine on {agree} random lists");
     // relational arithmetic
-    let sums = run(100, |q| fresh2(move |x, y| conj(eq(q.clone(), list(vec![x.clone(), y.clone()])), addo(x, y, peano(5)))));
+    let sums = run(100, |q| {
+        fresh2(move |x, y| {
+            conj(
+                eq(q.clone(), list(vec![x.clone(), y.clone()])),
+                addo(x, y, peano(5)),
+            )
+        })
+    });
     assert_eq!(sums.len(), 6);
     let prod = run(1, |q| mulo(peano(3), peano(4), q));
     assert_eq!(from_peano(&prod[0]), Some(12));
-    let mut factors: Vec<(usize, usize)> = run(100, |q| fresh2(move |x, y| conj(eq(q.clone(), list(vec![x.clone(), y.clone()])), mulo(x, y, peano(12)))))
-        .iter()
-        .map(|t| { let F(_, a) = t else { panic!() }; (from_peano(&a[0]).unwrap(), from_peano(&cons_tail(t)).unwrap()) })
-        .collect();
+    let mut factors: Vec<(usize, usize)> = run(100, |q| {
+        fresh2(move |x, y| {
+            conj(
+                eq(q.clone(), list(vec![x.clone(), y.clone()])),
+                mulo(x, y, peano(12)),
+            )
+        })
+    })
+    .iter()
+    .map(|t| {
+        let F(_, a) = t else { panic!() };
+        (
+            from_peano(&a[0]).unwrap(),
+            from_peano(&cons_tail(t)).unwrap(),
+        )
+    })
+    .collect();
     factors.sort();
-    println!("  3 * 4 = {}; running mulo backwards, X * Y = 12 has solutions {factors:?}", from_peano(&prod[0]).unwrap());
-    assert_eq!(factors, vec![(1, 12), (2, 6), (3, 4), (4, 3), (6, 2), (12, 1)]);
+    println!(
+        "  3 * 4 = {}; running mulo backwards, X * Y = 12 has solutions {factors:?}",
+        from_peano(&prod[0]).unwrap()
+    );
+    assert_eq!(
+        factors,
+        vec![(1, 12), (2, 6), (3, 4), (4, 3), (6, 2), (12, 1)]
+    );
     // program synthesis: find e with f(1)=3, f(2)=5, f(3)=7 by running the evaluator backwards
-    let found = run(1, |q| all(vec![evalo(q.clone(), peano(1), peano(3)), evalo(q.clone(), peano(2), peano(5)), evalo(q.clone(), peano(3), peano(7))]));
+    let found = run(1, |q| {
+        all(vec![
+            evalo(q.clone(), peano(1), peano(3)),
+            evalo(q.clone(), peano(2), peano(5)),
+            evalo(q.clone(), peano(3), peano(7)),
+        ])
+    });
     let e = &found[0];
-    println!("  synthesised from examples f(1)=3, f(2)=5, f(3)=7: {}", show(e));
+    println!(
+        "  synthesised from examples f(1)=3, f(2)=5, f(3)=7: {}",
+        show(e)
+    );
     for x in 1..=3 {
         assert_eq!(eval_expr(e, x), 2 * x + 1);
     }
-    assert_eq!(eval_expr(e, 10), 21, "the synthesised program generalises: it is 2x+1");
+    assert_eq!(
+        eval_expr(e, 10),
+        21,
+        "the synthesised program generalises: it is 2x+1"
+    );
 }
 fn cons_tail(t: &T) -> T {
     // [X,Y] encoded as '.'(X,'.'(Y,[])) : the second element
@@ -1587,7 +2091,9 @@ struct Datalog {
     facts: HashMap<String, Rel>,
 }
 fn dl_key(t: &T) -> String {
-    let F(f, a) = t else { panic!("datalog atom expected") };
+    let F(f, a) = t else {
+        panic!("datalog atom expected")
+    };
     format!("{f}/{}", a.len())
 }
 fn dl_args(t: &T) -> &[T] {
@@ -1596,7 +2102,10 @@ fn dl_args(t: &T) -> &[T] {
 }
 impl Datalog {
     fn parse(src: &str) -> Datalog {
-        let mut d = Datalog { rules: vec![], facts: HashMap::new() };
+        let mut d = Datalog {
+            rules: vec![],
+            facts: HashMap::new(),
+        };
         for (c, _) in parse_program(src) {
             if c.body.is_empty() {
                 let tuple: Vec<String> = dl_args(&c.head).iter().map(|a| show(a)).collect();
@@ -1609,13 +2118,24 @@ impl Datalog {
     }
 }
 /// Join the body atoms left to right; atom `delta_at` (if any) reads from `delta`, the others from `full`.
-fn dl_join(body: &[T], i: usize, bind: &mut HashMap<usize, String>, full: &HashMap<String, Rel>, delta: &HashMap<String, Rel>, delta_at: Option<usize>, work: &mut u64, emit: &mut dyn FnMut(&HashMap<usize, String>)) {
+fn dl_join(
+    body: &[T],
+    i: usize,
+    bind: &mut HashMap<usize, String>,
+    full: &HashMap<String, Rel>,
+    delta: &HashMap<String, Rel>,
+    delta_at: Option<usize>,
+    work: &mut u64,
+    emit: &mut dyn FnMut(&HashMap<usize, String>),
+) {
     if i == body.len() {
         emit(bind);
         return;
     }
     let src = if delta_at == Some(i) { delta } else { full };
-    let Some(rel) = src.get(&dl_key(&body[i])) else { return };
+    let Some(rel) = src.get(&dl_key(&body[i])) else {
+        return;
+    };
     for tuple in rel {
         *work += 1;
         let mut added = vec![];
@@ -1650,7 +2170,16 @@ fn dl_join(body: &[T], i: usize, bind: &mut HashMap<usize, String>, full: &HashM
     }
 }
 fn dl_head(head: &T, bind: &HashMap<usize, String>) -> Vec<String> {
-    dl_args(head).iter().map(|a| if let V(v) = a { bind[v].clone() } else { show(a) }).collect()
+    dl_args(head)
+        .iter()
+        .map(|a| {
+            if let V(v) = a {
+                bind[v].clone()
+            } else {
+                show(a)
+            }
+        })
+        .collect()
 }
 /// Returns (relations, iterations, join work).
 fn dl_eval(d: &Datalog, semi_naive: bool) -> (HashMap<String, Rel>, usize, u64) {
@@ -1661,12 +2190,28 @@ fn dl_eval(d: &Datalog, semi_naive: bool) -> (HashMap<String, Rel>, usize, u64) 
         iters += 1;
         let mut derived: HashMap<String, Rel> = HashMap::new();
         for r in &d.rules {
-            let positions: Vec<Option<usize>> = if semi_naive { (0..r.body.len()).map(Some).collect() } else { vec![None] };
+            let positions: Vec<Option<usize>> = if semi_naive {
+                (0..r.body.len()).map(Some).collect()
+            } else {
+                vec![None]
+            };
             for pos in positions {
                 let mut emit = |b: &HashMap<usize, String>| {
-                    derived.entry(dl_key(&r.head)).or_default().insert(dl_head(&r.head, b));
+                    derived
+                        .entry(dl_key(&r.head))
+                        .or_default()
+                        .insert(dl_head(&r.head, b));
                 };
-                dl_join(&r.body, 0, &mut HashMap::new(), &full, &delta, pos, &mut work, &mut emit);
+                dl_join(
+                    &r.body,
+                    0,
+                    &mut HashMap::new(),
+                    &full,
+                    &delta,
+                    pos,
+                    &mut work,
+                    &mut emit,
+                );
             }
         }
         let mut new_delta: HashMap<String, Rel> = HashMap::new();
@@ -1713,24 +2258,53 @@ fn check_datalog(rng: &mut Rng) {
         let (b, _, ws) = dl_eval(&d, true);
         naive_work += wn;
         semi_work += ws;
-        let want: Rel = (0..n).flat_map(|i| (0..n).filter(move |&j| reach[i][j]).map(move |j| vec![format!("n{i}"), format!("n{j}")])).collect();
-        assert_eq!(a.get("path/2").cloned().unwrap_or_default(), want, "naive Datalog = transitive closure");
-        assert_eq!(b.get("path/2").cloned().unwrap_or_default(), want, "semi-naive Datalog = transitive closure");
+        let reach = &reach; // a shared borrow is Copy, so the inner closures can each capture it
+        let want: Rel = (0..n)
+            .flat_map(|i| {
+                (0..n)
+                    .filter(move |&j| reach[i][j])
+                    .map(move |j| vec![format!("n{i}"), format!("n{j}")])
+            })
+            .collect();
+        assert_eq!(
+            a.get("path/2").cloned().unwrap_or_default(),
+            want,
+            "naive Datalog = transitive closure"
+        );
+        assert_eq!(
+            b.get("path/2").cloned().unwrap_or_default(),
+            want,
+            "semi-naive Datalog = transitive closure"
+        );
     }
-    println!("  300 random graphs ({cyclic} with cycles): naive and semi-naive both equal Floyd-Warshall; join work naive {naive_work} vs semi-naive {semi_work}");
+    println!(
+        "  300 random graphs ({cyclic} with cycles): naive and semi-naive both equal Floyd-Warshall; join work naive {naive_work} vs semi-naive {semi_work}"
+    );
     // chain scaling: the point of semi-naive evaluation
     for n in [20usize, 40, 80] {
-        let text: String = (0..n - 1).map(|i| format!("edge(n{i},n{}).\n", i + 1)).collect::<String>() + tc;
+        let text: String = (0..n - 1)
+            .map(|i| format!("edge(n{i},n{}).\n", i + 1))
+            .collect::<String>()
+            + tc;
         let d = Datalog::parse(&text);
         let (a, ia, wa) = dl_eval(&d, false);
         let (b, ib, wb) = dl_eval(&d, true);
         assert_eq!(a["path/2"], b["path/2"]);
-        println!("    chain of {n:>2}: {} path facts; naive {ia} rounds / work {wa}; semi-naive {ib} rounds / work {wb}", a["path/2"].len());
+        println!(
+            "    chain of {n:>2}: {} path facts; naive {ia} rounds / work {wa}; semi-naive {ib} rounds / work {wb}",
+            a["path/2"].len()
+        );
     }
     // contrast: top-down SLD on a cyclic graph never finishes, bottom-up does
-    let cyc = "edge(a,b).\nedge(b,a).\npath(X,Y) :- edge(X,Y).\npath(X,Y) :- edge(X,Z), path(Z,Y).\n";
+    let cyc =
+        "edge(a,b).\nedge(b,a).\npath(X,Y) :- edge(X,Y).\npath(X,Y) :- edge(X,Z), path(Z,Y).\n";
     let r = run_query(cyc, "path(a,Y).", 50);
-    println!("  SLD on the cycle a<->b: depth limit hit = {} (it enumerated {} answers and would continue forever); Datalog derives {} facts and stops", r.exceeded, r.sols.len(), dl_eval(&Datalog::parse(cyc), true).0["path/2"].len());
+    println!(
+        "  SLD on the cycle a<->b: depth limit hit = {} (it enumerated {} answers and would continue forever); Datalog derives {} facts and stops",
+        r.exceeded,
+        r.sols.len(),
+        dl_eval(&Datalog::parse(cyc), true).0["path/2"].len()
+    );
     assert!(r.exceeded || r.sols.len() == 50);
     assert_eq!(dl_eval(&Datalog::parse(cyc), true).0["path/2"].len(), 4);
 }
@@ -1738,22 +2312,34 @@ fn check_datalog(rng: &mut Rng) {
 fn real_main() {
     let mut rng = Rng(0x0826_C0DE_0000_0001);
     println!("== 1. unification ==");
-    for (a, b) in [("f(X,g(Y))", "f(a,Z)"), ("f(X,X)", "f(a,b)"), ("X", "f(X)"), ("g(X,f(X))", "g(f(Y),Z)")] {
-        let (ta, tb) = (parse_one(a), parse_one(b));
+    let cases = [
+        ("f(X,g(Y))", "f(a,Z)", true),
+        ("f(X,X)", "f(a,b)", false),
+        ("X", "f(X)", false),
+        ("g(X,f(X))", "g(f(Y),Z)", true),
+    ];
+    for (a, b, unifiable) in cases {
+        let (ta, tb) = parse_pair(a, b);
         let r = mgu_uf(&ta, &tb);
-        println!("  {a} =? {b}  ->  {}", match &r {
-            Some(s) => { let mut v: Vec<String> = s.iter().map(|(k, t)| format!("_{k}:={}", show(t))).collect(); v.sort(); v.join(", ") }
-            None => "no unifier".into(),
-        });
+        assert_eq!(r.is_some(), unifiable, "{a} =? {b}");
+        println!(
+            "  {a} =? {b}  ->  {}",
+            match &r {
+                Some(s) => {
+                    let mut v: Vec<String> = s
+                        .iter()
+                        .map(|(k, t)| format!("_{k}:={}", show(t)))
+                        .collect();
+                    v.sort();
+                    v.join(", ")
+                }
+                None => "no unifier".into(),
+            }
+        );
     }
-    assert!(mgu_robinson(&parse_one("X"), &parse_one("f(X)")).is_none(), "occurs check");
-    // exponential blow-up for the naive algorithm, linear for union-find: x_i = f(x_{i+1}, x_{i+1})-style chains
-    let n = 18;
-    let mk = |tag: usize| (0..n).fold(V(tag), |t, _| app("g", vec![t.clone(), t]));
-    let (a, b) = (mk(0), (0..n).fold(V(1), |t, _| app("g", vec![t.clone(), t])));
-    let t0 = std::time::Instant::now();
-    assert!(mgu_uf(&a, &b).is_some());
-    println!("  union-find unified two DAG-shaped terms of 2^{n} expanded leaves in {:?} (the tree algorithms would walk 2^{n} nodes)", t0.elapsed());
+    let (x, fx) = parse_pair("X", "f(X)");
+    assert!(mgu_robinson(&x, &fx).is_none(), "occurs check");
+    exponential_family();
     check_unification(&mut rng);
 
     println!("\n== 2. term rewriting and Knuth-Bendix completion ==");
@@ -1763,7 +2349,10 @@ fn real_main() {
     let r = run_query(LISTS, "append(X,Y,[1,2]).", 10);
     println!("  append(X,Y,[1,2]): {}", sol_strings(&r).join(" | "));
     let r = run_query(LISTS, "max(3,9,Z), perm([a,b,c],P).", 3);
-    println!("  max(3,9,Z), perm([a,b,c],P) first 3: {}", sol_strings(&r).join(" | "));
+    println!(
+        "  max(3,9,Z), perm([a,b,c],P) first 3: {}",
+        sol_strings(&r).join(" | ")
+    );
     check_prolog(&mut rng);
 
     println!("\n== 4. miniKanren ==");
@@ -1771,10 +2360,14 @@ fn real_main() {
 
     println!("\n== 5. Datalog ==");
     check_datalog(&mut rng);
-    let _: Option<HashSet<u8>> = None;
     println!("\nall assertions passed");
 }
 fn main() {
     // deep recursion in the SLD engine and the unifier: run on a thread with a big stack
-    std::thread::Builder::new().stack_size(512 << 20).spawn(real_main).unwrap().join().unwrap();
+    std::thread::Builder::new()
+        .stack_size(512 << 20)
+        .spawn(real_main)
+        .unwrap()
+        .join()
+        .unwrap();
 }

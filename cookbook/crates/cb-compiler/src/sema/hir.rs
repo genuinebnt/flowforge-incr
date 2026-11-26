@@ -134,10 +134,30 @@ impl Program {
         self.const_ix.get(&id).map(|&i| &self.consts[i])
     }
     pub(crate) fn rebuild_indexes(&mut self) {
-        self.struct_ix = self.structs.iter().enumerate().map(|(i, s)| (s.def, i)).collect();
-        self.enum_ix = self.enums.iter().enumerate().map(|(i, s)| (s.def, i)).collect();
-        self.fn_ix = self.fns.iter().enumerate().map(|(i, s)| (s.def, i)).collect();
-        self.const_ix = self.consts.iter().enumerate().map(|(i, s)| (s.def, i)).collect();
+        self.struct_ix = self
+            .structs
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.def, i))
+            .collect();
+        self.enum_ix = self
+            .enums
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.def, i))
+            .collect();
+        self.fn_ix = self
+            .fns
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.def, i))
+            .collect();
+        self.const_ix = self
+            .consts
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.def, i))
+            .collect();
     }
     /// Field types of an ADT value with the given type arguments substituted.
     pub fn field_types(&self, def: DefId, variant: Option<usize>, args: &[Ty]) -> Vec<Ty> {
@@ -248,7 +268,11 @@ pub enum HirExprKind {
     Const(DefId),
     Unary(UnOp, Box<HirExpr>),
     Binary(BinOp, Box<HirExpr>, Box<HirExpr>),
-    Assign { op: Option<BinOp>, target: Box<HirExpr>, value: Box<HirExpr> },
+    Assign {
+        op: Option<BinOp>,
+        target: Box<HirExpr>,
+        value: Box<HirExpr>,
+    },
     Call(Box<HirExpr>, Vec<HirExpr>),
     Builtin(Builtin, Vec<HirExpr>),
     /// Struct field by declaration index.
@@ -256,8 +280,15 @@ pub enum HirExprKind {
     TupleField(Box<HirExpr>, usize),
     Index(Box<HirExpr>, Box<HirExpr>),
     /// Fields as (declaration index, value) in *source* evaluation order.
-    Struct { def: DefId, fields: Vec<(usize, HirExpr)> },
-    Variant { enum_def: DefId, variant: usize, fields: Vec<(usize, HirExpr)> },
+    Struct {
+        def: DefId,
+        fields: Vec<(usize, HirExpr)>,
+    },
+    Variant {
+        enum_def: DefId,
+        variant: usize,
+        fields: Vec<(usize, HirExpr)>,
+    },
     Tuple(Vec<HirExpr>),
     Array(Vec<HirExpr>),
     If(Box<HirExpr>, Box<HirExpr>, Option<Box<HirExpr>>),
@@ -289,13 +320,21 @@ pub enum HirPatKind {
     Tuple(Vec<HirPat>),
     /// All fields in declaration order (omitted ones are `Wild`).
     Struct(DefId, Vec<HirPat>),
-    Variant { enum_def: DefId, variant: usize, fields: Vec<HirPat> },
+    Variant {
+        enum_def: DefId,
+        variant: usize,
+        fields: Vec<HirPat>,
+    },
     Or(Vec<HirPat>),
     Error,
 }
 
 /// Visit every expression and pattern below (and including) `e`, parents first.
-pub fn walk_expr(e: &mut HirExpr, fe: &mut dyn FnMut(&mut HirExpr), fp: &mut dyn FnMut(&mut HirPat)) {
+pub fn walk_expr(
+    e: &mut HirExpr,
+    fe: &mut dyn FnMut(&mut HirExpr),
+    fp: &mut dyn FnMut(&mut HirPat),
+) {
     fe(e);
     match &mut e.kind {
         HirExprKind::Lit(_)
@@ -304,7 +343,11 @@ pub fn walk_expr(e: &mut HirExpr, fe: &mut dyn FnMut(&mut HirExpr), fp: &mut dyn
         | HirExprKind::Const(_)
         | HirExprKind::Continue
         | HirExprKind::Error => {}
-        HirExprKind::Unary(_, a) | HirExprKind::Field(a, _) | HirExprKind::TupleField(a, _) | HirExprKind::Cast(a) | HirExprKind::Loop(a) => walk_expr(a, fe, fp),
+        HirExprKind::Unary(_, a)
+        | HirExprKind::Field(a, _)
+        | HirExprKind::TupleField(a, _)
+        | HirExprKind::Cast(a)
+        | HirExprKind::Loop(a) => walk_expr(a, fe, fp),
         HirExprKind::Binary(_, a, b) | HirExprKind::Index(a, b) | HirExprKind::While(a, b) => {
             walk_expr(a, fe, fp);
             walk_expr(b, fe, fp);
@@ -317,8 +360,12 @@ pub fn walk_expr(e: &mut HirExpr, fe: &mut dyn FnMut(&mut HirExpr), fp: &mut dyn
             walk_expr(c, fe, fp);
             args.iter_mut().for_each(|a| walk_expr(a, fe, fp));
         }
-        HirExprKind::Builtin(_, xs) | HirExprKind::Tuple(xs) | HirExprKind::Array(xs) => xs.iter_mut().for_each(|a| walk_expr(a, fe, fp)),
-        HirExprKind::Struct { fields, .. } | HirExprKind::Variant { fields, .. } => fields.iter_mut().for_each(|(_, a)| walk_expr(a, fe, fp)),
+        HirExprKind::Builtin(_, xs) | HirExprKind::Tuple(xs) | HirExprKind::Array(xs) => {
+            xs.iter_mut().for_each(|a| walk_expr(a, fe, fp))
+        }
+        HirExprKind::Struct { fields, .. } | HirExprKind::Variant { fields, .. } => {
+            fields.iter_mut().for_each(|(_, a)| walk_expr(a, fe, fp))
+        }
         HirExprKind::If(c, t, el) => {
             walk_expr(c, fe, fp);
             walk_expr(t, fe, fp);
@@ -361,9 +408,10 @@ pub fn walk_expr(e: &mut HirExpr, fe: &mut dyn FnMut(&mut HirExpr), fp: &mut dyn
 pub fn walk_pat(p: &mut HirPat, fp: &mut dyn FnMut(&mut HirPat)) {
     fp(p);
     match &mut p.kind {
-        HirPatKind::Tuple(ps) | HirPatKind::Or(ps) | HirPatKind::Struct(_, ps) | HirPatKind::Variant { fields: ps, .. } => {
-            ps.iter_mut().for_each(|q| walk_pat(q, fp))
-        }
+        HirPatKind::Tuple(ps)
+        | HirPatKind::Or(ps)
+        | HirPatKind::Struct(_, ps)
+        | HirPatKind::Variant { fields: ps, .. } => ps.iter_mut().for_each(|q| walk_pat(q, fp)),
         _ => {}
     }
 }

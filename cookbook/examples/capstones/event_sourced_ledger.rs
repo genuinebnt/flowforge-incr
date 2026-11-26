@@ -85,22 +85,53 @@ fn fnv(bytes: &[u8], mut h: u64) -> u64 {
 #[serde(tag = "type", content = "data")]
 enum Event {
     Opened,
-    Deposited { amount: i64 },
-    Withdrawn { amount: i64, reason: String },
-    TransferredOut { transfer: u64, to: String, amount: i64 },
-    TransferredIn { transfer: u64, from: String, amount: i64 },
+    Deposited {
+        amount: i64,
+    },
+    Withdrawn {
+        amount: i64,
+        reason: String,
+    },
+    TransferredOut {
+        transfer: u64,
+        to: String,
+        amount: i64,
+    },
+    TransferredIn {
+        transfer: u64,
+        from: String,
+        amount: i64,
+    },
     /// compensating event: `delta` is the balance change that cancels the effect of the event at version `target`
-    Reversed { target: u64, delta: i64 },
+    Reversed {
+        target: u64,
+        delta: i64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
 enum Command {
     Open,
-    Deposit { amount: i64 },
-    Withdraw { amount: i64, reason: String },
-    TransferOut { transfer: u64, to: String, amount: i64 },
-    ReceiveTransfer { transfer: u64, from: String, amount: i64 },
-    Reverse { target: u64 },
+    Deposit {
+        amount: i64,
+    },
+    Withdraw {
+        amount: i64,
+        reason: String,
+    },
+    TransferOut {
+        transfer: u64,
+        to: String,
+        amount: i64,
+    },
+    ReceiveTransfer {
+        transfer: u64,
+        from: String,
+        amount: i64,
+    },
+    Reverse {
+        target: u64,
+    },
 }
 
 #[derive(Debug, Error, PartialEq, Clone)]
@@ -132,43 +163,83 @@ struct Account {
 }
 
 fn positive(amount: i64) -> Result<i64, DomainError> {
-    if amount > 0 { Ok(amount) } else { Err(DomainError::NonPositive) }
+    if amount > 0 {
+        Ok(amount)
+    } else {
+        Err(DomainError::NonPositive)
+    }
 }
 
 fn require_funds(a: &Account, need: i64) -> Result<(), DomainError> {
-    if a.balance >= need { Ok(()) } else { Err(DomainError::Insufficient { have: a.balance, need }) }
+    if a.balance >= need {
+        Ok(())
+    } else {
+        Err(DomainError::Insufficient {
+            have: a.balance,
+            need,
+        })
+    }
 }
 
 /// PURE: look at the state, decide which facts to record. No IO, no clock, so it is trivially testable.
 fn decide(a: &Account, cmd: &Command) -> Result<Vec<Event>, DomainError> {
     if let Command::Open = cmd {
-        return if a.open { Err(DomainError::AlreadyOpen) } else { Ok(vec![Event::Opened]) };
+        return if a.open {
+            Err(DomainError::AlreadyOpen)
+        } else {
+            Ok(vec![Event::Opened])
+        };
     }
     if !a.open {
         return Err(DomainError::NotOpen);
     }
     let event = match cmd {
         Command::Open => unreachable!("handled above"),
-        Command::Deposit { amount } => Event::Deposited { amount: positive(*amount)? },
+        Command::Deposit { amount } => Event::Deposited {
+            amount: positive(*amount)?,
+        },
         Command::Withdraw { amount, reason } => {
             require_funds(a, positive(*amount)?)?;
-            Event::Withdrawn { amount: *amount, reason: reason.clone() }
+            Event::Withdrawn {
+                amount: *amount,
+                reason: reason.clone(),
+            }
         }
-        Command::TransferOut { transfer, to, amount } => {
+        Command::TransferOut {
+            transfer,
+            to,
+            amount,
+        } => {
             require_funds(a, positive(*amount)?)?;
-            Event::TransferredOut { transfer: *transfer, to: to.clone(), amount: *amount }
+            Event::TransferredOut {
+                transfer: *transfer,
+                to: to.clone(),
+                amount: *amount,
+            }
         }
         // the receiving side can never refuse: the money already left the source
-        Command::ReceiveTransfer { transfer, from, amount } => {
-            Event::TransferredIn { transfer: *transfer, from: from.clone(), amount: positive(*amount)? }
-        }
+        Command::ReceiveTransfer {
+            transfer,
+            from,
+            amount,
+        } => Event::TransferredIn {
+            transfer: *transfer,
+            from: from.clone(),
+            amount: positive(*amount)?,
+        },
         Command::Reverse { target } => {
-            let delta = *a.deltas.get(target).ok_or(DomainError::NotReversible(*target))?;
+            let delta = *a
+                .deltas
+                .get(target)
+                .ok_or(DomainError::NotReversible(*target))?;
             if a.reversed.contains(target) {
                 return Err(DomainError::AlreadyReversed(*target));
             }
             require_funds(a, delta)?; // undoing a deposit must not overdraw
-            Event::Reversed { target: *target, delta: -delta }
+            Event::Reversed {
+                target: *target,
+                delta: -delta,
+            }
         }
     };
     Ok(vec![event])
@@ -221,13 +292,20 @@ struct NewEvent {
 
 impl NewEvent {
     fn current(cmd: u64, ts: u64, e: &Event) -> NewEvent {
-        NewEvent { cmd, ts, schema: SCHEMA, payload: serde_json::to_value(e).expect("event serialises") }
+        NewEvent {
+            cmd,
+            ts,
+            schema: SCHEMA,
+            payload: serde_json::to_value(e).expect("event serialises"),
+        }
     }
 }
 
 /// One upcasting step: schema n -> n+1 for one event type. v1 used different field names and had no `reason`.
 fn upcast_step(kind: &str, data: &mut Value) {
-    let Some(obj) = data.as_object_mut() else { return };
+    let Some(obj) = data.as_object_mut() else {
+        return;
+    };
     match kind {
         "Deposited" => {
             if let Some(c) = obj.remove("cents") {
@@ -256,7 +334,8 @@ fn upcast(schema: u32, mut payload: Value) -> Value {
 }
 
 fn decode(s: &Stored) -> Event {
-    serde_json::from_value(upcast(s.schema, s.payload.clone())).expect("stored event decodes after upcasting")
+    serde_json::from_value(upcast(s.schema, s.payload.clone()))
+        .expect("stored event decodes after upcasting")
 }
 
 fn fold(acc: Account, s: &Stored) -> Account {
@@ -271,14 +350,23 @@ fn fold(acc: Account, s: &Stored) -> Account {
 #[derive(Debug, Error)]
 enum StoreError {
     #[error("version conflict on {stream}: expected {expected}, actual {actual}")]
-    Conflict { stream: String, expected: u64, actual: u64 },
+    Conflict {
+        stream: String,
+        expected: u64,
+        actual: u64,
+    },
     #[error("io: {0}")]
     Io(#[from] io::Error),
 }
 
 trait EventStore {
     /// atomically append a batch iff the stream is at `expected` (0 = empty stream)
-    fn append(&mut self, stream: &str, expected: u64, events: Vec<NewEvent>) -> Result<Vec<Stored>, StoreError>;
+    fn append(
+        &mut self,
+        stream: &str,
+        expected: u64,
+        events: Vec<NewEvent>,
+    ) -> Result<Vec<Stored>, StoreError>;
     /// events of one stream with version > `after`
     fn read_stream(&self, stream: &str, after: u64) -> Vec<Stored>;
     /// the global log from position `from` (the subscription primitive)
@@ -295,10 +383,19 @@ struct MemStore {
 
 impl MemStore {
     /// validate and assign positions WITHOUT mutating, so a durable store can write before it commits to memory
-    fn prepare(&self, stream: &str, expected: u64, events: Vec<NewEvent>) -> Result<Vec<Stored>, StoreError> {
+    fn prepare(
+        &self,
+        stream: &str,
+        expected: u64,
+        events: Vec<NewEvent>,
+    ) -> Result<Vec<Stored>, StoreError> {
         let actual = self.version(stream);
         if actual != expected {
-            return Err(StoreError::Conflict { stream: stream.into(), expected, actual });
+            return Err(StoreError::Conflict {
+                stream: stream.into(),
+                expected,
+                actual,
+            });
         }
         let base = self.log.len() as u64;
         Ok(events
@@ -318,21 +415,32 @@ impl MemStore {
 
     fn commit(&mut self, batch: Vec<Stored>) {
         for s in batch {
-            self.by_stream.entry(s.stream.clone()).or_default().push(self.log.len());
+            self.by_stream
+                .entry(s.stream.clone())
+                .or_default()
+                .push(self.log.len());
             self.log.push(s);
         }
     }
 }
 
 impl EventStore for MemStore {
-    fn append(&mut self, stream: &str, expected: u64, events: Vec<NewEvent>) -> Result<Vec<Stored>, StoreError> {
+    fn append(
+        &mut self,
+        stream: &str,
+        expected: u64,
+        events: Vec<NewEvent>,
+    ) -> Result<Vec<Stored>, StoreError> {
         let batch = self.prepare(stream, expected, events)?;
         self.commit(batch.clone());
         Ok(batch)
     }
     fn read_stream(&self, stream: &str, after: u64) -> Vec<Stored> {
         let idx = self.by_stream.get(stream).map(Vec::as_slice).unwrap_or(&[]);
-        idx.iter().skip(after as usize).map(|&i| self.log[i].clone()).collect()
+        idx.iter()
+            .skip(after as usize)
+            .map(|&i| self.log[i].clone())
+            .collect()
     }
     fn read_all(&self, from: u64) -> &[Stored] {
         self.log.get(from as usize..).unwrap_or(&[])
@@ -361,7 +469,9 @@ fn scan(bytes: &[u8]) -> (Vec<&[u8]>, usize, Tail) {
         if pos == bytes.len() {
             return (recs, pos, Tail::Clean);
         }
-        let Some(h) = bytes.get(pos..pos + 8) else { return (recs, pos, Tail::Truncated { at: pos as u64 }) };
+        let Some(h) = bytes.get(pos..pos + 8) else {
+            return (recs, pos, Tail::Truncated { at: pos as u64 });
+        };
         let len = u32::from_le_bytes(h[..4].try_into().unwrap()) as usize;
         let crc = u32::from_le_bytes(h[4..].try_into().unwrap());
         let Some(p) = bytes.get(pos + 8..pos + 8 + len) else {
@@ -385,7 +495,11 @@ struct FileStore {
 
 impl FileStore {
     fn open(path: &Path, sync_each: bool) -> io::Result<(FileStore, Tail)> {
-        let bytes = if path.exists() { fs::read(path)? } else { vec![] };
+        let bytes = if path.exists() {
+            fs::read(path)?
+        } else {
+            vec![]
+        };
         let (recs, valid, tail) = scan(&bytes);
         let mut mem = MemStore::default();
         for r in recs {
@@ -393,10 +507,20 @@ impl FileStore {
         }
         if valid != bytes.len() {
             // drop the torn tail so new frames start on a clean boundary
-            OpenOptions::new().write(true).open(path)?.set_len(valid as u64)?;
+            OpenOptions::new()
+                .write(true)
+                .open(path)?
+                .set_len(valid as u64)?;
         }
         let file = OpenOptions::new().create(true).append(true).open(path)?;
-        Ok((FileStore { mem, file, sync_each }, tail))
+        Ok((
+            FileStore {
+                mem,
+                file,
+                sync_each,
+            },
+            tail,
+        ))
     }
 
     fn sync(&self) -> io::Result<()> {
@@ -405,7 +529,12 @@ impl FileStore {
 }
 
 impl EventStore for FileStore {
-    fn append(&mut self, stream: &str, expected: u64, events: Vec<NewEvent>) -> Result<Vec<Stored>, StoreError> {
+    fn append(
+        &mut self,
+        stream: &str,
+        expected: u64,
+        events: Vec<NewEvent>,
+    ) -> Result<Vec<Stored>, StoreError> {
         let batch = self.mem.prepare(stream, expected, events)?;
         let payload = serde_json::to_vec(&batch).map_err(io::Error::other)?;
         let mut frame = Vec::with_capacity(8 + payload.len());
@@ -463,7 +592,13 @@ struct Ledger<S: EventStore> {
 
 impl<S: EventStore> Ledger<S> {
     fn new(store: S, snap_every: u64) -> Self {
-        Ledger { store, snaps: HashMap::new(), snap_every, now: 0, snapshot_hits: 0 }
+        Ledger {
+            store,
+            snaps: HashMap::new(),
+            snap_every,
+            now: 0,
+            snapshot_hits: 0,
+        }
     }
 
     /// latest snapshot (if any) + the tail of events after it
@@ -471,7 +606,10 @@ impl<S: EventStore> Ledger<S> {
         let base = self.snaps.get(stream).cloned();
         self.snapshot_hits += base.is_some() as u64;
         let acc = base.unwrap_or_default();
-        self.store.read_stream(stream, acc.version).iter().fold(acc, fold)
+        self.store
+            .read_stream(stream, acc.version)
+            .iter()
+            .fold(acc, fold)
     }
 
     fn load_full(&self, stream: &str) -> Account {
@@ -489,12 +627,21 @@ impl<S: EventStore> Ledger<S> {
 
     /// One commit attempt against an already-loaded (possibly stale) state. Splitting load from commit lets the simulation
     /// interleave writers between the two, which is exactly where real conflicts come from.
-    fn try_commit(&mut self, stream: &str, loaded: &Account, id: u64, cmd: &Command) -> Result<Outcome, CmdError> {
+    fn try_commit(
+        &mut self,
+        stream: &str,
+        loaded: &Account,
+        id: u64,
+        cmd: &Command,
+    ) -> Result<Outcome, CmdError> {
         if loaded.cmds.contains(&id) {
             return Ok(Outcome::Duplicate); // idempotent: already handled, answer "fine" without new events
         }
         let events = decide(loaded, cmd)?;
-        let new = events.iter().map(|e| NewEvent::current(id, self.now, e)).collect();
+        let new = events
+            .iter()
+            .map(|e| NewEvent::current(id, self.now, e))
+            .collect();
         let stored = self.store.append(stream, loaded.version, new)?;
         let next = stored.iter().fold(loaded.clone(), fold);
         if next.version / self.snap_every > loaded.version / self.snap_every {
@@ -623,11 +770,23 @@ impl Reactor {
     fn tick<S: EventStore>(&mut self, ledger: &mut Ledger<S>, rng: &mut Rng) {
         let fresh: Vec<Stored> = ledger.store.read_all(self.next_pos).to_vec();
         for s in &fresh {
-            if let Event::TransferredOut { transfer, to, amount } = decode(s) {
-                let cmd = Command::ReceiveTransfer { transfer, from: s.stream.clone(), amount };
+            if let Event::TransferredOut {
+                transfer,
+                to,
+                amount,
+            } = decode(s)
+            {
+                let cmd = Command::ReceiveTransfer {
+                    transfer,
+                    from: s.stream.clone(),
+                    amount,
+                };
                 let times = if rng.chance(25) { 2 } else { 1 }; // duplicate delivery
                 for _ in 0..times {
-                    match ledger.execute(&to, RECEIVE_BASE | transfer, &cmd).expect("receive never fails") {
+                    match ledger
+                        .execute(&to, RECEIVE_BASE | transfer, &cmd)
+                        .expect("receive never fails")
+                    {
                         Outcome::Applied(_) => self.sent += 1,
                         Outcome::Duplicate => self.absorbed += 1,
                     }
@@ -641,7 +800,10 @@ impl Reactor {
 }
 
 fn publishable(s: &Stored) -> bool {
-    matches!(decode(s), Event::TransferredOut { .. } | Event::TransferredIn { .. })
+    matches!(
+        decode(s),
+        Event::TransferredOut { .. } | Event::TransferredIn { .. }
+    )
 }
 
 /// The relay half of the outbox: rows that still need delivery. A row leaves `pending` only after an ack, and acks get lost.
@@ -680,7 +842,9 @@ impl Outbox {
 
     fn pump(&mut self, consumer: &mut Consumer, rng: &mut Rng) {
         for _ in 0..self.pending.len() {
-            let Some(id) = self.pending.pop_front() else { break };
+            let Some(id) = self.pending.pop_front() else {
+                break;
+            };
             consumer.deliver(id);
             if rng.chance(20) {
                 consumer.deliver(id); // broker redelivery
@@ -731,8 +895,12 @@ impl<S: EventStore> Sim<S> {
     fn new(store: S, seed: u64, writers: usize, accounts: u64) -> Self {
         let mut ledger = Ledger::new(store, 8);
         for i in 0..accounts {
-            ledger.execute(&acct(i), (1 << 40) | i, &Command::Open).unwrap();
-            ledger.execute(&acct(i), (1 << 41) | i, &Command::Deposit { amount: 500 }).unwrap();
+            ledger
+                .execute(&acct(i), (1 << 40) | i, &Command::Open)
+                .unwrap();
+            ledger
+                .execute(&acct(i), (1 << 41) | i, &Command::Deposit { amount: 500 })
+                .unwrap();
         }
         Sim {
             ledger,
@@ -740,7 +908,10 @@ impl<S: EventStore> Sim<S> {
             accounts,
             writers: (0..writers).map(|_| (0, None)).collect(),
             rm: ReadModels::default(),
-            reactor: Reactor { crash_pct: 10, ..Reactor::default() },
+            reactor: Reactor {
+                crash_pct: 10,
+                ..Reactor::default()
+            },
             outbox: Outbox::default(),
             consumer: Consumer::default(),
             stats: Stats::default(),
@@ -755,14 +926,28 @@ impl<S: EventStore> Sim<S> {
         let amount = 1 + self.rng.below(200) as i64;
         let cmd = match self.rng.below(100) {
             0..35 => Command::Deposit { amount },
-            35..55 => Command::Withdraw { amount, reason: ["rent", "food", "fun"][self.rng.below(3) as usize].into() },
+            35..55 => Command::Withdraw {
+                amount,
+                reason: ["rent", "food", "fun"][self.rng.below(3) as usize].into(),
+            },
             55..85 => {
                 let to = acct((from + 1 + self.rng.below(self.accounts - 1)) % self.accounts);
-                Command::TransferOut { transfer: id, to, amount }
+                Command::TransferOut {
+                    transfer: id,
+                    to,
+                    amount,
+                }
             }
-            _ => Command::Reverse { target: 1 + self.rng.below(self.ledger.store.version(&stream) + 1) },
+            _ => Command::Reverse {
+                target: 1 + self.rng.below(self.ledger.store.version(&stream) + 1),
+            },
         };
-        Job { stream, id, cmd, loaded: None }
+        Job {
+            stream,
+            id,
+            cmd,
+            loaded: None,
+        }
     }
 
     /// one scheduler tick: advance ONE writer by ONE step (load, or commit), then maybe run background machinery
@@ -825,7 +1010,10 @@ impl<S: EventStore> Sim<S> {
         self.reactor.crash_pct = 0;
         self.reactor.tick(&mut self.ledger, &mut self.rng);
         self.rm.catch_up(&self.ledger.store);
-        while { self.outbox.scan(&self.ledger.store); !self.outbox.pending.is_empty() } {
+        while {
+            self.outbox.scan(&self.ledger.store);
+            !self.outbox.pending.is_empty()
+        } {
             self.outbox.pump(&mut self.consumer, &mut self.rng);
         }
     }
@@ -855,8 +1043,22 @@ fn totals<S: EventStore>(store: &S) -> (i64, i64, i64) {
 
 fn check_money<S: EventStore>(store: &S, _rm_balances: &BTreeMap<String, i64>, drained: bool) {
     let (net, outs, ins) = totals(store);
-    let sum: i64 = store.streams().iter().map(|s| store.read_stream(s, 0).iter().fold(Account::default(), fold).balance).sum();
-    assert_eq!(sum + outs - ins, net, "money conservation (balances + in flight == external net)");
+    let sum: i64 = store
+        .streams()
+        .iter()
+        .map(|s| {
+            store
+                .read_stream(s, 0)
+                .iter()
+                .fold(Account::default(), fold)
+                .balance
+        })
+        .sum();
+    assert_eq!(
+        sum + outs - ins,
+        net,
+        "money conservation (balances + in flight == external net)"
+    );
     assert!(outs >= ins, "cannot receive more than was sent");
     if drained {
         assert_eq!(outs, ins, "after draining the reactor nothing is in flight");
@@ -875,28 +1077,57 @@ fn verify<S: EventStore>(sim: &mut Sim<S>) {
         for (i, s) in evs.iter().enumerate() {
             assert_eq!(s.version, i as u64 + 1, "stream versions are gapless");
             acc = fold(acc, s);
-            assert!(acc.balance >= 0, "{stream}: negative balance at version {}", s.version);
+            assert!(
+                acc.balance >= 0,
+                "{stream}: negative balance at version {}",
+                s.version
+            );
         }
-        assert_eq!(sim.ledger.load(&stream), sim.ledger.load_full(&stream), "snapshot + tail == full replay");
-        assert_eq!(sim.ledger.load_full(&stream), acc, "replay is deterministic");
+        assert_eq!(
+            sim.ledger.load(&stream),
+            sim.ledger.load_full(&stream),
+            "snapshot + tail == full replay"
+        );
+        assert_eq!(
+            sim.ledger.load_full(&stream),
+            acc,
+            "replay is deterministic"
+        );
     }
     // incremental projections == rebuilt from scratch == the aggregates
     let rebuilt = ReadModels::rebuild(&sim.ledger.store);
-    assert_eq!(sim.rm, rebuilt, "incrementally maintained read models == rebuilt");
+    assert_eq!(
+        sim.rm, rebuilt,
+        "incrementally maintained read models == rebuilt"
+    );
     for (stream, bal) in &rebuilt.balances {
-        assert_eq!(*bal, sim.ledger.load_full(stream).balance, "balances projection == aggregate");
+        assert_eq!(
+            *bal,
+            sim.ledger.load_full(stream).balance,
+            "balances projection == aggregate"
+        );
     }
     check_money(&sim.ledger.store, &rebuilt.balances, true);
     // outbox: every publishable event was applied by the consumer exactly once, despite duplicate deliveries
-    let want: BTreeSet<u64> = all.iter().filter(|s| publishable(s)).map(|s| s.pos).collect();
+    let want: BTreeSet<u64> = all
+        .iter()
+        .filter(|s| publishable(s))
+        .map(|s| s.pos)
+        .collect();
     let got: BTreeSet<u64> = sim.consumer.seen.iter().copied().collect();
     assert_eq!(want, got, "every outbox event delivered");
-    assert_eq!(sim.consumer.applied.len(), want.len(), "consumer applied each event exactly once");
+    assert_eq!(
+        sim.consumer.applied.len(),
+        want.len(),
+        "consumer applied each event exactly once"
+    );
     assert!(sim.consumer.received >= sim.consumer.applied.len() as u64);
 }
 
 fn fingerprint(log: &[Stored]) -> u64 {
-    log.iter().fold(0xcbf2_9ce4_8422_2325, |h, s| fnv(&serde_json::to_vec(s).unwrap(), h))
+    log.iter().fold(0xcbf2_9ce4_8422_2325, |h, s| {
+        fnv(&serde_json::to_vec(s).unwrap(), h)
+    })
 }
 
 // ---------------------------------------------------------------- demos
@@ -907,21 +1138,59 @@ fn demo_basics() {
     l.execute(a, 1, &Command::Open).unwrap();
     l.execute(a, 2, &Command::Deposit { amount: 100 }).unwrap();
     // idempotency: the very same command id again changes nothing
-    assert_eq!(l.execute(a, 2, &Command::Deposit { amount: 100 }).unwrap(), Outcome::Duplicate);
+    assert_eq!(
+        l.execute(a, 2, &Command::Deposit { amount: 100 }).unwrap(),
+        Outcome::Duplicate
+    );
     assert_eq!(l.load(a).balance, 100);
     // domain rules live in decide
-    let err = l.execute(a, 3, &Command::Withdraw { amount: 500, reason: "x".into() }).unwrap_err();
-    assert_eq!(err, DomainError::Insufficient { have: 100, need: 500 });
+    let err = l
+        .execute(
+            a,
+            3,
+            &Command::Withdraw {
+                amount: 500,
+                reason: "x".into(),
+            },
+        )
+        .unwrap_err();
+    assert_eq!(
+        err,
+        DomainError::Insufficient {
+            have: 100,
+            need: 500
+        }
+    );
     println!("decide rejected an overdraft: {err}");
 
     // UNDO via compensation: history grows, nothing is deleted
-    l.execute(a, 4, &Command::Withdraw { amount: 30, reason: "mistake".into() }).unwrap(); // version 3
+    l.execute(
+        a,
+        4,
+        &Command::Withdraw {
+            amount: 30,
+            reason: "mistake".into(),
+        },
+    )
+    .unwrap(); // version 3
     assert_eq!(l.load(a).balance, 70);
     l.execute(a, 5, &Command::Reverse { target: 3 }).unwrap(); // version 4
     assert_eq!(l.load(a).balance, 100);
-    assert_eq!(l.store.version(a), 4, "the mistake AND its correction are both in the log");
-    assert_eq!(l.execute(a, 6, &Command::Reverse { target: 3 }).unwrap_err(), DomainError::AlreadyReversed(3));
-    assert_eq!(l.execute(a, 7, &Command::Reverse { target: 1 }).unwrap_err(), DomainError::NotReversible(1));
+    assert_eq!(
+        l.store.version(a),
+        4,
+        "the mistake AND its correction are both in the log"
+    );
+    assert_eq!(
+        l.execute(a, 6, &Command::Reverse { target: 3 })
+            .unwrap_err(),
+        DomainError::AlreadyReversed(3)
+    );
+    assert_eq!(
+        l.execute(a, 7, &Command::Reverse { target: 1 })
+            .unwrap_err(),
+        DomainError::NotReversible(1)
+    );
 
     // TIME TRAVEL: state as of each version
     let balances: Vec<i64> = (1..=4).map(|v| l.state_at(a, v).balance).collect();
@@ -939,21 +1208,60 @@ fn demo_basics() {
 fn demo_upcasting() {
     let mut store = MemStore::default();
     // history written by the OLD code (schema 1): different field names, no `reason`
-    let old = |payload: Value| NewEvent { cmd: 0, ts: 0, schema: 1, payload };
-    store.append("acct-old", 0, vec![old(json!({"type": "Opened"}))]).unwrap();
-    store.append("acct-old", 1, vec![old(json!({"type": "Deposited", "data": {"cents": 1000}}))]).unwrap();
-    store.append("acct-old", 2, vec![old(json!({"type": "Withdrawn", "data": {"amt": 250}}))]).unwrap();
+    let old = |payload: Value| NewEvent {
+        cmd: 0,
+        ts: 0,
+        schema: 1,
+        payload,
+    };
+    store
+        .append("acct-old", 0, vec![old(json!({"type": "Opened"}))])
+        .unwrap();
+    store
+        .append(
+            "acct-old",
+            1,
+            vec![old(json!({"type": "Deposited", "data": {"cents": 1000}}))],
+        )
+        .unwrap();
+    store
+        .append(
+            "acct-old",
+            2,
+            vec![old(json!({"type": "Withdrawn", "data": {"amt": 250}}))],
+        )
+        .unwrap();
     // the NEW code appends schema 2 to the same stream
-    let new = NewEvent::current(9, 0, &Event::Withdrawn { amount: 50, reason: "atm".into() });
+    let new = NewEvent::current(
+        9,
+        0,
+        &Event::Withdrawn {
+            amount: 50,
+            reason: "atm".into(),
+        },
+    );
     store.append("acct-old", 3, vec![new]).unwrap();
 
     let log = store.read_stream("acct-old", 0);
-    assert_eq!(decode(&log[2]), Event::Withdrawn { amount: 250, reason: "legacy".into() });
+    assert_eq!(
+        decode(&log[2]),
+        Event::Withdrawn {
+            amount: 250,
+            reason: "legacy".into()
+        }
+    );
     assert_eq!(log[2].schema, 1, "stored bytes keep their original schema");
-    assert_eq!(log[2].payload["data"]["amt"], 250, "history is never rewritten");
+    assert_eq!(
+        log[2].payload["data"]["amt"], 250,
+        "history is never rewritten"
+    );
     let acc = log.iter().fold(Account::default(), fold);
     assert_eq!(acc.balance, 700);
-    println!("upcast v1 -> v2 on read: v1 {} became {:?}", log[2].payload, decode(&log[2]));
+    println!(
+        "upcast v1 -> v2 on read: v1 {} became {:?}",
+        log[2].payload,
+        decode(&log[2])
+    );
 }
 
 fn demo_optimistic_concurrency() {
@@ -961,7 +1269,14 @@ fn demo_optimistic_concurrency() {
     let ev = || vec![NewEvent::current(1, 0, &Event::Opened)];
     store.append("s", 0, ev()).unwrap();
     let err = store.append("s", 0, ev()).unwrap_err(); // second writer used a stale expected version
-    assert!(matches!(err, StoreError::Conflict { expected: 0, actual: 1, .. }));
+    assert!(matches!(
+        err,
+        StoreError::Conflict {
+            expected: 0,
+            actual: 1,
+            ..
+        }
+    ));
     println!("stale writer rejected: {err}");
 }
 
@@ -986,12 +1301,19 @@ fn demo_crash_recovery(seed: u64) -> io::Result<()> {
     let mut twin = Sim::new(MemStore::default(), seed, 4, 6);
     twin.run(1500);
     twin.quiesce();
-    assert_eq!(fingerprint(&original), fingerprint(twin.ledger.store.read_all(0)), "file store == memory store");
+    assert_eq!(
+        fingerprint(&original),
+        fingerprint(twin.ledger.store.read_all(0)),
+        "file store == memory store"
+    );
     drop(sim);
 
     // clean reopen: everything is back
     let (reopened, tail) = FileStore::open(&path, false)?;
-    assert_eq!((tail, reopened.read_all(0).len()), (Tail::Clean, original.len()));
+    assert_eq!(
+        (tail, reopened.read_all(0).len()),
+        (Tail::Clean, original.len())
+    );
     drop(reopened);
 
     // CRASH: chop the last 5 bytes, as if power failed mid-write of the last batch
@@ -999,21 +1321,38 @@ fn demo_crash_recovery(seed: u64) -> io::Result<()> {
     fs::write(&path, &bytes[..bytes.len() - 5])?;
     let (recovered, tail) = FileStore::open(&path, true)?;
     let kept = recovered.read_all(0).len();
-    println!("crash: {} of {} events survive, tail was {tail:?}", kept, original.len());
+    println!(
+        "crash: {} of {} events survive, tail was {tail:?}",
+        kept,
+        original.len()
+    );
     assert!(matches!(tail, Tail::Truncated { .. }));
-    assert!(kept < original.len() && kept + 2 >= original.len(), "only the last batch is lost");
-    assert_eq!(recovered.read_all(0), &original[..kept], "the survivors are an exact prefix");
+    assert!(
+        kept < original.len() && kept + 2 >= original.len(),
+        "only the last batch is lost"
+    );
+    assert_eq!(
+        recovered.read_all(0),
+        &original[..kept],
+        "the survivors are an exact prefix"
+    );
 
     // reproject from scratch and cross-check with the aggregates; versions are still gapless
     let mut ledger = Ledger::new(recovered, 8);
     let rm = ReadModels::rebuild(&ledger.store);
     for stream in ledger.store.streams() {
         let evs = ledger.store.read_stream(&stream, 0);
-        assert!(evs.iter().enumerate().all(|(i, s)| s.version == i as u64 + 1));
+        assert!(
+            evs.iter()
+                .enumerate()
+                .all(|(i, s)| s.version == i as u64 + 1)
+        );
         assert_eq!(rm.balances[&stream], ledger.load_full(&stream).balance);
     }
     // the system keeps working after recovery, and a second reopen sees the new events too
-    ledger.execute("acct-0", 7_000_001, &Command::Deposit { amount: 5 }).unwrap();
+    ledger
+        .execute("acct-0", 7_000_001, &Command::Deposit { amount: 5 })
+        .unwrap();
     let total = ledger.store.read_all(0).len();
     drop(ledger);
     let (again, tail) = FileStore::open(&path, true)?;
@@ -1043,16 +1382,25 @@ fn main() -> io::Result<()> {
     sim.run(6000);
     sim.quiesce();
     verify(&mut sim);
-    println!("stats: {:?}, reactor sent {} absorbed {} duplicates", sim.stats, sim.reactor.sent, sim.reactor.absorbed);
+    println!(
+        "stats: {:?}, reactor sent {} absorbed {} duplicates",
+        sim.stats, sim.reactor.sent, sim.reactor.absorbed
+    );
     println!(
         "outbox: {} events, consumer received {} deliveries, applied {} (deduped)",
         sim.outbox.marked,
         sim.consumer.received,
         sim.consumer.applied.len()
     );
-    assert!(sim.stats.conflicts > 0, "interleaved writers must produce real conflicts");
+    assert!(
+        sim.stats.conflicts > 0,
+        "interleaved writers must produce real conflicts"
+    );
     assert!(sim.stats.rejected > 0 && sim.stats.applied > 100);
-    assert!(sim.reactor.absorbed > 0, "idempotent commands absorbed duplicate deliveries");
+    assert!(
+        sim.reactor.absorbed > 0,
+        "idempotent commands absorbed duplicate deliveries"
+    );
     assert!(sim.ledger.snapshot_hits > 0, "snapshots were used");
     println!("top spenders: {:?}", sim.rm.top_spenders(3));
     let day_rows: Vec<_> = sim.rm.daily.iter().take(2).collect();
@@ -1076,7 +1424,11 @@ fn main() -> io::Result<()> {
     let mut again = Sim::new(MemStore::default(), 42, 4, 6);
     again.run(6000);
     again.quiesce();
-    assert_eq!(fp, fingerprint(again.ledger.store.read_all(0)), "replay is deterministic");
+    assert_eq!(
+        fp,
+        fingerprint(again.ledger.store.read_all(0)),
+        "replay is deterministic"
+    );
     let mut other = Sim::new(MemStore::default(), 43, 4, 6);
     other.run(6000);
     other.quiesce();
@@ -1084,7 +1436,12 @@ fn main() -> io::Result<()> {
 
     // many seeds, varying writer counts, all invariants each time
     for seed in 1..=25u64 {
-        let mut s = Sim::new(MemStore::default(), seed, 2 + (seed % 5) as usize, 3 + seed % 6);
+        let mut s = Sim::new(
+            MemStore::default(),
+            seed,
+            2 + (seed % 5) as usize,
+            3 + seed % 6,
+        );
         s.run(1500);
         s.quiesce();
         verify(&mut s);

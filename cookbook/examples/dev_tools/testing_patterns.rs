@@ -73,7 +73,14 @@ mod tests {
         let mut x = 0x9E37_79B9_7F4A_7C15u64;
         let alphabet: Vec<char> = "ab Z-_!9 ".chars().collect();
         for _ in 0..500 {
-            let s: String = (0..12).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; alphabet[(x % alphabet.len() as u64) as usize] }).collect();
+            let s: String = (0..12)
+                .map(|_| {
+                    x ^= x << 13;
+                    x ^= x >> 7;
+                    x ^= x << 17;
+                    alphabet[(x % alphabet.len() as u64) as usize]
+                })
+                .collect();
             let once = slugify(&s);
             assert_eq!(slugify(&once), once, "not idempotent for {s:?}");
         }

@@ -28,7 +28,7 @@
 //! TSO, proved again with a fence: the famous result), a lost-update counter (bug found) vs a CAS-loop counter (proved), and a lock-free stack pop with
 //! ABA (bug found with plain pointers, proved with a tagged head).
 //! Read: https://github.com/tokio-rs/loom and https://docs.rs/shuttle/latest/shuttle/ and https://www.cl.cam.ac.uk/~pes20/weakmemory/cacm.pdf (x86-TSO, Owens, Sarkar, Sewell)
-//! Read: https://dl.acm.org/doi/10.1145/1040305.1040315 (DPOR, Flanagan & Godefroid; link not fetched, the paper is cited by title)
+//! Read: Flanagan & Godefroid, "Dynamic Partial-Order Reduction for Model Checking Software" (POPL 2005, title only)
 //!
 //! TRY NEXT:
 //!   - [S] Add a third thread to the spinlock and predict the schedule count with and without sleep sets (ratio, not exact), then measure; raise `LOOP_BOUND` to 3 and explain the growth.
@@ -56,11 +56,11 @@ use Opd::{I, R};
 
 #[derive(Clone, Copy, Debug)]
 enum Ins {
-    Load(usize, usize),         // reg <- var
+    Load(usize, usize),           // reg <- var
     LoadIdx(usize, usize, usize), // reg <- var[base + regs[idx]]
     Store(usize, Opd),
     StoreIdx(usize, usize, Opd),
-    Xchg(usize, usize, Opd), // reg <- old; var <- opd (atomic)
+    Xchg(usize, usize, Opd),     // reg <- old; var <- opd (atomic)
     Cas(usize, usize, Opd, Opd), // reg <- 1 if var==expected then var<-new else 0 (atomic)
     Mov(usize, Opd),
     Add(usize, Opd),
@@ -107,7 +107,15 @@ struct Cfg {
 
 impl Prog {
     fn init_state(&self) -> St {
-        St { pc: [0; MAXT], regs: [[0; MAXR]; MAXT], mem: self.init, buf: [[(0, 0); MAXB]; MAXT], bl: [0; MAXT], bj: [0; MAXT], inside: 0 }
+        St {
+            pc: [0; MAXT],
+            regs: [[0; MAXR]; MAXT],
+            mem: self.init,
+            buf: [[(0, 0); MAXB]; MAXT],
+            bl: [0; MAXT],
+            bj: [0; MAXT],
+            inside: 0,
+        }
     }
     fn n(&self) -> usize {
         self.code.len()
@@ -214,7 +222,9 @@ fn step(p: &Prog, cfg: Cfg, s: &St, a: Act) -> (St, Option<String>) {
                 }
                 CsEnter => {
                     if n.inside > 0 {
-                        viol = Some(format!("MUTUAL EXCLUSION VIOLATED: thread {t} entered while another thread was inside"));
+                        viol = Some(format!(
+                            "MUTUAL EXCLUSION VIOLATED: thread {t} entered while another thread was inside"
+                        ));
                     }
                     n.inside += 1;
                 }
@@ -299,7 +309,16 @@ fn dfs(p: &Prog, cfg: Cfg, s: &St, sleep: &[Act], st: &mut Stats) {
         } else if (0..p.n()).any(|t| ns.bj[t] > LOOP_BOUND) {
             st.pruned += 1;
         } else {
-            let child: Vec<Act> = if cfg.reduce { sleep.iter().chain(done.iter()).copied().filter(|&b| independent(p, s, a, b)).collect() } else { vec![] };
+            let child: Vec<Act> = if cfg.reduce {
+                sleep
+                    .iter()
+                    .chain(done.iter())
+                    .copied()
+                    .filter(|&b| independent(p, s, a, b))
+                    .collect()
+            } else {
+                vec![]
+            };
             dfs(p, cfg, &ns, &child, st);
         }
         done.push(a);
@@ -357,12 +376,29 @@ fn no_check(_: &St) -> Option<String> {
 fn tas_spinlock() -> Prog {
     // lock = var 0. Xchg is ONE atomic step: that is the whole trick.
     let t = vec![Xchg(0, 0, I(1)), Jnz(0, 0), CsEnter, CsExit, Store(0, I(0))];
-    Prog { name: "TAS spinlock (xchg)", code: vec![t.clone(), t], init: [0; MAXV], check: no_check }
+    Prog {
+        name: "TAS spinlock (xchg)",
+        code: vec![t.clone(), t],
+        init: [0; MAXV],
+        check: no_check,
+    }
 }
 fn broken_lock() -> Prog {
     // test and set as two separate steps: both threads can see 0, both then store 1
-    let t = vec![Load(0, 0), Jnz(0, 0), Store(0, I(1)), CsEnter, CsExit, Store(0, I(0))];
-    Prog { name: "broken lock (load; store)", code: vec![t.clone(), t], init: [0; MAXV], check: no_check }
+    let t = vec![
+        Load(0, 0),
+        Jnz(0, 0),
+        Store(0, I(1)),
+        CsEnter,
+        CsExit,
+        Store(0, I(0)),
+    ];
+    Prog {
+        name: "broken lock (load; store)",
+        code: vec![t.clone(), t],
+        init: [0; MAXV],
+        check: no_check,
+    }
 }
 fn peterson(fence: bool) -> Prog {
     // flag0 = var 0, flag1 = var 1, turn = var 2
@@ -373,24 +409,58 @@ fn peterson(fence: bool) -> Prog {
             c.push(Fence);
         }
         let l = c.len();
-        c.extend([Load(0, other), Jz(0, l + 5), Load(1, 2), Sub(1, I(other as i64)), Jz(1, l), CsEnter, CsExit, Store(me, I(0))]);
+        c.extend([
+            Load(0, other),
+            Jz(0, l + 5),
+            Load(1, 2),
+            Sub(1, I(other as i64)),
+            Jz(1, l),
+            CsEnter,
+            CsExit,
+            Store(me, I(0)),
+        ]);
         c
     };
-    Prog { name: if fence { "Peterson + fence" } else { "Peterson (no fence)" }, code: vec![thread(0), thread(1)], init: [0; MAXV], check: no_check }
+    Prog {
+        name: if fence {
+            "Peterson + fence"
+        } else {
+            "Peterson (no fence)"
+        },
+        code: vec![thread(0), thread(1)],
+        init: [0; MAXV],
+        check: no_check,
+    }
 }
 fn lost_update() -> Prog {
     let t = vec![Load(0, 0), Add(0, I(1)), Store(0, R(0))];
     fn chk(s: &St) -> Option<String> {
         (s.mem[0] != 2).then(|| format!("LOST UPDATE: counter = {}, expected 2", s.mem[0]))
     }
-    Prog { name: "counter load/add/store", code: vec![t.clone(), t], init: [0; MAXV], check: chk }
+    Prog {
+        name: "counter load/add/store",
+        code: vec![t.clone(), t],
+        init: [0; MAXV],
+        check: chk,
+    }
 }
 fn cas_counter() -> Prog {
-    let t = vec![Load(0, 0), Mov(1, R(0)), Add(1, I(1)), Cas(2, 0, R(0), R(1)), Jz(2, 0)];
+    let t = vec![
+        Load(0, 0),
+        Mov(1, R(0)),
+        Add(1, I(1)),
+        Cas(2, 0, R(0), R(1)),
+        Jz(2, 0),
+    ];
     fn chk(s: &St) -> Option<String> {
         (s.mem[0] != 2).then(|| format!("LOST UPDATE: counter = {}", s.mem[0]))
     }
-    Prog { name: "counter CAS loop", code: vec![t.clone(), t], init: [0; MAXV], check: chk }
+    Prog {
+        name: "counter CAS loop",
+        code: vec![t.clone(), t],
+        init: [0; MAXV],
+        check: chk,
+    }
 }
 /// Stack A->B->C in vars: head = 0, next[idx] at var 1+idx, `bpopped` = var 5. Node ids 1,2,3 (0 = null).
 fn aba(tagged: bool) -> Prog {
@@ -402,23 +472,47 @@ fn aba(tagged: bool) -> Prog {
     if !tagged {
         t1 = vec![Load(0, 0), LoadIdx(1, 1, 0), Cas(2, 0, R(0), R(1))];
         t2 = vec![
-            Load(0, 0), LoadIdx(1, 1, 0), Cas(2, 0, R(0), R(1)), Jz(2, 11), // pop A
-            Load(3, 0), LoadIdx(4, 1, 3), Cas(2, 0, R(3), R(4)), Jz(2, 11), // pop B
-            Store(5, I(1)),         // remember B is out of the stack
-            StoreIdx(1, 0, R(4)),   // reuse node A: next[A] = C
-            Cas(2, 0, R(4), R(0)),  // push A back: head C -> A   (the "A" in ABA)
+            Load(0, 0),
+            LoadIdx(1, 1, 0),
+            Cas(2, 0, R(0), R(1)),
+            Jz(2, 11), // pop A
+            Load(3, 0),
+            LoadIdx(4, 1, 3),
+            Cas(2, 0, R(3), R(4)),
+            Jz(2, 11),             // pop B
+            Store(5, I(1)),        // remember B is out of the stack
+            StoreIdx(1, 0, R(4)),  // reuse node A: next[A] = C
+            Cas(2, 0, R(4), R(0)), // push A back: head C -> A   (the "A" in ABA)
         ];
     } else {
         // head = tag*16 + idx. Every successful CAS bumps the tag, so a recycled idx never looks the same.
         let pop = |base: usize, ok: usize, end: usize| {
             let (h, i, nx, nh) = (base, base + 1, base + 2, 3usize);
-            vec![Load(h, 0), Mov(i, R(h)), Mod(i, 16), LoadIdx(nx, 1, i), Mov(nh, R(h)), Sub(nh, R(i)), Add(nh, I(16)), Add(nh, R(nx)), Cas(ok, 0, R(h), R(nh)), Jz(ok, end)]
+            vec![
+                Load(h, 0),
+                Mov(i, R(h)),
+                Mod(i, 16),
+                LoadIdx(nx, 1, i),
+                Mov(nh, R(h)),
+                Sub(nh, R(i)),
+                Add(nh, I(16)),
+                Add(nh, R(nx)),
+                Cas(ok, 0, R(h), R(nh)),
+                Jz(ok, end),
+            ]
         };
         t1 = pop(0, 4, 99);
         let mut c = pop(0, 4, 27);
         c.extend(pop(5, 4, 27));
         c.push(Store(5, I(1)));
-        c.extend([StoreIdx(1, 1, R(7)), Mov(6, R(3)), Sub(6, R(7)), Add(6, I(16)), Add(6, R(1)), Cas(4, 0, R(3), R(6))]);
+        c.extend([
+            StoreIdx(1, 1, R(7)),
+            Mov(6, R(3)),
+            Sub(6, R(7)),
+            Add(6, I(16)),
+            Add(6, R(1)),
+            Cas(4, 0, R(3), R(6)),
+        ]);
         t2 = c;
     }
     // ABA = T1 read head=A, T2 then popped A, popped B, pushed A back (flag in var 5), AND yet T1's stale CAS (head: A -> B) succeeded.
@@ -426,25 +520,52 @@ fn aba(tagged: bool) -> Prog {
         (s.mem[5] == 1 && s.regs[1][0] == 1 && s.regs[0][0] == 1 && s.regs[0][2] == 1).then(|| "ABA CORRUPTION: T1's CAS(head, A, B) succeeded after A was popped and re-pushed; B is back in the stack".to_string())
     }
     fn chk_tagged(s: &St) -> Option<String> {
-        (s.mem[5] == 1 && s.regs[1][1] == 1 && s.regs[0][0] == 1 && s.regs[0][4] == 1).then(|| "ABA CORRUPTION despite tags".to_string())
+        (s.mem[5] == 1 && s.regs[1][1] == 1 && s.regs[0][0] == 1 && s.regs[0][4] == 1)
+            .then(|| "ABA CORRUPTION despite tags".to_string())
     }
     let chk: fn(&St) -> Option<String> = if tagged { chk_tagged } else { chk_plain };
-    Prog { name: if tagged { "stack pop, tagged head" } else { "stack pop, plain head (ABA)" }, code: vec![t1, t2], init, check: chk }
+    Prog {
+        name: if tagged {
+            "stack pop, tagged head"
+        } else {
+            "stack pop, plain head (ABA)"
+        },
+        code: vec![t1, t2],
+        init,
+        check: chk,
+    }
 }
 
 // ---------------------------------------------------------------- driver
 fn run(p: &Prog, relaxed: bool) -> (Stats, Stats, bool, Option<(Vec<Act>, String)>) {
     let cap = 3_000_000;
-    let full_cfg = Cfg { relaxed, reduce: false, node_cap: cap };
-    let red_cfg = Cfg { relaxed, reduce: true, node_cap: cap };
+    let full_cfg = Cfg {
+        relaxed,
+        reduce: false,
+        node_cap: cap,
+    };
+    let red_cfg = Cfg {
+        relaxed,
+        reduce: true,
+        node_cap: cap,
+    };
     let (mut full, mut red) = (Stats::default(), Stats::default());
     dfs(p, full_cfg, &p.init_state(), &[], &mut full);
     dfs(p, red_cfg, &p.init_state(), &[], &mut red);
     let cx = shortest_counterexample(p, red_cfg);
     // soundness: same verdict and (when the full run finished) identical set of final states
     if !full.capped {
-        assert_eq!(full.violations > 0, red.violations > 0, "{}: reduction changed the verdict", p.name);
-        assert_eq!(full.finals, red.finals, "{}: reduction lost a final state", p.name);
+        assert_eq!(
+            full.violations > 0,
+            red.violations > 0,
+            "{}: reduction changed the verdict",
+            p.name
+        );
+        assert_eq!(
+            full.finals, red.finals,
+            "{}: reduction lost a final state",
+            p.name
+        );
     }
     (full, red, relaxed, cx)
 }
@@ -463,18 +584,42 @@ fn main() {
         (aba(false), false, true),
         (aba(true), false, false),
     ];
-    println!("loop bound = {LOOP_BOUND} backward jumps per thread (verdicts are BOUNDED proofs); schedules = complete executions explored");
-    println!("{:<30}{:<5}{:>12}{:>12}{:>9}{:>9}  verdict", "program", "mem", "full", "sleep-sets", "factor", "pruned");
+    println!(
+        "loop bound = {LOOP_BOUND} backward jumps per thread (verdicts are BOUNDED proofs); schedules = complete executions explored"
+    );
+    println!(
+        "{:<30}{:<5}{:>12}{:>12}{:>9}{:>9}  verdict",
+        "program", "mem", "full", "sleep-sets", "factor", "pruned"
+    );
     let mut first_traces = Vec::new();
     for (p, relaxed, expect_bug) in &progs {
         let t0 = Instant::now();
         let (full, red, _, cx) = run(p, *relaxed);
-        let full_s = if full.capped { format!(">{}", full.nodes - 1) } else { full.schedules.to_string() };
-        let factor = if full.capped { "n/a".to_string() } else { format!("{:.1}x", full.schedules as f64 / red.schedules.max(1) as f64) };
+        let full_s = if full.capped {
+            format!(">{}", full.nodes - 1)
+        } else {
+            full.schedules.to_string()
+        };
+        let factor = if full.capped {
+            "n/a".to_string()
+        } else {
+            format!(
+                "{:.1}x",
+                full.schedules as f64 / red.schedules.max(1) as f64
+            )
+        };
         let found = cx.is_some();
         if found != *expect_bug {
             if let Some((path, msg)) = &cx {
-                for l in render(p, Cfg { relaxed: *relaxed, reduce: false, node_cap: 0 }, path) {
+                for l in render(
+                    p,
+                    Cfg {
+                        relaxed: *relaxed,
+                        reduce: false,
+                        node_cap: 0,
+                    },
+                    path,
+                ) {
                     println!("  {l}");
                 }
                 println!("  => {msg}");
@@ -489,7 +634,11 @@ fn main() {
             red.schedules,
             factor,
             red.pruned,
-            if found { "VIOLATION FOUND" } else { "safe within bound" },
+            if found {
+                "VIOLATION FOUND"
+            } else {
+                "safe within bound"
+            },
             t0.elapsed().as_secs_f64()
         );
         if let Some((path, msg)) = cx {
@@ -497,15 +646,29 @@ fn main() {
         }
     }
     for (p, relaxed, path, msg) in first_traces {
-        if !matches!(p.name, "broken lock (load; store)" | "Peterson (no fence)" | "stack pop, plain head (ABA)") {
+        if !matches!(
+            p.name,
+            "broken lock (load; store)" | "Peterson (no fence)" | "stack pop, plain head (ABA)"
+        ) {
             continue;
         }
-        let cfg = Cfg { relaxed, reduce: false, node_cap: 0 };
-        println!("\n-- shortest counterexample: {} under {} ({} steps) --", p.name, if relaxed { "TSO" } else { "SC" }, path.len());
+        let cfg = Cfg {
+            relaxed,
+            reduce: false,
+            node_cap: 0,
+        };
+        println!(
+            "\n-- shortest counterexample: {} under {} ({} steps) --",
+            p.name,
+            if relaxed { "TSO" } else { "SC" },
+            path.len()
+        );
         for line in render(p, cfg, &path) {
             println!("  {line}");
         }
         println!("  => {msg}");
     }
-    println!("\nall model-checker verdicts match expectations; reduction preserved verdicts and final states");
+    println!(
+        "\nall model-checker verdicts match expectations; reduction preserved verdicts and final states"
+    );
 }

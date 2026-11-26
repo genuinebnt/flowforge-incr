@@ -64,7 +64,10 @@ impl Rng {
     }
 }
 fn hash(key: u64, seed: u64) -> u64 {
-    let mut x = key ^ seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(0x1234_5678);
+    let mut x = key
+        ^ seed
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            .wrapping_add(0x1234_5678);
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     x ^ (x >> 31)
@@ -109,7 +112,11 @@ struct Sorted<T> {
 
 fn replacement_selection<T: Ord + Clone>(input: &[T], m: usize) -> Vec<Vec<T>> {
     let m = m.max(1);
-    let mut heap: BinaryHeap<Reverse<(usize, T)>> = input.iter().take(m).map(|x| Reverse((0, x.clone()))).collect();
+    let mut heap: BinaryHeap<Reverse<(usize, T)>> = input
+        .iter()
+        .take(m)
+        .map(|x| Reverse((0, x.clone())))
+        .collect();
     let mut rest = input.iter().skip(m);
     let mut runs: Vec<Vec<T>> = Vec::new();
     while let Some(Reverse((r, x))) = heap.pop() {
@@ -145,7 +152,11 @@ fn kway_merge<T: Ord + Clone>(runs: &[Vec<T>]) -> Vec<T> {
 
 fn merge_fanin(b: usize, double_buffered: bool) -> usize {
     assert!(b >= 3, "need at least 2 inputs + 1 output buffer");
-    if double_buffered { ((b - 1) / 2).max(2) } else { b - 1 }
+    if double_buffered {
+        ((b - 1) / 2).max(2)
+    } else {
+        b - 1
+    }
 }
 
 /// Textbook pass count: 1 + ceil(log_fanin(ceil(N/B))), computed independently of the simulation.
@@ -159,10 +170,19 @@ fn expected_passes(n_pages: u64, b: usize, fanin: usize) -> u32 {
     1 + p
 }
 
-fn external_sort<T: Ord + Clone>(items: &[T], bytes: usize, b: usize, strat: RunGen, double_buffered: bool) -> Sorted<T> {
+fn external_sort<T: Ord + Clone>(
+    items: &[T],
+    bytes: usize,
+    b: usize,
+    strat: RunGen,
+    double_buffered: bool,
+) -> Sorted<T> {
     let per_page = PAGE_BYTES / bytes;
     let fanin = merge_fanin(b, double_buffered);
-    let mut io = Io { reads: pages(items.len(), bytes), ..Io::default() };
+    let mut io = Io {
+        reads: pages(items.len(), bytes),
+        ..Io::default()
+    };
     let mut runs: Vec<Vec<T>> = match strat {
         RunGen::QuickChunks => items
             .chunks((b * per_page).max(1))
@@ -181,7 +201,11 @@ fn external_sort<T: Ord + Clone>(items: &[T], bytes: usize, b: usize, strat: Run
         let mut next = Vec::new();
         for group in runs.chunks(fanin) {
             io.reads += group.iter().map(|r| pages(r.len(), bytes)).sum::<u64>();
-            io.exposed += if double_buffered { group.len() as u64 } else { group.iter().map(|r| pages(r.len(), bytes)).sum() };
+            io.exposed += if double_buffered {
+                group.len() as u64
+            } else {
+                group.iter().map(|r| pages(r.len(), bytes)).sum()
+            };
             let merged = kway_merge(group);
             io.writes += pages(merged.len(), bytes);
             next.push(merged);
@@ -189,7 +213,14 @@ fn external_sort<T: Ord + Clone>(items: &[T], bytes: usize, b: usize, strat: Run
         runs = next;
         passes += 1;
     }
-    Sorted { out: runs.pop().unwrap_or_default(), passes, runs0, run_lens, fanin, io }
+    Sorted {
+        out: runs.pop().unwrap_or_default(),
+        passes,
+        runs0,
+        run_lens,
+        fanin,
+        io,
+    }
 }
 
 /// ORDER BY key LIMIT n with a bounded max-heap: sequential read, no spill.
@@ -217,7 +248,13 @@ struct AggState {
 }
 impl AggState {
     fn of(t: Tuple) -> AggState {
-        AggState { key: t.0, count: 1, sum: t.1, min: t.1, max: t.1 }
+        AggState {
+            key: t.0,
+            count: 1,
+            sum: t.1,
+            min: t.1,
+            max: t.1,
+        }
     }
     fn combine(&mut self, o: &AggState) {
         assert_eq!(self.key, o.key);
@@ -255,7 +292,13 @@ impl AggCfg {
     }
 }
 
-fn spill(states: Vec<AggState>, bytes: usize, seed: u64, cfg: &AggCfg, st: &mut AggStats) -> Vec<Vec<AggState>> {
+fn spill(
+    states: Vec<AggState>,
+    bytes: usize,
+    seed: u64,
+    cfg: &AggCfg,
+    st: &mut AggStats,
+) -> Vec<Vec<AggState>> {
     let mut parts: Vec<Vec<AggState>> = vec![Vec::new(); cfg.fanout()];
     for s in states {
         parts[(hash(s.key, seed) % cfg.fanout() as u64) as usize].push(s);
@@ -264,7 +307,14 @@ fn spill(states: Vec<AggState>, bytes: usize, seed: u64, cfg: &AggCfg, st: &mut 
     parts
 }
 
-fn process_partition(states: Vec<AggState>, bytes: usize, depth: usize, cfg: &AggCfg, st: &mut AggStats, out: &mut Vec<AggState>) {
+fn process_partition(
+    states: Vec<AggState>,
+    bytes: usize,
+    depth: usize,
+    cfg: &AggCfg,
+    st: &mut AggStats,
+    out: &mut Vec<AggState>,
+) {
     st.max_depth = st.max_depth.max(depth);
     st.io.reads += pages(states.len(), bytes);
     let cap = cfg.group_capacity();
@@ -330,7 +380,10 @@ fn hash_aggregate(rel: &[Tuple], cfg: AggCfg) -> (Vec<AggState>, AggStats) {
             return (table.into_values().collect(), st); // everything fit: zero spill IO
         }
         flush(&mut table, &mut spilled);
-        st.io.writes += spilled.iter().map(|p| pages(p.len(), STATE_BYTES)).sum::<u64>();
+        st.io.writes += spilled
+            .iter()
+            .map(|p| pages(p.len(), STATE_BYTES))
+            .sum::<u64>();
         (spilled, STATE_BYTES)
     } else {
         st.spilled = true;
@@ -358,7 +411,14 @@ fn sort_aggregate(rel: &[Tuple], b: usize) -> (Vec<AggState>, Io) {
 
 fn distinct_hash(keys: &[u64], b: usize) -> Vec<u64> {
     let rel: Vec<Tuple> = keys.iter().map(|&k| (k, 0)).collect();
-    let (st, _) = hash_aggregate(&rel, AggCfg { b, early: true, max_depth: 12 });
+    let (st, _) = hash_aggregate(
+        &rel,
+        AggCfg {
+            b,
+            early: true,
+            max_depth: 12,
+        },
+    );
     let mut v: Vec<u64> = st.into_iter().map(|s| s.key).collect();
     v.sort();
     v
@@ -396,7 +456,13 @@ fn gen_relation(rng: &mut Rng, n: usize, kind: usize) -> Vec<Tuple> {
             let key = match kind {
                 0 => rng.below(d) as u64,
                 1 => (d as f64 * rng.unit().powi(4)) as u64, // heavy skew toward small keys
-                2 => if rng.below(10) < 9 { 7 } else { rng.below(d) as u64 },
+                2 => {
+                    if rng.below(10) < 9 {
+                        7
+                    } else {
+                        rng.below(d) as u64
+                    }
+                }
                 3 => 42,
                 4 | 5 => rng.below(d) as u64,
                 _ => i as u64 * 7 + 1, // all distinct
@@ -417,27 +483,73 @@ fn check_relation(rel: &[Tuple], b: usize, rng: &mut Rng) {
     expect.sort();
     let n_pages = pages(rel.len(), TUPLE_BYTES);
     // --- sorting: four variants must equal std sort ---
-    for (strat, db) in [(RunGen::QuickChunks, false), (RunGen::QuickChunks, true), (RunGen::ReplacementSelection, false), (RunGen::ReplacementSelection, true)] {
+    for (strat, db) in [
+        (RunGen::QuickChunks, false),
+        (RunGen::QuickChunks, true),
+        (RunGen::ReplacementSelection, false),
+        (RunGen::ReplacementSelection, true),
+    ] {
         let s = external_sort(rel, TUPLE_BYTES, b, strat, db);
         assert_eq!(s.out, expect, "{strat:?} db={db} b={b} n={}", rel.len());
         if strat == RunGen::QuickChunks {
-            assert_eq!(s.passes, expected_passes(n_pages, b, s.fanin), "pass count formula (b={b}, pages={n_pages}, db={db})");
+            assert_eq!(
+                s.passes,
+                expected_passes(n_pages, b, s.fanin),
+                "pass count formula (b={b}, pages={n_pages}, db={db})"
+            );
             if rel.len() % PER_PAGE == 0 && !rel.is_empty() {
-                assert_eq!(s.io.total(), 2 * n_pages * s.passes as u64, "IO = 2N x passes");
+                assert_eq!(
+                    s.io.total(),
+                    2 * n_pages * s.passes as u64,
+                    "IO = 2N x passes"
+                );
             }
         }
         if strat == RunGen::ReplacementSelection && !rel.is_empty() {
-            assert!(s.runs0 <= rel.len().div_ceil(((b - 2) * PER_PAGE).max(1)).max(1), "RS runs are never shorter than memory");
+            assert!(
+                s.runs0 <= rel.len().div_ceil(((b - 2) * PER_PAGE).max(1)).max(1),
+                "RS runs are never shorter than memory"
+            );
         }
     }
     // --- top-N ---
     let n = rng.below(40);
-    assert_eq!(top_n(rel, n), expect.iter().take(n).cloned().collect::<Vec<_>>());
+    assert_eq!(
+        top_n(rel, n),
+        expect.iter().take(n).cloned().collect::<Vec<_>>()
+    );
     // --- aggregation: grace, early, sort-based, tiny depth cap to exercise the fallback ---
     let want = oracle(rel);
-    for cfg in [AggCfg { b, early: false, max_depth: 12 }, AggCfg { b, early: true, max_depth: 12 }, AggCfg { b, early: true, max_depth: 1 }, AggCfg { b, early: false, max_depth: 2 }] {
+    for cfg in [
+        AggCfg {
+            b,
+            early: false,
+            max_depth: 12,
+        },
+        AggCfg {
+            b,
+            early: true,
+            max_depth: 12,
+        },
+        AggCfg {
+            b,
+            early: true,
+            max_depth: 1,
+        },
+        AggCfg {
+            b,
+            early: false,
+            max_depth: 2,
+        },
+    ] {
         let (got, _) = hash_aggregate(rel, cfg);
-        assert_eq!(sorted_states(got), want, "hash aggregate early={} b={b} depth={}", cfg.early, cfg.max_depth);
+        assert_eq!(
+            sorted_states(got),
+            want,
+            "hash aggregate early={} b={b} depth={}",
+            cfg.early,
+            cfg.max_depth
+        );
     }
     let (got, _) = sort_aggregate(rel, b);
     assert_eq!(got, want, "sort aggregate (also sorted by key)");
@@ -446,7 +558,12 @@ fn check_relation(rel: &[Tuple], b: usize, rng: &mut Rng) {
     }
     // --- distinct ---
     let keys: Vec<u64> = rel.iter().map(|t| t.0).collect();
-    let truth: Vec<u64> = keys.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
+    let truth: Vec<u64> = keys
+        .iter()
+        .copied()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     assert_eq!(distinct_hash(&keys, b), truth);
     assert_eq!(distinct_sort(&keys, b), truth);
 }
@@ -455,7 +572,15 @@ fn main() {
     // ---------- 1. 300 random relations ----------
     let mut rng = Rng(0x0e57_0001);
     let budgets = [3usize, 4, 5, 6, 8, 16, 32];
-    let kinds = ["uniform", "zipf-ish", "hot key", "all equal", "sorted", "reverse", "all distinct"];
+    let kinds = [
+        "uniform",
+        "zipf-ish",
+        "hot key",
+        "all equal",
+        "sorted",
+        "reverse",
+        "all distinct",
+    ];
     let mut seen = [0usize; 7];
     for i in 0..300 {
         let n = match i % 10 {
@@ -469,16 +594,44 @@ fn main() {
         check_relation(&rel, b, &mut rng);
         seen[kind] += 1;
     }
-    println!("300 random relations OK: sorts (4 variants) vs std sort, pass formula, IO = 2N x passes, top-N, 4 aggregation configs vs HashMap, DISTINCT");
-    println!("  relation kinds exercised: {}", kinds.iter().zip(&seen).map(|(k, c)| format!("{k}={c}")).collect::<Vec<_>>().join(", "));
+    println!(
+        "300 random relations OK: sorts (4 variants) vs std sort, pass formula, IO = 2N x passes, top-N, 4 aggregation configs vs HashMap, DISTINCT"
+    );
+    println!(
+        "  relation kinds exercised: {}",
+        kinds
+            .iter()
+            .zip(&seen)
+            .map(|(k, c)| format!("{k}={c}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
 
     // ---------- 2. sort cost table ----------
-    let big: Vec<Tuple> = (0..16_000).map(|_| (rng.next() >> 20, rng.below(100) as i64)).collect();
+    let big: Vec<Tuple> = (0..16_000)
+        .map(|_| (rng.next() >> 20, rng.below(100) as i64))
+        .collect();
     let mut expect = big.clone();
     expect.sort();
     let n_pages = pages(big.len(), TUPLE_BYTES);
-    println!("\nexternal sort of {} tuples = N = {n_pages} pages: passes and IO (pages) by memory budget B", big.len());
-    println!("{:>5} {:>9} {:>7} {:>9} | {:>9} {:>7} {:>9} {:>9} | {:>8} {:>7} {:>9}", "B", "chunk run", "passes", "IO", "dbl-buf", "passes", "IO", "exposed", "RS runs", "passes", "IO");
+    println!(
+        "\nexternal sort of {} tuples = N = {n_pages} pages: passes and IO (pages) by memory budget B",
+        big.len()
+    );
+    println!(
+        "{:>5} {:>9} {:>7} {:>9} | {:>9} {:>7} {:>9} {:>9} | {:>8} {:>7} {:>9}",
+        "B",
+        "chunk run",
+        "passes",
+        "IO",
+        "dbl-buf",
+        "passes",
+        "IO",
+        "exposed",
+        "RS runs",
+        "passes",
+        "IO"
+    );
     for b in [3usize, 5, 10, 35, 100, 1000] {
         let a = external_sort(&big, TUPLE_BYTES, b, RunGen::QuickChunks, false);
         let d = external_sort(&big, TUPLE_BYTES, b, RunGen::QuickChunks, true);
@@ -488,16 +641,31 @@ fn main() {
         assert_eq!(a.io.total(), 2 * n_pages * a.passes as u64);
         println!(
             "{b:>5} {:>9} {:>7} {:>9} | {:>9} {:>7} {:>9} {:>9} | {:>8} {:>7} {:>9}",
-            a.runs0, a.passes, a.io.total(), d.runs0, d.passes, d.io.total(), d.io.exposed, r.runs0, r.passes, r.io.total()
+            a.runs0,
+            a.passes,
+            a.io.total(),
+            d.runs0,
+            d.passes,
+            d.io.total(),
+            d.io.exposed,
+            r.runs0,
+            r.passes,
+            r.io.total()
         );
         if a.passes > 1 && b >= 10 {
-            assert!(d.io.exposed < a.io.exposed / 3, "prefetching hides most blocking reads");
+            assert!(
+                d.io.exposed < a.io.exposed / 3,
+                "prefetching hides most blocking reads"
+            );
         }
         // RS only gets B-2 pages of heap (chunks use all B), so it can have more runs at tiny B; never more than memory-sized.
         assert!(r.runs0 <= big.len().div_ceil((b - 2) * PER_PAGE));
     }
     let one = external_sort(&big, TUPLE_BYTES, 1000, RunGen::QuickChunks, false);
-    assert_eq!(one.passes, 1, "if the data fits in memory it is a single pass: read + write once");
+    assert_eq!(
+        one.passes, 1,
+        "if the data fits in memory it is a single pass: read + write once"
+    );
 
     // ---------- 3. replacement selection run lengths ----------
     let b = 18;
@@ -507,77 +675,200 @@ fn main() {
     let body = &rs.run_lens[..rs.run_lens.len() - 1];
     let avg = body.iter().sum::<usize>() as f64 / body.len() as f64;
     let chunk = external_sort(&rand, TUPLE_BYTES, b, RunGen::QuickChunks, false);
-    println!("\nreplacement selection, heap of {m} tuples: {} runs of average length {avg:.0} = {:.2} x memory (quicksorted chunks: {} runs)", rs.runs0, avg / m as f64, chunk.runs0);
-    assert!((1.7..2.3).contains(&(avg / m as f64)), "knuth: expected run length is 2x memory on random input");
+    println!(
+        "\nreplacement selection, heap of {m} tuples: {} runs of average length {avg:.0} = {:.2} x memory (quicksorted chunks: {} runs)",
+        rs.runs0,
+        avg / m as f64,
+        chunk.runs0
+    );
+    assert!(
+        (1.7..2.3).contains(&(avg / m as f64)),
+        "knuth: expected run length is 2x memory on random input"
+    );
     assert!(rs.runs0 < chunk.runs0);
     let mut sorted = rand.clone();
     sorted.sort();
-    assert_eq!(external_sort(&sorted, TUPLE_BYTES, b, RunGen::ReplacementSelection, false).runs0, 1, "sorted input: a single run");
+    assert_eq!(
+        external_sort(&sorted, TUPLE_BYTES, b, RunGen::ReplacementSelection, false).runs0,
+        1,
+        "sorted input: a single run"
+    );
     let mut rev = sorted.clone();
     rev.reverse();
     let rr = external_sort(&rev, TUPLE_BYTES, b, RunGen::ReplacementSelection, false);
-    assert!(rr.run_lens[..rr.run_lens.len() - 1].iter().all(|&l| l == m), "reverse input: runs exactly the size of memory");
-    println!("  sorted input -> 1 run; reverse-sorted input -> {} runs of exactly {m} (worst case)", rr.runs0);
+    assert!(
+        rr.run_lens[..rr.run_lens.len() - 1].iter().all(|&l| l == m),
+        "reverse input: runs exactly the size of memory"
+    );
+    println!(
+        "  sorted input -> 1 run; reverse-sorted input -> {} runs of exactly {m} (worst case)",
+        rr.runs0
+    );
 
     // ---------- 4. top-N vs full sort ----------
-    let sort_io = external_sort(&big, TUPLE_BYTES, 10, RunGen::QuickChunks, false).io.total();
+    let sort_io = external_sort(&big, TUPLE_BYTES, 10, RunGen::QuickChunks, false)
+        .io
+        .total();
     let heap_io = n_pages;
     assert_eq!(top_n(&big, 25), expect[..25].to_vec());
-    println!("\ntop-25 of {n_pages} pages with B=10: bounded heap {heap_io} page reads, 0 writes; full sort + limit {sort_io} page IOs ({:.0}x)", sort_io as f64 / heap_io as f64);
+    println!(
+        "\ntop-25 of {n_pages} pages with B=10: bounded heap {heap_io} page reads, 0 writes; full sort + limit {sort_io} page IOs ({:.0}x)",
+        sort_io as f64 / heap_io as f64
+    );
     assert!(heap_io * 4 < sort_io);
 
     // ---------- 5. aggregation: sort vs hash comparison ----------
     let b = 16;
     let n = 20_000;
     let cap = (b - 1) * STATES_PER_PAGE;
-    println!("\nGROUP BY over {n} tuples ({} pages), B={b} pages -> hash table holds {cap} groups; IO in pages", pages(n, TUPLE_BYTES));
-    println!("{:>9} | {:>10} {:>7} | {:>10} {:>6} | {:>10} {:>6} {:>7} {:>9}", "groups", "sort-agg", "passes", "grace-hash", "recur", "early-hash", "recur", "spilled", "max depth");
+    println!(
+        "\nGROUP BY over {n} tuples ({} pages), B={b} pages -> hash table holds {cap} groups; IO in pages",
+        pages(n, TUPLE_BYTES)
+    );
+    println!(
+        "{:>9} | {:>10} {:>7} | {:>10} {:>6} | {:>10} {:>6} {:>7} {:>9}",
+        "groups",
+        "sort-agg",
+        "passes",
+        "grace-hash",
+        "recur",
+        "early-hash",
+        "recur",
+        "spilled",
+        "max depth"
+    );
     let mut results = Vec::new();
     for d in [10usize, 80, 500, 5_000, 20_000] {
-        let rel: Vec<Tuple> = (0..n).map(|i| (if d == 20_000 { i as u64 } else { rng.below(d) as u64 }, rng.below(100) as i64)).collect();
+        let rel: Vec<Tuple> = (0..n)
+            .map(|i| {
+                (
+                    if d == 20_000 {
+                        i as u64
+                    } else {
+                        rng.below(d) as u64
+                    },
+                    rng.below(100) as i64,
+                )
+            })
+            .collect();
         let want = oracle(&rel);
         let (s, sio) = sort_aggregate(&rel, b);
-        let (g, gs) = hash_aggregate(&rel, AggCfg { b, early: false, max_depth: 12 });
-        let (e, es) = hash_aggregate(&rel, AggCfg { b, early: true, max_depth: 12 });
+        let (g, gs) = hash_aggregate(
+            &rel,
+            AggCfg {
+                b,
+                early: false,
+                max_depth: 12,
+            },
+        );
+        let (e, es) = hash_aggregate(
+            &rel,
+            AggCfg {
+                b,
+                early: true,
+                max_depth: 12,
+            },
+        );
         assert_eq!(s, want);
         assert_eq!(sorted_states(g), want);
         assert_eq!(sorted_states(e), want);
         println!(
             "{:>9} | {:>10} {:>7} | {:>10} {:>6} | {:>10} {:>6} {:>7} {:>9}",
-            want.len(), sio.total(), expected_passes(pages(n, TUPLE_BYTES), b, b - 1), gs.io.total(), gs.repartitions, es.io.total(), es.repartitions, es.spilled, es.max_depth
+            want.len(),
+            sio.total(),
+            expected_passes(pages(n, TUPLE_BYTES), b, b - 1),
+            gs.io.total(),
+            gs.repartitions,
+            es.io.total(),
+            es.repartitions,
+            es.spilled,
+            es.max_depth
         );
         results.push((want.len(), sio, gs, es));
     }
     let n_pg = pages(n, TUPLE_BYTES);
     let (few, mid) = (&results[0], &results[2]);
-    assert!(!few.3.spilled && few.3.io.total() == n_pg, "groups fit in memory: early aggregation = one sequential read, nothing spilled");
-    assert!(few.3.io.total() * 4 < few.1.total(), "so hashing beats sorting by a wide margin when groups are few");
+    assert!(
+        !few.3.spilled && few.3.io.total() == n_pg,
+        "groups fit in memory: early aggregation = one sequential read, nothing spilled"
+    );
+    assert!(
+        few.3.io.total() * 4 < few.1.total(),
+        "so hashing beats sorting by a wide margin when groups are few"
+    );
     let f = (b - 1) as u64;
-    assert!(mid.2.repartitions == 0 && (3 * n_pg..=3 * n_pg + 2 * f).contains(&mid.2.io.total()), "grace hash without recursion = read + write + read = 3N (+ page rounding): {}", mid.2.io.total());
-    assert!(results[0].3.io.total() < results[0].2.io.total(), "early aggregation avoids the spill that grace hashing always pays");
+    assert!(
+        mid.2.repartitions == 0 && (3 * n_pg..=3 * n_pg + 2 * f).contains(&mid.2.io.total()),
+        "grace hash without recursion = read + write + read = 3N (+ page rounding): {}",
+        mid.2.io.total()
+    );
+    assert!(
+        results[0].3.io.total() < results[0].2.io.total(),
+        "early aggregation avoids the spill that grace hashing always pays"
+    );
     assert!(results[4].3.spilled);
 
     // ---------- 6. skew, recursion and the sort fallback ----------
     let rel: Vec<Tuple> = (0..6000).map(|i| ((i * 7 % 3000) as u64, 1)).collect(); // 3000 groups, 12-group budget at B=3
     let want = oracle(&rel);
-    let (g, st) = hash_aggregate(&rel, AggCfg { b: 3, early: false, max_depth: 14 });
+    let (g, st) = hash_aggregate(
+        &rel,
+        AggCfg {
+            b: 3,
+            early: false,
+            max_depth: 14,
+        },
+    );
     assert_eq!(sorted_states(g), want);
     assert!(st.repartitions > 10 && st.max_depth >= 5);
-    println!("\nskew/tiny budget: 3000 groups in 12-group memory (B=3): {} recursive re-partitions, max depth {}, {} page IOs", st.repartitions, st.max_depth, st.io.total());
-    let (g2, st2) = hash_aggregate(&rel, AggCfg { b: 3, early: false, max_depth: 2 });
+    println!(
+        "\nskew/tiny budget: 3000 groups in 12-group memory (B=3): {} recursive re-partitions, max depth {}, {} page IOs",
+        st.repartitions,
+        st.max_depth,
+        st.io.total()
+    );
+    let (g2, st2) = hash_aggregate(
+        &rel,
+        AggCfg {
+            b: 3,
+            early: false,
+            max_depth: 2,
+        },
+    );
     assert_eq!(sorted_states(g2), want);
     assert!(st2.sort_fallbacks > 0);
-    println!("depth cap 2: {} partitions fell back to sort-based aggregation, same answer, {} page IOs", st2.sort_fallbacks, st2.io.total());
+    println!(
+        "depth cap 2: {} partitions fell back to sort-based aggregation, same answer, {} page IOs",
+        st2.sort_fallbacks,
+        st2.io.total()
+    );
 
     // ---------- 7. aggregates: a worked example ----------
     let mini: Vec<Tuple> = vec![(1, 10), (2, -5), (1, 30), (2, 15), (3, 7), (1, -4)];
     let (agg, _) = sort_aggregate(&mini, 3);
-    assert_eq!(agg[0], AggState { key: 1, count: 3, sum: 36, min: -4, max: 30 });
+    assert_eq!(
+        agg[0],
+        AggState {
+            key: 1,
+            count: 3,
+            sum: 36,
+            min: -4,
+            max: 30
+        }
+    );
     assert!((agg[0].avg() - 12.0).abs() < 1e-12);
     let m2: BTreeMap<u64, (u64, i64)> = agg.iter().map(|s| (s.key, (s.count, s.sum))).collect();
     println!("\nSELECT key, COUNT(*), SUM(v), MIN(v), MAX(v), AVG(v) GROUP BY key:");
     for s in &agg {
-        println!("  key {}: count {} sum {} min {} max {} avg {:.2}", s.key, s.count, s.sum, s.min, s.max, s.avg());
+        println!(
+            "  key {}: count {} sum {} min {} max {} avg {:.2}",
+            s.key,
+            s.count,
+            s.sum,
+            s.min,
+            s.max,
+            s.avg()
+        );
     }
     assert_eq!(m2[&2], (2, 10));
     println!("\nall external sort / hash aggregation checks passed");

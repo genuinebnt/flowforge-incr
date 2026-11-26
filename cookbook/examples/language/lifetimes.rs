@@ -28,7 +28,14 @@ struct Entry<'a> {
 
 fn parse_entry(line: &str) -> Entry<'_> {
     let (name, rest) = line.split_once(':').unwrap_or((line, ""));
-    Entry { name: name.trim(), deps: rest.split(',').map(str::trim).filter(|s| !s.is_empty()).collect() }
+    Entry {
+        name: name.trim(),
+        deps: rest
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect(),
+    }
 }
 
 // 4. Returning a reference INTO a collection: the result lives as long as the collection borrow.

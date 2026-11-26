@@ -115,7 +115,9 @@ struct Striped {
 }
 impl Striped {
     fn new(n: usize) -> Self {
-        Striped { shards: (0..n).map(|_| Mutex::new(HashMap::new())).collect() }
+        Striped {
+            shards: (0..n).map(|_| Mutex::new(HashMap::new())).collect(),
+        }
     }
     // Use HIGH hash bits for the shard so the shard's own HashMap (which hashes again) is unaffected.
     fn shard(&self, k: u64) -> &Mutex<HashMap<u64, u64>> {
@@ -154,7 +156,10 @@ struct RwBuckets {
 impl RwBuckets {
     fn new(n: usize) -> Self {
         assert!(n.is_power_of_two());
-        RwBuckets { buckets: (0..n).map(|_| RwLock::new(Vec::new())).collect(), count: AtomicUsize::new(0) }
+        RwBuckets {
+            buckets: (0..n).map(|_| RwLock::new(Vec::new())).collect(),
+            count: AtomicUsize::new(0),
+        }
     }
     fn bucket(&self, k: u64) -> &RwLock<Vec<(u64, u64)>> {
         &self.buckets[mix(k) as usize & (self.buckets.len() - 1)]
@@ -174,7 +179,12 @@ impl ConcMap for RwBuckets {
         None
     }
     fn get(&self, k: u64) -> Option<u64> {
-        self.bucket(k).read().unwrap().iter().find(|e| e.0 == k).map(|e| e.1)
+        self.bucket(k)
+            .read()
+            .unwrap()
+            .iter()
+            .find(|e| e.0 == k)
+            .map(|e| e.1)
     }
     fn remove(&self, k: u64) -> Option<u64> {
         let mut b = self.bucket(k).write().unwrap();
@@ -286,11 +296,17 @@ struct SeqMap {
 }
 impl SeqMap {
     fn new(stripes: usize, cap: usize) -> Self {
-        SeqMap { stripes: (0..stripes).map(|_| SeqStripe::new(cap)).collect() }
+        SeqMap {
+            stripes: (0..stripes).map(|_| SeqStripe::new(cap)).collect(),
+        }
     }
     fn at(&self, k: u64) -> (&SeqStripe, u64, u64) {
         let h = mix(k);
-        (&self.stripes[(h >> 48) as usize % self.stripes.len()], k + 1, h)
+        (
+            &self.stripes[(h >> 48) as usize % self.stripes.len()],
+            k + 1,
+            h,
+        )
     }
     fn retries(&self) -> u64 {
         self.stripes.iter().map(|s| s.retries.load(Relaxed)).sum()
@@ -350,7 +366,11 @@ impl ConcMap for SeqMap {
         let mut n = 0;
         for s in &self.stripes {
             let _g = s.writer.lock().unwrap();
-            n += s.keys.iter().filter(|k| !matches!(k.load(Relaxed), EMPTY | TOMB)).count();
+            n += s
+                .keys
+                .iter()
+                .filter(|k| !matches!(k.load(Relaxed), EMPTY | TOMB))
+                .count();
         }
         n
     }
@@ -405,7 +425,11 @@ impl GrowInner {
             return None;
         }
         let i = Self::idx(mix(k), self.old.len());
-        if i >= self.migrated { Some(&mut self.old[i]) } else { None }
+        if i >= self.migrated {
+            Some(&mut self.old[i])
+        } else {
+            None
+        }
     }
     fn take_from_old(&mut self, k: u64) -> Option<u64> {
         let b = self.old_bucket(k)?;
@@ -417,13 +441,23 @@ impl GrowInner {
         if let Some(p) = self.new[i].iter().position(|e| e.0 == k) {
             return Some(&mut self.new[i][p].1);
         }
-        self.old_bucket(k)?.iter_mut().find(|e| e.0 == k).map(|e| &mut e.1)
+        self.old_bucket(k)?
+            .iter_mut()
+            .find(|e| e.0 == k)
+            .map(|e| &mut e.1)
     }
 }
 struct GrowMap(Mutex<GrowInner>);
 impl GrowMap {
     fn new() -> Self {
-        GrowMap(Mutex::new(GrowInner { new: vec![Vec::new(); 4], old: Vec::new(), migrated: 0, len: 0, max_moved_per_op: 0, resizes: 0 }))
+        GrowMap(Mutex::new(GrowInner {
+            new: vec![Vec::new(); 4],
+            old: Vec::new(),
+            migrated: 0,
+            len: 0,
+            max_moved_per_op: 0,
+            resizes: 0,
+        }))
     }
 }
 impl ConcMap for GrowMap {
@@ -500,7 +534,12 @@ fn stress(m: &dyn ConcMap) {
             });
         }
     });
-    assert_eq!(m.len(), (T * N) as usize, "{}: lost or duplicated inserts", m.name());
+    assert_eq!(
+        m.len(),
+        (T * N) as usize,
+        "{}: lost or duplicated inserts",
+        m.name()
+    );
     // (b) contended read-modify-write on 16 hot keys (keys disjoint from (a)): exact totals prove `add` is atomic
     thread::scope(|s| {
         for _ in 0..T {
@@ -512,7 +551,12 @@ fn stress(m: &dyn ConcMap) {
         }
     });
     for k in 0..16 {
-        assert_eq!(m.get(1_000_000 + k), Some(T * 4096 / 16), "{}: lost update", m.name());
+        assert_eq!(
+            m.get(1_000_000 + k),
+            Some(T * 4096 / 16),
+            "{}: lost update",
+            m.name()
+        );
     }
     // (c) concurrent removes of the odd keys, readers verifying even keys stay intact
     thread::scope(|s| {
@@ -568,7 +612,12 @@ fn apply_spec(state: [Option<u64>; KEYS], op: OpKind) -> ([Option<u64>; KEYS], O
 
 /// Wing-Gong search with memoisation on (set of linearized ops, map state).
 fn linearizable(h: &[Event]) -> bool {
-    fn go(h: &[Event], done: u32, st: [Option<u64>; KEYS], seen: &mut HashSet<(u32, [Option<u64>; KEYS])>) -> bool {
+    fn go(
+        h: &[Event],
+        done: u32,
+        st: [Option<u64>; KEYS],
+        seen: &mut HashSet<(u32, [Option<u64>; KEYS])>,
+    ) -> bool {
         if done == (1u32 << h.len()) - 1 {
             return true;
         }
@@ -664,18 +713,43 @@ impl ConcMap for Racy {
 fn check_checker() {
     // T1: insert(0,1)->None completes; THEN T2: get(0)->None starts. Impossible in any linear order.
     let bad = [
-        Event { inv: 0, ret: 1, op: OpKind::Insert(0, 1), res: None },
-        Event { inv: 2, ret: 3, op: OpKind::Get(0), res: None },
+        Event {
+            inv: 0,
+            ret: 1,
+            op: OpKind::Insert(0, 1),
+            res: None,
+        },
+        Event {
+            inv: 2,
+            ret: 3,
+            op: OpKind::Get(0),
+            res: None,
+        },
     ];
     assert!(!linearizable(&bad));
     // Overlapping version is fine: the get may linearize first.
     let ok = [
-        Event { inv: 0, ret: 3, op: OpKind::Insert(0, 1), res: None },
-        Event { inv: 1, ret: 2, op: OpKind::Get(0), res: None },
+        Event {
+            inv: 0,
+            ret: 3,
+            op: OpKind::Insert(0, 1),
+            res: None,
+        },
+        Event {
+            inv: 1,
+            ret: 2,
+            op: OpKind::Get(0),
+            res: None,
+        },
     ];
     assert!(linearizable(&ok));
     // A value that was never written is never fine.
-    let phantom = [Event { inv: 0, ret: 1, op: OpKind::Get(1), res: Some(9) }];
+    let phantom = [Event {
+        inv: 0,
+        ret: 1,
+        op: OpKind::Get(1),
+        res: Some(9),
+    }];
     assert!(!linearizable(&phantom));
 }
 
@@ -732,8 +806,14 @@ fn main() {
         (i.resizes, i.max_moved_per_op, i.len)
     };
     // A stop-the-world rehash at the last doubling would move ~len/2 entries inside ONE insert.
-    println!("  {resizes} doublings, worst entries moved by one op = {worst}; stop-the-world would move ~{}", len / 2);
-    assert!(worst * 50 < len / 2, "migration pause should be tiny vs a full rehash");
+    println!(
+        "  {resizes} doublings, worst entries moved by one op = {worst}; stop-the-world would move ~{}",
+        len / 2
+    );
+    assert!(
+        worst * 50 < len / 2,
+        "migration pause should be tiny vs a full rehash"
+    );
     for k in 0..50_000u64 {
         assert_eq!(g.get(k), Some(k)); // nothing lost across the migrations
     }
@@ -749,8 +829,11 @@ fn main() {
         }
         println!("  {n:<10} {ok}/150 histories linearizable");
     }
-    let racy: Box<dyn Fn() -> Box<dyn ConcMap>> = Box::new(|| Box::new(Racy(Mutex::new(HashMap::new()))));
-    let caught = (0..400).filter(|&s| !linearizable(&record_history(racy.as_ref(), s, 4))).count();
+    let racy: Box<dyn Fn() -> Box<dyn ConcMap>> =
+        Box::new(|| Box::new(Racy(Mutex::new(HashMap::new()))));
+    let caught = (0..400)
+        .filter(|&s| !linearizable(&record_history(racy.as_ref(), s, 4)))
+        .count();
     println!("  racy insert: checker flagged {caught}/400 histories (probabilistic, not asserted)");
 
     println!("== throughput, 8 threads, million ops/s (printed only; machine dependent) ==");
@@ -762,6 +845,9 @@ fn main() {
     }
     let sm = SeqMap::new(16, 8192);
     bench(&sm, 5);
-    println!("  seqlock reader retries during a 5% write run: {}", sm.retries());
+    println!(
+        "  seqlock reader retries during a 5% write run: {}",
+        sm.retries()
+    );
     println!("all concurrent map checks passed");
 }

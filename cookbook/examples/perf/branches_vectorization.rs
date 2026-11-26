@@ -53,7 +53,11 @@ fn main() {
     let r1 = time("if x >= 128 (random order)", || branchy(&data));
     let r2 = time("if x >= 128 (sorted order)", || branchy(&sorted));
     assert_eq!(r1, r2);
-    let r3 = time("branchless: always compute, mask (random)", || data.iter().map(|&b| ((b >= 128) as u64) * expensive(b)).sum::<u64>());
+    let r3 = time("branchless: always compute, mask (random)", || {
+        data.iter()
+            .map(|&b| ((b >= 128) as u64) * expensive(b))
+            .sum::<u64>()
+    });
     assert_eq!(r1, r3);
 
     // 2. bounds checks vs iterator zip
@@ -66,7 +70,11 @@ fn main() {
         }
         s
     });
-    let dot_zip = time("dot product, zip iterator", || a.iter().zip(&b).fold(0u64, |s, (&x, &y)| s.wrapping_add(x as u64 * y as u64)));
+    let dot_zip = time("dot product, zip iterator", || {
+        a.iter()
+            .zip(&b)
+            .fold(0u64, |s, (&x, &y)| s.wrapping_add(x as u64 * y as u64))
+    });
     assert_eq!(dot_idx, dot_zip);
 
     // 3. float sum: one accumulator (serial dependency chain) vs 8 independent lanes
@@ -86,6 +94,8 @@ fn main() {
     assert!((serial - lanes).abs() / serial.abs() < 1e-2);
 
     let ints: Vec<u32> = (0..64_000_000u32).collect();
-    let total = time("u32 sum (compiler vectorises itself)", || ints.iter().fold(0u32, |a, &i| a.wrapping_add(i)));
+    let total = time("u32 sum (compiler vectorises itself)", || {
+        ints.iter().fold(0u32, |a, &i| a.wrapping_add(i))
+    });
     black_box(total);
 }

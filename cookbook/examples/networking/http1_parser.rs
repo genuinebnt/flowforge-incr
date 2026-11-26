@@ -58,7 +58,12 @@ struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { max_line: 8 * 1024, max_head: 32 * 1024, max_headers: 100, max_body: 1 << 20 }
+        Limits {
+            max_line: 8 * 1024,
+            max_head: 32 * 1024,
+            max_headers: 100,
+            max_body: 1 << 20,
+        }
     }
 }
 
@@ -75,7 +80,9 @@ struct Request {
 }
 
 fn lookup<'a>(h: &'a Headers, name: &str) -> Option<&'a str> {
-    h.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+    h.iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
 }
 
 impl Request {
@@ -85,7 +92,11 @@ impl Request {
     }
     /// All values of a repeated header, in order (RFC 9110 5.3: equivalent to one comma-joined value).
     fn header_all(&self, name: &str) -> Vec<&str> {
-        self.headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str()).collect()
+        self.headers
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+            .collect()
     }
     fn keep_alive(&self) -> bool {
         let tokens: Vec<String> = self
@@ -95,7 +106,11 @@ impl Request {
             .map(|t| t.trim().to_ascii_lowercase())
             .collect();
         let has = |t: &str| tokens.iter().any(|x| x == t);
-        if self.version == (1, 0) { has("keep-alive") } else { !has("close") }
+        if self.version == (1, 0) {
+            has("keep-alive")
+        } else {
+            !has("close")
+        }
     }
 }
 
@@ -132,7 +147,10 @@ fn parse_header_line(line: &[u8]) -> Result<(String, String), HttpError> {
     if line[0] == b' ' || line[0] == b'\t' {
         return Err(HttpError::ObsFold); // obsolete line folding (RFC 9112 5.2): reject
     }
-    let colon = line.iter().position(|&b| b == b':').ok_or(HttpError::BadHeader)?;
+    let colon = line
+        .iter()
+        .position(|&b| b == b':')
+        .ok_or(HttpError::BadHeader)?;
     let name = &line[..colon];
     // `Name : v` fails here because space is not a token char (a smuggling vector if one hop strips it).
     if name.is_empty() || !name.iter().all(|&b| is_token(b)) {
@@ -148,14 +166,25 @@ fn parse_header_line(line: &[u8]) -> Result<(String, String), HttpError> {
     if v.iter().any(|&b| (b < 0x20 && b != b'\t') || b == 0x7f) {
         return Err(HttpError::BadHeader);
     }
-    Ok((String::from_utf8_lossy(name).into_owned(), String::from_utf8_lossy(v).into_owned()))
+    Ok((
+        String::from_utf8_lossy(name).into_owned(),
+        String::from_utf8_lossy(v).into_owned(),
+    ))
 }
 
 // ---------------------------------------------------------------- head
 
 fn parse_head(buf: &[u8], lim: &Limits) -> Result<Option<(Request, usize)>, HttpError> {
-    let head_err = |buf: &[u8]| if buf.len() > lim.max_head { Err(HttpError::HeadTooLarge) } else { Ok(None) };
-    let Some((line, mut pos)) = read_line(buf, 0, lim.max_line)? else { return head_err(buf) };
+    let head_err = |buf: &[u8]| {
+        if buf.len() > lim.max_head {
+            Err(HttpError::HeadTooLarge)
+        } else {
+            Ok(None)
+        }
+    };
+    let Some((line, mut pos)) = read_line(buf, 0, lim.max_line)? else {
+        return head_err(buf);
+    };
     let parts: Vec<&[u8]> = line.split(|&b| b == b' ').collect();
     if parts.len() != 3 {
         return Err(HttpError::BadRequestLine);
@@ -177,7 +206,9 @@ fn parse_head(buf: &[u8], lim: &Limits) -> Result<Option<(Request, usize)>, Http
         if pos > lim.max_head {
             return Err(HttpError::HeadTooLarge);
         }
-        let Some((line, next)) = read_line(buf, pos, lim.max_line)? else { return head_err(buf) };
+        let Some((line, next)) = read_line(buf, pos, lim.max_line)? else {
+            return head_err(buf);
+        };
         pos = next;
         if line.is_empty() {
             break;
@@ -224,8 +255,11 @@ fn framing(req: &Request, lim: &Limits) -> Result<Framing, HttpError> {
         return Err(HttpError::Smuggling); // CL + TE: never "pick one"; reject
     }
     if !tes.is_empty() {
-        let codings: Vec<String> =
-            tes.iter().flat_map(|v| v.split(',')).map(|t| t.trim().to_ascii_lowercase()).collect();
+        let codings: Vec<String> = tes
+            .iter()
+            .flat_map(|v| v.split(','))
+            .map(|t| t.trim().to_ascii_lowercase())
+            .collect();
         if codings.len() != 1 || codings[0] != "chunked" {
             return Err(HttpError::UnsupportedTransferEncoding); // also kills "chunked, chunked" and "xchunked" tricks
         }
@@ -255,20 +289,32 @@ fn framing(req: &Request, lim: &Limits) -> Result<Framing, HttpError> {
 
 /// Decode a chunked body starting at `pos`: returns (body, trailers, position after the final CRLF).
 /// Chunk extensions (`;name=value` after the size) are ignored.
-fn parse_chunked(buf: &[u8], mut pos: usize, lim: &Limits) -> Result<Option<(Vec<u8>, Headers, usize)>, HttpError> {
+fn parse_chunked(
+    buf: &[u8],
+    mut pos: usize,
+    lim: &Limits,
+) -> Result<Option<(Vec<u8>, Headers, usize)>, HttpError> {
     let mut body = Vec::new();
     loop {
-        let Some((line, next)) = read_line(buf, pos, lim.max_line)? else { return Ok(None) };
+        let Some((line, next)) = read_line(buf, pos, lim.max_line)? else {
+            return Ok(None);
+        };
         let size_part = line.split(|&b| b == b';').next().unwrap_or(&[]);
-        if size_part.is_empty() || size_part.len() > 16 || !size_part.iter().all(|b| b.is_ascii_hexdigit()) {
+        if size_part.is_empty()
+            || size_part.len() > 16
+            || !size_part.iter().all(|b| b.is_ascii_hexdigit())
+        {
             return Err(HttpError::BadChunk);
         }
-        let size = u64::from_str_radix(std::str::from_utf8(size_part).unwrap(), 16).map_err(|_| HttpError::BadChunk)?;
+        let size = u64::from_str_radix(std::str::from_utf8(size_part).unwrap(), 16)
+            .map_err(|_| HttpError::BadChunk)?;
         pos = next;
         if size == 0 {
             let mut trailers = Vec::new();
             loop {
-                let Some((line, next)) = read_line(buf, pos, lim.max_line)? else { return Ok(None) };
+                let Some((line, next)) = read_line(buf, pos, lim.max_line)? else {
+                    return Ok(None);
+                };
                 pos = next;
                 if line.is_empty() {
                     return Ok(Some((body, trailers, pos)));
@@ -278,7 +324,10 @@ fn parse_chunked(buf: &[u8], mut pos: usize, lim: &Limits) -> Result<Option<(Vec
                 }
                 let (k, v) = parse_header_line(line)?;
                 // Trailers must not carry framing or routing fields (RFC 9110 6.5.1).
-                if ["content-length", "transfer-encoding", "host", "trailer"].iter().any(|f| k.eq_ignore_ascii_case(f)) {
+                if ["content-length", "transfer-encoding", "host", "trailer"]
+                    .iter()
+                    .any(|f| k.eq_ignore_ascii_case(f))
+                {
                     return Err(HttpError::ForbiddenTrailer);
                 }
                 trailers.push((k, v));
@@ -301,7 +350,9 @@ fn parse_chunked(buf: &[u8], mut pos: usize, lim: &Limits) -> Result<Option<(Vec
 
 /// Parse one complete request (head + body) from the front of `buf`.
 fn parse_request(buf: &[u8], lim: &Limits) -> Result<Option<(Request, usize)>, HttpError> {
-    let Some((mut req, pos)) = parse_head(buf, lim)? else { return Ok(None) };
+    let Some((mut req, pos)) = parse_head(buf, lim)? else {
+        return Ok(None);
+    };
     match framing(&req, lim)? {
         Framing::None => Ok(Some((req, pos))),
         Framing::Length(n) => {
@@ -347,7 +398,11 @@ struct Conn {
 
 impl Conn {
     fn new(lim: Limits) -> Self {
-        Conn { buf: Vec::new(), lim, error: None }
+        Conn {
+            buf: Vec::new(),
+            lim,
+            error: None,
+        }
     }
     fn feed(&mut self, bytes: &[u8]) -> Vec<Request> {
         let mut out = Vec::new();
@@ -382,7 +437,12 @@ struct Response {
 
 impl Response {
     fn new(status: u16, reason: &'static str, body: &[u8]) -> Self {
-        Response { status, reason, headers: vec![], body: body.to_vec() }
+        Response {
+            status,
+            reason,
+            headers: vec![],
+            body: body.to_vec(),
+        }
     }
     fn header(mut self, k: &str, v: &str) -> Self {
         // Reject CR/LF in values: header injection / response splitting.
@@ -396,9 +456,15 @@ impl Response {
         for (k, v) in &self.headers {
             out.extend_from_slice(format!("{k}: {v}\r\n").as_bytes());
         }
-        out.extend_from_slice(if keep_alive { b"Connection: keep-alive\r\n" } else { b"Connection: close\r\n" });
+        out.extend_from_slice(if keep_alive {
+            b"Connection: keep-alive\r\n"
+        } else {
+            b"Connection: close\r\n"
+        });
         match chunk {
-            None => out.extend_from_slice(format!("Content-Length: {}\r\n\r\n", self.body.len()).as_bytes()),
+            None => out.extend_from_slice(
+                format!("Content-Length: {}\r\n\r\n", self.body.len()).as_bytes(),
+            ),
             Some(n) => {
                 out.extend_from_slice(b"Transfer-Encoding: chunked\r\n\r\n");
                 for c in self.body.chunks(n.max(1)) {
@@ -485,15 +551,27 @@ fn main() {
     let raw = b"GET /a?b=1 HTTP/1.1\r\nHost: example.com\r\nuser-AGENT: demo\r\nAccept: a\r\nAccept: b\r\n\r\n";
     let (req, n) = parse_request(raw, &lim).unwrap().unwrap();
     assert_eq!(n, raw.len());
-    assert_eq!((req.method.as_str(), req.target.as_str(), req.version), ("GET", "/a?b=1", (1, 1)));
+    assert_eq!(
+        (req.method.as_str(), req.target.as_str(), req.version),
+        ("GET", "/a?b=1", (1, 1))
+    );
     assert_eq!(req.header("User-Agent"), Some("demo"));
     assert_eq!(req.header_all("ACCEPT"), vec!["a", "b"]);
     assert!(req.keep_alive());
-    println!("parsed: {} {} headers={}", req.method, req.target, req.headers.len());
+    println!(
+        "parsed: {} {} headers={}",
+        req.method,
+        req.target,
+        req.headers.len()
+    );
 
     // 2. Content-Length body and "need more bytes".
     let post = b"POST /x HTTP/1.1\r\nHost: h\r\nContent-Length: 5\r\n\r\nhello";
-    assert!(parse_request(&post[..post.len() - 1], &lim).unwrap().is_none());
+    assert!(
+        parse_request(&post[..post.len() - 1], &lim)
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(parse_request(post, &lim).unwrap().unwrap().0.body, b"hello");
 
     // 3. Chunked body with extensions and trailers.
@@ -503,33 +581,80 @@ fn main() {
     assert_eq!(lookup(&r.trailers, "expires"), Some("never"));
 
     // 4. SMUGGLING: both framings, conflicting lengths, folding, space before colon, duplicate Host.
-    let smuggle = |h: &str| parse_request(format!("POST / HTTP/1.1\r\nHost: h\r\n{h}\r\n\r\n0\r\n\r\n").as_bytes(), &lim);
-    assert_eq!(smuggle("Content-Length: 4\r\nTransfer-Encoding: chunked").unwrap_err(), HttpError::Smuggling);
-    assert_eq!(smuggle("Content-Length: 4\r\nContent-Length: 5").unwrap_err(), HttpError::ConflictingContentLength);
-    assert_eq!(smuggle("Content-Length: 4, 5").unwrap_err(), HttpError::ConflictingContentLength);
-    assert_eq!(smuggle("Content-Length: +4").unwrap_err(), HttpError::BadContentLength);
-    assert_eq!(smuggle("Transfer-Encoding: chunked, chunked").unwrap_err(), HttpError::UnsupportedTransferEncoding);
-    assert_eq!(smuggle("Transfer-Encoding : chunked").unwrap_err(), HttpError::BadHeader);
+    let smuggle = |h: &str| {
+        parse_request(
+            format!("POST / HTTP/1.1\r\nHost: h\r\n{h}\r\n\r\n0\r\n\r\n").as_bytes(),
+            &lim,
+        )
+    };
+    assert_eq!(
+        smuggle("Content-Length: 4\r\nTransfer-Encoding: chunked").unwrap_err(),
+        HttpError::Smuggling
+    );
+    assert_eq!(
+        smuggle("Content-Length: 4\r\nContent-Length: 5").unwrap_err(),
+        HttpError::ConflictingContentLength
+    );
+    assert_eq!(
+        smuggle("Content-Length: 4, 5").unwrap_err(),
+        HttpError::ConflictingContentLength
+    );
+    assert_eq!(
+        smuggle("Content-Length: +4").unwrap_err(),
+        HttpError::BadContentLength
+    );
+    assert_eq!(
+        smuggle("Transfer-Encoding: chunked, chunked").unwrap_err(),
+        HttpError::UnsupportedTransferEncoding
+    );
+    assert_eq!(
+        smuggle("Transfer-Encoding : chunked").unwrap_err(),
+        HttpError::BadHeader
+    );
     assert_eq!(smuggle("X: a\r\n folded").unwrap_err(), HttpError::ObsFold);
-    assert_eq!(smuggle("Host: other").unwrap_err(), HttpError::DuplicateHost);
+    assert_eq!(
+        smuggle("Host: other").unwrap_err(),
+        HttpError::DuplicateHost
+    );
     // Identical duplicate Content-Length values are the one tolerated case (RFC 9110 8.6).
     assert!(smuggle("Content-Length: 3\r\nContent-Length: 3").is_ok());
     assert!(parse_request(b"GET / HTTP/1.1\r\nHost: h\n\r\n", &lim).is_err()); // bare LF
-    println!("smuggling vectors rejected: CL+TE, CL!=CL, TE-chunked-chunked, `TE :`, folding, bare LF");
+    println!(
+        "smuggling vectors rejected: CL+TE, CL!=CL, TE-chunked-chunked, `TE :`, folding, bare LF"
+    );
 
     // 5. Limits.
-    let tiny = Limits { max_line: 32, max_head: 64, max_headers: 2, max_body: 8 };
+    let tiny = Limits {
+        max_line: 32,
+        max_head: 64,
+        max_headers: 2,
+        max_body: 8,
+    };
     let long = format!("GET /{} HTTP/1.1\r\nHost: h\r\n\r\n", "a".repeat(100));
-    assert_eq!(parse_request(long.as_bytes(), &tiny).unwrap_err(), HttpError::LineTooLong);
+    assert_eq!(
+        parse_request(long.as_bytes(), &tiny).unwrap_err(),
+        HttpError::LineTooLong
+    );
     assert_eq!(
         parse_request(b"GET / HTTP/1.1\r\nHost: h\r\nA: 1\r\nB: 2\r\n\r\n", &tiny).unwrap_err(),
         HttpError::TooManyHeaders
     );
     assert_eq!(
-        parse_request(b"POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 99\r\n\r\n", &tiny).unwrap_err(),
+        parse_request(
+            b"POST / HTTP/1.1\r\nHost: h\r\nContent-Length: 99\r\n\r\n",
+            &tiny
+        )
+        .unwrap_err(),
         HttpError::BodyTooLarge
     );
-    assert_eq!(parse_request(b"POST / HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\nffffffffff\r\n", &lim).unwrap_err(), HttpError::BodyTooLarge);
+    assert_eq!(
+        parse_request(
+            b"POST / HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\nffffffffff\r\n",
+            &lim
+        )
+        .unwrap_err(),
+        HttpError::BodyTooLarge
+    );
 
     // 6. Pipelining + keep-alive, and byte-at-a-time equals all-at-once.
     let mut pipe = Vec::new();
@@ -540,20 +665,36 @@ fn main() {
     assert_eq!((reqs.len(), used, err), (5, pipe.len(), None));
     assert!(reqs[0].keep_alive() && reqs[3].keep_alive() && !reqs[4].keep_alive());
     assert_eq!(bytewise(&pipe, &lim), (reqs, None));
-    println!("pipelined 5 requests in {} bytes; byte-at-a-time identical", pipe.len());
+    println!(
+        "pipelined 5 requests in {} bytes; byte-at-a-time identical",
+        pipe.len()
+    );
 
     // 7. Response writer (content-length and chunked) round trip through our own chunk decoder.
-    let resp = Response::new(200, "OK", b"hello, chunked world").header("Content-Type", "text/plain");
+    let resp =
+        Response::new(200, "OK", b"hello, chunked world").header("Content-Type", "text/plain");
     let plain = resp.to_bytes(true, None);
     assert!(plain.starts_with(b"HTTP/1.1 200 OK\r\n") && plain.ends_with(b"hello, chunked world"));
     let wire = resp.to_bytes(false, Some(6));
     let body_at = wire.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
     let (body, _, end) = parse_chunked(&wire, body_at, &lim).unwrap().unwrap();
-    assert_eq!((body.as_slice(), end), (b"hello, chunked world".as_slice(), wire.len()));
-    println!("response: {} bytes plain, {} bytes chunked", plain.len(), wire.len());
+    assert_eq!(
+        (body.as_slice(), end),
+        (b"hello, chunked world".as_slice(), wire.len())
+    );
+    println!(
+        "response: {} bytes plain, {} bytes chunked",
+        plain.len(),
+        wire.len()
+    );
 
     // 8. Fuzz: 20k random/mutated inputs: no panic, terminates, byte-wise verdict equals all-at-once.
-    let small = Limits { max_line: 128, max_head: 512, max_headers: 16, max_body: 256 };
+    let small = Limits {
+        max_line: 128,
+        max_head: 512,
+        max_headers: 16,
+        max_body: 256,
+    };
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     let (mut ok, mut bad) = (0u32, 0u32);
     for i in 0..20_000 {
@@ -566,11 +707,19 @@ fn main() {
             }
         };
         let all = outcome(&input, &small);
-        if all.1.is_some() { bad += 1 } else { ok += 1 }
+        if all.1.is_some() {
+            bad += 1
+        } else {
+            ok += 1
+        }
         let bw = bytewise(&input, &small);
         // Same requests and same accept/reject verdict (the error KIND may differ: a partial line is
         // "too long" before the whole line shows it also contained a bare LF).
-        assert!(all.0 == bw.0 && all.1.is_some() == bw.1.is_some(), "input {i}: {:?}", String::from_utf8_lossy(&input));
+        assert!(
+            all.0 == bw.0 && all.1.is_some() == bw.1.is_some(),
+            "input {i}: {:?}",
+            String::from_utf8_lossy(&input)
+        );
     }
     println!("fuzz: 20000 inputs ({ok} clean, {bad} rejected), never panicked or looped");
 }

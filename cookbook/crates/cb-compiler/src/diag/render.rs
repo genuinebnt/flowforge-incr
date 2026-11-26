@@ -70,7 +70,11 @@ struct Painter {
 
 impl Painter {
     fn paint(&self, s: &str, code: &str) -> String {
-        if self.color && !s.is_empty() { format!("\x1b[{code}m{s}\x1b[0m") } else { s.to_string() }
+        if self.color && !s.is_empty() {
+            format!("\x1b[{code}m{s}\x1b[0m")
+        } else {
+            s.to_string()
+        }
     }
     fn sev(&self, s: Severity) -> &'static str {
         match s {
@@ -117,7 +121,11 @@ impl Row {
                 2 => "1;34",
                 _ => "",
             };
-            if code.is_empty() { out.push_str(run) } else { out.push_str(&p.paint(run, code)) }
+            if code.is_empty() {
+                out.push_str(run)
+            } else {
+                out.push_str(&p.paint(run, code))
+            }
             run.clear();
         };
         for c in &self.0 {
@@ -165,7 +173,14 @@ fn resolve(file: &SourceFile, span: Span, text: &str, primary: bool) -> Ann {
     let el = file.line_text(eline);
     let scol = display_col(sl, start - file.index.line_start(sline));
     let ecol = display_col(el, end - file.index.line_start(eline));
-    Ann { sline, scol, eline, ecol, text: text.to_string(), primary }
+    Ann {
+        sline,
+        scol,
+        eline,
+        ecol,
+        text: text.to_string(),
+        primary,
+    }
 }
 
 /// Draw the underline rows for labels that live on one line.
@@ -190,7 +205,11 @@ fn annotation_rows(anns: &[&Ann], p: &Painter, sev: Severity) -> Vec<String> {
         line.put_str(last.ecol.max(last.scol + 1) + 1, &last.text, last.style());
     }
     let mut rows = vec![line.paint(p, sev)];
-    let hanging: Vec<&Ann> = order[..order.len() - 1].iter().copied().filter(|a| !a.text.is_empty()).collect();
+    let hanging: Vec<&Ann> = order[..order.len() - 1]
+        .iter()
+        .copied()
+        .filter(|a| !a.text.is_empty())
+        .collect();
     if !hanging.is_empty() {
         let mut conn = Row::default();
         for a in &hanging {
@@ -217,9 +236,18 @@ pub fn render(d: &Diagnostic, file: &SourceFile, opts: &RenderOptions) -> String
     } else {
         format!("{}[{}]", d.severity.as_str(), d.code)
     };
-    let _ = writeln!(out, "{}: {}", p.paint(&head, p.sev(d.severity)), p.paint(&d.message, "1"));
+    let _ = writeln!(
+        out,
+        "{}: {}",
+        p.paint(&head, p.sev(d.severity)),
+        p.paint(&d.message, "1")
+    );
 
-    let mut anns: Vec<Ann> = d.labels.iter().map(|l| resolve(file, l.span, &l.text, l.primary)).collect();
+    let mut anns: Vec<Ann> = d
+        .labels
+        .iter()
+        .map(|l| resolve(file, l.span, &l.text, l.primary))
+        .collect();
     // Only the first multi-line label keeps its bracket; flatten the rest.
     let ml_index = anns.iter().position(|a| a.multiline());
     for (i, a) in anns.iter_mut().enumerate() {
@@ -228,7 +256,16 @@ pub fn render(d: &Diagnostic, file: &SourceFile, opts: &RenderOptions) -> String
             a.ecol = display_col(file.line_text(a.sline), usize::MAX);
         }
     }
-    let ml = ml_index.map(|i| (anns[i].sline, anns[i].eline, anns[i].scol, anns[i].ecol, anns[i].text.clone(), anns[i].primary));
+    let ml = ml_index.map(|i| {
+        (
+            anns[i].sline,
+            anns[i].eline,
+            anns[i].scol,
+            anns[i].ecol,
+            anns[i].text.clone(),
+            anns[i].primary,
+        )
+    });
 
     let mut width = 1;
     if !anns.is_empty() {
@@ -251,11 +288,21 @@ pub fn render(d: &Diagnostic, file: &SourceFile, opts: &RenderOptions) -> String
                 shown.insert(w[0] + 1);
             }
         }
-        width = (shown.iter().next_back().copied().unwrap_or(0) + 1).to_string().len();
+        width = (shown.iter().next_back().copied().unwrap_or(0) + 1)
+            .to_string()
+            .len();
         let pl = d.primary_span().unwrap_or_default();
         let lc = file.line_col_chars((pl.start as usize).min(file.text.len()));
         let sp = " ".repeat(width);
-        let _ = writeln!(out, "{}{} {}:{}:{}", sp, p.gutter("-->"), file.name, lc.line + 1, lc.col + 1);
+        let _ = writeln!(
+            out,
+            "{}{} {}:{}:{}",
+            sp,
+            p.gutter("-->"),
+            file.name,
+            lc.line + 1,
+            lc.col + 1
+        );
         let _ = writeln!(out, "{} {}", sp, p.gutter("|"));
 
         let prefix = |line: usize| -> String {
@@ -279,8 +326,17 @@ pub fn render(d: &Diagnostic, file: &SourceFile, opts: &RenderOptions) -> String
             }
             prev = Some(line);
             let src = expand_tabs(file.line_text(line));
-            let _ = writeln!(out, "{} {}{}", p.gutter(&format!("{:>width$} |", line + 1)), prefix(line), src);
-            let singles: Vec<&Ann> = anns.iter().filter(|a| !a.multiline() && a.sline == line).collect();
+            let _ = writeln!(
+                out,
+                "{} {}{}",
+                p.gutter(&format!("{:>width$} |", line + 1)),
+                prefix(line),
+                src
+            );
+            let singles: Vec<&Ann> = anns
+                .iter()
+                .filter(|a| !a.multiline() && a.sline == line)
+                .collect();
             let gut = format!("{} {} ", " ".repeat(width), p.gutter("|"));
             for row in annotation_rows(&singles, &p, d.severity) {
                 let _ = writeln!(out, "{}{}{}", gut, prefix(line), row);
@@ -321,11 +377,25 @@ pub fn render(d: &Diagnostic, file: &SourceFile, opts: &RenderOptions) -> String
     for (kind, items) in [("note", &d.notes), ("help", &d.help)] {
         for text in items {
             let text = text.replace('\n', &format!("\n{indent}"));
-            let _ = writeln!(out, "{} {} {}: {}", sp, p.gutter("="), p.paint(kind, "1"), text);
+            let _ = writeln!(
+                out,
+                "{} {} {}: {}",
+                sp,
+                p.gutter("="),
+                p.paint(kind, "1"),
+                text
+            );
         }
     }
     for s in &d.suggestions {
-        let _ = writeln!(out, "{} {} {}: {}", sp, p.gutter("="), p.paint("help", "1"), s.message);
+        let _ = writeln!(
+            out,
+            "{} {} {}: {}",
+            sp,
+            p.gutter("="),
+            p.paint("help", "1"),
+            s.message
+        );
     }
     out
 }
@@ -338,17 +408,39 @@ pub fn render_all(diags: &[Diagnostic], file: &SourceFile, opts: &RenderOptions)
         out.push_str(&render(d, file, opts));
         out.push('\n');
     }
-    let errors = diags.iter().filter(|d| d.severity == Severity::Error).count();
-    let warnings = diags.iter().filter(|d| d.severity == Severity::Warning).count();
-    let plural = |n: usize, w: &str| if n == 1 { format!("{n} {w}") } else { format!("{n} {w}s") };
+    let errors = diags
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .count();
+    let warnings = diags
+        .iter()
+        .filter(|d| d.severity == Severity::Warning)
+        .count();
+    let plural = |n: usize, w: &str| {
+        if n == 1 {
+            format!("{n} {w}")
+        } else {
+            format!("{n} {w}s")
+        }
+    };
     if errors > 0 {
         let mut s = format!("aborting due to {}", plural(errors, "previous error"));
         if warnings > 0 {
             s.push_str(&format!("; {} emitted", plural(warnings, "warning")));
         }
-        let _ = writeln!(out, "{}: {}", p.paint("error", p.sev(Severity::Error)), p.paint(&s, "1"));
+        let _ = writeln!(
+            out,
+            "{}: {}",
+            p.paint("error", p.sev(Severity::Error)),
+            p.paint(&s, "1")
+        );
     } else if warnings > 0 {
-        let _ = writeln!(out, "{}: {} emitted", p.paint("warning", p.sev(Severity::Warning)), plural(warnings, "warning"));
+        let _ = writeln!(
+            out,
+            "{}: {} emitted",
+            p.paint("warning", p.sev(Severity::Warning)),
+            plural(warnings, "warning")
+        );
     }
     out
 }
@@ -380,7 +472,16 @@ fn json_span(file: &SourceFile, span: Span) -> String {
     let e16 = file.line_col_utf16(span.end as usize);
     format!(
         "{{\"start\":{},\"end\":{},\"line\":{},\"column\":{},\"end_line\":{},\"end_column\":{},\"utf16_line\":{},\"utf16_column\":{},\"utf16_end_line\":{},\"utf16_end_column\":{}}}",
-        span.start, span.end, s.line + 1, s.col + 1, e.line + 1, e.col + 1, s16.line, s16.col, e16.line, e16.col
+        span.start,
+        span.end,
+        s.line + 1,
+        s.col + 1,
+        e.line + 1,
+        e.col + 1,
+        s16.line,
+        s16.col,
+        e16.line,
+        e16.col
     )
 }
 
@@ -390,7 +491,14 @@ pub fn to_json(d: &Diagnostic, file: &SourceFile) -> String {
     let labels: Vec<String> = d
         .labels
         .iter()
-        .map(|l| format!("{{\"span\":{},\"text\":{},\"primary\":{}}}", json_span(file, l.span), json_str(&l.text), l.primary))
+        .map(|l| {
+            format!(
+                "{{\"span\":{},\"text\":{},\"primary\":{}}}",
+                json_span(file, l.span),
+                json_str(&l.text),
+                l.primary
+            )
+        })
         .collect();
     let strs = |v: &[String]| v.iter().map(|s| json_str(s)).collect::<Vec<_>>().join(",");
     let sugg: Vec<String> = d
@@ -400,13 +508,24 @@ pub fn to_json(d: &Diagnostic, file: &SourceFile) -> String {
             let edits: Vec<String> = s
                 .edits
                 .iter()
-                .map(|e| format!("{{\"span\":{},\"replacement\":{}}}", json_span(file, e.span), json_str(&e.replacement)))
+                .map(|e| {
+                    format!(
+                        "{{\"span\":{},\"replacement\":{}}}",
+                        json_span(file, e.span),
+                        json_str(&e.replacement)
+                    )
+                })
                 .collect();
             let app = match s.applicability {
                 Applicability::MachineApplicable => "machine-applicable",
                 Applicability::MaybeIncorrect => "maybe-incorrect",
             };
-            format!("{{\"message\":{},\"applicability\":\"{}\",\"edits\":[{}]}}", json_str(&s.message), app, edits.join(","))
+            format!(
+                "{{\"message\":{},\"applicability\":\"{}\",\"edits\":[{}]}}",
+                json_str(&s.message),
+                app,
+                edits.join(",")
+            )
         })
         .collect();
     format!(
@@ -424,7 +543,14 @@ pub fn to_json(d: &Diagnostic, file: &SourceFile) -> String {
 
 /// All diagnostics as a JSON array.
 pub fn to_json_array(diags: &[Diagnostic], file: &SourceFile) -> String {
-    format!("[{}]", diags.iter().map(|d| to_json(d, file)).collect::<Vec<_>>().join(","))
+    format!(
+        "[{}]",
+        diags
+            .iter()
+            .map(|d| to_json(d, file))
+            .collect::<Vec<_>>()
+            .join(",")
+    )
 }
 
 /// Apply every machine-applicable edit (skipping overlapping ones) and return the new text.
@@ -434,7 +560,13 @@ pub fn apply_suggestions(text: &str, diags: &[Diagnostic]) -> String {
         .flat_map(|d| d.suggestions.iter())
         .filter(|s| s.applicability == Applicability::MachineApplicable)
         .flat_map(|s| s.edits.iter())
-        .map(|e| (e.span.start as usize, e.span.end as usize, e.replacement.as_str()))
+        .map(|e| {
+            (
+                e.span.start as usize,
+                e.span.end as usize,
+                e.replacement.as_str(),
+            )
+        })
         .collect();
     edits.sort_by_key(|e| (e.0, e.1));
     let mut out = String::with_capacity(text.len());

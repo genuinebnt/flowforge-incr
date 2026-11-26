@@ -22,13 +22,16 @@
 //!     iterations (the same idea as egg's `BackoffScheduler`).
 //!   * EXTRACTION: choose the cheapest term in a class. With a monotone cost function (cost of a node >= sum of children),
 //!     a bottom-up fixpoint (Bellman-Ford over classes: cost[c] = min over nodes) is the exact dynamic program for TREE cost,
-//!     with no ILP. Shared sub-terms (DAG cost) make the problem NP-hard; we report DAG size of the chosen term as a hint only.
+//!     with no ILP. When shared sub-terms are paid for once (DAG cost) optimal extraction is NP-hard, so there is a second,
+//!     GREEDY DAG extractor: each class remembers its whole chosen sub-DAG, a candidate node unions its children's choices and
+//!     is charged once per distinct class. It is a heuristic: compared with an exhaustive branch-and-bound on small e-graphs.
 //!
 //! VERIFICATION (everything is checked by running):
 //!   1. every rewrite rule is sound: lhs and rhs evaluate equally on random variable values (wrapping i64 semantics);
 //!   2. congruence invariants after `rebuild`: random adds and merges are compared with an independent brute-force
 //!      congruence closure (naive union-find, repeat to fixpoint), and the hash-cons table is canonical;
-//!   3. the extractor matches an independent depth-indexed dynamic program that enumerates all terms;
+//!   3. the tree extractor matches an independent layered dynamic program (cheapest term of depth <= d, for d = 1, 2, ...);
+//!      the greedy DAG extractor is never below the exhaustive DAG optimum, and a hand-built e-graph separates the two costs;
 //!   4. the best cost reached on a finite (terminating) rule set does not depend on rule order;
 //!   5. 2000 random expressions are saturated, extracted, and evaluated on random inputs against the original term.
 //!
@@ -41,14 +44,14 @@
 //! Cranelift e-graph RFC https://github.com/bytecodealliance/rfcs/blob/main/accepted/cranelift-egraph.md ;
 //! Tate et al. "Equality Saturation: A New Approach to Optimization" (title only, not re-read here).
 //! TRY NEXT:
-//!   - [S] Add the rule `(- ?a ?b) => (+ ?a (* ?b -1))` only guarded: remove `sub-def` from `full_rules()`, run
-//!     `demo_horner`, and predict then measure how the final e-graph size and the best cost change.
-//!   - [S] In `run`, set `match_limit` to 1_000_000 (no backoff) for the Horner demo with distributivity on: predict which
-//!     `Stop` reason you get and how many iterations the unbanned version needs before NodeLimit.
+//!   - [S] Remove `distrib` from `full_rules()` and run: predict first which demo assertions (Horner, shared factor) still
+//!     hold, given that `factor` alone goes in the useful direction, and how the e-graph sizes of `demo_explosion` change.
+//!   - [S] In `demo_explosion`, try `match_limit` 10, 100 and 1000: predict the node count after the last iteration for each,
+//!     and whether the best cost changes.
 //!   - [M] Add a `Div` op with a precondition rule `(/ (* ?a ?b) ?b) => ?a` that only fires when the analysis proves the
 //!     constant `?b` is nonzero; update `apply`, `node_data`, `eval` and make the soundness test skip division by zero.
-//!   - [M] Replace `extract`'s tree cost by DAG-aware greedy extraction (count each class once) and find an input where
-//!     the two choose different terms; state why DAG-optimal extraction is NP-hard.
+//!   - [M] `extract_dag_greedy` keeps the first child's choice when two children disagree about a shared class. Keep the
+//!     cheaper one instead (or try both) and measure how often it now reaches `dag_optimal` in `test_dag_extraction`.
 //!   - [A] PROJECT: combine with `ssa_register_allocation`: lower the extracted term to three-address code, count the
 //!     registers needed, and make the cost function penalise register pressure instead of operator weight.
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -74,7 +77,11 @@ impl Rng {
     }
     fn small(&mut self) -> i64 {
         // mix of tiny values (to hit identities) and wide values (to exercise wrapping)
-        if self.chance(70) { self.below(11) as i64 - 5 } else { self.next() as i64 }
+        if self.chance(70) {
+            self.below(11) as i64 - 5
+        } else {
+            self.next() as i64
+        }
     }
 }
 
@@ -128,7 +135,10 @@ impl Term {
         Term { op, kids: vec![] }
     }
     fn node(op: Op, a: Term, b: Term) -> Term {
-        Term { op, kids: vec![a, b] }
+        Term {
+            op,
+            kids: vec![a, b],
+        }
     }
     fn eval(&self, env: &[i64]) -> i64 {
         match self.op {
@@ -204,7 +214,11 @@ fn op_of(name: &str) -> Op {
             if let Ok(c) = name.parse::<i64>() {
                 Op::Num(c)
             } else {
-                Op::Var(VAR_NAMES.find(name).unwrap_or_else(|| panic!("unknown atom {name}")) as u8)
+                Op::Var(
+                    VAR_NAMES
+                        .find(name)
+                        .unwrap_or_else(|| panic!("unknown atom {name}")) as u8,
+                )
             }
         }
     }
@@ -215,8 +229,13 @@ fn parse_term(s: &str) -> Term {
         match s {
             Sexp::Atom(a) => Term::leaf(op_of(a)),
             Sexp::List(l) => {
-                let Sexp::Atom(h) = &l[0] else { panic!("head must be an operator") };
-                Term { op: op_of(h), kids: l[1..].iter().map(go).collect() }
+                let Sexp::Atom(h) = &l[0] else {
+                    panic!("head must be an operator")
+                };
+                Term {
+                    op: op_of(h),
+                    kids: l[1..].iter().map(go).collect(),
+                }
             }
         }
     }
@@ -242,7 +261,9 @@ fn parse_pat(s: &str, names: &mut Vec<String>) -> Pat {
             }
             Sexp::Atom(a) => Pat::Node(op_of(a), vec![]),
             Sexp::List(l) => {
-                let Sexp::Atom(h) = &l[0] else { panic!("head must be an operator") };
+                let Sexp::Atom(h) = &l[0] else {
+                    panic!("head must be an operator")
+                };
                 Pat::Node(op_of(h), l[1..].iter().map(|k| go(k, names)).collect())
             }
         }
@@ -276,8 +297,17 @@ fn rule(name: &'static str, lhs: &str, rhs: &str) -> Rewrite {
     let l = parse_pat(lhs, &mut names);
     let n = names.len();
     let r = parse_pat(rhs, &mut names);
-    assert_eq!(n, names.len(), "rhs of {name} uses a variable the lhs does not bind");
-    Rewrite { name, lhs: l, rhs: r, nvars: n }
+    assert_eq!(
+        n,
+        names.len(),
+        "rhs of {name} uses a variable the lhs does not bind"
+    );
+    Rewrite {
+        name,
+        lhs: l,
+        rhs: r,
+        nvars: n,
+    }
 }
 
 fn full_rules() -> Vec<Rewrite> {
@@ -304,9 +334,13 @@ fn full_rules() -> Vec<Rewrite> {
 /// A rule set that cannot create unboundedly many classes: no associativity, no distributivity, no sub-def.
 fn finite_rules() -> Vec<Rewrite> {
     let keep = [
-        "add-comm", "mul-comm", "factor", "add-0", "mul-1", "mul-0", "sub-self", "mul2-shl", "shl-add", "add-mul2",
+        "add-comm", "mul-comm", "factor", "add-0", "mul-1", "mul-0", "sub-self", "mul2-shl",
+        "shl-add", "add-mul2",
     ];
-    full_rules().into_iter().filter(|r| keep.contains(&r.name)).collect()
+    full_rules()
+        .into_iter()
+        .filter(|r| keep.contains(&r.name))
+        .collect()
 }
 
 // ---------------------------------------------------------------- the e-graph
@@ -346,7 +380,10 @@ impl EGraph {
     }
 
     fn canon(&self, n: &ENode) -> ENode {
-        ENode { op: n.op, kids: n.kids.iter().map(|&k| self.find(k)).collect() }
+        ENode {
+            op: n.op,
+            kids: n.kids.iter().map(|&k| self.find(k)).collect(),
+        }
     }
 
     fn node_data(&self, n: &ENode) -> Option<i64> {
@@ -372,9 +409,20 @@ impl EGraph {
         self.uf.push(id);
         let data = self.node_data(&n);
         for &k in &n.kids {
-            self.classes.get_mut(&k).unwrap().parents.push((n.clone(), id));
+            self.classes
+                .get_mut(&k)
+                .unwrap()
+                .parents
+                .push((n.clone(), id));
         }
-        self.classes.insert(id, Class { nodes: vec![n.clone()], parents: vec![], data });
+        self.classes.insert(
+            id,
+            Class {
+                nodes: vec![n.clone()],
+                parents: vec![],
+                data,
+            },
+        );
         self.memo.insert(n, id);
         if data.is_some() {
             self.modify(id);
@@ -385,7 +433,10 @@ impl EGraph {
     /// Analysis hook: a class with a known constant must contain the literal node (so extraction can pick it).
     fn modify(&mut self, id: Id) {
         if let Some(c) = self.classes[&self.find(id)].data {
-            let lit = self.add(ENode { op: Op::Num(c), kids: vec![] });
+            let lit = self.add(ENode {
+                op: Op::Num(c),
+                kids: vec![],
+            });
             self.merge(id, lit);
         }
     }
@@ -413,7 +464,10 @@ impl EGraph {
         let ca = self.classes.get_mut(&a).unwrap();
         let data_changed = match (ca.data, cb.data) {
             (Some(x), Some(y)) => {
-                assert_eq!(x, y, "unsound merge: class constants {x} and {y} were unified");
+                assert_eq!(
+                    x, y,
+                    "unsound merge: class constants {x} and {y} were unified"
+                );
                 false
             }
             (None, Some(y)) => {
@@ -476,7 +530,9 @@ impl EGraph {
         let parents = self.classes[&id].parents.clone();
         for (pn, pc) in parents {
             let pc = self.find(pc);
-            let Some(c) = self.node_data(&self.canon(&pn)) else { continue };
+            let Some(c) = self.node_data(&self.canon(&pn)) else {
+                continue;
+            };
             match self.classes[&pc].data {
                 None => {
                     self.classes.get_mut(&pc).unwrap().data = Some(c);
@@ -630,17 +686,29 @@ fn run(eg: &mut EGraph, rules: &[Rewrite], lim: &Limits) -> Report {
         eg.rebuild();
         history.push((eg.num_nodes(), eg.classes.len()));
         if eg.num_nodes() > lim.nodes {
-            return Report { iters: iter + 1, stop: Stop::NodeLimit, history };
+            return Report {
+                iters: iter + 1,
+                stop: Stop::NodeLimit,
+                history,
+            };
         }
         if eg.num_nodes() == n0 && eg.unions == u0 {
             if any_banned {
                 banned_until.iter_mut().for_each(|b| *b = 0); // nothing changed only because rules sat out: release them
             } else {
-                return Report { iters: iter + 1, stop: Stop::Saturated, history };
+                return Report {
+                    iters: iter + 1,
+                    stop: Stop::Saturated,
+                    history,
+                };
             }
         }
     }
-    Report { iters: lim.iters, stop: Stop::IterLimit, history }
+    Report {
+        iters: lim.iters,
+        stop: Stop::IterLimit,
+        history,
+    }
 }
 
 // ---------------------------------------------------------------- extraction
@@ -691,7 +759,10 @@ fn best_choices(eg: &EGraph, cost: &dyn Fn(Op) -> u64) -> HashMap<Id, (u64, ENod
 
 fn build_term(eg: &EGraph, best: &HashMap<Id, (u64, ENode)>, id: Id) -> Term {
     let (_, n) = &best[&eg.find(id)];
-    Term { op: n.op, kids: n.kids.iter().map(|&k| build_term(eg, best, k)).collect() }
+    Term {
+        op: n.op,
+        kids: n.kids.iter().map(|&k| build_term(eg, best, k)).collect(),
+    }
 }
 
 fn extract(eg: &EGraph, root: Id, cost: &dyn Fn(Op) -> u64) -> (u64, Term) {
@@ -741,7 +812,12 @@ fn term_cost(t: &Term, cost: &dyn Fn(Op) -> u64) -> u64 {
     cost(t.op) + t.kids.iter().map(|k| term_cost(k, cost)).sum::<u64>()
 }
 
-fn optimise(t: &Term, rules: &[Rewrite], lim: &Limits, cost: &dyn Fn(Op) -> u64) -> (Term, Report, EGraph, Id) {
+fn optimise(
+    t: &Term,
+    rules: &[Rewrite],
+    lim: &Limits,
+    cost: &dyn Fn(Op) -> u64,
+) -> (Term, Report, EGraph, Id) {
     let mut eg = EGraph::default();
     let root = eg.add_term(t);
     eg.rebuild();
@@ -750,17 +826,227 @@ fn optimise(t: &Term, rules: &[Rewrite], lim: &Limits, cost: &dyn Fn(Op) -> u64)
     (out, rep, eg, root)
 }
 
+// ---------------------------------------------------------------- DAG-cost extraction
+
+/// One chosen node per class: an extraction as a DAG rather than a tree.
+type Choice = BTreeMap<Id, ENode>;
+
+/// Cost of the DAG reachable from `root` (each class paid once). `None` if the choices contain a cycle.
+fn dag_cost(eg: &EGraph, choice: &Choice, root: Id, cost: &dyn Fn(Op) -> u64) -> Option<u64> {
+    fn go(
+        eg: &EGraph,
+        ch: &Choice,
+        c: Id,
+        cost: &dyn Fn(Op) -> u64,
+        done: &mut HashMap<Id, bool>,
+    ) -> Option<u64> {
+        match done.get(&c) {
+            Some(true) => return Some(0), // already paid for
+            Some(false) => return None,   // still on the DFS stack: a cycle
+            None => {}
+        }
+        done.insert(c, false);
+        let n = &ch[&c];
+        let mut total = cost(n.op);
+        for &k in &n.kids {
+            total += go(eg, ch, eg.find(k), cost, done)?;
+        }
+        done.insert(c, true);
+        Some(total)
+    }
+    go(eg, choice, eg.find(root), cost, &mut HashMap::new())
+}
+
+fn term_of_choice(eg: &EGraph, choice: &Choice, id: Id) -> Term {
+    let n = &choice[&eg.find(id)];
+    Term {
+        op: n.op,
+        kids: n
+            .kids
+            .iter()
+            .map(|&k| term_of_choice(eg, choice, k))
+            .collect(),
+    }
+}
+
+/// Greedy bottom-up DAG extraction. Terminates because a class is only updated when its cost strictly decreases.
+fn extract_dag_greedy(eg: &EGraph, root: Id, cost: &dyn Fn(Op) -> u64) -> (u64, Choice) {
+    let mut best: HashMap<Id, (u64, Choice)> = HashMap::new();
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for (&id, c) in &eg.classes {
+            for n in &c.nodes {
+                if !n.kids.iter().all(|&k| best.contains_key(&eg.find(k))) {
+                    continue;
+                }
+                let mut choice = Choice::new();
+                for &k in &n.kids {
+                    for (&cl, picked) in &best[&eg.find(k)].1 {
+                        choice.entry(cl).or_insert_with(|| picked.clone());
+                    }
+                }
+                if choice.contains_key(&id) {
+                    continue; // a child already uses this class: choosing `n` here would close a cycle
+                }
+                choice.insert(id, n.clone());
+                // mixing two children's choices can create a cycle or orphan an entry: `dag_cost` handles both
+                let Some(total) = dag_cost(eg, &choice, id, cost) else {
+                    continue;
+                };
+                if best.get(&id).is_none_or(|(old, _)| total < *old) {
+                    best.insert(id, (total, choice));
+                    changed = true;
+                }
+            }
+        }
+    }
+    let (c, choice) = best.remove(&eg.find(root)).expect("root has a finite term");
+    (c, choice)
+}
+
+/// Exhaustive branch and bound: choose one node for every class that becomes needed. Exponential; small e-graphs only.
+fn dag_optimal(eg: &EGraph, root: Id, cost: &dyn Fn(Op) -> u64) -> u64 {
+    fn go(
+        eg: &EGraph,
+        root: Id,
+        cost: &dyn Fn(Op) -> u64,
+        pending: &mut Vec<Id>,
+        ch: &mut Choice,
+        acc: u64,
+        best: &mut u64,
+    ) {
+        if acc >= *best {
+            return; // costs are positive, so this branch can only get worse
+        }
+        let Some(c) = pending.pop() else {
+            if dag_cost(eg, ch, root, cost).is_some() {
+                *best = acc;
+            }
+            return;
+        };
+        if ch.contains_key(&c) {
+            go(eg, root, cost, pending, ch, acc, best);
+        } else {
+            for n in &eg.classes[&c].nodes {
+                let len = pending.len();
+                pending.extend(n.kids.iter().map(|&k| eg.find(k)));
+                ch.insert(c, n.clone());
+                go(eg, root, cost, pending, ch, acc + cost(n.op), best);
+                ch.remove(&c);
+                pending.truncate(len);
+            }
+        }
+        pending.push(c);
+    }
+    let mut best = u64::MAX;
+    go(
+        eg,
+        root,
+        cost,
+        &mut vec![eg.find(root)],
+        &mut Choice::new(),
+        0,
+        &mut best,
+    );
+    best
+}
+
 // ---------------------------------------------------------------- tests
+
+fn test_dag_extraction() {
+    let mut rng = Rng(0xda9_5eed);
+    let rules = finite_rules();
+    let lim = Limits {
+        iters: 6,
+        nodes: 200,
+        match_limit: 100,
+        backoff: true,
+    };
+    let (mut checked, mut greedy_opt, mut tree_opt) = (0, 0, 0);
+    while checked < 300 {
+        let t = gen_term(&mut rng, 3);
+        let (tree_term, _, eg, root) = optimise(&t, &rules, &lim, &cost_weighted);
+        // keep the exhaustive search affordable
+        let combos = eg
+            .classes
+            .values()
+            .fold(1u64, |p, c| p.saturating_mul(c.nodes.len() as u64));
+        if combos > 20_000 {
+            continue;
+        }
+        let optimum = dag_optimal(&eg, root, &cost_weighted);
+        let (greedy, choice) = extract_dag_greedy(&eg, root, &cost_weighted);
+        assert_eq!(dag_cost(&eg, &choice, root, &cost_weighted), Some(greedy));
+        let tree_choice: Choice = best_choices(&eg, &cost_weighted)
+            .into_iter()
+            .map(|(c, (_, n))| (c, n))
+            .collect();
+        let tree_as_dag = dag_cost(&eg, &tree_choice, root, &cost_weighted)
+            .expect("tree-optimal choices are acyclic");
+        assert!(
+            greedy >= optimum && tree_as_dag >= optimum,
+            "something beat the exhaustive optimum on {t}"
+        );
+        assert!(
+            optimum <= term_cost(&tree_term, &cost_weighted),
+            "sharing can only lower the cost"
+        );
+        let out = term_of_choice(&eg, &choice, root);
+        for _ in 0..8 {
+            let env: Vec<i64> = (0..3).map(|_| rng.small()).collect();
+            assert_eq!(
+                t.eval(&env),
+                out.eval(&env),
+                "DAG extraction changed the meaning: {t} -> {out}"
+            );
+        }
+        greedy_opt += usize::from(greedy == optimum);
+        tree_opt += usize::from(tree_as_dag == optimum);
+        checked += 1;
+    }
+    println!(
+        "dag extraction: {checked} e-graphs vs exhaustive optimum: greedy-dag optimal on {greedy_opt}, tree-DP choices (costed as a DAG) on {tree_opt}"
+    );
+
+    // Hand-built e-graph where the two cost models disagree. The final merge stands for an equality some rule proved;
+    // only the costs matter here.
+    let mut eg = EGraph::default();
+    let shared = eg.add_term(&parse_term("(+ (* (* a b) c) (* (* a b) c))"));
+    let flat = eg.add_term(&parse_term("(+ (* x y) (+ (* z d) (* w a)))"));
+    eg.merge(shared, flat);
+    eg.rebuild();
+    let (tree_cost, tree_term) = extract(&eg, shared, &cost_weighted);
+    let (dcost, choice) = extract_dag_greedy(&eg, shared, &cost_weighted);
+    let dterm = term_of_choice(&eg, &choice, shared);
+    println!("  tree DP picks   {tree_term}  (tree cost {tree_cost})");
+    println!(
+        "  greedy DAG picks {dterm}  (dag cost {dcost}, tree cost {})",
+        term_cost(&dterm, &cost_weighted)
+    );
+    assert_eq!(tree_term, parse_term("(+ (* x y) (+ (* z d) (* w a)))"));
+    assert_eq!(dterm, parse_term("(+ (* (* a b) c) (* (* a b) c))"));
+    assert_eq!(dcost, dag_optimal(&eg, shared, &cost_weighted));
+    assert!(dcost < tree_cost && term_cost(&dterm, &cost_weighted) > tree_cost);
+}
 
 fn test_rules_sound() {
     let mut rng = Rng(0x1234_5678_9abc_def1);
     for r in full_rules() {
         for _ in 0..500 {
             let vals: Vec<i64> = (0..r.nvars).map(|_| rng.small()).collect();
-            assert_eq!(eval_pat(&r.lhs, &vals), eval_pat(&r.rhs, &vals), "rule {} is unsound for {vals:?}", r.name);
+            assert_eq!(
+                eval_pat(&r.lhs, &vals),
+                eval_pat(&r.rhs, &vals),
+                "rule {} is unsound for {vals:?}",
+                r.name
+            );
         }
     }
-    println!("rules: {} rewrite rules each agree with the evaluator on 500 random bindings (wrapping i64)", full_rules().len());
+    println!(
+        "rules: {} rewrite rules each agree with the evaluator on 500 random bindings (wrapping i64)",
+        full_rules().len()
+    );
 }
 
 /// Independent congruence closure: naive union-find over the recorded nodes, repeated to a fixpoint.
@@ -773,19 +1059,31 @@ fn test_congruence() {
         let mut ids: Vec<Id> = vec![];
         let mut merges: Vec<(Id, Id)> = vec![];
         for v in 0..5u8 {
-            let id = eg.add(ENode { op: Op::Var(v), kids: vec![] });
+            let id = eg.add(ENode {
+                op: Op::Var(v),
+                kids: vec![],
+            });
             recorded.push((id, Op::Var(v), vec![]));
             ids.push(id);
         }
         for _ in 0..(10 + rng.below(30)) {
             if rng.chance(60) {
                 let op = [Op::Add, Op::Mul, Op::Sub][rng.below(3) as usize];
-                let kids = vec![ids[rng.below(ids.len() as u64) as usize], ids[rng.below(ids.len() as u64) as usize]];
-                let id = eg.add(ENode { op, kids: kids.clone() });
+                let kids = vec![
+                    ids[rng.below(ids.len() as u64) as usize],
+                    ids[rng.below(ids.len() as u64) as usize],
+                ];
+                let id = eg.add(ENode {
+                    op,
+                    kids: kids.clone(),
+                });
                 recorded.push((id, op, kids));
                 ids.push(id);
             } else {
-                let (a, b) = (ids[rng.below(ids.len() as u64) as usize], ids[rng.below(ids.len() as u64) as usize]);
+                let (a, b) = (
+                    ids[rng.below(ids.len() as u64) as usize],
+                    ids[rng.below(ids.len() as u64) as usize],
+                );
                 eg.merge(a, b);
                 merges.push((a, b));
             }
@@ -817,7 +1115,10 @@ fn test_congruence() {
                     if ni.1 != nj.1 || ni.2.len() != nj.2.len() {
                         continue;
                     }
-                    let same_kids = ni.2.iter().zip(&nj.2).all(|(&x, &y)| f(&mut uf, x) == f(&mut uf, y));
+                    let same_kids =
+                        ni.2.iter()
+                            .zip(&nj.2)
+                            .all(|(&x, &y)| f(&mut uf, x) == f(&mut uf, y));
                     if same_kids {
                         let (ra, rb) = (f(&mut uf, ni.0), f(&mut uf, nj.0));
                         if ra != rb {
@@ -834,13 +1135,19 @@ fn test_congruence() {
         for a in 0..n {
             for b in a..n {
                 let oracle = f(&mut uf, a) == f(&mut uf, b);
-                assert_eq!(oracle, eg.find(a) == eg.find(b), "partition differs for ids {a} {b}");
+                assert_eq!(
+                    oracle,
+                    eg.find(a) == eg.find(b),
+                    "partition differs for ids {a} {b}"
+                );
             }
         }
         trials += 1;
         classes_total += eg.classes.len();
     }
-    println!("congruence: {trials} random add/merge/rebuild sequences match brute-force closure ({classes_total} classes total); hash-cons invariant holds");
+    println!(
+        "congruence: {trials} random add/merge/rebuild sequences match brute-force closure ({classes_total} classes total); hash-cons invariant holds"
+    );
 }
 
 fn gen_term(rng: &mut Rng, depth: u32) -> Term {
@@ -855,33 +1162,57 @@ fn gen_term(rng: &mut Rng, depth: u32) -> Term {
         0..=3 => Term::node(Op::Add, gen_term(rng, depth - 1), gen_term(rng, depth - 1)),
         4..=6 => Term::node(Op::Mul, gen_term(rng, depth - 1), gen_term(rng, depth - 1)),
         7..=8 => Term::node(Op::Sub, gen_term(rng, depth - 1), gen_term(rng, depth - 1)),
-        _ => Term::node(Op::Shl, gen_term(rng, depth - 1), Term::leaf(Op::Num(rng.below(4) as i64))),
+        _ => Term::node(
+            Op::Shl,
+            gen_term(rng, depth - 1),
+            Term::leaf(Op::Num(rng.below(4) as i64)),
+        ),
     }
 }
 
 fn test_extraction_oracle() {
     let mut rng = Rng(0x0dd_ba11_cafe);
     let rules = finite_rules();
-    let lim = Limits { iters: 6, nodes: 400, match_limit: 100, backoff: true };
+    let lim = Limits {
+        iters: 6,
+        nodes: 400,
+        match_limit: 100,
+        backoff: true,
+    };
     let mut checked = 0;
     for i in 0..150 {
         let t = gen_term(&mut rng, 2 + (i % 2));
         let (out, _, eg, root) = optimise(&t, &rules, &lim, &cost_weighted);
         let (c, _) = extract(&eg, root, &cost_weighted);
-        assert_eq!(c, min_cost_by_depth(&eg, root, &cost_weighted), "extractor not optimal for {t}");
+        assert_eq!(
+            c,
+            min_cost_by_depth(&eg, root, &cost_weighted),
+            "extractor not optimal for {t}"
+        );
         assert_eq!(c, term_cost(&out, &cost_weighted));
-        assert!(c <= term_cost(&t, &cost_weighted), "extraction must never be worse than the input");
+        assert!(
+            c <= term_cost(&t, &cost_weighted),
+            "extraction must never be worse than the input"
+        );
         checked += 1;
     }
-    println!("extraction: bottom-up DP equals the depth-indexed enumeration oracle on {checked} e-graphs");
+    println!(
+        "extraction: bottom-up DP equals the depth-indexed enumeration oracle on {checked} e-graphs"
+    );
 }
 
 fn test_order_independence() {
     let mut rng = Rng(0xabcdef_0123);
-    let lim = Limits { iters: 12, nodes: 1500, match_limit: usize::MAX >> 8, backoff: false };
+    let lim = Limits {
+        iters: 12,
+        nodes: 1500,
+        match_limit: usize::MAX >> 8,
+        backoff: false,
+    };
     let (mut compared, mut skipped) = (0, 0);
     for _ in 0..150 {
-        let t = gen_term(&mut rng, 2 + (rng.below(2) as u32));
+        let depth = 2 + rng.below(2) as u32;
+        let t = gen_term(&mut rng, depth);
         let mut costs = vec![];
         for variant in 0..3 {
             let mut rules = finite_rules();
@@ -901,20 +1232,30 @@ fn test_order_independence() {
             }
         }
         if costs.len() == 3 {
-            assert!(costs.iter().all(|&c| c == costs[0]), "rule order changed the best cost for {t}: {costs:?}");
+            assert!(
+                costs.iter().all(|&c| c == costs[0]),
+                "rule order changed the best cost for {t}: {costs:?}"
+            );
             compared += 1;
         } else {
             skipped += 1;
         }
     }
     assert!(compared >= 100, "too few saturated runs: {compared}");
-    println!("order independence: {compared} expressions saturated under 3 rule orders with identical best cost ({skipped} skipped: not saturated)");
+    println!(
+        "order independence: {compared} expressions saturated under 3 rule orders with identical best cost ({skipped} skipped: not saturated)"
+    );
 }
 
 fn test_semantics() {
     let mut rng = Rng(0x5eed_0000_0825);
     let rules = full_rules();
-    let lim = Limits { iters: 4, nodes: 500, match_limit: 60, backoff: true };
+    let lim = Limits {
+        iters: 4,
+        nodes: 500,
+        match_limit: 60,
+        backoff: true,
+    };
     let (mut improved, mut same, mut stops) = (0, 0, [0usize; 3]);
     let (mut before_total, mut after_total) = (0u64, 0u64);
     for _ in 0..2000 {
@@ -922,13 +1263,24 @@ fn test_semantics() {
         let (out, rep, _, _) = optimise(&t, &rules, &lim, &cost_weighted);
         for _ in 0..8 {
             let env: Vec<i64> = (0..3).map(|_| rng.small()).collect();
-            assert_eq!(t.eval(&env), out.eval(&env), "extracted term differs: {t}  ->  {out}  at {env:?}");
+            assert_eq!(
+                t.eval(&env),
+                out.eval(&env),
+                "extracted term differs: {t}  ->  {out}  at {env:?}"
+            );
         }
-        let (cb, ca) = (term_cost(&t, &cost_weighted), term_cost(&out, &cost_weighted));
+        let (cb, ca) = (
+            term_cost(&t, &cost_weighted),
+            term_cost(&out, &cost_weighted),
+        );
         assert!(ca <= cb);
         before_total += cb;
         after_total += ca;
-        if ca < cb { improved += 1 } else { same += 1 }
+        if ca < cb {
+            improved += 1
+        } else {
+            same += 1
+        }
         stops[match rep.stop {
             Stop::Saturated => 0,
             Stop::IterLimit => 1,
@@ -938,18 +1290,31 @@ fn test_semantics() {
     println!(
         "semantics: 2000 random terms x 8 inputs agree after saturation+extraction; improved {improved}, unchanged {same}; total cost {before_total} -> {after_total}"
     );
-    println!("           stop reasons: saturated {}, iteration limit {}, node limit {}", stops[0], stops[1], stops[2]);
+    println!(
+        "           stop reasons: saturated {}, iteration limit {}, node limit {}",
+        stops[0], stops[1], stops[2]
+    );
 }
 
 // ---------------------------------------------------------------- demos
 
-fn show(label: &str, src: &str, rules: &[Rewrite], lim: &Limits, cost: &dyn Fn(Op) -> u64) -> (Term, Term) {
+fn show(
+    label: &str,
+    src: &str,
+    rules: &[Rewrite],
+    lim: &Limits,
+    cost: &dyn Fn(Op) -> u64,
+) -> (Term, Term) {
     let t = parse_term(src);
     let (out, rep, eg, root) = optimise(&t, rules, lim, cost);
     let mut rng = Rng(77);
     for _ in 0..200 {
         let env: Vec<i64> = (0..8).map(|_| rng.small()).collect();
-        assert_eq!(t.eval(&env), out.eval(&env), "{label}: extracted term is not equivalent");
+        assert_eq!(
+            t.eval(&env),
+            out.eval(&env),
+            "{label}: extracted term is not equivalent"
+        );
     }
     let best = best_choices(&eg, cost);
     println!(
@@ -969,28 +1334,79 @@ fn show(label: &str, src: &str, rules: &[Rewrite], lim: &Limits, cost: &dyn Fn(O
 
 fn demo_arithmetic() {
     println!("demo 1: arithmetic simplification (size cost)");
-    let lim = Limits { iters: 12, nodes: 3000, match_limit: 200, backoff: true };
-    let (_, o) = show("identities", "(+ (* x 1) (* 0 y))", &full_rules(), &lim, &cost_size);
+    let lim = Limits {
+        iters: 12,
+        nodes: 3000,
+        match_limit: 200,
+        backoff: true,
+    };
+    let (_, o) = show(
+        "identities",
+        "(+ (* x 1) (* 0 y))",
+        &full_rules(),
+        &lim,
+        &cost_size,
+    );
     assert_eq!(o.to_string(), "x");
-    let (_, o) = show("const fold", "(* (+ 1 1) (- 5 3))", &full_rules(), &lim, &cost_size);
+    let (_, o) = show(
+        "const fold",
+        "(* (+ 1 1) (- 5 3))",
+        &full_rules(),
+        &lim,
+        &cost_size,
+    );
     assert_eq!(o.to_string(), "4"); // folding is an analysis: no rule mentions it
-    let (_, o) = show("cancel", "(+ (- x x) (* (+ y 0) 1))", &full_rules(), &lim, &cost_size);
+    let (_, o) = show(
+        "cancel",
+        "(+ (- x x) (* (+ y 0) 1))",
+        &full_rules(),
+        &lim,
+        &cost_size,
+    );
     assert_eq!(o.to_string(), "y");
 }
 
 fn demo_tensor_like() {
-    println!("demo 2: tensor-expression-like factoring (A*B + A*C = A*(B+C), Mul is 'a matmul' and costs 10)");
-    let lim = Limits { iters: 8, nodes: 3000, match_limit: 200, backoff: true };
-    let (t, o) = show("matmul", "(+ (* a b) (* a c))", &full_rules(), &lim, &cost_weighted);
+    println!(
+        "demo 2: tensor-expression-like factoring (A*B + A*C = A*(B+C), Mul is 'a matmul' and costs 10)"
+    );
+    let lim = Limits {
+        iters: 8,
+        nodes: 3000,
+        match_limit: 200,
+        backoff: true,
+    };
+    let (t, o) = show(
+        "matmul",
+        "(+ (* a b) (* a c))",
+        &full_rules(),
+        &lim,
+        &cost_weighted,
+    );
     assert!(term_cost(&o, &cost_weighted) < term_cost(&t, &cost_weighted));
     assert_eq!(o.size(), 5);
-    let (_, o) = show("shared factor", "(+ (+ (* a b) (* a c)) (* a x))", &full_rules(), &lim, &cost_weighted);
-    assert_eq!(term_cost(&o, &cost_weighted), 10 + 1 + 2 + 2 + 3, "one multiplication should remain");
+    let (_, o) = show(
+        "shared factor",
+        "(+ (+ (* a b) (* a c)) (* a x))",
+        &full_rules(),
+        &lim,
+        &cost_weighted,
+    );
+    assert_eq!(
+        term_cost(&o, &cost_weighted),
+        10 + 1 + 2 + 2 + 3,
+        "one multiplication should remain"
+    );
 }
 
 fn demo_horner() {
     println!("demo 3: rediscovering Horner's rule (3 multiplications -> 2) and strength reduction");
-    let lim = Limits { iters: 10, nodes: 6000, match_limit: 300, backoff: true };
+    let lim = Limits {
+        iters: 10,
+        nodes: 6000,
+        match_limit: 300,
+        backoff: true,
+    };
     let poly = "(+ (+ (* (* a x) x) (* b x)) c)";
     let t = parse_term(poly);
     let mut eg = EGraph::default();
@@ -998,8 +1414,9 @@ fn demo_horner() {
     eg.rebuild();
     let rep = run(&mut eg, &full_rules(), &lim);
     let (c, out) = extract(&eg, root, &cost_weighted);
+    let mut rng = Rng(0x40_12e5);
     for _ in 0..200 {
-        let env: Vec<i64> = (0..8).map(|i| (i * 31 + 7) as i64 * 977).collect();
+        let env: Vec<i64> = (0..8).map(|_| rng.small()).collect();
         assert_eq!(t.eval(&env), out.eval(&env));
     }
     let muls = |t: &Term| {
@@ -1008,27 +1425,80 @@ fn demo_horner() {
         }
         go(t)
     };
-    println!("  {t}  (muls {}, cost {})\n  => {out}  (muls {}, cost {c})  stop {:?}", muls(&t), term_cost(&t, &cost_weighted), muls(&out), rep.stop);
+    println!(
+        "  {t}  (muls {}, cost {})\n  => {out}  (muls {}, cost {c})  stop {:?}",
+        muls(&t),
+        term_cost(&t, &cost_weighted),
+        muls(&out),
+        rep.stop
+    );
     assert_eq!(muls(&t), 3);
     assert!(muls(&out) <= 2, "Horner form has two multiplications");
-    println!("  e-graph growth (nodes, classes) per iteration with the backoff scheduler: {:?}", rep.history);
-    let mut eg2 = EGraph::default();
-    eg2.add_term(&t);
-    eg2.rebuild();
-    let no_backoff = Limits { backoff: false, ..lim };
-    let rep2 = run(&mut eg2, &full_rules(), &no_backoff);
-    println!("  without the scheduler:                                           {:?}  stop {:?}", rep2.history, rep2.stop);
-    let _ = show("strength", "(* (+ x 0) 2)", &full_rules(), &lim, &cost_weighted);
+    println!(
+        "  e-graph growth (nodes, classes) per iteration: {:?}",
+        rep.history
+    );
+    let _ = show(
+        "strength",
+        "(* (+ x 0) 2)",
+        &full_rules(),
+        &lim,
+        &cost_weighted,
+    );
+}
+
+/// Associativity + commutativity over a 7-term sum: the e-graph must eventually hold every subset and every split.
+fn demo_explosion() {
+    println!(
+        "demo 4: AC explosion on a 7-variable sum, e-graph growth (nodes, classes) per iteration"
+    );
+    let t = parse_term("(+ x (+ y (+ z (+ a (+ b (+ c d))))))");
+    let mut finals = vec![];
+    for backoff in [false, true] {
+        let mut eg = EGraph::default();
+        let root = eg.add_term(&t);
+        eg.rebuild();
+        let rep = run(
+            &mut eg,
+            &full_rules(),
+            &Limits {
+                iters: 6,
+                nodes: 4000,
+                match_limit: 40,
+                backoff,
+            },
+        );
+        eg.check_invariants();
+        let (_, out) = extract(&eg, root, &cost_weighted);
+        let env: Vec<i64> = (1..=8).map(|i| i * 1_000_003).collect();
+        assert_eq!(t.eval(&env), out.eval(&env));
+        let name = if backoff {
+            "backoff scheduler"
+        } else {
+            "no scheduler     "
+        };
+        println!(
+            "  {name}: {:?}  stop {:?} after {} iters",
+            rep.history, rep.stop, rep.iters
+        );
+        finals.push(eg.num_nodes());
+    }
+    assert!(
+        finals[1] * 2 < finals[0],
+        "the scheduler should hold growth down: {finals:?}"
+    );
 }
 
 fn main() {
     test_rules_sound();
     test_congruence();
     test_extraction_oracle();
+    test_dag_extraction();
     test_order_independence();
     demo_arithmetic();
     demo_tensor_like();
     demo_horner();
+    demo_explosion();
     test_semantics();
     println!("all e-graph checks passed");
 }

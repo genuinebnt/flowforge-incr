@@ -20,7 +20,10 @@ fn main() {
     // 2. scoped threads may BORROW locals (no Arc, no 'static): they are guaranteed to finish before the scope ends
     let data = vec![1u64, 2, 3, 4, 5, 6, 7, 8];
     let total: u64 = thread::scope(|s| {
-        let handles: Vec<_> = data.chunks(3).map(|chunk| s.spawn(move || chunk.iter().sum::<u64>())).collect();
+        let handles: Vec<_> = data
+            .chunks(3)
+            .map(|chunk| s.spawn(move || chunk.iter().sum::<u64>()))
+            .collect();
         handles.into_iter().map(|h| h.join().unwrap()).sum() // join in order => deterministic
     });
     println!("parallel sum = {total}");
@@ -63,5 +66,10 @@ fn main() {
     // Does not compile (uncomment): Rc is not Send
     // let rc = std::rc::Rc::new(1); thread::spawn(move || println!("{rc}"));
     // error[E0277]: `Rc<i32>` cannot be sent between threads safely
-    println!("cpus: {}", thread::available_parallelism().map(|n| n.get() > 0).unwrap_or(true));
+    println!(
+        "cpus: {}",
+        thread::available_parallelism()
+            .map(|n| n.get() > 0)
+            .unwrap_or(true)
+    );
 }

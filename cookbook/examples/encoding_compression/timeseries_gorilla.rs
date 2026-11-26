@@ -268,7 +268,11 @@ struct Chimp {
 }
 impl Default for Chimp {
     fn default() -> Self {
-        Chimp { n: 0, prev: 0, stored_lead: NO_LEAD }
+        Chimp {
+            n: 0,
+            prev: 0,
+            stored_lead: NO_LEAD,
+        }
     }
 }
 impl ValueCodec for Chimp {
@@ -351,7 +355,12 @@ struct Chimp128 {
 }
 impl Default for Chimp128 {
     fn default() -> Self {
-        Chimp128 { n: 0, ring: [0; RING], latest: HashMap::new(), stored_lead: NO_LEAD }
+        Chimp128 {
+            n: 0,
+            ring: [0; RING],
+            latest: HashMap::new(),
+            stored_lead: NO_LEAD,
+        }
     }
 }
 impl Chimp128 {
@@ -370,7 +379,11 @@ impl ValueCodec for Chimp128 {
             return;
         }
         // Candidate: the newest earlier value sharing the low 14 bits (so XOR has >= 14 trailing zeros).
-        let cand = self.latest.get(&(bits & KEY_MASK)).copied().filter(|&j| self.n - j <= RING);
+        let cand = self
+            .latest
+            .get(&(bits & KEY_MASK))
+            .copied()
+            .filter(|&j| self.n - j <= RING);
         if let Some(j) = cand {
             let x = bits ^ self.ring[j % RING];
             let off = (self.n - 1 - j) as u64;
@@ -459,7 +472,9 @@ fn elf_erase(v: f64) -> Option<(u32, f64)> {
     }
     let restores = |k: u32| {
         let e = f64::from_bits(v.to_bits() & !((1u64 << k) - 1));
-        format!("{e:.d$}").parse::<f64>().is_ok_and(|p| p.to_bits() == v.to_bits())
+        format!("{e:.d$}")
+            .parse::<f64>()
+            .is_ok_and(|p| p.to_bits() == v.to_bits())
     };
     if !restores(0) {
         return None;
@@ -546,13 +561,22 @@ struct Chunk {
 }
 impl Chunk {
     fn new(codec: Codec) -> Self {
-        Chunk { codec, ts: TsState::default(), val: codec.make(), w: BitWriter::default(), count: 0 }
+        Chunk {
+            codec,
+            ts: TsState::default(),
+            val: codec.make(),
+            w: BitWriter::default(),
+            count: 0,
+        }
     }
     /// Policy: a chunk is append-only in time. Out-of-order samples are REJECTED here (a real engine buffers and sorts them
     /// in a head block first, see the tsm_time_series_engine recipe); equal timestamps are allowed.
     fn append(&mut self, t: i64, v: f64) -> Result<(), AppendError> {
         if self.count > 0 && t < self.ts.prev_ts {
-            return Err(AppendError::OutOfOrder { last: self.ts.prev_ts, got: t });
+            return Err(AppendError::OutOfOrder {
+                last: self.ts.prev_ts,
+                got: t,
+            });
         }
         self.append_any(t, v);
         Ok(())
@@ -581,7 +605,11 @@ fn decode_chunk(bytes: &[u8]) -> Result<Vec<(i64, f64)>, DecodeError> {
     if count > 8 * (bytes.len() - 9) + 1 {
         return Err(DecodeError::Truncated);
     }
-    let (mut r, mut ts, mut val) = (BitReader::new(&bytes[9..]), TsState::default(), codec.make());
+    let (mut r, mut ts, mut val) = (
+        BitReader::new(&bytes[9..]),
+        TsState::default(),
+        codec.make(),
+    );
     let mut out = Vec::with_capacity(count);
     for _ in 0..count {
         let t = ts.get(&mut r).ok_or(DecodeError::Truncated)?;
@@ -613,8 +641,22 @@ fn val_bits(codec: Codec, vals: &[f64]) -> usize {
 // ---------------------------------------------------------------- simple8b integers
 // (values per word, bits per value); selector 0/1 = runs of zeros (zero payload bits).
 const SEL: [(usize, u32); 16] = [
-    (240, 0), (120, 0), (60, 1), (30, 2), (20, 3), (15, 4), (12, 5), (10, 6),
-    (8, 7), (7, 8), (6, 10), (5, 12), (4, 15), (3, 20), (2, 30), (1, 60),
+    (240, 0),
+    (120, 0),
+    (60, 1),
+    (30, 2),
+    (20, 3),
+    (15, 4),
+    (12, 5),
+    (10, 6),
+    (8, 7),
+    (7, 8),
+    (6, 10),
+    (5, 12),
+    (4, 15),
+    (3, 20),
+    (2, 30),
+    (1, 60),
 ];
 fn simple8b_pack(vals: &[u64]) -> Option<Vec<u64>> {
     if vals.iter().any(|&v| v >= 1 << 60) {
@@ -627,7 +669,11 @@ fn simple8b_pack(vals: &[u64]) -> Option<Vec<u64>> {
                 continue;
             }
             let chunk = &vals[i..i + n];
-            let fits = if bits == 0 { chunk.iter().all(|&v| v == 0) } else { chunk.iter().all(|&v| v < 1 << bits) };
+            let fits = if bits == 0 {
+                chunk.iter().all(|&v| v == 0)
+            } else {
+                chunk.iter().all(|&v| v < 1 << bits)
+            };
             if fits {
                 let mut word = (s as u64) << 60;
                 if bits > 0 {
@@ -648,7 +694,11 @@ fn simple8b_unpack(words: &[u64], count: usize) -> Option<Vec<u64>> {
     for &word in words {
         let (n, bits) = SEL[(word >> 60) as usize];
         for j in 0..n {
-            out.push(if bits == 0 { 0 } else { (word >> (j as u32 * bits)) & ((1 << bits) - 1) });
+            out.push(if bits == 0 {
+                0
+            } else {
+                (word >> (j as u32 * bits)) & ((1 << bits) - 1)
+            });
         }
     }
     (out.len() == count).then_some(out)
@@ -666,7 +716,10 @@ fn encode_ints(vals: &[i64], order: u8) -> Vec<u8> {
     if !vals.is_empty() {
         let r1: Vec<i64> = vals.windows(2).map(|p| p[1].wrapping_sub(p[0])).collect();
         resid = if order >= 2 {
-            r1.iter().enumerate().map(|(i, &x)| if i == 0 { x } else { x.wrapping_sub(r1[i - 1]) }).collect()
+            r1.iter()
+                .enumerate()
+                .map(|(i, &x)| if i == 0 { x } else { x.wrapping_sub(r1[i - 1]) })
+                .collect()
         } else {
             r1
         };
@@ -678,11 +731,14 @@ fn encode_ints(vals: &[i64], order: u8) -> Vec<u8> {
     match simple8b_pack(&zz) {
         Some(words) => {
             out.push(0);
-            words.iter().for_each(|w| out.extend_from_slice(&w.to_le_bytes()));
+            words
+                .iter()
+                .for_each(|w| out.extend_from_slice(&w.to_le_bytes()));
         }
         None => {
             out.push(1);
-            zz.iter().for_each(|w| out.extend_from_slice(&w.to_le_bytes()));
+            zz.iter()
+                .for_each(|w| out.extend_from_slice(&w.to_le_bytes()));
         }
     }
     out
@@ -693,11 +749,18 @@ fn decode_ints(b: &[u8]) -> Option<Vec<i64>> {
     }
     let count = u32::from_le_bytes(b[0..4].try_into().ok()?) as usize;
     let (order, first, mode) = (b[4], i64::from_le_bytes(b[5..13].try_into().ok()?), b[13]);
-    let words: Vec<u64> = b[14..].chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
+    let words: Vec<u64> = b[14..]
+        .chunks_exact(8)
+        .map(|c| u64::from_le_bytes(c.try_into().unwrap()))
+        .collect();
     if count == 0 {
         return Some(vec![]);
     }
-    let zz = if mode == 0 { simple8b_unpack(&words, count - 1)? } else { words };
+    let zz = if mode == 0 {
+        simple8b_unpack(&words, count - 1)?
+    } else {
+        words
+    };
     if zz.len() != count - 1 {
         return None;
     }
@@ -799,29 +862,58 @@ enum Kind {
     Unsorted,
 }
 const KINDS: [Kind; 11] = [
-    Kind::Regular, Kind::Jittery, Kind::Bursty, Kind::Constant, Kind::RandomWalk, Kind::Decimals,
-    Kind::Counter, Kind::RandomBits, Kind::Special, Kind::Extremes, Kind::Unsorted,
+    Kind::Regular,
+    Kind::Jittery,
+    Kind::Bursty,
+    Kind::Constant,
+    Kind::RandomWalk,
+    Kind::Decimals,
+    Kind::Counter,
+    Kind::RandomBits,
+    Kind::Special,
+    Kind::Extremes,
+    Kind::Unsorted,
 ];
 const SPECIALS: [f64; 12] = [
-    f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.0, 0.0, f64::MIN_POSITIVE, 5e-324, f64::MAX, f64::MIN,
-    f64::EPSILON, 1.0, -1.0,
+    f64::NAN,
+    f64::INFINITY,
+    f64::NEG_INFINITY,
+    -0.0,
+    0.0,
+    f64::MIN_POSITIVE,
+    5e-324,
+    f64::MAX,
+    f64::MIN,
+    f64::EPSILON,
+    1.0,
+    -1.0,
 ];
 
 fn gen_series(kind: Kind, n: usize, rng: &mut Rng) -> (Vec<i64>, Vec<f64>) {
     let t0 = 1_700_000_000_000 + rng.range(0, 1_000_000);
     let step = [1000, 10_000, 15_000, 60_000][rng.below(4) as usize];
     let ts: Vec<i64> = match kind {
-        Kind::Jittery => (0..n as i64).map(|i| t0 + i * step + rng.range(-20, 20)).collect(),
+        Kind::Jittery => (0..n as i64)
+            .map(|i| t0 + i * step + rng.range(-20, 20))
+            .collect(),
         Kind::Bursty => {
             let mut t = t0;
-            (0..n).map(|_| {
-                t += if rng.below(10) == 0 { rng.range(1, 3_600_000) } else { rng.range(1, 5) };
-                t
-            }).collect()
+            (0..n)
+                .map(|_| {
+                    t += if rng.below(10) == 0 {
+                        rng.range(1, 3_600_000)
+                    } else {
+                        rng.range(1, 5)
+                    };
+                    t
+                })
+                .collect()
         }
         Kind::Extremes => {
             let pool = [i64::MIN, i64::MAX, 0, 1, -1, i64::MIN + 1, i64::MAX - 1];
-            (0..n).map(|_| pool[rng.below(pool.len() as u64) as usize]).collect()
+            (0..n)
+                .map(|_| pool[rng.below(pool.len() as u64) as usize])
+                .collect()
         }
         Kind::Unsorted => (0..n).map(|_| t0 + rng.range(-100_000, 100_000)).collect(),
         _ => (0..n as i64).map(|i| t0 + i * step).collect(),
@@ -846,7 +938,11 @@ fn gen_series(kind: Kind, n: usize, rng: &mut Rng) -> (Vec<i64>, Vec<f64>) {
             }
             Kind::RandomBits => f64::from_bits(rng.next()),
             Kind::Special => {
-                if rng.below(3) == 0 { SPECIALS[rng.below(SPECIALS.len() as u64) as usize] } else { walk + rng.f64() }
+                if rng.below(3) == 0 {
+                    SPECIALS[rng.below(SPECIALS.len() as u64) as usize]
+                } else {
+                    walk + rng.f64()
+                }
             }
             _ => 100.0 + (rng.below(5) as f64) * 0.5,
         })
@@ -858,7 +954,13 @@ fn assert_exact(codec: Codec, ts: &[i64], vals: &[f64], got: &[(i64, f64)], ctx:
     assert_eq!(got.len(), ts.len(), "{ctx} {codec:?}: length");
     for (i, &(t, v)) in got.iter().enumerate() {
         assert_eq!(t, ts[i], "{ctx} {codec:?}: ts[{i}]");
-        assert_eq!(v.to_bits(), vals[i].to_bits(), "{ctx} {codec:?}: value[{i}] {} vs {}", v, vals[i]);
+        assert_eq!(
+            v.to_bits(),
+            vals[i].to_bits(),
+            "{ctx} {codec:?}: value[{i}] {} vs {}",
+            v,
+            vals[i]
+        );
     }
 }
 
@@ -878,7 +980,19 @@ fn test_bit_io() {
     assert_eq!(w.nbits, 81);
     assert!(r.bits(8).is_none() || w.buf.len() * 8 >= r.pos + 8);
     // dod bucket boundaries each cost the documented number of bits
-    for (dod, cost) in [(0i64, 1), (1, 9), (-63, 9), (64, 9), (65, 12), (-255, 12), (256, 12), (257, 16), (2048, 16), (2049, 68), (i64::MIN, 68)] {
+    for (dod, cost) in [
+        (0i64, 1),
+        (1, 9),
+        (-63, 9),
+        (64, 9),
+        (65, 12),
+        (-255, 12),
+        (256, 12),
+        (257, 16),
+        (2048, 16),
+        (2049, 68),
+        (i64::MIN, 68),
+    ] {
         let (mut w, mut s) = (BitWriter::default(), TsState::default());
         s.put(&mut w, 0);
         s.put(&mut w, 0); // delta 0
@@ -903,12 +1017,17 @@ fn test_round_trips(rng: &mut Rng) {
         let (ts, vals) = gen_series(kind, n, rng);
         for (ci, &codec) in CODECS.iter().enumerate() {
             let bytes = encode_chunk(codec, &ts, &vals);
-            let got = decode_chunk(&bytes).unwrap_or_else(|e| panic!("case {case} {kind:?} {codec:?}: {e:?}"));
+            let got = decode_chunk(&bytes)
+                .unwrap_or_else(|e| panic!("case {case} {kind:?} {codec:?}: {e:?}"));
             assert_exact(codec, &ts, &vals, &got, &format!("case {case} {kind:?}"));
             sizes[ci] += bytes.len();
             // truncation must be a clean error: drop one byte (>= 1 real bit is lost) and a random prefix
             if n > 0 {
-                assert_eq!(decode_chunk(&bytes[..bytes.len() - 1]), Err(DecodeError::Truncated), "{kind:?} {codec:?} trunc");
+                assert_eq!(
+                    decode_chunk(&bytes[..bytes.len() - 1]),
+                    Err(DecodeError::Truncated),
+                    "{kind:?} {codec:?} trunc"
+                );
                 let cut = rng.below(bytes.len() as u64) as usize;
                 assert!(decode_chunk(&bytes[..cut]).is_err());
             }
@@ -916,12 +1035,22 @@ fn test_round_trips(rng: &mut Rng) {
         samples += n;
         // integer path: timestamps with order 2, arbitrary ints with order 1, including i64 extremes
         for order in [1, 2] {
-            let ints: Vec<i64> = if kind == Kind::Extremes || kind == Kind::Unsorted { ts.clone() } else { ts.iter().map(|&t| t - 1_700_000_000_000).collect() };
+            let ints: Vec<i64> = if kind == Kind::Extremes || kind == Kind::Unsorted {
+                ts.clone()
+            } else {
+                ts.iter().map(|&t| t - 1_700_000_000_000).collect()
+            };
             let enc = encode_ints(&ints, order);
-            assert_eq!(decode_ints(&enc).as_deref(), Some(&ints[..]), "ints {kind:?} order {order}");
+            assert_eq!(
+                decode_ints(&enc).as_deref(),
+                Some(&ints[..]),
+                "ints {kind:?} order {order}"
+            );
         }
     }
-    println!("round-trip: 3000 series x 4 codecs bit-exact ({samples} samples/codec); total bytes {sizes:?} (Gorilla/Chimp/Chimp128/Elf)");
+    println!(
+        "round-trip: 3000 series x 4 codecs bit-exact ({samples} samples/codec); total bytes {sizes:?} (Gorilla/Chimp/Chimp128/Elf)"
+    );
 }
 
 fn test_policies() {
@@ -929,23 +1058,43 @@ fn test_policies() {
     c.append(100, 1.0).unwrap();
     c.append(100, 2.0).unwrap(); // duplicate timestamp is allowed
     c.append(160, 3.0).unwrap();
-    assert_eq!(c.append(150, 4.0), Err(AppendError::OutOfOrder { last: 160, got: 150 }));
+    assert_eq!(
+        c.append(150, 4.0),
+        Err(AppendError::OutOfOrder {
+            last: 160,
+            got: 150
+        })
+    );
     assert_eq!(c.count, 3, "rejected sample must not be written");
     let got = decode_chunk(&c.finish()).unwrap();
     assert_eq!(got, vec![(100, 1.0), (100, 2.0), (160, 3.0)]);
     assert_eq!(decode_chunk(b"nope"), Err(DecodeError::BadHeader));
     let mut hdr = MAGIC.to_vec();
     hdr.extend_from_slice(&[9, 0, 0, 0, 0]);
-    assert_eq!(decode_chunk(&hdr), Err(DecodeError::BadHeader), "unknown codec id");
+    assert_eq!(
+        decode_chunk(&hdr),
+        Err(DecodeError::BadHeader),
+        "unknown codec id"
+    );
     let mut lying = MAGIC.to_vec();
     lying.extend_from_slice(&[0, 255, 255, 255, 255, 0]);
-    assert_eq!(decode_chunk(&lying), Err(DecodeError::Truncated), "huge count with tiny payload");
+    assert_eq!(
+        decode_chunk(&lying),
+        Err(DecodeError::Truncated),
+        "huge count with tiny payload"
+    );
     // Elf erase is lossless and actually erases on decimals
     let (d, e) = elf_erase(21.3).unwrap();
     assert_eq!(d, 1);
-    assert!(e.to_bits().trailing_zeros() >= 30, "21.3 should lose many mantissa bits, got {}", e.to_bits().trailing_zeros());
+    assert!(
+        e.to_bits().trailing_zeros() >= 30,
+        "21.3 should lose many mantissa bits, got {}",
+        e.to_bits().trailing_zeros()
+    );
     assert_eq!(format!("{e:.1}").parse::<f64>().unwrap(), 21.3);
-    assert!(elf_erase(f64::NAN).is_none() && elf_erase(0.0).is_none() && elf_erase(0.1 + 0.2).is_none());
+    assert!(
+        elf_erase(f64::NAN).is_none() && elf_erase(0.0).is_none() && elf_erase(0.1 + 0.2).is_none()
+    );
     println!("policies (reject out-of-order, header/lying-count errors, Elf erase): ok");
 }
 
@@ -953,14 +1102,36 @@ fn test_simple8b_and_tags(rng: &mut Rng) {
     for _ in 0..500 {
         let n = rng.below(500) as usize;
         let width = [0u32, 1, 3, 8, 20, 40, 60][rng.below(7) as usize];
-        let vals: Vec<u64> = (0..n).map(|_| if width == 0 { 0 } else { rng.next() >> (64 - width) }).collect();
+        let vals: Vec<u64> = (0..n)
+            .map(|_| {
+                if width == 0 {
+                    0
+                } else {
+                    rng.next() >> (64 - width)
+                }
+            })
+            .collect();
         let words = simple8b_pack(&vals).unwrap();
         assert_eq!(simple8b_unpack(&words, n).unwrap(), vals);
-        assert!(words.len() <= n.max(1), "never worse than one word per value");
+        assert!(
+            words.len() <= n.max(1),
+            "never worse than one word per value"
+        );
     }
-    assert!(simple8b_pack(&[1 << 60]).is_none(), "values >= 2^60 need the raw fallback");
-    assert_eq!(simple8b_pack(&vec![0u64; 480]).unwrap().len(), 2, "480 zeros = two 240-runs");
-    assert!((-3i64..3).chain([i64::MIN, i64::MAX]).all(|x| unzigzag(zigzag(x)) == x));
+    assert!(
+        simple8b_pack(&[1 << 60]).is_none(),
+        "values >= 2^60 need the raw fallback"
+    );
+    assert_eq!(
+        simple8b_pack(&vec![0u64; 480]).unwrap().len(),
+        2,
+        "480 zeros = two 240-runs"
+    );
+    assert!(
+        (-3i64..3)
+            .chain([i64::MIN, i64::MAX])
+            .all(|x| unzigzag(zigzag(x)) == x)
+    );
     // tags
     let hosts = ["web-01", "web-02", "db-01", "cache-7", ""];
     let mut raw = 0;
@@ -978,16 +1149,33 @@ fn test_simple8b_and_tags(rng: &mut Rng) {
         enc += b.len();
         assert!(decode_tags(&b[..b.len().saturating_sub(1)]).is_none() || b.is_empty());
     }
-    println!("simple8b + dictionary/RLE tags: ok (tag column bytes {raw} raw -> {enc} encoded, {:.1}x)", raw as f64 / enc as f64);
+    println!(
+        "simple8b + dictionary/RLE tags: ok (tag column bytes {raw} raw -> {enc} encoded, {:.1}x)",
+        raw as f64 / enc as f64
+    );
 }
 
 fn table(rng: &mut Rng) {
     const N: usize = 10_000;
-    println!("\nbits per sample (raw = 128), N = {N}; ts = timestamp stream, then value stream per codec");
-    println!("{:<11}{:>7} | {:>9}{:>9}{:>9}{:>9} | {:>7}", "dataset", "ts", "Gorilla", "Chimp", "Chimp128", "Elf", "best/128");
+    println!(
+        "\nbits per sample (raw = 128), N = {N}; ts = timestamp stream, then value stream per codec"
+    );
+    println!(
+        "{:<11}{:>7} | {:>9}{:>9}{:>9}{:>9} | {:>7}",
+        "dataset", "ts", "Gorilla", "Chimp", "Chimp128", "Elf", "best/128"
+    );
     let mut result: HashMap<(Kind, Codec), f64> = HashMap::new();
     let mut ts_cost: HashMap<Kind, f64> = HashMap::new();
-    for kind in [Kind::Regular, Kind::Jittery, Kind::Bursty, Kind::Constant, Kind::RandomWalk, Kind::Decimals, Kind::Counter, Kind::RandomBits] {
+    for kind in [
+        Kind::Regular,
+        Kind::Jittery,
+        Kind::Bursty,
+        Kind::Constant,
+        Kind::RandomWalk,
+        Kind::Decimals,
+        Kind::Counter,
+        Kind::RandomBits,
+    ] {
         let (ts, vals) = gen_series(kind, N, rng);
         let tsb = ts_bits(&ts) as f64 / N as f64;
         ts_cost.insert(kind, tsb);
@@ -999,23 +1187,56 @@ fn table(rng: &mut Rng) {
             best = best.min(vb);
             row += &format!("{vb:>9.2}");
         }
-        println!("{:<11}{tsb:>7.2} | {row} | {:>6.1}x", format!("{kind:?}"), 128.0 / (tsb + best));
+        println!(
+            "{:<11}{tsb:>7.2} | {row} | {:>6.1}x",
+            format!("{kind:?}"),
+            128.0 / (tsb + best)
+        );
     }
     // Headline guarantees of the paper's design
-    assert!(ts_cost[&Kind::Regular] < 1.05, "regular timestamps ~1 bit, got {}", ts_cost[&Kind::Regular]);
-    assert!(result[&(Kind::Constant, Codec::Gorilla)] < 1.05, "constant values ~1 bit with Gorilla");
-    assert!(result[&(Kind::Constant, Codec::Chimp)] > 1.95 && result[&(Kind::Constant, Codec::Chimp)] < 2.05, "Chimp pays 2 bits for 'same'");
-    assert!(ts_cost[&Kind::Jittery] > 5.0 && ts_cost[&Kind::Jittery] < 20.0, "jitter costs 8-16 bits per timestamp");
-    assert!(result[&(Kind::Decimals, Codec::Elf)] < result[&(Kind::Decimals, Codec::Gorilla)], "Elf erasing wins on 1-decimal sensor data");
-    assert!(result[&(Kind::RandomBits, Codec::Gorilla)] > 64.0, "incompressible bits expand slightly, never shrink");
-    assert!(result[&(Kind::Counter, Codec::Gorilla)] < 40.0, "integer-valued floats have long trailing zero runs");
+    assert!(
+        ts_cost[&Kind::Regular] < 1.05,
+        "regular timestamps ~1 bit, got {}",
+        ts_cost[&Kind::Regular]
+    );
+    assert!(
+        result[&(Kind::Constant, Codec::Gorilla)] < 1.05,
+        "constant values ~1 bit with Gorilla"
+    );
+    assert!(
+        result[&(Kind::Constant, Codec::Chimp)] > 1.95
+            && result[&(Kind::Constant, Codec::Chimp)] < 2.05,
+        "Chimp pays 2 bits for 'same'"
+    );
+    assert!(
+        ts_cost[&Kind::Jittery] > 5.0 && ts_cost[&Kind::Jittery] < 20.0,
+        "jitter costs 8-16 bits per timestamp"
+    );
+    assert!(
+        result[&(Kind::Decimals, Codec::Elf)] < result[&(Kind::Decimals, Codec::Gorilla)],
+        "Elf erasing wins on 1-decimal sensor data"
+    );
+    assert!(
+        result[&(Kind::RandomBits, Codec::Gorilla)] > 64.0,
+        "incompressible bits expand slightly, never shrink"
+    );
+    assert!(
+        result[&(Kind::Counter, Codec::Gorilla)] < 40.0,
+        "integer-valued floats have long trailing zero runs"
+    );
 
     // integer packing of the same regular timestamps and of a bursty one, in bytes
     let (ts, _) = gen_series(Kind::Regular, N, rng);
     let rel: Vec<i64> = ts.iter().map(|&t| t - ts[0]).collect();
     let (d1, d2) = (encode_ints(&rel, 1), encode_ints(&rel, 2));
-    println!("\nregular timestamps as integers: raw {} B, delta+zigzag+simple8b {} B, delta-of-delta {} B ({:.2} bits/ts); Gorilla ts stream {} B",
-        N * 8, d1.len(), d2.len(), d2.len() as f64 * 8.0 / N as f64, ts_bits(&ts) / 8);
+    println!(
+        "\nregular timestamps as integers: raw {} B, delta+zigzag+simple8b {} B, delta-of-delta {} B ({:.2} bits/ts); Gorilla ts stream {} B",
+        N * 8,
+        d1.len(),
+        d2.len(),
+        d2.len() as f64 * 8.0 / N as f64,
+        ts_bits(&ts) / 8
+    );
     assert!(d2.len() < d1.len() && d2.len() < 500);
 }
 

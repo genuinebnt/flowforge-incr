@@ -79,7 +79,9 @@ fn validate_order(kinds: &[Kind]) -> Result<(), String> {
         Kind::Retriable => 2,
     };
     if kinds.windows(2).any(|w| rank(&w[0]) > rank(&w[1])) {
-        return Err("order must be: compensatable steps, then the pivot, then retriable steps".into());
+        return Err(
+            "order must be: compensatable steps, then the pivot, then retriable steps".into(),
+        );
     }
     if kinds.iter().filter(|k| **k == Kind::Pivot).count() > 1 {
         return Err("at most one pivot".into());
@@ -186,7 +188,10 @@ fn next_action(st: &SagaState) -> Action {
     }
     // reverse order; every step that STARTED may have taken effect (a lost reply looks like a failure), so it is
     // compensated too; the compensation of a step that never took effect is a harmless no-op
-    match (0..N).rev().find(|&i| st.started[i] && !st.comp_done[i] && PLAN[i].1 != Kind::Retriable) {
+    match (0..N)
+        .rev()
+        .find(|&i| st.started[i] && !st.comp_done[i] && PLAN[i].1 != Kind::Retriable)
+    {
         Some(i) => Action::Comp(i),
         None => Action::Finish(Outcome::Compensated),
     }
@@ -206,10 +211,24 @@ struct Cfg {
 
 impl Cfg {
     fn clean() -> Cfg {
-        Cfg { p_transient: 0, p_dup: 0, p_crash: 0, tombstones: true, max_attempts: 5, deadline: u64::MAX }
+        Cfg {
+            p_transient: 0,
+            p_dup: 0,
+            p_crash: 0,
+            tombstones: true,
+            max_attempts: 5,
+            deadline: u64::MAX,
+        }
     }
     fn chaos() -> Cfg {
-        Cfg { p_transient: 30, p_dup: 25, p_crash: 12, tombstones: true, max_attempts: 6, deadline: 700 }
+        Cfg {
+            p_transient: 30,
+            p_dup: 25,
+            p_crash: 12,
+            tombstones: true,
+            max_attempts: 6,
+            deadline: 700,
+        }
     }
 }
 
@@ -394,22 +413,40 @@ fn check(run: &Run, outcome: Outcome, reference: Outcome) -> bool {
     if !ok {
         return false;
     }
-    assert_eq!(fold_log(&run.log).outcome, Some(outcome), "the log alone reproduces the outcome");
+    assert_eq!(
+        fold_log(&run.log).outcome,
+        Some(outcome),
+        "the log alone reproduces the outcome"
+    );
     for i in 0..N {
-        assert!(run.world.undo_effective[i] <= 1, "compensation took effect more than once");
+        assert!(
+            run.world.undo_effective[i] <= 1,
+            "compensation took effect more than once"
+        );
         assert!(run.world.undo_effective[i] <= run.world.do_effective[i]);
     }
     if run.log.contains(&LogRec::StepDone(PIVOT)) {
-        assert_eq!(outcome, Outcome::Committed, "after the pivot there is no way back");
+        assert_eq!(
+            outcome,
+            Outcome::Committed,
+            "after the pivot there is no way back"
+        );
         assert!(!run.log.iter().any(|r| matches!(r, LogRec::CompStarted(_))));
     }
     if run.fail_at.is_some() {
         assert_eq!(outcome, Outcome::Compensated);
     }
     if !run.involuntary_abort() {
-        assert_eq!(outcome, reference, "faults and crashes must not change the outcome");
+        assert_eq!(
+            outcome, reference,
+            "faults and crashes must not change the outcome"
+        );
     } else {
-        assert_eq!(outcome, Outcome::Compensated, "involuntary aborts always compensate");
+        assert_eq!(
+            outcome,
+            Outcome::Compensated,
+            "involuntary aborts always compensate"
+        );
     }
     true
 }
@@ -447,7 +484,9 @@ impl Choreo {
     /// each service's reaction to an event; Err = transient failure (message is not acked and will be redelivered)
     fn handle(&mut self, ev: Ev) -> Result<Vec<Ev>, ()> {
         if self.rng.chance(25) {
-            if self.rng.chance(50) && !matches!(ev, Ev::HotelFailed | Ev::CardFailed | Ev::HotelCancelled) {
+            if self.rng.chance(50)
+                && !matches!(ev, Ev::HotelFailed | Ev::CardFailed | Ev::HotelCancelled)
+            {
                 let _ = self.step_effect_only(ev);
             }
             return Err(());
@@ -493,7 +532,12 @@ impl Choreo {
 
 /// at-least-once bus with duplicates, redelivery after lost acks and random order; the bus dedupes identical events
 fn run_choreography(seed: u64, fail_at: Option<usize>) -> (Outcome, usize) {
-    let mut c = Choreo { world: World::default(), saga: 1, fail_at, rng: Rng::new(seed) };
+    let mut c = Choreo {
+        world: World::default(),
+        saga: 1,
+        fail_at,
+        rng: Rng::new(seed),
+    };
     let mut queue: Vec<(Ev, bool)> = vec![(Ev::Started, false)]; // (event, acked)
     let mut deliveries = 0;
     while queue.iter().any(|(_, acked)| !acked) {
@@ -518,8 +562,15 @@ fn run_choreography(seed: u64, fail_at: Option<usize>) -> (Outcome, usize) {
         let _ = c.handle(ev);
     }
     let present = c.world.effects(1);
-    let outcome = if present == N { Outcome::Committed } else { Outcome::Compensated };
-    assert!(present == N || present == 0, "choreography ended partial: {present} effects (fail_at {fail_at:?})");
+    let outcome = if present == N {
+        Outcome::Committed
+    } else {
+        Outcome::Compensated
+    };
+    assert!(
+        present == N || present == 0,
+        "choreography ended partial: {present} effects (fail_at {fail_at:?})"
+    );
     (outcome, deliveries)
 }
 
@@ -531,7 +582,11 @@ struct Participant {
 }
 
 fn demo_two_phase_commit() {
-    let mut parts = [Participant::default(), Participant::default(), Participant::default()];
+    let mut parts = [
+        Participant::default(),
+        Participant::default(),
+        Participant::default(),
+    ];
     // phase 1: everyone votes yes and locks
     for p in &mut parts {
         p.prepared_by = Some(1);
@@ -549,9 +604,13 @@ fn demo_two_phase_commit() {
     for p in &mut parts {
         p.prepared_by = None;
     }
-    println!("2PC: coordinator crash left participants blocked for {blocked_ticks} ticks (locks held, no progress possible)");
+    println!(
+        "2PC: coordinator crash left participants blocked for {blocked_ticks} ticks (locks held, no progress possible)"
+    );
     assert_eq!(blocked_ticks, 50);
-    println!("saga: no locks are held between steps, so nothing blocks; the price is that intermediate states are visible");
+    println!(
+        "saga: no locks are held between steps, so nothing blocks; the price is that intermediate states are visible"
+    );
 }
 
 // ---------------------------------------------------------------- isolation anomaly: dirty read and semantic lock
@@ -585,7 +644,9 @@ fn demo_isolation() {
     let b_sees_sold_out = free == 0; // saga B reads between A's steps
     free += 1; // A's card is declined: compensation returns the seat
     assert!(b_sees_sold_out && free == 1);
-    println!("dirty read: B told its customer 'sold out' based on A's uncommitted reservation; A then compensated, seat is free");
+    println!(
+        "dirty read: B told its customer 'sold out' based on A's uncommitted reservation; A then compensated, seat is free"
+    );
 
     // semantic lock: the seat records WHO holds it and that it is provisional
     let mut seat = Seat::Free;
@@ -598,7 +659,9 @@ fn demo_isolation() {
     assert_eq!(read_seat(seat), Read::TryLater);
     seat = Seat::Booked(2);
     assert_eq!(read_seat(seat), Read::SoldOut); // now "sold out" is a committed fact
-    println!("semantic lock: readers saw TryLater while Pending, Available after the compensation, SoldOut only once Booked");
+    println!(
+        "semantic lock: readers saw TryLater while Pending, Available after the compensation, SoldOut only once Booked"
+    );
     // other countermeasures: commutative updates, re-read value (optimistic check before the pivot), versioned writes,
     // putting the saga's decision data in the saga itself, ordering steps so the riskiest step comes first
 }
@@ -619,12 +682,23 @@ fn main() {
     assert_eq!(bad.run(), Outcome::Compensated);
     println!("card declined log: {:?}", bad.log);
     // compensations ran in reverse order: hotel before flight
-    let comps: Vec<usize> = bad.log.iter().filter_map(|r| if let LogRec::CompDone(i) = r { Some(*i) } else { None }).collect();
+    let comps: Vec<usize> = bad
+        .log
+        .iter()
+        .filter_map(|r| {
+            if let LogRec::CompDone(i) = r {
+                Some(*i)
+            } else {
+                None
+            }
+        })
+        .collect();
     assert_eq!(comps, vec![2, 1, 0]);
     assert_eq!(bad.world.effects(2), 0);
 
     // 2. 5000 random schedules under chaos
-    let (mut committed, mut compensated, mut crashes, mut retries, mut involuntary, mut dup_aborts) = (0, 0, 0, 0, 0, 0);
+    let (mut committed, mut compensated, mut crashes, mut retries, mut involuntary, mut dup_aborts) =
+        (0, 0, 0, 0, 0, 0);
     let mut orphans_without_tombstones = 0;
     let mut sample_log: Option<Vec<LogRec>> = None;
     for seed in 1..=5000u64 {
@@ -635,7 +709,10 @@ fn main() {
         };
         let mut run = Run::new(seed, seed, fail_at, Cfg::chaos());
         let outcome = run.run();
-        assert!(check(&run, outcome, reference), "seed {seed}: partial outcome with tombstones enabled");
+        assert!(
+            check(&run, outcome, reference),
+            "seed {seed}: partial outcome with tombstones enabled"
+        );
         match outcome {
             Outcome::Committed => committed += 1,
             Outcome::Compensated => compensated += 1,
@@ -649,20 +726,37 @@ fn main() {
         }
 
         // the SAME schedule with tombstones disabled: late duplicate forward requests can resurrect effects
-        let mut naive = Run::new(seed, seed, fail_at, Cfg { tombstones: false, ..Cfg::chaos() });
+        let mut naive = Run::new(
+            seed,
+            seed,
+            fail_at,
+            Cfg {
+                tombstones: false,
+                ..Cfg::chaos()
+            },
+        );
         let o = naive.run();
         let present = naive.world.effects(seed);
-        if (o == Outcome::Compensated && present != 0) || (o == Outcome::Committed && present != N) {
+        if (o == Outcome::Compensated && present != 0) || (o == Outcome::Committed && present != N)
+        {
             orphans_without_tombstones += 1;
         }
     }
     println!(
         "5000 chaos schedules: {committed} committed, {compensated} compensated, 0 partial; {crashes} orchestrator crashes, {retries} retries, {involuntary} involuntary aborts ({dup_aborts} deadlines)"
     );
-    println!("without tombstones the same schedules left {orphans_without_tombstones} partial sagas (orphan effects)");
-    assert!(committed > 1000 && compensated > 1000, "both outcomes must be exercised");
+    println!(
+        "without tombstones the same schedules left {orphans_without_tombstones} partial sagas (orphan effects)"
+    );
+    assert!(
+        committed > 1000 && compensated > 1000,
+        "both outcomes must be exercised"
+    );
     assert!(crashes > 1000 && retries > 1000);
-    assert!(orphans_without_tombstones > 0, "the tombstone countermeasure must be demonstrably necessary");
+    assert!(
+        orphans_without_tombstones > 0,
+        "the tombstone countermeasure must be demonstrably necessary"
+    );
     if let Some(log) = sample_log {
         println!("a compensated saga that survived several crashes: {log:?}");
     }
@@ -673,26 +767,55 @@ fn main() {
         let mut crash_points = 0;
         for seed in 0..200u64 {
             // p_crash = 40: crashes land at both points of many steps; no other faults, so the outcome is fully determined
-            let mut r = Run::new(9, seed, fail_at, Cfg { p_crash: 40, ..Cfg::clean() });
+            let mut r = Run::new(
+                9,
+                seed,
+                fail_at,
+                Cfg {
+                    p_crash: 40,
+                    ..Cfg::clean()
+                },
+            );
             let o = r.run();
             crash_points += r.crashes;
-            assert_eq!(o, reference, "recovery from the log must reach the same outcome (fail_at {fail_at:?}, seed {seed})");
-            assert_eq!(r.world.effects(9), if o == Outcome::Committed { N } else { 0 });
+            assert_eq!(
+                o, reference,
+                "recovery from the log must reach the same outcome (fail_at {fail_at:?}, seed {seed})"
+            );
+            assert_eq!(
+                r.world.effects(9),
+                if o == Outcome::Committed { N } else { 0 }
+            );
         }
         assert!(crash_points > 100);
     }
-    println!("recovery: the orchestrator was killed ~hundreds of times per plan; the log always led to the same outcome");
+    println!(
+        "recovery: the orchestrator was killed ~hundreds of times per plan; the log always led to the same outcome"
+    );
 
     // 4. choreography: same business outcomes, no coordinator
     let (mut c_commit, mut c_comp, mut deliveries) = (0, 0, 0);
     for seed in 1..=2000u64 {
         let fail_at = fail_plan(&mut Rng::new(seed ^ 0x1234));
         let (o, d) = run_choreography(seed, fail_at);
-        assert_eq!(o, if fail_at.is_some() { Outcome::Compensated } else { Outcome::Committed });
+        assert_eq!(
+            o,
+            if fail_at.is_some() {
+                Outcome::Compensated
+            } else {
+                Outcome::Committed
+            }
+        );
         deliveries += d;
-        if o == Outcome::Committed { c_commit += 1 } else { c_comp += 1 }
+        if o == Outcome::Committed {
+            c_commit += 1
+        } else {
+            c_comp += 1
+        }
     }
-    println!("choreography, 2000 schedules: {c_commit} committed, {c_comp} compensated, {deliveries} deliveries; never partial");
+    println!(
+        "choreography, 2000 schedules: {c_commit} committed, {c_comp} compensated, {deliveries} deliveries; never partial"
+    );
     assert!(c_commit > 500 && c_comp > 500);
 
     // 5. comparison with 2PC and the isolation anomaly

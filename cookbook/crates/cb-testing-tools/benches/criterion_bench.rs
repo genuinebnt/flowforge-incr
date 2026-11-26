@@ -10,7 +10,16 @@ use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_m
 
 /// "1 + 2 * x1 - (3 / y2) + ..." with `terms` terms: input size scales linearly.
 fn sample_expr(terms: usize) -> String {
-    (0..terms).map(|i| if i % 3 == 0 { format!("(x{i} - {i})") } else { format!("{i} * y{i}") }).collect::<Vec<_>>().join(" + ")
+    (0..terms)
+        .map(|i| {
+            if i % 3 == 0 {
+                format!("(x{i} - {i})")
+            } else {
+                format!("{i} * y{i}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" + ")
 }
 
 fn bench_parse(c: &mut Criterion) {
@@ -19,9 +28,13 @@ fn bench_parse(c: &mut Criterion) {
         let src = sample_expr(terms);
         // Throughput::Elements makes criterion also report terms/second.
         g.throughput(Throughput::Elements(terms as u64));
-        g.bench_with_input(BenchmarkId::new("parse", terms), &src, |b, s| b.iter(|| parse_expr(black_box(s)).unwrap()));
+        g.bench_with_input(BenchmarkId::new("parse", terms), &src, |b, s| {
+            b.iter(|| parse_expr(black_box(s)).unwrap())
+        });
         let tree = parse_expr(&src).unwrap();
-        g.bench_with_input(BenchmarkId::new("format", terms), &tree, |b, t| b.iter(|| format_expr(black_box(t))));
+        g.bench_with_input(BenchmarkId::new("format", terms), &tree, |b, t| {
+            b.iter(|| format_expr(black_box(t)))
+        });
     }
     g.finish();
 }

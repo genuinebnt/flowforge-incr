@@ -41,7 +41,11 @@ struct Disk {
 }
 impl Disk {
     fn new(n: usize) -> Disk {
-        Disk { pages: vec![[0; PAGE_SIZE]; n], reads: 0, writes: 0 }
+        Disk {
+            pages: vec![[0; PAGE_SIZE]; n],
+            reads: 0,
+            writes: 0,
+        }
     }
     fn read(&mut self, id: u64, out: &mut Page) {
         self.reads += 1;
@@ -71,7 +75,11 @@ struct Lru {
 }
 impl Lru {
     fn new(n: usize) -> Self {
-        Lru { t: 0, last: vec![0; n], ev: vec![false; n] }
+        Lru {
+            t: 0,
+            last: vec![0; n],
+            ev: vec![false; n],
+        }
     }
 }
 impl Replacer for Lru {
@@ -86,7 +94,9 @@ impl Replacer for Lru {
         self.ev[f] = e;
     }
     fn victim(&mut self) -> Option<usize> {
-        let f = (0..self.ev.len()).filter(|&f| self.ev[f]).min_by_key(|&f| self.last[f])?;
+        let f = (0..self.ev.len())
+            .filter(|&f| self.ev[f])
+            .min_by_key(|&f| self.last[f])?;
         self.ev[f] = false;
         Some(f)
     }
@@ -105,7 +115,11 @@ struct Clock {
 }
 impl Clock {
     fn new(n: usize) -> Self {
-        Clock { refbit: vec![false; n], ev: vec![false; n], hand: 0 }
+        Clock {
+            refbit: vec![false; n],
+            ev: vec![false; n],
+            hand: 0,
+        }
     }
 }
 impl Replacer for Clock {
@@ -150,7 +164,12 @@ struct LruK {
 }
 impl LruK {
     fn new(n: usize, k: usize) -> Self {
-        LruK { k, t: 0, hist: vec![VecDeque::new(); n], ev: vec![false; n] }
+        LruK {
+            k,
+            t: 0,
+            hist: vec![VecDeque::new(); n],
+            ev: vec![false; n],
+        }
     }
 }
 impl Replacer for LruK {
@@ -172,7 +191,12 @@ impl Replacer for LruK {
         // fewer than k accesses => infinite backward K-distance => evicted first (oldest first); else oldest K-th access
         let f = (0..self.ev.len())
             .filter(|&f| self.ev[f])
-            .min_by_key(|&f| (self.hist[f].len() >= self.k, self.hist[f].front().copied().unwrap_or(0)))?;
+            .min_by_key(|&f| {
+                (
+                    self.hist[f].len() >= self.k,
+                    self.hist[f].front().copied().unwrap_or(0),
+                )
+            })?;
         self.ev[f] = false;
         self.hist[f].clear();
         Some(f)
@@ -227,9 +251,25 @@ struct PageGuard {
 
 impl BufferPool {
     fn new(frames: usize, disk: Disk, replacer: Box<dyn Replacer>) -> BufferPool {
-        let fr = (0..frames).map(|_| Frame { page: None, pin: 0, dirty: false, data: [0; PAGE_SIZE] }).collect();
-        let inner = Inner { frames: fr, table: HashMap::new(), free: (0..frames).rev().collect(), replacer, disk, stats: Stats::default() };
-        BufferPool { inner: Rc::new(RefCell::new(inner)) }
+        let fr = (0..frames)
+            .map(|_| Frame {
+                page: None,
+                pin: 0,
+                dirty: false,
+                data: [0; PAGE_SIZE],
+            })
+            .collect();
+        let inner = Inner {
+            frames: fr,
+            table: HashMap::new(),
+            free: (0..frames).rev().collect(),
+            replacer,
+            disk,
+            stats: Stats::default(),
+        };
+        BufferPool {
+            inner: Rc::new(RefCell::new(inner)),
+        }
     }
 
     /// Pin a page, loading it if needed. `None` when every frame is pinned.
@@ -268,7 +308,11 @@ impl BufferPool {
         s.frames[frame].pin += 1;
         s.replacer.access(frame);
         s.replacer.set_evictable(frame, false);
-        Some(PageGuard { pool: self.inner.clone(), frame, page })
+        Some(PageGuard {
+            pool: self.inner.clone(),
+            frame,
+            page,
+        })
     }
 
     fn flush_all(&self) {
@@ -289,19 +333,37 @@ impl BufferPool {
         let s = self.inner.borrow();
         let mut evictable = 0;
         for (&pid, &f) in &s.table {
-            assert_eq!(s.frames[f].page, Some(pid), "page table points at the wrong frame");
+            assert_eq!(
+                s.frames[f].page,
+                Some(pid),
+                "page table points at the wrong frame"
+            );
         }
         for (f, fr) in s.frames.iter().enumerate() {
             match fr.page {
                 Some(pid) => {
-                    assert_eq!(s.table.get(&pid), Some(&f), "resident page missing from table");
-                    assert_eq!(s.replacer.is_evictable(f), fr.pin == 0, "evictable flag != (pin == 0) for frame {f}");
+                    assert_eq!(
+                        s.table.get(&pid),
+                        Some(&f),
+                        "resident page missing from table"
+                    );
+                    assert_eq!(
+                        s.replacer.is_evictable(f),
+                        fr.pin == 0,
+                        "evictable flag != (pin == 0) for frame {f}"
+                    );
                     evictable += (fr.pin == 0) as usize;
                     if !fr.dirty {
-                        assert_eq!(fr.data, s.disk.pages[pid as usize], "clean page differs from disk: lost write-back");
+                        assert_eq!(
+                            fr.data, s.disk.pages[pid as usize],
+                            "clean page differs from disk: lost write-back"
+                        );
                     }
                 }
-                None => assert!(fr.pin == 0 && !fr.dirty && s.free.contains(&f), "free frame {f} not clean/empty"),
+                None => assert!(
+                    fr.pin == 0 && !fr.dirty && s.free.contains(&f),
+                    "free frame {f} not clean/empty"
+                ),
             }
         }
         assert_eq!(s.replacer.evictable_count(), evictable);
@@ -358,7 +420,14 @@ type Op = (u64, bool); // (page, is_write)
 /// One hot-set access (48 pages) interleaved with one step of a long sequential scan.
 fn scan_pollution(n: usize) -> Vec<Op> {
     let mut r = Rng(11);
-    (0..n).flat_map(|i| [(r.below(48) as u64, r.below(10) == 0), (100 + (i % 4900) as u64, false)]).collect()
+    (0..n)
+        .flat_map(|i| {
+            [
+                (r.below(48) as u64, r.below(10) == 0),
+                (100 + (i % 4900) as u64, false),
+            ]
+        })
+        .collect()
 }
 fn zipf(n: usize, pages: usize, s: f64) -> Vec<Op> {
     let mut cdf: Vec<f64> = (1..=pages).map(|i| 1.0 / (i as f64).powf(s)).collect();
@@ -369,11 +438,20 @@ fn zipf(n: usize, pages: usize, s: f64) -> Vec<Op> {
         *c = acc;
     }
     let mut r = Rng(22);
-    (0..n).map(|_| (cdf.partition_point(|&c| c < r.unit()).min(pages - 1) as u64, r.below(10) == 0)).collect()
+    (0..n)
+        .map(|_| {
+            (
+                cdf.partition_point(|&c| c < r.unit()).min(pages - 1) as u64,
+                r.below(10) == 0,
+            )
+        })
+        .collect()
 }
 fn hot_only(n: usize) -> Vec<Op> {
     let mut r = Rng(33);
-    (0..n).map(|_| (r.below(48) as u64, r.below(5) == 0)).collect()
+    (0..n)
+        .map(|_| (r.below(48) as u64, r.below(5) == 0))
+        .collect()
 }
 
 fn run(ops: &[Op], frames: usize, pages: usize, replacer: Box<dyn Replacer>) -> Stats {
@@ -383,7 +461,10 @@ fn run(ops: &[Op], frames: usize, pages: usize, replacer: Box<dyn Replacer>) -> 
         let g = pool.fetch(pid).expect("some frame is unpinned");
         assert_eq!(g.page_id(), pid);
         let v = g.with_data(|d| u64::from_le_bytes(d[..8].try_into().unwrap()));
-        assert_eq!(v, expected[pid as usize], "stale or lost data for page {pid}");
+        assert_eq!(
+            v, expected[pid as usize],
+            "stale or lost data for page {pid}"
+        );
         if write {
             expected[pid as usize] += 1;
             g.with_data_mut(|d| d[..8].copy_from_slice(&expected[pid as usize].to_le_bytes()));
@@ -395,7 +476,11 @@ fn run(ops: &[Op], frames: usize, pages: usize, replacer: Box<dyn Replacer>) -> 
     pool.check_invariants();
     let i = pool.inner.borrow();
     for (pid, e) in expected.iter().enumerate() {
-        assert_eq!(u64::from_le_bytes(i.disk.pages[pid][..8].try_into().unwrap()), *e, "page {pid} not persisted");
+        assert_eq!(
+            u64::from_le_bytes(i.disk.pages[pid][..8].try_into().unwrap()),
+            *e,
+            "page {pid} not persisted"
+        );
     }
     assert_eq!(i.disk.reads, i.stats.misses);
     assert_eq!(i.disk.writes, i.stats.writebacks);
@@ -403,7 +488,11 @@ fn run(ops: &[Op], frames: usize, pages: usize, replacer: Box<dyn Replacer>) -> 
 }
 
 fn policies(n: usize) -> Vec<Box<dyn Replacer>> {
-    vec![Box::new(Lru::new(n)), Box::new(Clock::new(n)), Box::new(LruK::new(n, 2))]
+    vec![
+        Box::new(Lru::new(n)),
+        Box::new(Clock::new(n)),
+        Box::new(LruK::new(n, 2)),
+    ]
 }
 
 fn main() {
@@ -419,19 +508,29 @@ fn main() {
     assert!(pool.inner.borrow().table.get(&1).is_none());
     g3.with_data_mut(|d| d[0] = 7);
     drop(g0);
-    assert!(pool.fetch(4).is_none(), "page 0 still pinned once, so no victim");
+    assert!(
+        pool.fetch(4).is_none(),
+        "page 0 still pinned once, so no victim"
+    );
     drop(g0b);
     drop(g3); // dirty page 3 becomes evictable
     let _g4 = pool.fetch(4).unwrap();
     pool.check_invariants();
     drop(g2);
-    println!("pinning: exhausted pool returns None, guard drop unpins, stats {:?}", pool.stats());
+    println!(
+        "pinning: exhausted pool returns None, guard drop unpins, stats {:?}",
+        pool.stats()
+    );
 
     // 2. dirty write-back on eviction
     let pool = BufferPool::new(2, Disk::new(10), Box::new(Lru::new(2)));
     pool.fetch(0).unwrap().with_data_mut(|d| d[0] = 42);
     pool.fetch(1).unwrap();
-    assert_eq!(pool.inner.borrow().disk.pages[0][0], 0, "write-back is lazy");
+    assert_eq!(
+        pool.inner.borrow().disk.pages[0][0],
+        0,
+        "write-back is lazy"
+    );
     pool.fetch(2).unwrap(); // evicts page 0 (LRU) and writes it back
     assert_eq!(pool.inner.borrow().disk.pages[0][0], 42);
     assert_eq!(pool.stats().writebacks, 1);
@@ -441,11 +540,22 @@ fn main() {
     let frames = 64;
     let workloads: Vec<(&str, Vec<Op>, usize)> = vec![
         ("hot set fits (48 of 64 frames)", hot_only(30_000), 48),
-        ("zipf s=1.0 over 2000 pages    ", zipf(30_000, 2000, 1.0), 2000),
-        ("scan pollution (48 hot + scan)", scan_pollution(15_000), 5000),
+        (
+            "zipf s=1.0 over 2000 pages    ",
+            zipf(30_000, 2000, 1.0),
+            2000,
+        ),
+        (
+            "scan pollution (48 hot + scan)",
+            scan_pollution(15_000),
+            5000,
+        ),
     ];
     let mut ratios: HashMap<(usize, String), f64> = HashMap::new();
-    println!("\n{:<32} {:>8} {:>8} {:>8}", "hit ratio, 64 frames", "LRU", "CLOCK", "LRU-2");
+    println!(
+        "\n{:<32} {:>8} {:>8} {:>8}",
+        "hit ratio, 64 frames", "LRU", "CLOCK", "LRU-2"
+    );
     for (wi, (name, ops, pages)) in workloads.iter().enumerate() {
         let mut row = format!("{name:<32}");
         for p in policies(frames) {
@@ -457,10 +567,24 @@ fn main() {
         println!("{row}");
     }
     let r = |w: usize, p: &str| ratios[&(w, p.to_string())];
-    assert!(["LRU", "CLOCK", "LRU-2"].iter().all(|p| r(0, p) > 0.99), "working set fits: everything hits");
-    assert!(["LRU", "CLOCK", "LRU-2"].iter().all(|p| r(1, p) > 0.2), "zipf has locality");
-    assert!(r(2, "LRU-2") > r(2, "LRU") + 0.2, "LRU-2 must resist scan pollution (LRU {:.2}, LRU-2 {:.2})", r(2, "LRU"), r(2, "LRU-2"));
-    assert!(r(2, "LRU-2") > r(2, "CLOCK") + 0.2, "CLOCK behaves like LRU under a scan");
+    assert!(
+        ["LRU", "CLOCK", "LRU-2"].iter().all(|p| r(0, p) > 0.99),
+        "working set fits: everything hits"
+    );
+    assert!(
+        ["LRU", "CLOCK", "LRU-2"].iter().all(|p| r(1, p) > 0.2),
+        "zipf has locality"
+    );
+    assert!(
+        r(2, "LRU-2") > r(2, "LRU") + 0.2,
+        "LRU-2 must resist scan pollution (LRU {:.2}, LRU-2 {:.2})",
+        r(2, "LRU"),
+        r(2, "LRU-2")
+    );
+    assert!(
+        r(2, "LRU-2") > r(2, "CLOCK") + 0.2,
+        "CLOCK behaves like LRU under a scan"
+    );
     assert!(r(1, "LRU-2") > r(1, "LRU"));
     println!("\nscan-resistant LRU-2 keeps the hot set; LRU and CLOCK are flushed by the scan.");
     println!("ok");

@@ -43,13 +43,20 @@ fn compress(state: &mut [u32; 8], block: &[u8]) {
     for i in 16..64 {
         let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
         let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-        w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        w[i] = w[i - 16]
+            .wrapping_add(s0)
+            .wrapping_add(w[i - 7])
+            .wrapping_add(s1);
     }
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
     for i in 0..64 {
         let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
         let ch = (e & f) ^ (!e & g);
-        let t1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+        let t1 = h
+            .wrapping_add(s1)
+            .wrapping_add(ch)
+            .wrapping_add(K[i])
+            .wrapping_add(w[i]);
         let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
         let maj = (a & b) ^ (a & c) ^ (b & c);
         let t2 = s0.wrapping_add(maj);
@@ -78,7 +85,12 @@ struct Sha256 {
 
 impl Sha256 {
     fn new() -> Self {
-        Sha256 { state: IV, buf: [0; 64], buf_len: 0, total: 0 }
+        Sha256 {
+            state: IV,
+            buf: [0; 64],
+            buf_len: 0,
+            total: 0,
+        }
     }
     /// Resume from a known digest as if `already` bytes (a multiple of 64) had been hashed. This is the
     /// attacker's primitive in length extension: it needs no secret, only a public digest.
@@ -88,7 +100,12 @@ impl Sha256 {
         for i in 0..8 {
             state[i] = u32::from_be_bytes(digest[4 * i..4 * i + 4].try_into().unwrap());
         }
-        Sha256 { state, buf: [0; 64], buf_len: 0, total: already }
+        Sha256 {
+            state,
+            buf: [0; 64],
+            buf_len: 0,
+            total: already,
+        }
     }
     fn update(&mut self, mut data: &[u8]) {
         self.total += data.len() as u64;
@@ -147,7 +164,9 @@ fn hex(b: &[u8]) -> String {
 }
 
 fn unhex(s: &str) -> Vec<u8> {
-    (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect()
+    (0..s.len() / 2)
+        .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+        .collect()
 }
 
 /// HMAC-SHA256: H((K' ^ opad) || H((K' ^ ipad) || msg)), K' = key zero-padded (or hashed if > 64 bytes).
@@ -232,7 +251,12 @@ fn naive_verify(secret: &[u8], msg: &[u8], tag: &[u8]) -> bool {
 }
 
 /// Attacker: knows msg, tag, and (a guess of) secret length; NOT the secret. Returns (forged_msg, forged_tag).
-fn length_extend(msg: &[u8], tag: &[u8; 32], secret_len: usize, suffix: &[u8]) -> (Vec<u8>, [u8; 32]) {
+fn length_extend(
+    msg: &[u8],
+    tag: &[u8; 32],
+    secret_len: usize,
+    suffix: &[u8],
+) -> (Vec<u8>, [u8; 32]) {
     let glue = md_padding((secret_len + msg.len()) as u64);
     let consumed = (secret_len + msg.len() + glue.len()) as u64; // multiple of 64
     let mut h = Sha256::resume(tag, consumed);
@@ -259,10 +283,18 @@ impl Rng {
 
 fn main() {
     // --- SHA-256 (FIPS 180-4 / NIST examples)
-    assert_eq!(hex(&sha256(b"")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-    assert_eq!(hex(&sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     assert_eq!(
-        hex(&sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")),
+        hex(&sha256(b"")),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    assert_eq!(
+        hex(&sha256(b"abc")),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(
+        hex(&sha256(
+            b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+        )),
         "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
     );
     let mut h = Sha256::new();
@@ -270,7 +302,10 @@ fn main() {
     for _ in 0..1000 {
         h.update(&chunk);
     }
-    assert_eq!(hex(&h.finalize()), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+    assert_eq!(
+        hex(&h.finalize()),
+        "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+    );
     println!("SHA-256 abc = {}", hex(&sha256(b"abc")));
 
     // Incremental == one-shot for random split points.
@@ -298,7 +333,10 @@ fn main() {
         "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
     );
     assert_eq!(
-        hex(&hmac_sha256(&[0xaa; 131], b"Test Using Larger Than Block-Size Key - Hash Key First")),
+        hex(&hmac_sha256(
+            &[0xaa; 131],
+            b"Test Using Larger Than Block-Size Key - Hash Key First"
+        )),
         "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
     );
     println!("HMAC RFC 4231 cases 1, 2, 6 OK");
@@ -308,13 +346,19 @@ fn main() {
     let salt: Vec<u8> = (0..=0x0c).collect();
     let info: Vec<u8> = (0xf0..=0xf9).collect();
     let prk = hkdf_extract(&salt, &ikm);
-    assert_eq!(hex(&prk), "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5");
+    assert_eq!(
+        hex(&prk),
+        "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5"
+    );
     assert_eq!(
         hex(&hkdf_expand(&prk, &info, 42)),
         "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
     );
     let prk3 = hkdf_extract(&[], &ikm);
-    assert_eq!(hex(&prk3), "19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04");
+    assert_eq!(
+        hex(&prk3),
+        "19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04"
+    );
     assert_eq!(
         hex(&hkdf_expand(&prk3, &[], 42)),
         "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
@@ -343,14 +387,23 @@ fn main() {
     assert!(naive_verify(&secret, msg, &tag));
     // Attacker guesses secret length (tries 1..=64 in practice) and appends "&amount=1000000".
     let (forged_msg, forged_tag) = length_extend(msg, &tag, secret.len(), b"&amount=1000000");
-    assert!(naive_verify(&secret, &forged_msg, &forged_tag), "length extension must forge a valid tag");
+    assert!(
+        naive_verify(&secret, &forged_msg, &forged_tag),
+        "length extension must forge a valid tag"
+    );
     assert_ne!(&forged_msg[..], &msg[..]);
-    println!("LENGTH EXTENSION: forged msg ({} bytes) accepted by naive H(secret||msg)", forged_msg.len());
+    println!(
+        "LENGTH EXTENSION: forged msg ({} bytes) accepted by naive H(secret||msg)",
+        forged_msg.len()
+    );
     // The same trick against HMAC: the attacker's forged tag does not verify.
     let htag = hmac_sha256(&secret, msg);
     let htag_arr: [u8; 32] = htag;
     let (hforged, hforged_tag) = length_extend(msg, &htag_arr, secret.len(), b"&amount=1000000");
-    assert!(!ct_eq(&hmac_sha256(&secret, &hforged), &hforged_tag), "HMAC must resist length extension");
+    assert!(
+        !ct_eq(&hmac_sha256(&secret, &hforged), &hforged_tag),
+        "HMAC must resist length extension"
+    );
     println!("HMAC rejects the same forgery (outer hash hides the inner state)");
 
     // Random HKDF/PBKDF2 sanity: determinism and length.

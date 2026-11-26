@@ -138,7 +138,12 @@ struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { max_line: 64 * 1024, max_bulk: 1 << 20, max_array: 1 << 16, max_depth: 8 }
+        Limits {
+            max_line: 64 * 1024,
+            max_bulk: 1 << 20,
+            max_array: 1 << 16,
+            max_depth: 8,
+        }
     }
 }
 
@@ -164,17 +169,24 @@ fn parse_dec(b: &[u8]) -> Option<i64> {
 
 /// Incremental parse of ONE frame at the start of `buf`: `Ok(None)` = need more bytes, `Err` = poisoned stream.
 fn parse_at(buf: &[u8], depth: usize, lim: &Limits) -> Parsed {
-    let Some(&first) = buf.first() else { return Ok(None) };
+    let Some(&first) = buf.first() else {
+        return Ok(None);
+    };
     if !matches!(first, b'+' | b'-' | b':' | b'$' | b'*') {
         return Err(ProtoError::BadType(first));
     }
-    let Some((line, used)) = take_line(buf, lim)? else { return Ok(None) };
+    let Some((line, used)) = take_line(buf, lim)? else {
+        return Ok(None);
+    };
     let body = &line[1..];
     let text = || String::from_utf8(body.to_vec()).map_err(|_| ProtoError::InvalidUtf8);
     match first {
         b'+' => Ok(Some((Frame::Simple(text()?), used))),
         b'-' => Ok(Some((Frame::Error(text()?), used))),
-        b':' => Ok(Some((Frame::Int(parse_dec(body).ok_or(ProtoError::BadInteger)?), used))),
+        b':' => Ok(Some((
+            Frame::Int(parse_dec(body).ok_or(ProtoError::BadInteger)?),
+            used,
+        ))),
         b'$' => {
             let n = parse_dec(body).ok_or(ProtoError::BadInteger)?;
             if n == -1 {
@@ -190,7 +202,10 @@ fn parse_at(buf: &[u8], depth: usize, lim: &Limits) -> Parsed {
             if &buf[used + n..used + n + 2] != b"\r\n" {
                 return Err(ProtoError::BadTerminator);
             }
-            Ok(Some((Frame::Bulk(buf[used..used + n].to_vec()), used + n + 2)))
+            Ok(Some((
+                Frame::Bulk(buf[used..used + n].to_vec()),
+                used + n + 2,
+            )))
         }
         _ => {
             let n = parse_dec(body).ok_or(ProtoError::BadInteger)?;
@@ -226,13 +241,23 @@ fn parse(buf: &[u8], lim: &Limits) -> Parsed {
 
 /// Server side: a command is `*n` + n bulk strings, or an "inline" line (`PING\r\n`) as typed into telnet.
 fn parse_command(buf: &[u8], lim: &Limits) -> Result<Option<(Vec<B>, usize)>, ProtoError> {
-    let Some(&first) = buf.first() else { return Ok(None) };
+    let Some(&first) = buf.first() else {
+        return Ok(None);
+    };
     if first != b'*' {
         let Some(nl) = buf.iter().position(|&b| b == b'\n') else {
-            return if buf.len() > lim.max_line { Err(ProtoError::LineTooLong) } else { Ok(None) };
+            return if buf.len() > lim.max_line {
+                Err(ProtoError::LineTooLong)
+            } else {
+                Ok(None)
+            };
         };
         let line = buf[..nl].strip_suffix(b"\r").unwrap_or(&buf[..nl]);
-        let words = line.split(|b| b.is_ascii_whitespace()).filter(|w| !w.is_empty()).map(|w| w.to_vec()).collect();
+        let words = line
+            .split(|b| b.is_ascii_whitespace())
+            .filter(|w| !w.is_empty())
+            .map(|w| w.to_vec())
+            .collect();
         return Ok(Some((words, nl + 1)));
     }
     match parse(buf, lim)? {
@@ -281,7 +306,10 @@ fn encode(frame: &Frame, out: &mut Vec<u8>) {
 
 fn encode_cmd<S: AsRef<[u8]>>(args: &[S]) -> Vec<u8> {
     let mut out = Vec::new();
-    encode(&Frame::Array(args.iter().map(|a| Frame::bulk(a)).collect()), &mut out);
+    encode(
+        &Frame::Array(args.iter().map(|a| Frame::bulk(a)).collect()),
+        &mut out,
+    );
     out
 }
 
@@ -304,7 +332,9 @@ fn unhex(s: &[u8]) -> Option<B> {
     if s.len() % 2 != 0 {
         return None;
     }
-    s.chunks(2).map(|p| u8::from_str_radix(std::str::from_utf8(p).ok()?, 16).ok()).collect()
+    s.chunks(2)
+        .map(|p| u8::from_str_radix(std::str::from_utf8(p).ok()?, 16).ok())
+        .collect()
 }
 
 // ================================================================ 2. clock, rng, glob
@@ -317,7 +347,9 @@ trait Clock: Send + Sync {
 struct SystemClock;
 impl Clock for SystemClock {
     fn now_ms(&self) -> u64 {
-        SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64)
     }
 }
 
@@ -488,8 +520,19 @@ struct SkipList {
 
 impl Default for SkipList {
     fn default() -> Self {
-        let head = ZNode { member: vec![], score: 0.0, next: vec![NIL; MAXL], span: vec![0; MAXL] };
-        SkipList { nodes: vec![head], free: vec![], level: 1, len: 0, rng: 0x9E37_79B9_7F4A_7C15 }
+        let head = ZNode {
+            member: vec![],
+            score: 0.0,
+            next: vec![NIL; MAXL],
+            span: vec![0; MAXL],
+        };
+        SkipList {
+            nodes: vec![head],
+            free: vec![],
+            level: 1,
+            len: 0,
+            rng: 0x9E37_79B9_7F4A_7C15,
+        }
     }
 }
 
@@ -537,7 +580,12 @@ impl SkipList {
             }
             self.level = lvl;
         }
-        let node = ZNode { member, score, next: vec![NIL; lvl], span: vec![0; lvl] };
+        let node = ZNode {
+            member,
+            score,
+            next: vec![NIL; lvl],
+            span: vec![0; lvl],
+        };
         let idx = match self.free.pop() {
             Some(f) => {
                 self.nodes[f] = node;
@@ -590,7 +638,12 @@ impl SkipList {
         while self.level > 1 && self.nodes[0].next[self.level - 1] == NIL {
             self.level -= 1;
         }
-        self.nodes[t] = ZNode { member: vec![], score: 0.0, next: vec![], span: vec![] };
+        self.nodes[t] = ZNode {
+            member: vec![],
+            score: 0.0,
+            next: vec![],
+            span: vec![],
+        };
         self.free.push(t);
         self.len -= 1;
         true
@@ -644,7 +697,13 @@ impl SkipList {
         for i in (0..self.level).rev() {
             loop {
                 let nx = self.nodes[x].next[i];
-                if nx != NIL && (if excl { self.nodes[nx].score <= min } else { self.nodes[nx].score < min }) {
+                if nx != NIL
+                    && (if excl {
+                        self.nodes[nx].score <= min
+                    } else {
+                        self.nodes[nx].score < min
+                    })
+                {
                     x = nx;
                 } else {
                     break;
@@ -671,7 +730,11 @@ impl SkipList {
             while self.nodes[x].next[l] != NIL {
                 let nx = self.nodes[x].next[l];
                 let from = if x == 0 { 0 } else { pos[x] + 1 };
-                assert_eq!(pos[nx] + 1 - from, self.nodes[x].span[l], "span at level {l}");
+                assert_eq!(
+                    pos[nx] + 1 - from,
+                    self.nodes[x].span[l],
+                    "span at level {l}"
+                );
                 x = nx;
             }
         }
@@ -724,7 +787,11 @@ impl ZSet {
     }
     /// inclusive 0-based indices in output order
     fn range(&self, start: usize, stop: usize, rev: bool) -> Vec<(B, f64)> {
-        let (a, b) = if rev { (self.len() - 1 - stop, self.len() - 1 - start) } else { (start, stop) };
+        let (a, b) = if rev {
+            (self.len() - 1 - stop, self.len() - 1 - start)
+        } else {
+            (start, stop)
+        };
         let mut v = self.walk(self.sl.get_by_rank(a).unwrap_or(NIL), b - a + 1);
         if rev {
             v.reverse();
@@ -817,7 +884,9 @@ impl Expires {
         }
     }
     fn remove(&mut self, key: &[u8]) -> bool {
-        let Some(i) = self.pos.remove(key) else { return false };
+        let Some(i) = self.pos.remove(key) else {
+            return false;
+        };
         self.items.swap_remove(i);
         if i < self.items.len() {
             self.pos.insert(self.items[i].0.clone(), i);
@@ -844,13 +913,19 @@ struct Config {
     aof: Option<(PathBuf, Fsync)>,
     rdb: Option<PathBuf>,
     active_expire_every: Option<u32>, // run the sampling cycle every N executor ticks (10 ms each); None = off
-    push_buffer: usize,               // per-subscriber bounded queue; overflow disconnects the subscriber
+    push_buffer: usize, // per-subscriber bounded queue; overflow disconnects the subscriber
     limits: Limits,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { aof: None, rdb: None, active_expire_every: Some(10), push_buffer: 4096, limits: Limits::default() }
+        Config {
+            aof: None,
+            rdb: None,
+            active_expire_every: Some(10),
+            push_buffer: 4096,
+            limits: Limits::default(),
+        }
     }
 }
 
@@ -918,8 +993,16 @@ enum Bg {
 }
 
 enum Msg {
-    Connect { id: u64, push: mpsc::Sender<Frame>, kill: Arc<Notify> },
-    Req { conn: u64, cmds: Vec<Vec<B>>, reply: oneshot::Sender<BatchReply> },
+    Connect {
+        id: u64,
+        push: mpsc::Sender<Frame>,
+        kill: Arc<Notify>,
+    },
+    Req {
+        conn: u64,
+        cmds: Vec<Vec<B>>,
+        reply: oneshot::Sender<BatchReply>,
+    },
     Disconnect(u64),
     BgDone(Bg, Result<(), String>),
     Shutdown(oneshot::Sender<()>),
@@ -1001,7 +1084,11 @@ fn pf64(a: &[u8]) -> Result<f64, Frame> {
     match s.to_ascii_lowercase().as_str() {
         "inf" | "+inf" => Ok(f64::INFINITY),
         "-inf" => Ok(f64::NEG_INFINITY),
-        t => t.parse::<f64>().ok().filter(|x| !x.is_nan() && !t.contains("nan")).ok_or_else(|| Frame::err(NOT_FLOAT)),
+        t => t
+            .parse::<f64>()
+            .ok()
+            .filter(|x| !x.is_nan() && !t.contains("nan"))
+            .ok_or_else(|| Frame::err(NOT_FLOAT)),
     }
 }
 fn up(a: &[u8]) -> String {
@@ -1019,7 +1106,9 @@ fn pbound(a: &[u8]) -> Result<(f64, bool), Frame> {
         Some(b'(') => (true, &a[1..]),
         _ => (false, a),
     };
-    pf64(body).map(|v| (v, excl)).map_err(|_| Frame::err("ERR min or max is not a float"))
+    pf64(body)
+        .map(|v| (v, excl))
+        .map_err(|_| Frame::err("ERR min or max is not a float"))
 }
 
 macro_rules! typed {
@@ -1168,7 +1257,11 @@ impl Engine {
         } else {
             self.expires.set(key, at as u64);
             self.touch(key);
-            self.propagate(vec![b"PEXPIREAT".to_vec(), key.to_vec(), at.to_string().into_bytes()]);
+            self.propagate(vec![
+                b"PEXPIREAT".to_vec(),
+                key.to_vec(),
+                at.to_string().into_bytes(),
+            ]);
         }
         int(1)
     }
@@ -1177,17 +1270,25 @@ impl Engine {
 
     fn lookup(name: &str) -> Option<&'static Cmd> {
         static IDX: OnceLock<HashMap<&'static str, &'static Cmd>> = OnceLock::new();
-        IDX.get_or_init(|| TABLE.iter().map(|c| (c.name, c)).collect()).get(name).copied()
+        IDX.get_or_init(|| TABLE.iter().map(|c| (c.name, c)).collect())
+            .get(name)
+            .copied()
     }
 
     fn validate(args: &[B]) -> Result<&'static Cmd, Frame> {
         let name = up(&args[0]);
         let Some(cmd) = Engine::lookup(&name) else {
-            return Err(Frame::err(format!("ERR unknown command '{}'", String::from_utf8_lossy(&args[0]))));
+            return Err(Frame::err(format!(
+                "ERR unknown command '{}'",
+                String::from_utf8_lossy(&args[0])
+            )));
         };
         let n = args.len() as i32;
         if (cmd.arity > 0 && n != cmd.arity) || (cmd.arity < 0 && n < -cmd.arity) {
-            return Err(Frame::err(format!("ERR wrong number of arguments for '{}' command", name.to_lowercase())));
+            return Err(Frame::err(format!(
+                "ERR wrong number of arguments for '{}' command",
+                name.to_lowercase()
+            )));
         }
         Ok(cmd)
     }
@@ -1201,17 +1302,29 @@ impl Engine {
         let name = up(&args[0]);
         let c = self.client(conn);
         if c.subs.len() + c.psubs.len() > 0
-            && !matches!(name.as_str(), "SUBSCRIBE" | "UNSUBSCRIBE" | "PSUBSCRIBE" | "PUNSUBSCRIBE" | "PING" | "QUIT")
+            && !matches!(
+                name.as_str(),
+                "SUBSCRIBE" | "UNSUBSCRIBE" | "PSUBSCRIBE" | "PUNSUBSCRIBE" | "PING" | "QUIT"
+            )
         {
             return Out::R(Frame::err(format!(
                 "ERR Can't execute '{}': only (P)SUBSCRIBE / (P)UNSUBSCRIBE / PING / QUIT are allowed in this context",
                 name.to_lowercase()
             )));
         }
-        if c.multi.is_some() && !matches!(name.as_str(), "EXEC" | "DISCARD" | "MULTI" | "WATCH" | "QUIT") {
+        if c.multi.is_some()
+            && !matches!(
+                name.as_str(),
+                "EXEC" | "DISCARD" | "MULTI" | "WATCH" | "QUIT"
+            )
+        {
             return Out::R(match Engine::validate(args) {
                 Ok(_) => {
-                    self.client(conn).multi.as_mut().unwrap().push(args.to_vec());
+                    self.client(conn)
+                        .multi
+                        .as_mut()
+                        .unwrap()
+                        .push(args.to_vec());
                     Frame::Simple("QUEUED".into())
                 }
                 Err(e) => {
@@ -1259,16 +1372,33 @@ impl Engine {
             }
         }
         if let Some(tx) = st.tx {
-            self.outbox.push((tx, BatchReply { frames: st.frames, close: st.close }));
+            self.outbox.push((
+                tx,
+                BatchReply {
+                    frames: st.frames,
+                    close: st.close,
+                },
+            ));
         }
     }
 
     fn block(&mut self, st: Batch, spec: BlockSpec) {
         let deadline = (spec.timeout_ms > 0).then(|| self.now + spec.timeout_ms);
         for k in &spec.keys {
-            self.waiters.entry(k.clone()).or_default().push_back(st.conn);
+            self.waiters
+                .entry(k.clone())
+                .or_default()
+                .push_back(st.conn);
         }
-        self.blocked.insert(st.conn, Blocked { keys: spec.keys, left: spec.left, deadline, st });
+        self.blocked.insert(
+            st.conn,
+            Blocked {
+                keys: spec.keys,
+                left: spec.left,
+                deadline,
+                st,
+            },
+        );
     }
 
     fn unblock(&mut self, conn: u64) -> Option<Blocked> {
@@ -1287,10 +1417,18 @@ impl Engine {
     /// A list got new elements: hand them to the longest-waiting blocked clients, FIFO, and resume their batches.
     fn serve_waiters(&mut self, key: &[u8]) {
         loop {
-            let Some(&conn) = self.waiters.get(key).and_then(|q| q.front()) else { break };
+            let Some(&conn) = self.waiters.get(key).and_then(|q| q.front()) else {
+                break;
+            };
             let left = self.blocked[&conn].left;
             let popped = match self.get_list(key, false) {
-                Ok(Some(l)) => if left { l.pop_front() } else { l.pop_back() },
+                Ok(Some(l)) => {
+                    if left {
+                        l.pop_front()
+                    } else {
+                        l.pop_back()
+                    }
+                }
                 _ => None,
             };
             let Some(v) = popped else { break };
@@ -1325,7 +1463,13 @@ impl Engine {
                 c.kill = Some(kill);
             }
             Msg::Req { conn, cmds, reply } => {
-                let st = Batch { conn, cmds: cmds.into(), frames: vec![], close: false, tx: Some(reply) };
+                let st = Batch {
+                    conn,
+                    cmds: cmds.into(),
+                    frames: vec![],
+                    close: false,
+                    tx: Some(reply),
+                };
                 self.run_batch(st);
             }
             Msg::Disconnect(id) => self.drop_client(id),
@@ -1337,8 +1481,11 @@ impl Engine {
 
     fn on_tick(&mut self) {
         self.now = self.clock.now_ms();
-        let mut due: Vec<(u64, u64)> =
-            self.blocked.iter().filter_map(|(c, b)| b.deadline.filter(|d| *d <= self.now).map(|d| (d, *c))).collect();
+        let mut due: Vec<(u64, u64)> = self
+            .blocked
+            .iter()
+            .filter_map(|(c, b)| b.deadline.filter(|d| *d <= self.now).map(|d| (d, *c)))
+            .collect();
         due.sort(); // earliest deadline first
         for (_, c) in due {
             if let Some(mut b) = self.unblock(c) {
@@ -1478,7 +1625,9 @@ impl Engine {
                         return Err(bad());
                     }
                     let ms = match o {
-                        "EX" => n.checked_mul(1000).and_then(|x| x.checked_add(self.now as i64)),
+                        "EX" => n
+                            .checked_mul(1000)
+                            .and_then(|x| x.checked_add(self.now as i64)),
                         "PX" => n.checked_add(self.now as i64),
                         "EXAT" => n.checked_mul(1000),
                         _ => Some(n),
@@ -1501,7 +1650,13 @@ impl Engine {
         }
         self.put_str(&a[1], a[2].clone(), keep, exp);
         if let Some(t) = exp {
-            self.propagate(vec![b"SET".to_vec(), a[1].clone(), a[2].clone(), b"PXAT".to_vec(), t.to_string().into_bytes()]);
+            self.propagate(vec![
+                b"SET".to_vec(),
+                a[1].clone(),
+                a[2].clone(),
+                b"PXAT".to_vec(),
+                t.to_string().into_bytes(),
+            ]);
         }
         fr(Frame::ok())
     }
@@ -1517,11 +1672,20 @@ impl Engine {
 
     fn c_setex(&mut self, _: u64, a: &[B]) -> R {
         let n = pi64(&a[2])?;
-        let at = n.checked_mul(1000).and_then(|x| x.checked_add(self.now as i64)).filter(|_| n > 0);
+        let at = n
+            .checked_mul(1000)
+            .and_then(|x| x.checked_add(self.now as i64))
+            .filter(|_| n > 0);
         let at = at.ok_or_else(|| Frame::err("ERR invalid expire time in 'setex' command"))? as u64;
         self.expire_if_needed(&a[1]);
         self.put_str(&a[1], a[3].clone(), false, Some(at));
-        self.propagate(vec![b"SET".to_vec(), a[1].clone(), a[3].clone(), b"PXAT".to_vec(), at.to_string().into_bytes()]);
+        self.propagate(vec![
+            b"SET".to_vec(),
+            a[1].clone(),
+            a[3].clone(),
+            b"PXAT".to_vec(),
+            at.to_string().into_bytes(),
+        ]);
         fr(Frame::ok())
     }
 
@@ -1548,8 +1712,11 @@ impl Engine {
             Some(v) => pi64(v)?,
             None => 0,
         };
-        let n = cur.checked_add(d).ok_or_else(|| Frame::err("ERR increment or decrement would overflow"))?;
-        self.map.insert(key.to_vec(), Value::Str(n.to_string().into_bytes())); // TTL is kept: only the value changes
+        let n = cur
+            .checked_add(d)
+            .ok_or_else(|| Frame::err("ERR increment or decrement would overflow"))?;
+        self.map
+            .insert(key.to_vec(), Value::Str(n.to_string().into_bytes())); // TTL is kept: only the value changes
         self.touch(key);
         int(n)
     }
@@ -1563,7 +1730,9 @@ impl Engine {
         self.incr_by(&a[1], pi64(&a[2])?)
     }
     fn c_decrby(&mut self, _: u64, a: &[B]) -> R {
-        let d = pi64(&a[2])?.checked_neg().ok_or_else(|| Frame::err("ERR decrement would overflow"))?;
+        let d = pi64(&a[2])?
+            .checked_neg()
+            .ok_or_else(|| Frame::err("ERR decrement would overflow"))?;
         self.incr_by(&a[1], d)
     }
 
@@ -1577,7 +1746,9 @@ impl Engine {
 
     fn c_mset(&mut self, _: u64, a: &[B]) -> R {
         if a.len() % 2 != 1 {
-            return Err(Frame::err("ERR wrong number of arguments for 'mset' command"));
+            return Err(Frame::err(
+                "ERR wrong number of arguments for 'mset' command",
+            ));
         }
         for kv in a[1..].chunks(2) {
             self.expire_if_needed(&kv[0]);
@@ -1589,7 +1760,9 @@ impl Engine {
     fn c_getrange(&mut self, _: u64, a: &[B]) -> R {
         let (s, e) = (pi64(&a[2])?, pi64(&a[3])?);
         let v = self.get_str(&a[1], false)?.cloned().unwrap_or_default();
-        fr(Frame::Bulk(norm_range(s, e, v.len()).map_or(vec![], |(s, e)| v[s..=e].to_vec())))
+        fr(Frame::Bulk(
+            norm_range(s, e, v.len()).map_or(vec![], |(s, e)| v[s..=e].to_vec()),
+        ))
     }
 
     // ---------------------------------------------------------- keys
@@ -1617,12 +1790,20 @@ impl Engine {
     }
 
     fn c_expire(&mut self, _: u64, a: &[B]) -> R {
-        let at = pi64(&a[2])?.checked_mul(1000).and_then(|x| x.checked_add(self.now as i64));
-        self.set_expire_at(&a[1], at.ok_or_else(|| Frame::err("ERR invalid expire time in 'expire' command"))?)
+        let at = pi64(&a[2])?
+            .checked_mul(1000)
+            .and_then(|x| x.checked_add(self.now as i64));
+        self.set_expire_at(
+            &a[1],
+            at.ok_or_else(|| Frame::err("ERR invalid expire time in 'expire' command"))?,
+        )
     }
     fn c_pexpire(&mut self, _: u64, a: &[B]) -> R {
         let at = pi64(&a[2])?.checked_add(self.now as i64);
-        self.set_expire_at(&a[1], at.ok_or_else(|| Frame::err("ERR invalid expire time in 'pexpire' command"))?)
+        self.set_expire_at(
+            &a[1],
+            at.ok_or_else(|| Frame::err("ERR invalid expire time in 'pexpire' command"))?,
+        )
     }
     fn c_pexpireat(&mut self, _: u64, a: &[B]) -> R {
         self.set_expire_at(&a[1], pi64(&a[2])?)
@@ -1656,7 +1837,9 @@ impl Engine {
 
     fn c_type(&mut self, _: u64, a: &[B]) -> R {
         self.expire_if_needed(&a[1]);
-        fr(Frame::Simple(self.map.get(&a[1]).map_or("none", |v| v.type_name()).into()))
+        fr(Frame::Simple(
+            self.map.get(&a[1]).map_or("none", |v| v.type_name()).into(),
+        ))
     }
 
     fn c_keys(&mut self, _: u64, a: &[B]) -> R {
@@ -1670,7 +1853,9 @@ impl Engine {
         self.expire_if_needed(&a[1]);
         self.expire_if_needed(&a[2]);
         let ttl = self.expires.get(&a[1]);
-        let Some(v) = self.map.remove(&a[1]) else { return Err(Frame::err("ERR no such key")) };
+        let Some(v) = self.map.remove(&a[1]) else {
+            return Err(Frame::err("ERR no such key"));
+        };
         self.expires.remove(&a[1]);
         self.touch(&a[1]);
         self.map.insert(a[2].clone(), v);
@@ -1708,11 +1893,18 @@ impl Engine {
             }
             seen += 1;
             last = Some(k.clone());
-            if !self.expires.get(k).is_some_and(|t| t <= self.now) && pat.as_ref().is_none_or(|g| g.is_match(k)) {
+            if !self.expires.get(k).is_some_and(|t| t <= self.now)
+                && pat.as_ref().is_none_or(|g| g.is_match(k))
+            {
                 out.push(k.clone());
             }
         }
-        let more = last.as_ref().is_some_and(|l| self.map.range::<[u8], _>((Bound::Excluded(l.as_slice()), Bound::Unbounded)).next().is_some());
+        let more = last.as_ref().is_some_and(|l| {
+            self.map
+                .range::<[u8], _>((Bound::Excluded(l.as_slice()), Bound::Unbounded))
+                .next()
+                .is_some()
+        });
         let cursor = match (more, last) {
             (true, Some(l)) => format!("1{}", hex(&l)),
             _ => "0".into(),
@@ -1738,7 +1930,11 @@ impl Engine {
     fn push(&mut self, a: &[B], left: bool) -> R {
         let l = self.get_list(&a[1], true)?.unwrap();
         for v in &a[2..] {
-            if left { l.push_front(v.clone()) } else { l.push_back(v.clone()) }
+            if left {
+                l.push_front(v.clone())
+            } else {
+                l.push_back(v.clone())
+            }
         }
         let n = l.len();
         if self.waiters.contains_key(&a[1]) {
@@ -1759,14 +1955,23 @@ impl Engine {
             return Err(syntax());
         }
         let count = match a.get(2) {
-            Some(c) => Some(usize::try_from(pi64(c)?).map_err(|_| Frame::err("ERR value is out of range, must be positive"))?),
+            Some(c) => Some(
+                usize::try_from(pi64(c)?)
+                    .map_err(|_| Frame::err("ERR value is out of range, must be positive"))?,
+            ),
             None => None,
         };
         let Some(l) = self.get_list(&a[1], false)? else {
-            return fr(if count.is_some() { Frame::NullArray } else { Frame::Null });
+            return fr(if count.is_some() {
+                Frame::NullArray
+            } else {
+                Frame::Null
+            });
         };
         let take = count.unwrap_or(1).min(l.len());
-        let out: Vec<B> = (0..take).filter_map(|_| if left { l.pop_front() } else { l.pop_back() }).collect();
+        let out: Vec<B> = (0..take)
+            .filter_map(|_| if left { l.pop_front() } else { l.pop_back() })
+            .collect();
         if take > 0 {
             self.after_write(&a[1]);
         }
@@ -1788,20 +1993,34 @@ impl Engine {
 
     fn c_lrange(&mut self, _: u64, a: &[B]) -> R {
         let (s, e) = (pi64(&a[2])?, pi64(&a[3])?);
-        let Some(l) = self.get_list(&a[1], false)? else { return fr(Frame::Array(vec![])) };
-        fr(Frame::bulks(norm_range(s, e, l.len()).into_iter().flat_map(|(s, e)| l.range(s..=e).cloned()).collect::<Vec<_>>()))
+        let Some(l) = self.get_list(&a[1], false)? else {
+            return fr(Frame::Array(vec![]));
+        };
+        fr(Frame::bulks(
+            norm_range(s, e, l.len())
+                .into_iter()
+                .flat_map(|(s, e)| l.range(s..=e).cloned())
+                .collect::<Vec<_>>(),
+        ))
     }
 
     fn c_lindex(&mut self, _: u64, a: &[B]) -> R {
         let i = pi64(&a[2])?;
-        let Some(l) = self.get_list(&a[1], false)? else { return fr(Frame::Null) };
+        let Some(l) = self.get_list(&a[1], false)? else {
+            return fr(Frame::Null);
+        };
         let i = if i < 0 { l.len() as i64 + i } else { i };
-        fr(usize::try_from(i).ok().and_then(|i| l.get(i)).map_or(Frame::Null, Frame::bulk))
+        fr(usize::try_from(i)
+            .ok()
+            .and_then(|i| l.get(i))
+            .map_or(Frame::Null, Frame::bulk))
     }
 
     fn c_ltrim(&mut self, _: u64, a: &[B]) -> R {
         let (s, e) = (pi64(&a[2])?, pi64(&a[3])?);
-        let Some(l) = self.get_list(&a[1], false)? else { return fr(Frame::ok()) };
+        let Some(l) = self.get_list(&a[1], false)? else {
+            return fr(Frame::ok());
+        };
         match norm_range(s, e, l.len()) {
             Some((s, e)) => {
                 l.truncate(e + 1);
@@ -1816,14 +2035,23 @@ impl Engine {
     /// BLPOP/BRPOP: serve immediately from the first non-empty list, else park this client in the FIFO waiter queue.
     /// Inside MULTI/EXEC (and when replaying) they never block, they return nil, as in Redis.
     fn bpop(&mut self, a: &[B], left: bool) -> R {
-        let t = std::str::from_utf8(&a[a.len() - 1]).ok().and_then(|s| s.parse::<f64>().ok()).filter(|t| t.is_finite());
+        let t = std::str::from_utf8(&a[a.len() - 1])
+            .ok()
+            .and_then(|s| s.parse::<f64>().ok())
+            .filter(|t| t.is_finite());
         let t = t.ok_or_else(|| Frame::err("ERR timeout is not a float or out of range"))?;
         if t < 0.0 {
             return Err(Frame::err("ERR timeout is negative"));
         }
         for k in &a[1..a.len() - 1] {
             let popped = match self.get_list(k, false)? {
-                Some(l) => if left { l.pop_front() } else { l.pop_back() },
+                Some(l) => {
+                    if left {
+                        l.pop_front()
+                    } else {
+                        l.pop_back()
+                    }
+                }
                 None => None,
             };
             if let Some(v) = popped {
@@ -1838,7 +2066,11 @@ impl Engine {
         }
         let mut keys = a[1..a.len() - 1].to_vec();
         keys.dedup();
-        Ok(Out::Block(BlockSpec { keys, left, timeout_ms: (t * 1000.0).ceil() as u64 }))
+        Ok(Out::Block(BlockSpec {
+            keys,
+            left,
+            timeout_ms: (t * 1000.0).ceil() as u64,
+        }))
     }
     fn c_blpop(&mut self, _: u64, a: &[B]) -> R {
         self.bpop(a, true)
@@ -1851,36 +2083,61 @@ impl Engine {
 
     fn c_hset(&mut self, _: u64, a: &[B]) -> R {
         if a.len() % 2 != 0 {
-            return Err(Frame::err("ERR wrong number of arguments for 'hset' command"));
+            return Err(Frame::err(
+                "ERR wrong number of arguments for 'hset' command",
+            ));
         }
         let h = self.get_hash(&a[1], true)?.unwrap();
-        let added = a[2..].chunks(2).filter(|kv| h.insert(kv[0].clone(), kv[1].clone()).is_none()).count();
+        let added = a[2..]
+            .chunks(2)
+            .filter(|kv| h.insert(kv[0].clone(), kv[1].clone()).is_none())
+            .count();
         self.after_write(&a[1]);
         int(added as i64)
     }
     fn c_hget(&mut self, _: u64, a: &[B]) -> R {
-        fr(self.get_hash(&a[1], false)?.and_then(|h| h.get(&a[2])).map_or(Frame::Null, Frame::bulk))
+        fr(self
+            .get_hash(&a[1], false)?
+            .and_then(|h| h.get(&a[2]))
+            .map_or(Frame::Null, Frame::bulk))
     }
     fn c_hdel(&mut self, _: u64, a: &[B]) -> R {
-        let Some(h) = self.get_hash(&a[1], false)? else { return int(0) };
-        let n = a[2..].iter().filter(|f| h.remove(f.as_slice()).is_some()).count();
+        let Some(h) = self.get_hash(&a[1], false)? else {
+            return int(0);
+        };
+        let n = a[2..]
+            .iter()
+            .filter(|f| h.remove(f.as_slice()).is_some())
+            .count();
         if n > 0 {
             self.after_write(&a[1]);
         }
         int(n as i64)
     }
     fn c_hgetall(&mut self, _: u64, a: &[B]) -> R {
-        let Some(h) = self.get_hash(&a[1], false)? else { return fr(Frame::Array(vec![])) };
-        fr(Frame::bulks(h.iter().flat_map(|(k, v)| [k.clone(), v.clone()]).collect::<Vec<_>>()))
+        let Some(h) = self.get_hash(&a[1], false)? else {
+            return fr(Frame::Array(vec![]));
+        };
+        fr(Frame::bulks(
+            h.iter()
+                .flat_map(|(k, v)| [k.clone(), v.clone()])
+                .collect::<Vec<_>>(),
+        ))
     }
     fn c_hincrby(&mut self, _: u64, a: &[B]) -> R {
         let d = pi64(&a[3])?;
         let cur = match self.get_hash(&a[1], false)?.and_then(|h| h.get(&a[2])) {
-            Some(v) => parse_dec(v).ok_or_else(|| Frame::err("ERR hash value is not an integer"))?,
+            Some(v) => {
+                parse_dec(v).ok_or_else(|| Frame::err("ERR hash value is not an integer"))?
+            }
             None => 0,
         };
-        let n = cur.checked_add(d).ok_or_else(|| Frame::err("ERR increment or decrement would overflow"))?;
-        self.get_hash(&a[1], true)?.unwrap().insert(a[2].clone(), n.to_string().into_bytes());
+        let n = cur
+            .checked_add(d)
+            .ok_or_else(|| Frame::err("ERR increment or decrement would overflow"))?;
+        self.get_hash(&a[1], true)?
+            .unwrap()
+            .insert(a[2].clone(), n.to_string().into_bytes());
         self.after_write(&a[1]);
         int(n)
     }
@@ -1888,13 +2145,23 @@ impl Engine {
         int(self.get_hash(&a[1], false)?.map_or(0, |h| h.len()) as i64)
     }
     fn c_hexists(&mut self, _: u64, a: &[B]) -> R {
-        int(self.get_hash(&a[1], false)?.is_some_and(|h| h.contains_key(&a[2])) as i64)
+        int(self
+            .get_hash(&a[1], false)?
+            .is_some_and(|h| h.contains_key(&a[2])) as i64)
     }
     fn c_hkeys(&mut self, _: u64, a: &[B]) -> R {
-        fr(Frame::bulks(self.get_hash(&a[1], false)?.map(|h| h.keys().cloned().collect::<Vec<_>>()).unwrap_or_default()))
+        fr(Frame::bulks(
+            self.get_hash(&a[1], false)?
+                .map(|h| h.keys().cloned().collect::<Vec<_>>())
+                .unwrap_or_default(),
+        ))
     }
     fn c_hvals(&mut self, _: u64, a: &[B]) -> R {
-        fr(Frame::bulks(self.get_hash(&a[1], false)?.map(|h| h.values().cloned().collect::<Vec<_>>()).unwrap_or_default()))
+        fr(Frame::bulks(
+            self.get_hash(&a[1], false)?
+                .map(|h| h.values().cloned().collect::<Vec<_>>())
+                .unwrap_or_default(),
+        ))
     }
 
     // ---------------------------------------------------------- sets
@@ -1906,7 +2173,9 @@ impl Engine {
         int(n as i64)
     }
     fn c_srem(&mut self, _: u64, a: &[B]) -> R {
-        let Some(s) = self.get_set(&a[1], false)? else { return int(0) };
+        let Some(s) = self.get_set(&a[1], false)? else {
+            return int(0);
+        };
         let n = a[2..].iter().filter(|m| s.remove(m.as_slice())).count();
         if n > 0 {
             self.after_write(&a[1]);
@@ -1914,10 +2183,16 @@ impl Engine {
         int(n as i64)
     }
     fn c_smembers(&mut self, _: u64, a: &[B]) -> R {
-        fr(Frame::bulks(self.get_set(&a[1], false)?.map(|s| s.iter().cloned().collect::<Vec<_>>()).unwrap_or_default()))
+        fr(Frame::bulks(
+            self.get_set(&a[1], false)?
+                .map(|s| s.iter().cloned().collect::<Vec<_>>())
+                .unwrap_or_default(),
+        ))
     }
     fn c_sismember(&mut self, _: u64, a: &[B]) -> R {
-        int(self.get_set(&a[1], false)?.is_some_and(|s| s.contains(&a[2])) as i64)
+        int(self
+            .get_set(&a[1], false)?
+            .is_some_and(|s| s.contains(&a[2])) as i64)
     }
     fn c_scard(&mut self, _: u64, a: &[B]) -> R {
         int(self.get_set(&a[1], false)?.map_or(0, |s| s.len()) as i64)
@@ -1952,14 +2227,19 @@ impl Engine {
         if a.len() % 2 != 0 {
             return Err(syntax());
         }
-        let pairs = a[2..].chunks(2).map(|p| Ok((pf64(&p[0])?, &p[1]))).collect::<Result<Vec<_>, Frame>>()?;
+        let pairs = a[2..]
+            .chunks(2)
+            .map(|p| Ok((pf64(&p[0])?, &p[1])))
+            .collect::<Result<Vec<_>, Frame>>()?;
         let z = self.get_zset(&a[1], true)?.unwrap();
         let added = pairs.iter().filter(|(s, m)| z.add(m, *s)).count();
         self.after_write(&a[1]);
         int(added as i64)
     }
     fn c_zrem(&mut self, _: u64, a: &[B]) -> R {
-        let Some(z) = self.get_zset(&a[1], false)? else { return int(0) };
+        let Some(z) = self.get_zset(&a[1], false)? else {
+            return int(0);
+        };
         let n = a[2..].iter().filter(|m| z.remove(m)).count();
         if n > 0 {
             self.after_write(&a[1]);
@@ -1973,9 +2253,19 @@ impl Engine {
             Some(w) if w == "WITHSCORES" && a.len() == 5 => true,
             _ => return Err(syntax()),
         };
-        let Some(z) = self.get_zset(&a[1], false)? else { return fr(Frame::Array(vec![])) };
-        let items = norm_range(s, e, z.len()).map(|(s, e)| z.range(s, e, rev)).unwrap_or_default();
-        fr(Frame::bulks(items.into_iter().flat_map(|(m, sc)| if withscores { vec![m, fmt_score(sc).into_bytes()] } else { vec![m] })))
+        let Some(z) = self.get_zset(&a[1], false)? else {
+            return fr(Frame::Array(vec![]));
+        };
+        let items = norm_range(s, e, z.len())
+            .map(|(s, e)| z.range(s, e, rev))
+            .unwrap_or_default();
+        fr(Frame::bulks(items.into_iter().flat_map(|(m, sc)| {
+            if withscores {
+                vec![m, fmt_score(sc).into_bytes()]
+            } else {
+                vec![m]
+            }
+        })))
     }
     fn c_zrange(&mut self, _: u64, a: &[B]) -> R {
         self.zrange(a, false)
@@ -1991,33 +2281,62 @@ impl Engine {
                 "WITHSCORES" => withscores = true,
                 "LIMIT" if i + 2 < a.len() => {
                     let (off, cnt) = (pi64(&a[i + 1])?, pi64(&a[i + 2])?);
-                    limit = (off.max(0) as usize, if cnt < 0 { usize::MAX } else { cnt as usize });
+                    limit = (
+                        off.max(0) as usize,
+                        if cnt < 0 { usize::MAX } else { cnt as usize },
+                    );
                     i += 2;
                 }
                 _ => return Err(syntax()),
             }
             i += 1;
         }
-        let Some(z) = self.get_zset(&a[1], false)? else { return fr(Frame::Array(vec![])) };
-        let items = z.range_by_score(min, max).into_iter().skip(limit.0).take(limit.1);
-        fr(Frame::bulks(items.flat_map(|(m, sc)| if withscores { vec![m, fmt_score(sc).into_bytes()] } else { vec![m] })))
+        let Some(z) = self.get_zset(&a[1], false)? else {
+            return fr(Frame::Array(vec![]));
+        };
+        let items = z
+            .range_by_score(min, max)
+            .into_iter()
+            .skip(limit.0)
+            .take(limit.1);
+        fr(Frame::bulks(items.flat_map(|(m, sc)| {
+            if withscores {
+                vec![m, fmt_score(sc).into_bytes()]
+            } else {
+                vec![m]
+            }
+        })))
     }
     fn c_zcount(&mut self, _: u64, a: &[B]) -> R {
         let (min, max) = (pbound(&a[2])?, pbound(&a[3])?);
-        int(self.get_zset(&a[1], false)?.map_or(0, |z| z.range_by_score(min, max).len()) as i64)
+        int(self
+            .get_zset(&a[1], false)?
+            .map_or(0, |z| z.range_by_score(min, max).len()) as i64)
     }
     fn c_zrank(&mut self, _: u64, a: &[B]) -> R {
-        fr(self.get_zset(&a[1], false)?.and_then(|z| z.rank(&a[2], false)).map_or(Frame::Null, |r| Frame::Int(r as i64)))
+        fr(self
+            .get_zset(&a[1], false)?
+            .and_then(|z| z.rank(&a[2], false))
+            .map_or(Frame::Null, |r| Frame::Int(r as i64)))
     }
     fn c_zrevrank(&mut self, _: u64, a: &[B]) -> R {
-        fr(self.get_zset(&a[1], false)?.and_then(|z| z.rank(&a[2], true)).map_or(Frame::Null, |r| Frame::Int(r as i64)))
+        fr(self
+            .get_zset(&a[1], false)?
+            .and_then(|z| z.rank(&a[2], true))
+            .map_or(Frame::Null, |r| Frame::Int(r as i64)))
     }
     fn c_zscore(&mut self, _: u64, a: &[B]) -> R {
-        fr(self.get_zset(&a[1], false)?.and_then(|z| z.dict.get(&a[2]).copied()).map_or(Frame::Null, |s| Frame::bulk(fmt_score(s))))
+        fr(self
+            .get_zset(&a[1], false)?
+            .and_then(|z| z.dict.get(&a[2]).copied())
+            .map_or(Frame::Null, |s| Frame::bulk(fmt_score(s))))
     }
     fn c_zincrby(&mut self, _: u64, a: &[B]) -> R {
         let d = pf64(&a[2])?;
-        let old = self.get_zset(&a[1], false)?.and_then(|z| z.dict.get(&a[3]).copied()).unwrap_or(0.0);
+        let old = self
+            .get_zset(&a[1], false)?
+            .and_then(|z| z.dict.get(&a[3]).copied())
+            .unwrap_or(0.0);
         let n = old + d;
         if n.is_nan() {
             return Err(Frame::err("ERR resulting score is not a number (NaN)"));
@@ -2043,7 +2362,11 @@ impl Engine {
             self.client(c).subs.insert(ch.clone());
             self.channels.entry(ch.clone()).or_default().insert(c);
             let n = self.sub_count(c);
-            out.push(Frame::Array(vec![Frame::bulk("subscribe"), Frame::bulk(ch), Frame::Int(n)]));
+            out.push(Frame::Array(vec![
+                Frame::bulk("subscribe"),
+                Frame::bulk(ch),
+                Frame::Int(n),
+            ]));
         }
         Ok(Out::Multi(out))
     }
@@ -2053,18 +2376,38 @@ impl Engine {
             self.client(c).psubs.insert(p.clone());
             self.patterns.entry(p.clone()).or_default().insert(c);
             let n = self.sub_count(c);
-            out.push(Frame::Array(vec![Frame::bulk("psubscribe"), Frame::bulk(p), Frame::Int(n)]));
+            out.push(Frame::Array(vec![
+                Frame::bulk("psubscribe"),
+                Frame::bulk(p),
+                Frame::Int(n),
+            ]));
         }
         Ok(Out::Multi(out))
     }
     fn unsub(&mut self, c: u64, a: &[B], pattern: bool) -> R {
-        let held = if pattern { self.client(c).psubs.clone() } else { self.client(c).subs.clone() };
-        let targets: Vec<B> = if a.len() > 1 { a[1..].to_vec() } else { held.into_iter().collect() };
-        let kind = if pattern { "punsubscribe" } else { "unsubscribe" };
+        let held = if pattern {
+            self.client(c).psubs.clone()
+        } else {
+            self.client(c).subs.clone()
+        };
+        let targets: Vec<B> = if a.len() > 1 {
+            a[1..].to_vec()
+        } else {
+            held.into_iter().collect()
+        };
+        let kind = if pattern {
+            "punsubscribe"
+        } else {
+            "unsubscribe"
+        };
         let mut out = vec![];
         for t in &targets {
             let cs = self.clients.entry(c).or_default();
-            let (set, idx) = if pattern { (&mut cs.psubs, &mut self.patterns) } else { (&mut cs.subs, &mut self.channels) };
+            let (set, idx) = if pattern {
+                (&mut cs.psubs, &mut self.patterns)
+            } else {
+                (&mut cs.subs, &mut self.channels)
+            };
             set.remove(t);
             if let Some(m) = idx.get_mut(t) {
                 m.remove(&c);
@@ -2073,10 +2416,18 @@ impl Engine {
                 }
             }
             let n = self.sub_count(c);
-            out.push(Frame::Array(vec![Frame::bulk(kind), Frame::bulk(t), Frame::Int(n)]));
+            out.push(Frame::Array(vec![
+                Frame::bulk(kind),
+                Frame::bulk(t),
+                Frame::Int(n),
+            ]));
         }
         if targets.is_empty() {
-            out.push(Frame::Array(vec![Frame::bulk(kind), Frame::Null, Frame::Int(0)]));
+            out.push(Frame::Array(vec![
+                Frame::bulk(kind),
+                Frame::Null,
+                Frame::Int(0),
+            ]));
         }
         Ok(Out::Multi(out))
     }
@@ -2104,19 +2455,36 @@ impl Engine {
     fn c_publish(&mut self, _: u64, a: &[B]) -> R {
         let mut targets: Vec<(u64, Frame)> = vec![];
         for c in self.channels.get(&a[1]).into_iter().flatten() {
-            targets.push((*c, Frame::Array(vec![Frame::bulk("message"), Frame::bulk(&a[1]), Frame::bulk(&a[2])])));
+            targets.push((
+                *c,
+                Frame::Array(vec![
+                    Frame::bulk("message"),
+                    Frame::bulk(&a[1]),
+                    Frame::bulk(&a[2]),
+                ]),
+            ));
         }
         for (pat, cs) in &self.patterns {
             if Glob::new(pat).is_match(&a[1]) {
                 for c in cs {
-                    let m = Frame::Array(vec![Frame::bulk("pmessage"), Frame::bulk(pat), Frame::bulk(&a[1]), Frame::bulk(&a[2])]);
+                    let m = Frame::Array(vec![
+                        Frame::bulk("pmessage"),
+                        Frame::bulk(pat),
+                        Frame::bulk(&a[1]),
+                        Frame::bulk(&a[2]),
+                    ]);
                     targets.push((*c, m));
                 }
             }
         }
         let (mut delivered, mut kill) = (0, vec![]);
         for (c, msg) in targets {
-            match self.clients.get(&c).and_then(|s| s.push.as_ref()).map(|p| p.try_send(msg)) {
+            match self
+                .clients
+                .get(&c)
+                .and_then(|s| s.push.as_ref())
+                .map(|p| p.try_send(msg))
+            {
                 Some(Ok(())) => delivered += 1,
                 Some(Err(_)) => kill.push(c),
                 None => {}
@@ -2194,11 +2562,15 @@ impl Engine {
     /// There is no rollback; a command that fails inside the transaction fails alone (like Redis).
     fn c_exec(&mut self, c: u64, _: &[B]) -> R {
         let cl = self.client(c);
-        let Some(queue) = cl.multi.take() else { return Err(Frame::err("ERR EXEC without MULTI")) };
+        let Some(queue) = cl.multi.take() else {
+            return Err(Frame::err("ERR EXEC without MULTI"));
+        };
         let bad = std::mem::take(&mut cl.multi_err);
         let was_dirty = self.unwatch(c);
         if bad {
-            return Err(Frame::err("EXECABORT Transaction discarded because of previous errors."));
+            return Err(Frame::err(
+                "EXECABORT Transaction discarded because of previous errors.",
+            ));
         }
         if was_dirty {
             return fr(Frame::NullArray);
@@ -2227,10 +2599,15 @@ impl Engine {
 
     fn c_ping(&mut self, c: u64, a: &[B]) -> R {
         if a.len() > 2 {
-            return Err(Frame::err("ERR wrong number of arguments for 'ping' command"));
+            return Err(Frame::err(
+                "ERR wrong number of arguments for 'ping' command",
+            ));
         }
         if self.sub_count(c) > 0 {
-            return fr(Frame::bulks([b"pong".to_vec(), a.get(1).cloned().unwrap_or_default()]));
+            return fr(Frame::bulks([
+                b"pong".to_vec(),
+                a.get(1).cloned().unwrap_or_default(),
+            ]));
         }
         fr(match a.get(1) {
             Some(m) => Frame::bulk(m),
@@ -2245,7 +2622,9 @@ impl Engine {
     }
     fn c_command(&mut self, _: u64, a: &[B]) -> R {
         match a.get(1).map(|x| up(x)).as_deref() {
-            None => fr(Frame::bulks(TABLE.iter().map(|c| c.name.to_lowercase().into_bytes()))),
+            None => fr(Frame::bulks(
+                TABLE.iter().map(|c| c.name.to_lowercase().into_bytes()),
+            )),
             Some("COUNT") => int(TABLE.len() as i64),
             _ => Err(Frame::err("ERR unknown subcommand for COMMAND")),
         }
@@ -2286,7 +2665,13 @@ impl Engine {
     fn c_debug(&mut self, _: u64, a: &[B]) -> R {
         match up(&a[1]).as_str() {
             "SWEEP" => {
-                let dead: Vec<B> = self.expires.items.iter().filter(|(_, t)| *t <= self.now).map(|(k, _)| k.clone()).collect();
+                let dead: Vec<B> = self
+                    .expires
+                    .items
+                    .iter()
+                    .filter(|(_, t)| *t <= self.now)
+                    .map(|(k, _)| k.clone())
+                    .collect();
                 dead.iter().for_each(|k| self.delete_expired(k));
                 int(dead.len() as i64)
             }
@@ -2311,8 +2696,19 @@ struct Snapshot {
 fn snapshot_of(e: &Engine) -> Snapshot {
     let live = |k: &B| !e.expires.get(k).is_some_and(|t| t <= e.now);
     Snapshot {
-        map: e.map.iter().filter(|(k, _)| live(k)).map(|(k, v)| (k.clone(), v.clone())).collect(),
-        exp: e.expires.items.iter().filter(|(k, _)| live(k)).cloned().collect(),
+        map: e
+            .map
+            .iter()
+            .filter(|(k, _)| live(k))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+        exp: e
+            .expires
+            .items
+            .iter()
+            .filter(|(k, _)| live(k))
+            .cloned()
+            .collect(),
     }
 }
 
@@ -2327,13 +2723,35 @@ fn snapshot_to_aof(s: &Snapshot) -> Vec<u8> {
     for (k, v) in &s.map {
         match v {
             Value::Str(x) => put("SET", k, vec![x.clone()]),
-            Value::List(l) => l.iter().cloned().collect::<Vec<_>>().chunks(64).for_each(|c| put("RPUSH", k, c.to_vec())),
+            Value::List(l) => l
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .chunks(64)
+                .for_each(|c| put("RPUSH", k, c.to_vec())),
             Value::Hash(h) => h.iter().collect::<Vec<_>>().chunks(32).for_each(|c| {
-                put("HSET", k, c.iter().flat_map(|(f, x)| [(*f).clone(), (*x).clone()]).collect())
+                put(
+                    "HSET",
+                    k,
+                    c.iter()
+                        .flat_map(|(f, x)| [(*f).clone(), (*x).clone()])
+                        .collect(),
+                )
             }),
-            Value::Set(m) => m.iter().cloned().collect::<Vec<_>>().chunks(64).for_each(|c| put("SADD", k, c.to_vec())),
+            Value::Set(m) => m
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .chunks(64)
+                .for_each(|c| put("SADD", k, c.to_vec())),
             Value::ZSet(z) => z.items().chunks(32).for_each(|c| {
-                put("ZADD", k, c.iter().flat_map(|(m, sc)| [fmt_score(*sc).into_bytes(), m.clone()]).collect())
+                put(
+                    "ZADD",
+                    k,
+                    c.iter()
+                        .flat_map(|(m, sc)| [fmt_score(*sc).into_bytes(), m.clone()])
+                        .collect(),
+                )
             }),
         }
         if let Some(t) = s.exp.get(k) {
@@ -2407,7 +2825,11 @@ struct Rd<'a> {
 
 impl<'a> Rd<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
-        let end = self.p.checked_add(n).filter(|e| *e <= self.b.len()).ok_or("truncated snapshot")?;
+        let end = self
+            .p
+            .checked_add(n)
+            .filter(|e| *e <= self.b.len())
+            .ok_or("truncated snapshot")?;
         let s = &self.b[self.p..end];
         self.p = end;
         Ok(s)
@@ -2432,8 +2854,14 @@ fn rdb_decode(data: &[u8]) -> Result<Snapshot, String> {
     if crc32(body).to_le_bytes() != tail {
         return Err("checksum mismatch".into());
     }
-    let mut r = Rd { b: body, p: RDB_MAGIC.len() };
-    let mut s = Snapshot { map: BTreeMap::new(), exp: HashMap::new() };
+    let mut r = Rd {
+        b: body,
+        p: RDB_MAGIC.len(),
+    };
+    let mut s = Snapshot {
+        map: BTreeMap::new(),
+        exp: HashMap::new(),
+    };
     loop {
         let ty = r.take(1)?[0];
         if ty == 0xFF {
@@ -2444,7 +2872,11 @@ fn rdb_decode(data: &[u8]) -> Result<Snapshot, String> {
         let v = match ty {
             0 => Value::Str(r.blob()?),
             1 => Value::List((0..r.u32()?).map(|_| r.blob()).collect::<Result<_, _>>()?),
-            2 => Value::Hash((0..r.u32()?).map(|_| Ok((r.blob()?, r.blob()?))).collect::<Result<_, String>>()?),
+            2 => Value::Hash(
+                (0..r.u32()?)
+                    .map(|_| Ok((r.blob()?, r.blob()?)))
+                    .collect::<Result<_, String>>()?,
+            ),
             3 => Value::Set((0..r.u32()?).map(|_| r.blob()).collect::<Result<_, _>>()?),
             4 => {
                 let mut z = ZSet::default();
@@ -2486,7 +2918,8 @@ impl Engine {
             && let Some(r) = self.cfg.rdb.clone()
             && r.exists()
         {
-            let snap = rdb_decode(&fs::read(&r)?).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+            let snap = rdb_decode(&fs::read(&r)?)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
             for (k, t) in &snap.exp {
                 self.expires.set(k, *t);
             }
@@ -2498,10 +2931,19 @@ impl Engine {
         if let Some((p, policy)) = self.cfg.aof.clone() {
             let file = OpenOptions::new().create(true).append(true).open(&p)?;
             let size = file.metadata()?.len();
-            self.aof = Some(Aof { file, policy, size, unsynced: false, last_sync: Instant::now() });
+            self.aof = Some(Aof {
+                file,
+                policy,
+                size,
+                unsynced: false,
+                last_sync: Instant::now(),
+            });
         }
         self.dirty = 0;
-        self.stats = Stats { aof_truncated: self.stats.aof_truncated, ..Stats::default() };
+        self.stats = Stats {
+            aof_truncated: self.stats.aof_truncated,
+            ..Stats::default()
+        };
         Ok(())
     }
 
@@ -2510,11 +2952,17 @@ impl Engine {
     /// unfinished MULTI at the tail is dropped too, so a transaction is all-or-nothing across crashes.
     fn load_aof(&mut self, path: &Path) -> io::Result<()> {
         let data = fs::read(path)?;
-        let lim = Limits { max_bulk: 512 << 20, max_array: 1 << 24, ..Limits::default() };
+        let lim = Limits {
+            max_bulk: 512 << 20,
+            max_array: 1 << 24,
+            ..Limits::default()
+        };
         self.loading = true;
         let (mut off, mut multi_start) = (0usize, None);
         while data.get(off) == Some(&b'*') {
-            let Ok(Some((args, used))) = parse_command(&data[off..], &lim) else { break };
+            let Ok(Some((args, used))) = parse_command(&data[off..], &lim) else {
+                break;
+            };
             if let Some(first) = args.first() {
                 match up(first).as_str() {
                     "MULTI" => multi_start = Some(off),
@@ -2532,7 +2980,10 @@ impl Engine {
         self.clients.remove(&0);
         let valid = multi_start.unwrap_or(off);
         if valid < data.len() {
-            OpenOptions::new().write(true).open(path)?.set_len(valid as u64)?;
+            OpenOptions::new()
+                .write(true)
+                .open(path)?
+                .set_len(valid as u64)?;
             self.stats.aof_truncated = (data.len() - valid) as u64;
         }
         Ok(())
@@ -2584,15 +3035,20 @@ impl Engine {
     }
 
     fn c_save(&mut self, _: u64, _: &[B]) -> R {
-        let Some(p) = self.cfg.rdb.clone() else { return Err(Frame::err("ERR RDB persistence is not configured")) };
-        write_atomic(&p, &rdb_encode(&snapshot_of(self))).map_err(|e| Frame::err(format!("ERR {e}")))?;
+        let Some(p) = self.cfg.rdb.clone() else {
+            return Err(Frame::err("ERR RDB persistence is not configured"));
+        };
+        write_atomic(&p, &rdb_encode(&snapshot_of(self)))
+            .map_err(|e| Frame::err(format!("ERR {e}")))?;
         self.stats.saves += 1;
         self.saved_at_dirty = self.dirty;
         fr(Frame::ok())
     }
 
     fn c_bgsave(&mut self, _: u64, _: &[B]) -> R {
-        let Some(p) = self.cfg.rdb.clone() else { return Err(Frame::err("ERR RDB persistence is not configured")) };
+        let Some(p) = self.cfg.rdb.clone() else {
+            return Err(Frame::err("ERR RDB persistence is not configured"));
+        };
         if self.bg_save {
             return Err(Frame::err("ERR Background save already in progress"));
         }
@@ -2614,17 +3070,22 @@ impl Engine {
             return Err(Frame::err("ERR AOF is not enabled"));
         };
         if self.bg_rewrite {
-            return Err(Frame::err("ERR Background append only file rewriting already in progress"));
+            return Err(Frame::err(
+                "ERR Background append only file rewriting already in progress",
+            ));
         }
         self.flush_aof(); // records executed before this command belong to the OLD file only (they are in the snapshot)
         self.bg_rewrite = true;
         self.rewrite_buf = Some(Vec::new());
         let (snap, tx) = (snapshot_of(self), self.tx.clone());
         std::thread::spawn(move || {
-            let r = fs::write(path.with_extension("rewrite"), snapshot_to_aof(&snap)).map_err(|e| e.to_string());
+            let r = fs::write(path.with_extension("rewrite"), snapshot_to_aof(&snap))
+                .map_err(|e| e.to_string());
             let _ = tx.send(Msg::BgDone(Bg::Rewrite, r));
         });
-        fr(Frame::Simple("Background append only file rewriting started".into()))
+        fr(Frame::Simple(
+            "Background append only file rewriting started".into(),
+        ))
     }
 
     fn bg_done(&mut self, kind: Bg, res: Result<(), String>) {
@@ -2636,7 +3097,9 @@ impl Engine {
             Bg::Rewrite => {
                 self.bg_rewrite = false;
                 let tail = self.rewrite_buf.take().unwrap_or_default();
-                let Some((path, _)) = self.cfg.aof.clone() else { return };
+                let Some((path, _)) = self.cfg.aof.clone() else {
+                    return;
+                };
                 let tmp = path.with_extension("rewrite");
                 let swap = || -> io::Result<File> {
                     res.clone().map_err(io::Error::other)?;
@@ -2671,28 +3134,48 @@ struct Server {
 async fn start(cfg: Config, clock: Arc<dyn Clock>) -> io::Result<Server> {
     let (tx, rx) = xc::unbounded();
     let engine = Engine::new(cfg.clone(), clock, tx.clone())?; // loads the AOF/RDB before accepting connections
-    let exec = std::thread::Builder::new().name("executor".into()).spawn(move || engine.run(rx))?;
+    let exec = std::thread::Builder::new()
+        .name("executor".into())
+        .spawn(move || engine.run(rx))?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let (stop, stop_rx) = watch::channel(false);
     let accept = tokio::spawn(accept_loop(listener, tx.clone(), stop_rx, cfg));
-    Ok(Server { addr, stop, tx, accept, exec })
+    Ok(Server {
+        addr,
+        stop,
+        tx,
+        accept,
+        exec,
+    })
 }
 
 impl Server {
     /// Graceful: stop accepting, close connections, let the executor flush + fsync the AOF, join its thread.
     async fn shutdown(self) -> io::Result<()> {
         let _ = self.stop.send(true);
-        tokio::time::timeout(Duration::from_secs(8), self.accept).await.map_err(|_| io::Error::other("accept drain timed out"))??;
+        tokio::time::timeout(Duration::from_secs(8), self.accept)
+            .await
+            .map_err(|_| io::Error::other("accept drain timed out"))??;
         let (ack, ack_rx) = oneshot::channel();
         let _ = self.tx.send(Msg::Shutdown(ack));
-        tokio::time::timeout(Duration::from_secs(5), ack_rx).await.map_err(|_| io::Error::other("executor ack timed out"))?.ok();
+        tokio::time::timeout(Duration::from_secs(5), ack_rx)
+            .await
+            .map_err(|_| io::Error::other("executor ack timed out"))?
+            .ok();
         let exec = self.exec;
-        tokio::task::spawn_blocking(move || exec.join()).await?.map_err(|_| io::Error::other("executor panicked"))
+        tokio::task::spawn_blocking(move || exec.join())
+            .await?
+            .map_err(|_| io::Error::other("executor panicked"))
     }
 }
 
-async fn accept_loop(listener: TcpListener, tx: xc::Sender<Msg>, mut stop: watch::Receiver<bool>, cfg: Config) {
+async fn accept_loop(
+    listener: TcpListener,
+    tx: xc::Sender<Msg>,
+    mut stop: watch::Receiver<bool>,
+    cfg: Config,
+) {
     let (mut conns, mut next_id) = (JoinSet::new(), 1u64);
     loop {
         tokio::select! {
@@ -2707,21 +3190,38 @@ async fn accept_loop(listener: TcpListener, tx: xc::Sender<Msg>, mut stop: watch
     }
     drop(listener);
     let drain = async { while conns.join_next().await.is_some() {} };
-    if tokio::time::timeout(Duration::from_secs(3), drain).await.is_err() {
+    if tokio::time::timeout(Duration::from_secs(3), drain)
+        .await
+        .is_err()
+    {
         conns.abort_all();
     }
 }
 
-async fn serve_conn(stream: TcpStream, id: u64, tx: xc::Sender<Msg>, mut stop: watch::Receiver<bool>, cfg: Config) {
+async fn serve_conn(
+    stream: TcpStream,
+    id: u64,
+    tx: xc::Sender<Msg>,
+    mut stop: watch::Receiver<bool>,
+    cfg: Config,
+) {
     let _ = stream.set_nodelay(true);
     let (push_tx, mut push_rx) = mpsc::channel(cfg.push_buffer);
     let kill = Arc::new(Notify::new());
-    let _ = tx.send(Msg::Connect { id, push: push_tx, kill: kill.clone() });
+    let _ = tx.send(Msg::Connect {
+        id,
+        push: push_tx,
+        kill: kill.clone(),
+    });
     let _ = conn_loop(stream, id, &tx, &mut push_rx, &kill, &mut stop, &cfg.limits).await;
     let _ = tx.send(Msg::Disconnect(id));
 }
 
-async fn write_guarded(wr: &mut tokio::net::tcp::OwnedWriteHalf, out: &[u8], kill: &Notify) -> io::Result<()> {
+async fn write_guarded(
+    wr: &mut tokio::net::tcp::OwnedWriteHalf,
+    out: &[u8],
+    kill: &Notify,
+) -> io::Result<()> {
     tokio::select! {
         r = wr.write_all(out) => r,
         _ = kill.notified() => Err(io::ErrorKind::ConnectionAborted.into()),
@@ -2763,7 +3263,12 @@ async fn conn_loop(
         inbuf.drain(..used_total);
         if !cmds.is_empty() {
             let (rtx, mut rrx) = oneshot::channel();
-            tx.send(Msg::Req { conn: id, cmds, reply: rtx }).map_err(|_| io::ErrorKind::BrokenPipe)?;
+            tx.send(Msg::Req {
+                conn: id,
+                cmds,
+                reply: rtx,
+            })
+            .map_err(|_| io::ErrorKind::BrokenPipe)?;
             let reply = loop {
                 tokio::select! {
                     r = &mut rrx => break r.map_err(|_| io::ErrorKind::BrokenPipe)?,
@@ -2821,18 +3326,27 @@ struct Client {
 
 impl Client {
     async fn connect(addr: SocketAddr) -> io::Result<Client> {
-        let s = tokio::time::timeout(IO_TIMEOUT, TcpStream::connect(addr)).await.map_err(|_| timed_out("connect"))??;
+        let s = tokio::time::timeout(IO_TIMEOUT, TcpStream::connect(addr))
+            .await
+            .map_err(|_| timed_out("connect"))??;
         s.set_nodelay(true)?;
         Ok(Client { s, buf: Vec::new() })
     }
 
     async fn send_raw(&mut self, bytes: &[u8]) -> io::Result<()> {
-        tokio::time::timeout(IO_TIMEOUT, self.s.write_all(bytes)).await.map_err(|_| timed_out("write"))?
+        tokio::time::timeout(IO_TIMEOUT, self.s.write_all(bytes))
+            .await
+            .map_err(|_| timed_out("write"))?
     }
 
     /// Read exactly one reply frame (replies are parsed incrementally from whatever the socket delivers).
     async fn read_frame(&mut self) -> io::Result<Frame> {
-        let lim = Limits { max_bulk: 64 << 20, max_array: 1 << 24, max_depth: 16, ..Limits::default() };
+        let lim = Limits {
+            max_bulk: 64 << 20,
+            max_array: 1 << 24,
+            max_depth: 16,
+            ..Limits::default()
+        };
         loop {
             match parse(&self.buf, &lim) {
                 Ok(Some((f, used))) => {
@@ -2842,7 +3356,9 @@ impl Client {
                 Ok(None) => {}
                 Err(e) => return Err(io::Error::new(io::ErrorKind::InvalidData, e.to_string())),
             }
-            let n = tokio::time::timeout(IO_TIMEOUT, self.s.read_buf(&mut self.buf)).await.map_err(|_| timed_out("read"))??;
+            let n = tokio::time::timeout(IO_TIMEOUT, self.s.read_buf(&mut self.buf))
+                .await
+                .map_err(|_| timed_out("read"))??;
             if n == 0 {
                 return Err(io::ErrorKind::UnexpectedEof.into());
             }
@@ -2869,15 +3385,27 @@ impl Client {
     /// true when the server closes the connection (EOF or reset) within the timeout
     async fn closed_by_peer(&mut self) -> bool {
         let mut b = [0u8; 64];
-        matches!(tokio::time::timeout(Duration::from_secs(5), self.s.read(&mut b)).await, Ok(Ok(0)) | Ok(Err(_)))
+        matches!(
+            tokio::time::timeout(Duration::from_secs(5), self.s.read(&mut b)).await,
+            Ok(Ok(0)) | Ok(Err(_))
+        )
     }
 
     async fn info(&mut self) -> io::Result<HashMap<String, String>> {
         let text = self.cmd(&["INFO"]).await?.text();
-        Ok(text.lines().filter_map(|l| l.split_once(':')).map(|(k, v)| (k.to_string(), v.to_string())).collect())
+        Ok(text
+            .lines()
+            .filter_map(|l| l.split_once(':'))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect())
     }
     async fn info_u64(&mut self, key: &str) -> u64 {
-        self.info().await.unwrap().get(key).and_then(|v| v.parse().ok()).unwrap_or_else(|| panic!("INFO field {key}"))
+        self.info()
+            .await
+            .unwrap()
+            .get(key)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_else(|| panic!("INFO field {key}"))
     }
     /// poll INFO until `key` satisfies `pred` (bounded: panics after 10 s instead of hanging)
     async fn wait_info(&mut self, key: &str, pred: impl Fn(u64) -> bool) -> u64 {
@@ -2928,7 +3456,10 @@ impl Drop for TempDir {
 /// A plain in-memory server on a controllable clock (no timers, no persistence): the workhorse of the tests.
 async fn mem_server() -> (Server, Arc<ManualClock>) {
     let clock = ManualClock::new(1_000_000);
-    let cfg = Config { active_expire_every: None, ..Config::default() };
+    let cfg = Config {
+        active_expire_every: None,
+        ..Config::default()
+    };
     (start(cfg, clock.clone()).await.unwrap(), clock)
 }
 
@@ -2946,7 +3477,11 @@ fn render(f: &Frame, indent: usize) -> String {
             .enumerate()
             .map(|(i, x)| {
                 let pre = format!("{}) ", i + 1);
-                let pad = if i == 0 { String::new() } else { " ".repeat(indent) };
+                let pad = if i == 0 {
+                    String::new()
+                } else {
+                    " ".repeat(indent)
+                };
                 format!("{pad}{pre}{}", render(x, indent + pre.len()))
             })
             .collect::<Vec<_>>()
@@ -2956,7 +3491,9 @@ fn render(f: &Frame, indent: usize) -> String {
 
 /// Canonical fingerprint of the whole database, read back through the public protocol.
 async fn dump_all(c: &mut Client) -> Vec<String> {
-    let Frame::Array(keys) = c.cmd(&["KEYS", "*"]).await.unwrap() else { panic!("KEYS") };
+    let Frame::Array(keys) = c.cmd(&["KEYS", "*"]).await.unwrap() else {
+        panic!("KEYS")
+    };
     let mut out = vec![];
     for k in keys.iter().map(|k| k.text()) {
         let ty = c.cmd(&["TYPE", &k]).await.unwrap().text();
@@ -2969,7 +3506,10 @@ async fn dump_all(c: &mut Client) -> Vec<String> {
         }
         .unwrap();
         let ttl = c.cmd(&["PTTL", &k]).await.unwrap().text();
-        out.push(format!("{k} {ty} {} ttl={ttl}", render(&val, 0).replace('\n', " ")));
+        out.push(format!(
+            "{k} {ty} {} ttl={ttl}",
+            render(&val, 0).replace('\n', " ")
+        ));
     }
     out
 }
@@ -2993,19 +3533,35 @@ fn t_glob() {
         ("[a-c]?", "bz", true),
     ];
     for (p, s, want) in cases {
-        assert_eq!(Glob::new(p.as_bytes()).is_match(s.as_bytes()), *want, "glob {p:?} vs {s:?}");
+        assert_eq!(
+            Glob::new(p.as_bytes()).is_match(s.as_bytes()),
+            *want,
+            "glob {p:?} vs {s:?}"
+        );
     }
     let (mut rng, alpha, text) = (Rng(7), b"ab*?[]^-\\c", b"abc");
     for _ in 0..60_000 {
-        let p: Vec<u8> = (0..rng.below(8)).map(|_| alpha[rng.below(alpha.len() as u64) as usize]).collect();
-        let t: Vec<u8> = (0..rng.below(9)).map(|_| text[rng.below(3) as usize]).collect();
+        let p: Vec<u8> = (0..rng.below(8))
+            .map(|_| alpha[rng.below(alpha.len() as u64) as usize])
+            .collect();
+        let t: Vec<u8> = (0..rng.below(9))
+            .map(|_| text[rng.below(3) as usize])
+            .collect();
         let g = Glob::new(&p);
-        assert_eq!(g.is_match(&t), g.is_match_slow(&t), "pattern {:?} text {:?}", String::from_utf8_lossy(&p), String::from_utf8_lossy(&t));
+        assert_eq!(
+            g.is_match(&t),
+            g.is_match_slow(&t),
+            "pattern {:?} text {:?}",
+            String::from_utf8_lossy(&p),
+            String::from_utf8_lossy(&t)
+        );
     }
     // a pathological pattern stays polynomial
     let text = vec![b'a'; 5000];
     assert!(!Glob::new(b"*a*a*a*a*a*a*a*a*b").is_match(&text));
-    println!("  glob: 13 fixed cases + 60k fuzz vs exponential reference, pathological '*a*a*...b' on 5000 bytes instant");
+    println!(
+        "  glob: 13 fixed cases + 60k fuzz vs exponential reference, pathological '*a*a*...b' on 5000 bytes instant"
+    );
 }
 
 fn t_skiplist() {
@@ -3033,7 +3589,11 @@ fn t_skiplist() {
                     let c = a + rng.below((order.len() - a) as u64) as usize;
                     assert_eq!(z.range(a, c, false), order[a..=c].to_vec());
                     let lo = rng.below(41) as f64 - 20.0;
-                    let want: Vec<_> = order.iter().filter(|(_, s)| *s > lo && *s <= lo + 5.0).cloned().collect();
+                    let want: Vec<_> = order
+                        .iter()
+                        .filter(|(_, s)| *s > lo && *s <= lo + 5.0)
+                        .cloned()
+                        .collect();
                     assert_eq!(z.range_by_score((lo, true), (lo + 5.0, false)), want);
                 }
             }
@@ -3044,7 +3604,11 @@ fn t_skiplist() {
     }
     z.sl.check();
     assert_eq!(z.items(), sorted(&model));
-    println!("  skiplist: 30k random add/remove/rank/range ops == sorted-vec model; spans verified; {} members, {} levels", z.len(), z.sl.level);
+    println!(
+        "  skiplist: 30k random add/remove/rank/range ops == sorted-vec model; spans verified; {} members, {} levels",
+        z.len(),
+        z.sl.level
+    );
 }
 
 fn t_resp_parser() {
@@ -3058,7 +3622,11 @@ fn t_resp_parser() {
             3 => Frame::Bulk((0..rng.below(40)).map(|_| rng.next() as u8).collect()), // arbitrary bytes incl. CRLF
             4 => Frame::Null,
             5 => Frame::NullArray,
-            _ => Frame::Array((0..rng.below(5)).map(|_| rand_frame(rng, depth + 1)).collect()),
+            _ => Frame::Array(
+                (0..rng.below(5))
+                    .map(|_| rand_frame(rng, depth + 1))
+                    .collect(),
+            ),
         }
     }
     let mut chunks = 0;
@@ -3067,7 +3635,11 @@ fn t_resp_parser() {
         let mut wire = Vec::new();
         encode(&f, &mut wire);
         for cut in 0..wire.len() {
-            assert_eq!(parse(&wire[..cut], &lim), Ok(None), "a proper prefix must ask for more bytes");
+            assert_eq!(
+                parse(&wire[..cut], &lim),
+                Ok(None),
+                "a proper prefix must ask for more bytes"
+            );
         }
         // feed in random-sized chunks, exactly like a socket would
         let (mut buf, mut pos, mut got) = (Vec::new(), 0, None);
@@ -3084,20 +3656,51 @@ fn t_resp_parser() {
         assert_eq!(got, Some(f));
     }
     // hostile input
-    assert_eq!(parse(b"$99999999999\r\n", &lim), Err(ProtoError::TooLarge("bulk string")));
-    assert_eq!(parse(b"*99999999\r\n", &lim), Err(ProtoError::TooLarge("array")));
-    assert_eq!(parse(&b"*1\r\n".repeat(100_000), &lim), Err(ProtoError::TooDeep));
-    assert_eq!(parse(&vec![b'+'; 70_000], &lim), Err(ProtoError::LineTooLong));
+    assert_eq!(
+        parse(b"$99999999999\r\n", &lim),
+        Err(ProtoError::TooLarge("bulk string"))
+    );
+    assert_eq!(
+        parse(b"*99999999\r\n", &lim),
+        Err(ProtoError::TooLarge("array"))
+    );
+    assert_eq!(
+        parse(&b"*1\r\n".repeat(100_000), &lim),
+        Err(ProtoError::TooDeep)
+    );
+    assert_eq!(
+        parse(&vec![b'+'; 70_000], &lim),
+        Err(ProtoError::LineTooLong)
+    );
     assert_eq!(parse(b":+5\r\n", &lim), Err(ProtoError::BadInteger));
-    assert_eq!(parse(b"$3\r\nabcde\r\n", &lim), Err(ProtoError::BadTerminator));
+    assert_eq!(
+        parse(b"$3\r\nabcde\r\n", &lim),
+        Err(ProtoError::BadTerminator)
+    );
     assert_eq!(parse(b"$-7\r\n", &lim), Err(ProtoError::BadLength));
     assert_eq!(parse(b"!x\r\n", &lim), Err(ProtoError::BadType(b'!')));
     // server-side command parsing: arrays of bulks, and inline
-    let (args, used) = parse_command(b"*2\r\n$4\r\nECHO\r\n$2\r\nhi\r\nrest", &lim).unwrap().unwrap();
+    let (args, used) = parse_command(b"*2\r\n$4\r\nECHO\r\n$2\r\nhi\r\nrest", &lim)
+        .unwrap()
+        .unwrap();
     assert_eq!((args, used), (vec![b"ECHO".to_vec(), b"hi".to_vec()], 22));
-    assert_eq!(parse_command(b"  set   a  1 \r\nX", &lim).unwrap().unwrap().0, words("set a 1").iter().map(|w| w.as_bytes().to_vec()).collect::<Vec<_>>());
-    assert_eq!(parse_command(b"*2\r\n$1\r\na\r\n:5\r\n", &lim), Err(ProtoError::ExpectedBulk(b':')));
-    println!("  resp: 500 random frames x every prefix + {chunks} random chunk feeds round-trip; 8 hostile inputs rejected without allocating");
+    assert_eq!(
+        parse_command(b"  set   a  1 \r\nX", &lim)
+            .unwrap()
+            .unwrap()
+            .0,
+        words("set a 1")
+            .iter()
+            .map(|w| w.as_bytes().to_vec())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        parse_command(b"*2\r\n$1\r\na\r\n:5\r\n", &lim),
+        Err(ProtoError::ExpectedBulk(b':'))
+    );
+    println!(
+        "  resp: 500 random frames x every prefix + {chunks} random chunk feeds round-trip; 8 hostile inputs rejected without allocating"
+    );
 }
 
 // ================================================================ 11. the reference model + command generators
@@ -3120,7 +3723,14 @@ struct Model {
 
 fn mb(s: &str) -> (f64, bool) {
     let (ex, body) = s.strip_prefix('(').map_or((false, s), |r| (true, r));
-    (match body { "-inf" => f64::NEG_INFINITY, "+inf" | "inf" => f64::INFINITY, x => x.parse().unwrap() }, ex)
+    (
+        match body {
+            "-inf" => f64::NEG_INFINITY,
+            "+inf" | "inf" => f64::INFINITY,
+            x => x.parse().unwrap(),
+        },
+        ex,
+    )
 }
 
 fn zsorted(z: &BTreeMap<String, i64>) -> Vec<(i64, String)> {
@@ -3132,7 +3742,11 @@ fn zsorted(z: &BTreeMap<String, i64>) -> Vec<(i64, String)> {
 impl Model {
     fn live(&mut self, k: &str) -> Option<&mut (M, Option<u64>)> {
         let now = self.now;
-        if self.keys.get(k).is_some_and(|(_, e)| e.is_some_and(|t| t <= now)) {
+        if self
+            .keys
+            .get(k)
+            .is_some_and(|(_, e)| e.is_some_and(|t| t <= now))
+        {
             self.keys.remove(k);
         }
         self.keys.get_mut(k)
@@ -3178,7 +3792,17 @@ impl Model {
         };
         let rng_idx = |len: usize, s: i64, e: i64| norm_range(s, e, len);
         let flat = |v: Vec<(i64, String)>, ws: bool| -> Frame {
-            Frame::Array(v.into_iter().flat_map(|(s, m)| if ws { vec![b(&m), b(&s.to_string())] } else { vec![b(&m)] }).collect())
+            Frame::Array(
+                v.into_iter()
+                    .flat_map(|(s, m)| {
+                        if ws {
+                            vec![b(&m), b(&s.to_string())]
+                        } else {
+                            vec![b(&m)]
+                        }
+                    })
+                    .collect(),
+            )
         };
         match name.as_str() {
             // ---- strings
@@ -3189,8 +3813,14 @@ impl Model {
                         "NX" => nx = true,
                         "XX" => xx = true,
                         "KEEPTTL" => keep = true,
-                        "EX" => { i += 1; exp = Some(now + num(i) as u64 * 1000) }
-                        "PX" => { i += 1; exp = Some(now + num(i) as u64) }
+                        "EX" => {
+                            i += 1;
+                            exp = Some(now + num(i) as u64 * 1000)
+                        }
+                        "PX" => {
+                            i += 1;
+                            exp = Some(now + num(i) as u64)
+                        }
                         _ => unreachable!(),
                     }
                     i += 1;
@@ -3200,7 +3830,10 @@ impl Model {
                     return Frame::Null;
                 }
                 let old = self.keys.get(k).and_then(|e| e.1);
-                self.keys.insert(k.to_string(), (M::S(c[2].clone()), if keep { old } else { exp }));
+                self.keys.insert(
+                    k.to_string(),
+                    (M::S(c[2].clone()), if keep { old } else { exp }),
+                );
                 Frame::ok()
             }
             "GET" => peek!(S).map_or(Frame::Null, |s| b(s)),
@@ -3223,15 +3856,27 @@ impl Model {
             }
             "STRLEN" => n(peek!(S).map_or(0, |s| s.len() as i64)),
             "INCR" | "DECR" | "INCRBY" | "DECRBY" => {
-                let d = match name.as_str() { "INCR" => 1, "DECR" => -1, "INCRBY" => num(2), _ => -num(2) };
+                let d = match name.as_str() {
+                    "INCR" => 1,
+                    "DECR" => -1,
+                    "INCRBY" => num(2),
+                    _ => -num(2),
+                };
                 let cur = match peek!(S) {
-                    Some(s) => match s.parse::<i64>() { Ok(v) => v, Err(_) => return Frame::err(NOT_INT) },
+                    Some(s) => match s.parse::<i64>() {
+                        Ok(v) => v,
+                        Err(_) => return Frame::err(NOT_INT),
+                    },
                     None => 0,
                 };
-                let Some(v) = cur.checked_add(d) else { return Frame::err("ERR increment or decrement would overflow") };
+                let Some(v) = cur.checked_add(d) else {
+                    return Frame::err("ERR increment or decrement would overflow");
+                };
                 match self.keys.get_mut(k) {
                     Some((M::S(s), _)) => *s = v.to_string(),
-                    _ => { self.keys.insert(k.to_string(), (M::S(v.to_string()), None)); }
+                    _ => {
+                        self.keys.insert(k.to_string(), (M::S(v.to_string()), None));
+                    }
                 }
                 n(v)
             }
@@ -3241,75 +3886,142 @@ impl Model {
                 }
                 Frame::ok()
             }
-            "MGET" => Frame::Array(c[1..].iter().map(|k| match self.live(k) { Some((M::S(s), _)) => b(s), _ => Frame::Null }).collect()),
+            "MGET" => Frame::Array(
+                c[1..]
+                    .iter()
+                    .map(|k| match self.live(k) {
+                        Some((M::S(s), _)) => b(s),
+                        _ => Frame::Null,
+                    })
+                    .collect(),
+            ),
             "GETRANGE" => {
                 let s = peek!(S).cloned().unwrap_or_default();
-                b(&rng_idx(s.len(), num(2), num(3)).map_or(String::new(), |(a, e)| s[a..=e].to_string()))
+                b(&rng_idx(s.len(), num(2), num(3))
+                    .map_or(String::new(), |(a, e)| s[a..=e].to_string()))
             }
             // ---- generic keys
-            "DEL" => n(c[1..].iter().filter(|k| self.live(k).is_some() && self.keys.remove(k.as_str()).is_some()).count() as i64),
+            "DEL" => n(c[1..]
+                .iter()
+                .filter(|k| self.live(k).is_some() && self.keys.remove(k.as_str()).is_some())
+                .count() as i64),
             "EXISTS" => n(c[1..].iter().filter(|k| self.live(k).is_some()).count() as i64),
             "EXPIRE" | "PEXPIRE" => {
                 let at = now as i64 + num(2) * if name == "EXPIRE" { 1000 } else { 1 };
                 match self.live(k) {
                     None => n(0),
-                    Some(_) if at <= now as i64 => { self.keys.remove(k); n(1) }
-                    Some(e) => { e.1 = Some(at as u64); n(1) }
+                    Some(_) if at <= now as i64 => {
+                        self.keys.remove(k);
+                        n(1)
+                    }
+                    Some(e) => {
+                        e.1 = Some(at as u64);
+                        n(1)
+                    }
                 }
             }
             "TTL" | "PTTL" => match self.live(k) {
                 None => n(-2),
                 Some((_, None)) => n(-1),
-                Some((_, Some(t))) => { let ms = (*t - now) as i64; n(if name == "TTL" { (ms + 500) / 1000 } else { ms }) }
+                Some((_, Some(t))) => {
+                    let ms = (*t - now) as i64;
+                    n(if name == "TTL" { (ms + 500) / 1000 } else { ms })
+                }
             },
             "PERSIST" => n(self.live(k).and_then(|e| e.1.take()).is_some() as i64),
-            "TYPE" => Frame::Simple(match self.live(k) {
-                None => "none", Some((M::S(_), _)) => "string", Some((M::L(_), _)) => "list",
-                Some((M::H(_), _)) => "hash", Some((M::Set(_), _)) => "set", Some((M::Z(_), _)) => "zset",
-            }.into()),
+            "TYPE" => Frame::Simple(
+                match self.live(k) {
+                    None => "none",
+                    Some((M::S(_), _)) => "string",
+                    Some((M::L(_), _)) => "list",
+                    Some((M::H(_), _)) => "hash",
+                    Some((M::Set(_), _)) => "set",
+                    Some((M::Z(_), _)) => "zset",
+                }
+                .into(),
+            ),
             "KEYS" => {
                 let g = Glob::new(k.as_bytes());
                 self.keys.retain(|_, (_, e)| !e.is_some_and(|t| t <= now));
-                Frame::Array(self.keys.keys().filter(|x| g.is_match(x.as_bytes())).map(|x| b(x)).collect())
+                Frame::Array(
+                    self.keys
+                        .keys()
+                        .filter(|x| g.is_match(x.as_bytes()))
+                        .map(|x| b(x))
+                        .collect(),
+                )
             }
             "RENAME" => {
                 self.live(&c[2]);
                 match self.live(k).cloned() {
                     None => Frame::err("ERR no such key"),
-                    Some(e) => { self.keys.remove(k); self.keys.insert(c[2].clone(), e); Frame::ok() }
+                    Some(e) => {
+                        self.keys.remove(k);
+                        self.keys.insert(c[2].clone(), e);
+                        Frame::ok()
+                    }
                 }
             }
             // ---- lists
             "LPUSH" | "RPUSH" => {
                 let l = make!(L, vec![]);
                 for v in &c[2..] {
-                    if name == "LPUSH" { l.insert(0, v.clone()) } else { l.push(v.clone()) }
+                    if name == "LPUSH" {
+                        l.insert(0, v.clone())
+                    } else {
+                        l.push(v.clone())
+                    }
                 }
                 n(l.len() as i64)
             }
             "LPOP" | "RPOP" => {
                 let count = c.get(2).map(|_| num(2) as usize);
-                let Some(l) = peek!(L) else { return if count.is_some() { Frame::NullArray } else { Frame::Null } };
+                let Some(l) = peek!(L) else {
+                    return if count.is_some() {
+                        Frame::NullArray
+                    } else {
+                        Frame::Null
+                    };
+                };
                 let mut out = vec![];
                 for _ in 0..count.unwrap_or(1).min(l.len()) {
-                    out.push(if name == "LPOP" { l.remove(0) } else { l.pop().unwrap() });
+                    out.push(if name == "LPOP" {
+                        l.remove(0)
+                    } else {
+                        l.pop().unwrap()
+                    });
                 }
                 prune(self, k);
-                match count { None => b(&out[0]), Some(_) => Frame::Array(out.iter().map(|s| b(s)).collect()) }
+                match count {
+                    None => b(&out[0]),
+                    Some(_) => Frame::Array(out.iter().map(|s| b(s)).collect()),
+                }
             }
             "LLEN" => n(peek!(L).map_or(0, |l| l.len() as i64)),
             "LRANGE" => {
                 let l = peek!(L).cloned().unwrap_or_default();
-                Frame::Array(rng_idx(l.len(), num(2), num(3)).map_or(vec![], |(a, e)| l[a..=e].iter().map(|s| b(s)).collect()))
+                Frame::Array(
+                    rng_idx(l.len(), num(2), num(3))
+                        .map_or(vec![], |(a, e)| l[a..=e].iter().map(|s| b(s)).collect()),
+                )
             }
             "LINDEX" => {
                 let l = peek!(L).cloned().unwrap_or_default();
-                let i = if num(2) < 0 { l.len() as i64 + num(2) } else { num(2) };
-                if i < 0 || i as usize >= l.len() { Frame::Null } else { b(&l[i as usize]) }
+                let i = if num(2) < 0 {
+                    l.len() as i64 + num(2)
+                } else {
+                    num(2)
+                };
+                if i < 0 || i as usize >= l.len() {
+                    Frame::Null
+                } else {
+                    b(&l[i as usize])
+                }
             }
             "LTRIM" => {
                 if let Some(l) = peek!(L) {
-                    *l = rng_idx(l.len(), num(2), num(3)).map_or(vec![], |(a, e)| l[a..=e].to_vec());
+                    *l =
+                        rng_idx(l.len(), num(2), num(3)).map_or(vec![], |(a, e)| l[a..=e].to_vec());
                 }
                 prune(self, k);
                 Frame::ok()
@@ -3317,18 +4029,33 @@ impl Model {
             // ---- hashes
             "HSET" => {
                 let h = make!(H, BTreeMap::new());
-                n(c[2..].chunks(2).filter(|kv| h.insert(kv[0].clone(), kv[1].clone()).is_none()).count() as i64)
+                n(c[2..]
+                    .chunks(2)
+                    .filter(|kv| h.insert(kv[0].clone(), kv[1].clone()).is_none())
+                    .count() as i64)
             }
-            "HGET" => peek!(H).and_then(|h| h.get(&c[2]).cloned()).map_or(Frame::Null, |s| b(&s)),
+            "HGET" => peek!(H)
+                .and_then(|h| h.get(&c[2]).cloned())
+                .map_or(Frame::Null, |s| b(&s)),
             "HDEL" => {
-                let cnt = peek!(H).map_or(0, |h| c[2..].iter().filter(|f| h.remove(f.as_str()).is_some()).count());
+                let cnt = peek!(H).map_or(0, |h| {
+                    c[2..]
+                        .iter()
+                        .filter(|f| h.remove(f.as_str()).is_some())
+                        .count()
+                });
                 prune(self, k);
                 n(cnt as i64)
             }
-            "HGETALL" => Frame::Array(peek!(H).map_or(vec![], |h| h.iter().flat_map(|(f, v)| [b(f), b(v)]).collect())),
+            "HGETALL" => Frame::Array(peek!(H).map_or(vec![], |h| {
+                h.iter().flat_map(|(f, v)| [b(f), b(v)]).collect()
+            })),
             "HINCRBY" => {
                 let cur = match peek!(H).and_then(|h| h.get(&c[2]).cloned()) {
-                    Some(s) => match s.parse::<i64>() { Ok(v) => v, Err(_) => return Frame::err("ERR hash value is not an integer") },
+                    Some(s) => match s.parse::<i64>() {
+                        Ok(v) => v,
+                        Err(_) => return Frame::err("ERR hash value is not an integer"),
+                    },
                     None => 0,
                 };
                 let v = cur + num(3);
@@ -3343,11 +4070,15 @@ impl Model {
                 n(c[2..].iter().filter(|m| s.insert((*m).clone())).count() as i64)
             }
             "SREM" => {
-                let cnt = peek!(Set).map_or(0, |s| c[2..].iter().filter(|m| s.remove(m.as_str())).count());
+                let cnt = peek!(Set).map_or(0, |s| {
+                    c[2..].iter().filter(|m| s.remove(m.as_str())).count()
+                });
                 prune(self, k);
                 n(cnt as i64)
             }
-            "SMEMBERS" => Frame::Array(peek!(Set).map_or(vec![], |s| s.iter().map(|m| b(m)).collect())),
+            "SMEMBERS" => {
+                Frame::Array(peek!(Set).map_or(vec![], |s| s.iter().map(|m| b(m)).collect()))
+            }
             "SISMEMBER" => n(peek!(Set).is_some_and(|s| s.contains(&c[2])) as i64),
             "SCARD" => n(peek!(Set).map_or(0, |s| s.len() as i64)),
             "SINTER" | "SUNION" | "SDIFF" => {
@@ -3372,10 +4103,18 @@ impl Model {
             // ---- sorted sets
             "ZADD" => {
                 let z = make!(Z, BTreeMap::new());
-                n(c[2..].chunks(2).filter(|p| z.insert(p[1].clone(), p[0].parse().unwrap()).is_none()).count() as i64)
+                n(c[2..]
+                    .chunks(2)
+                    .filter(|p| z.insert(p[1].clone(), p[0].parse().unwrap()).is_none())
+                    .count() as i64)
             }
             "ZREM" => {
-                let cnt = peek!(Z).map_or(0, |z| c[2..].iter().filter(|m| z.remove(m.as_str()).is_some()).count());
+                let cnt = peek!(Z).map_or(0, |z| {
+                    c[2..]
+                        .iter()
+                        .filter(|m| z.remove(m.as_str()).is_some())
+                        .count()
+                });
                 prune(self, k);
                 n(cnt as i64)
             }
@@ -3384,38 +4123,56 @@ impl Model {
                 if name == "ZREVRANGE" {
                     v.reverse();
                 }
-                flat(rng_idx(v.len(), num(2), num(3)).map_or(vec![], |(a, e)| v[a..=e].to_vec()), c.len() == 5)
+                flat(
+                    rng_idx(v.len(), num(2), num(3)).map_or(vec![], |(a, e)| v[a..=e].to_vec()),
+                    c.len() == 5,
+                )
             }
             "ZRANGEBYSCORE" => {
                 let (lo, hi) = (mb(&c[2]), mb(&c[3]));
                 let (mut ws, mut off, mut cnt) = (false, 0usize, usize::MAX);
                 if let Some(p) = c.iter().position(|x| x == "LIMIT") {
-                    (off, cnt) = (num(p + 1) as usize, if num(p + 2) < 0 { usize::MAX } else { num(p + 2) as usize });
+                    (off, cnt) = (
+                        num(p + 1) as usize,
+                        if num(p + 2) < 0 {
+                            usize::MAX
+                        } else {
+                            num(p + 2) as usize
+                        },
+                    );
                 }
                 ws |= c.iter().any(|x| x == "WITHSCORES");
                 let v = peek!(Z).map_or(vec![], |z| zsorted(z));
                 let sel = v.into_iter().filter(|(s, _)| {
                     let s = *s as f64;
-                    (if lo.1 { s > lo.0 } else { s >= lo.0 }) && (if hi.1 { s < hi.0 } else { s <= hi.0 })
+                    (if lo.1 { s > lo.0 } else { s >= lo.0 })
+                        && (if hi.1 { s < hi.0 } else { s <= hi.0 })
                 });
                 flat(sel.skip(off).take(cnt).collect(), ws)
             }
             "ZCOUNT" => {
                 let (lo, hi) = (mb(&c[2]), mb(&c[3]));
                 let v = peek!(Z).map_or(vec![], |z| zsorted(z));
-                n(v.iter().filter(|(s, _)| {
-                    let s = *s as f64;
-                    (if lo.1 { s > lo.0 } else { s >= lo.0 }) && (if hi.1 { s < hi.0 } else { s <= hi.0 })
-                }).count() as i64)
+                n(v.iter()
+                    .filter(|(s, _)| {
+                        let s = *s as f64;
+                        (if lo.1 { s > lo.0 } else { s >= lo.0 })
+                            && (if hi.1 { s < hi.0 } else { s <= hi.0 })
+                    })
+                    .count() as i64)
             }
             "ZRANK" | "ZREVRANK" => {
                 let mut v = peek!(Z).map_or(vec![], |z| zsorted(z));
                 if name == "ZREVRANK" {
                     v.reverse();
                 }
-                v.iter().position(|(_, m)| *m == c[2]).map_or(Frame::Null, |p| n(p as i64))
+                v.iter()
+                    .position(|(_, m)| *m == c[2])
+                    .map_or(Frame::Null, |p| n(p as i64))
             }
-            "ZSCORE" => peek!(Z).and_then(|z| z.get(&c[2]).copied()).map_or(Frame::Null, |s| b(&s.to_string())),
+            "ZSCORE" => peek!(Z)
+                .and_then(|z| z.get(&c[2]).copied())
+                .map_or(Frame::Null, |s| b(&s.to_string())),
             "ZINCRBY" => {
                 let z = make!(Z, BTreeMap::new());
                 let v = z.entry(c[3].clone()).or_insert(0);
@@ -3434,11 +4191,28 @@ fn gen_cmd(rng: &mut Rng, kind: &str, pfx: &str) -> Vec<String> {
     let small = |rng: &mut Rng| (rng.below(12) as i64 - 6).to_string();
     let mem = |rng: &mut Rng| format!("m{}", rng.below(10));
     let score = |rng: &mut Rng| (rng.below(21) as i64 - 10).to_string();
-    let bound = |rng: &mut Rng| match rng.below(6) { 0 => "-inf".to_string(), 1 => "+inf".into(), 2 => format!("({}", rng.below(21) as i64 - 10), _ => score(rng) };
+    let bound = |rng: &mut Rng| match rng.below(6) {
+        0 => "-inf".to_string(),
+        1 => "+inf".into(),
+        2 => format!("({}", rng.below(21) as i64 - 10),
+        _ => score(rng),
+    };
     let k = key(rng);
     let mut c: Vec<String> = match kind {
         "str" => match rng.below(16) {
-            0 | 1 => { let v = if rng.chance(50) { small(rng) } else { val(rng) }; let mut c = vec!["SET".into(), k, v]; match rng.below(8) { 0 => c.push("NX".into()), 1 => c.push("XX".into()), 2 => c.extend(["PX".into(), (50 + rng.below(1500)).to_string()]), 3 => c.extend(["EX".into(), (1 + rng.below(3)).to_string()]), 4 => c.push("KEEPTTL".into()), _ => {} } c }
+            0 | 1 => {
+                let v = if rng.chance(50) { small(rng) } else { val(rng) };
+                let mut c = vec!["SET".into(), k, v];
+                match rng.below(8) {
+                    0 => c.push("NX".into()),
+                    1 => c.push("XX".into()),
+                    2 => c.extend(["PX".into(), (50 + rng.below(1500)).to_string()]),
+                    3 => c.extend(["EX".into(), (1 + rng.below(3)).to_string()]),
+                    4 => c.push("KEEPTTL".into()),
+                    _ => {}
+                }
+                c
+            }
             2 => vec!["GET".into(), k],
             3 => vec!["GETSET".into(), k, small(rng)],
             4 => vec!["SETNX".into(), k, small(rng)],
@@ -3458,7 +4232,11 @@ fn gen_cmd(rng: &mut Rng, kind: &str, pfx: &str) -> Vec<String> {
             0 | 1 => vec!["LPUSH".into(), k, val(rng), val(rng)],
             2 | 3 => vec!["RPUSH".into(), k, val(rng)],
             4 => vec![if rng.chance(50) { "LPOP" } else { "RPOP" }.into(), k],
-            5 => vec![if rng.chance(50) { "LPOP" } else { "RPOP" }.into(), k, rng.below(4).to_string()],
+            5 => vec![
+                if rng.chance(50) { "LPOP" } else { "RPOP" }.into(),
+                k,
+                rng.below(4).to_string(),
+            ],
             6 => vec!["LLEN".into(), k],
             7 => vec!["LRANGE".into(), k, small(rng), small(rng)],
             8 => vec!["LINDEX".into(), k, small(rng)],
@@ -3486,9 +4264,42 @@ fn gen_cmd(rng: &mut Rng, kind: &str, pfx: &str) -> Vec<String> {
         "zset" => match rng.below(14) {
             0..=2 => vec!["ZADD".into(), k, score(rng), mem(rng), score(rng), mem(rng)],
             3 => vec!["ZREM".into(), k, mem(rng)],
-            4 | 5 => { let mut c = vec![if rng.chance(50) { "ZRANGE" } else { "ZREVRANGE" }.into(), k, small(rng), small(rng)]; if rng.chance(50) { c.push("WITHSCORES".into()) } c }
-            6 | 7 => { let mut c = vec!["ZRANGEBYSCORE".into(), k, bound(rng), bound(rng)]; if rng.chance(40) { c.push("WITHSCORES".into()) } if rng.chance(40) { c.extend(["LIMIT".into(), rng.below(3).to_string(), (rng.below(4) as i64 - 1).to_string()]) } c }
-            8 => vec![if rng.chance(50) { "ZRANK" } else { "ZREVRANK" }.into(), k, mem(rng)],
+            4 | 5 => {
+                let mut c = vec![
+                    if rng.chance(50) {
+                        "ZRANGE"
+                    } else {
+                        "ZREVRANGE"
+                    }
+                    .into(),
+                    k,
+                    small(rng),
+                    small(rng),
+                ];
+                if rng.chance(50) {
+                    c.push("WITHSCORES".into())
+                }
+                c
+            }
+            6 | 7 => {
+                let mut c = vec!["ZRANGEBYSCORE".into(), k, bound(rng), bound(rng)];
+                if rng.chance(40) {
+                    c.push("WITHSCORES".into())
+                }
+                if rng.chance(40) {
+                    c.extend([
+                        "LIMIT".into(),
+                        rng.below(3).to_string(),
+                        (rng.below(4) as i64 - 1).to_string(),
+                    ])
+                }
+                c
+            }
+            8 => vec![
+                if rng.chance(50) { "ZRANK" } else { "ZREVRANK" }.into(),
+                k,
+                mem(rng),
+            ],
             9 => vec!["ZSCORE".into(), k, mem(rng)],
             10 | 11 => vec!["ZINCRBY".into(), k, small(rng), mem(rng)],
             12 => vec!["ZCARD".into(), k],
@@ -3503,11 +4314,22 @@ fn gen_cmd(rng: &mut Rng, kind: &str, pfx: &str) -> Vec<String> {
             4 => vec!["ZADD".into(), k, score(rng), mem(rng)],
             5 => vec!["DEL".into(), k, key(rng)],
             6 => vec!["EXISTS".into(), k, key(rng), k_dup(rng, pfx)],
-            7 => vec![if rng.chance(50) { "EXPIRE" } else { "PEXPIRE" }.into(), k, (rng.below(3) as i64 * if rng.chance(50) { 1 } else { 400 } - 1).to_string()],
+            7 => vec![
+                if rng.chance(50) { "EXPIRE" } else { "PEXPIRE" }.into(),
+                k,
+                (rng.below(3) as i64 * if rng.chance(50) { 1 } else { 400 } - 1).to_string(),
+            ],
             8 => vec![if rng.chance(50) { "TTL" } else { "PTTL" }.into(), k],
             9 => vec!["PERSIST".into(), k],
             10 => vec!["TYPE".into(), k],
-            11 => vec!["KEYS".into(), if rng.chance(50) { format!("{pfx}[0-2]") } else { format!("{pfx}*") }],
+            11 => vec![
+                "KEYS".into(),
+                if rng.chance(50) {
+                    format!("{pfx}[0-2]")
+                } else {
+                    format!("{pfx}*")
+                },
+            ],
             12 => vec!["RENAME".into(), k, key(rng)],
             _ => vec!["EXPIRE".into(), k, "1".into()],
         },
@@ -3531,7 +4353,13 @@ fn k_dup(rng: &mut Rng, pfx: &str) -> String {
 async fn model_run(kind: &str, seed: u64, total: usize) -> (usize, usize) {
     let (srv, clock) = mem_server().await;
     let mut c = Client::connect(srv.addr).await.unwrap();
-    let (mut m, mut rng) = (Model { keys: BTreeMap::new(), now: clock.now_ms() }, Rng(seed));
+    let (mut m, mut rng) = (
+        Model {
+            keys: BTreeMap::new(),
+            now: clock.now_ms(),
+        },
+        Rng(seed),
+    );
     let pfx = format!("{kind}:");
     let (mut done, mut nonnull, mut errors) = (0, 0, 0);
     while done < total {
@@ -3553,7 +4381,11 @@ async fn model_run(kind: &str, seed: u64, total: usize) -> (usize, usize) {
         if rng.chance(15) {
             c.cmd(&["DEBUG", "SWEEP"]).await.unwrap();
             m.keys.retain(|_, (_, e)| !e.is_some_and(|t| t <= m.now));
-            assert_eq!(c.cmd(&["DBSIZE"]).await.unwrap(), n(m.keys.len() as i64), "[{kind}] DBSIZE after sweep");
+            assert_eq!(
+                c.cmd(&["DBSIZE"]).await.unwrap(),
+                n(m.keys.len() as i64),
+                "[{kind}] DBSIZE after sweep"
+            );
         }
     }
     srv.shutdown().await.unwrap();
@@ -3568,7 +4400,10 @@ async fn golden(addr: SocketAddr, family: &str, steps: &[(&[&str], &str)]) {
     for (cmd, want) in steps {
         s.write_all(&encode_cmd(cmd)).await.unwrap();
         let mut got = vec![0u8; want.len()];
-        tokio::time::timeout(IO_TIMEOUT, s.read_exact(&mut got)).await.unwrap_or_else(|_| panic!("[{family}] {cmd:?}: timed out")).unwrap();
+        tokio::time::timeout(IO_TIMEOUT, s.read_exact(&mut got))
+            .await
+            .unwrap_or_else(|_| panic!("[{family}] {cmd:?}: timed out"))
+            .unwrap();
         assert_eq!(String::from_utf8_lossy(&got), *want, "[{family}] {cmd:?}");
     }
 }
@@ -3576,56 +4411,183 @@ async fn golden(addr: SocketAddr, family: &str, steps: &[(&[&str], &str)]) {
 async fn t_golden() {
     let (srv, _) = mem_server().await;
     let a = srv.addr;
-    golden(a, "strings", &[
-        (&["SET", "a", "1"], "+OK\r\n"), (&["GET", "a"], "$1\r\n1\r\n"), (&["SET", "a", "2", "NX"], "$-1\r\n"),
-        (&["SET", "b", "x", "XX"], "$-1\r\n"), (&["INCR", "a"], ":2\r\n"), (&["APPEND", "a", "5"], ":2\r\n"),
-        (&["GETRANGE", "a", "0", "0"], "$1\r\n2\r\n"), (&["STRLEN", "a"], ":2\r\n"), (&["GETSET", "a", "z"], "$2\r\n25\r\n"),
-        (&["MSET", "x", "1", "y", "2"], "+OK\r\n"), (&["MGET", "x", "nokey", "y"], "*3\r\n$1\r\n1\r\n$-1\r\n$1\r\n2\r\n"),
-        (&["INCR", "a"], "-ERR value is not an integer or out of range\r\n"), (&["SETNX", "x", "9"], ":0\r\n"),
-        (&["DECRBY", "x", "5"], ":-4\r\n"), (&["SETEX", "e", "10", "v"], "+OK\r\n"), (&["TTL", "e"], ":10\r\n"),
-    ]).await;
-    golden(a, "keys", &[
-        (&["EXISTS", "x", "y", "q"], ":2\r\n"), (&["EXPIRE", "x", "100"], ":1\r\n"), (&["TTL", "x"], ":100\r\n"),
-        (&["PTTL", "nokey"], ":-2\r\n"), (&["PERSIST", "x"], ":1\r\n"), (&["TTL", "x"], ":-1\r\n"),
-        (&["TYPE", "x"], "+string\r\n"), (&["TYPE", "nokey"], "+none\r\n"), (&["RENAME", "x", "w"], "+OK\r\n"),
-        (&["KEYS", "w*"], "*1\r\n$1\r\nw\r\n"), (&["RENAME", "nokey", "q"], "-ERR no such key\r\n"),
-        (&["DEL", "w", "y", "w"], ":2\r\n"), (&["SCAN", "0"], "*2\r\n$1\r\n0\r\n*2\r\n$1\r\na\r\n$1\r\ne\r\n"),
-        (&["DBSIZE"], ":2\r\n"), (&["FLUSHALL"], "+OK\r\n"), (&["DBSIZE"], ":0\r\n"),
-    ]).await;
-    golden(a, "lists", &[
-        (&["RPUSH", "l", "a", "b", "c"], ":3\r\n"), (&["LPUSH", "l", "z"], ":4\r\n"),
-        (&["LRANGE", "l", "0", "-1"], "*4\r\n$1\r\nz\r\n$1\r\na\r\n$1\r\nb\r\n$1\r\nc\r\n"), (&["LINDEX", "l", "-1"], "$1\r\nc\r\n"),
-        (&["LPOP", "l"], "$1\r\nz\r\n"), (&["RPOP", "l", "2"], "*2\r\n$1\r\nc\r\n$1\r\nb\r\n"), (&["LLEN", "l"], ":1\r\n"),
-        (&["LTRIM", "l", "1", "0"], "+OK\r\n"), (&["EXISTS", "l"], ":0\r\n"), (&["LPOP", "l"], "$-1\r\n"), (&["LPOP", "l", "2"], "*-1\r\n"),
-        (&["RPUSH", "q", "1"], ":1\r\n"), (&["BLPOP", "q", "0"], "*2\r\n$1\r\nq\r\n$1\r\n1\r\n"),
-    ]).await;
-    golden(a, "hashes", &[
-        (&["HSET", "h", "f", "v", "g", "w"], ":2\r\n"), (&["HGET", "h", "f"], "$1\r\nv\r\n"),
-        (&["HGETALL", "h"], "*4\r\n$1\r\nf\r\n$1\r\nv\r\n$1\r\ng\r\n$1\r\nw\r\n"), (&["HINCRBY", "h", "n", "5"], ":5\r\n"),
-        (&["HLEN", "h"], ":3\r\n"), (&["HDEL", "h", "f", "nope"], ":1\r\n"), (&["HEXISTS", "h", "f"], ":0\r\n"), (&["HGET", "h", "nope"], "$-1\r\n"),
-        (&["HINCRBY", "h", "g", "1"], "-ERR hash value is not an integer\r\n"),
-    ]).await;
-    golden(a, "sets", &[
-        (&["SADD", "s", "b", "a", "a"], ":2\r\n"), (&["SMEMBERS", "s"], "*2\r\n$1\r\na\r\n$1\r\nb\r\n"), (&["SISMEMBER", "s", "a"], ":1\r\n"),
-        (&["SCARD", "s"], ":2\r\n"), (&["SADD", "t", "b", "c"], ":2\r\n"), (&["SINTER", "s", "t"], "*1\r\n$1\r\nb\r\n"),
-        (&["SUNION", "s", "t"], "*3\r\n$1\r\na\r\n$1\r\nb\r\n$1\r\nc\r\n"), (&["SDIFF", "s", "t"], "*1\r\n$1\r\na\r\n"), (&["SREM", "s", "a"], ":1\r\n"),
-    ]).await;
-    golden(a, "zsets", &[
-        (&["ZADD", "z", "1", "a", "2", "b", "3", "c"], ":3\r\n"),
-        (&["ZRANGE", "z", "0", "-1", "WITHSCORES"], "*6\r\n$1\r\na\r\n$1\r\n1\r\n$1\r\nb\r\n$1\r\n2\r\n$1\r\nc\r\n$1\r\n3\r\n"),
-        (&["ZREVRANGE", "z", "0", "0"], "*1\r\n$1\r\nc\r\n"), (&["ZRANGEBYSCORE", "z", "(1", "+inf"], "*2\r\n$1\r\nb\r\n$1\r\nc\r\n"),
-        (&["ZRANK", "z", "c"], ":2\r\n"), (&["ZSCORE", "z", "b"], "$1\r\n2\r\n"), (&["ZINCRBY", "z", "1.5", "a"], "$3\r\n2.5\r\n"),
-        (&["ZRANK", "z", "a"], ":1\r\n"), (&["ZCARD", "z"], ":3\r\n"), (&["ZREM", "z", "b"], ":1\r\n"), (&["ZSCORE", "z", "nope"], "$-1\r\n"),
-        (&["ZCOUNT", "z", "-inf", "+inf"], ":2\r\n"), (&["ZADD", "z", "abc", "m"], "-ERR value is not a valid float\r\n"),
-    ]).await;
-    golden(a, "errors", &[
-        (&["SET", "str", "x"], "+OK\r\n"),
-        (&["LPUSH", "str", "a"], "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"),
-        (&["HGET", "z", "f"], "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"),
-        (&["FOO", "1"], "-ERR unknown command 'FOO'\r\n"), (&["GET"], "-ERR wrong number of arguments for 'get' command\r\n"),
-        (&["SET", "k", "v", "EX", "0"], "-ERR invalid expire time in 'set' command\r\n"), (&["SET", "k", "v", "NX", "XX"], "-ERR syntax error\r\n"),
-        (&["PING"], "+PONG\r\n"), (&["PING", "hi"], "$2\r\nhi\r\n"), (&["ECHO", "hey"], "$3\r\nhey\r\n"),
-    ]).await;
+    golden(
+        a,
+        "strings",
+        &[
+            (&["SET", "a", "1"], "+OK\r\n"),
+            (&["GET", "a"], "$1\r\n1\r\n"),
+            (&["SET", "a", "2", "NX"], "$-1\r\n"),
+            (&["SET", "b", "x", "XX"], "$-1\r\n"),
+            (&["INCR", "a"], ":2\r\n"),
+            (&["APPEND", "a", "5"], ":2\r\n"),
+            (&["GETRANGE", "a", "0", "0"], "$1\r\n2\r\n"),
+            (&["STRLEN", "a"], ":2\r\n"),
+            (&["GETSET", "a", "z"], "$2\r\n25\r\n"),
+            (&["MSET", "x", "1", "y", "2"], "+OK\r\n"),
+            (
+                &["MGET", "x", "nokey", "y"],
+                "*3\r\n$1\r\n1\r\n$-1\r\n$1\r\n2\r\n",
+            ),
+            (
+                &["INCR", "a"],
+                "-ERR value is not an integer or out of range\r\n",
+            ),
+            (&["SETNX", "x", "9"], ":0\r\n"),
+            (&["DECRBY", "x", "5"], ":-4\r\n"),
+            (&["SETEX", "e", "10", "v"], "+OK\r\n"),
+            (&["TTL", "e"], ":10\r\n"),
+        ],
+    )
+    .await;
+    golden(
+        a,
+        "keys",
+        &[
+            (&["EXISTS", "x", "y", "q"], ":2\r\n"),
+            (&["EXPIRE", "x", "100"], ":1\r\n"),
+            (&["TTL", "x"], ":100\r\n"),
+            (&["PTTL", "nokey"], ":-2\r\n"),
+            (&["PERSIST", "x"], ":1\r\n"),
+            (&["TTL", "x"], ":-1\r\n"),
+            (&["TYPE", "x"], "+string\r\n"),
+            (&["TYPE", "nokey"], "+none\r\n"),
+            (&["RENAME", "x", "w"], "+OK\r\n"),
+            (&["KEYS", "w*"], "*1\r\n$1\r\nw\r\n"),
+            (&["RENAME", "nokey", "q"], "-ERR no such key\r\n"),
+            (&["DEL", "w", "y", "w"], ":2\r\n"),
+            (
+                &["SCAN", "0"],
+                "*2\r\n$1\r\n0\r\n*2\r\n$1\r\na\r\n$1\r\ne\r\n",
+            ),
+            (&["DBSIZE"], ":2\r\n"),
+            (&["FLUSHALL"], "+OK\r\n"),
+            (&["DBSIZE"], ":0\r\n"),
+        ],
+    )
+    .await;
+    golden(
+        a,
+        "lists",
+        &[
+            (&["RPUSH", "l", "a", "b", "c"], ":3\r\n"),
+            (&["LPUSH", "l", "z"], ":4\r\n"),
+            (
+                &["LRANGE", "l", "0", "-1"],
+                "*4\r\n$1\r\nz\r\n$1\r\na\r\n$1\r\nb\r\n$1\r\nc\r\n",
+            ),
+            (&["LINDEX", "l", "-1"], "$1\r\nc\r\n"),
+            (&["LPOP", "l"], "$1\r\nz\r\n"),
+            (&["RPOP", "l", "2"], "*2\r\n$1\r\nc\r\n$1\r\nb\r\n"),
+            (&["LLEN", "l"], ":1\r\n"),
+            (&["LTRIM", "l", "1", "0"], "+OK\r\n"),
+            (&["EXISTS", "l"], ":0\r\n"),
+            (&["LPOP", "l"], "$-1\r\n"),
+            (&["LPOP", "l", "2"], "*-1\r\n"),
+            (&["RPUSH", "q", "1"], ":1\r\n"),
+            (&["BLPOP", "q", "0"], "*2\r\n$1\r\nq\r\n$1\r\n1\r\n"),
+        ],
+    )
+    .await;
+    golden(
+        a,
+        "hashes",
+        &[
+            (&["HSET", "h", "f", "v", "g", "w"], ":2\r\n"),
+            (&["HGET", "h", "f"], "$1\r\nv\r\n"),
+            (
+                &["HGETALL", "h"],
+                "*4\r\n$1\r\nf\r\n$1\r\nv\r\n$1\r\ng\r\n$1\r\nw\r\n",
+            ),
+            (&["HINCRBY", "h", "n", "5"], ":5\r\n"),
+            (&["HLEN", "h"], ":3\r\n"),
+            (&["HDEL", "h", "f", "nope"], ":1\r\n"),
+            (&["HEXISTS", "h", "f"], ":0\r\n"),
+            (&["HGET", "h", "nope"], "$-1\r\n"),
+            (
+                &["HINCRBY", "h", "g", "1"],
+                "-ERR hash value is not an integer\r\n",
+            ),
+        ],
+    )
+    .await;
+    golden(
+        a,
+        "sets",
+        &[
+            (&["SADD", "s", "b", "a", "a"], ":2\r\n"),
+            (&["SMEMBERS", "s"], "*2\r\n$1\r\na\r\n$1\r\nb\r\n"),
+            (&["SISMEMBER", "s", "a"], ":1\r\n"),
+            (&["SCARD", "s"], ":2\r\n"),
+            (&["SADD", "t", "b", "c"], ":2\r\n"),
+            (&["SINTER", "s", "t"], "*1\r\n$1\r\nb\r\n"),
+            (
+                &["SUNION", "s", "t"],
+                "*3\r\n$1\r\na\r\n$1\r\nb\r\n$1\r\nc\r\n",
+            ),
+            (&["SDIFF", "s", "t"], "*1\r\n$1\r\na\r\n"),
+            (&["SREM", "s", "a"], ":1\r\n"),
+        ],
+    )
+    .await;
+    golden(
+        a,
+        "zsets",
+        &[
+            (&["ZADD", "z", "1", "a", "2", "b", "3", "c"], ":3\r\n"),
+            (
+                &["ZRANGE", "z", "0", "-1", "WITHSCORES"],
+                "*6\r\n$1\r\na\r\n$1\r\n1\r\n$1\r\nb\r\n$1\r\n2\r\n$1\r\nc\r\n$1\r\n3\r\n",
+            ),
+            (&["ZREVRANGE", "z", "0", "0"], "*1\r\n$1\r\nc\r\n"),
+            (
+                &["ZRANGEBYSCORE", "z", "(1", "+inf"],
+                "*2\r\n$1\r\nb\r\n$1\r\nc\r\n",
+            ),
+            (&["ZRANK", "z", "c"], ":2\r\n"),
+            (&["ZSCORE", "z", "b"], "$1\r\n2\r\n"),
+            (&["ZINCRBY", "z", "1.5", "a"], "$3\r\n2.5\r\n"),
+            (&["ZRANK", "z", "a"], ":1\r\n"),
+            (&["ZCARD", "z"], ":3\r\n"),
+            (&["ZREM", "z", "b"], ":1\r\n"),
+            (&["ZSCORE", "z", "nope"], "$-1\r\n"),
+            (&["ZCOUNT", "z", "-inf", "+inf"], ":2\r\n"),
+            (
+                &["ZADD", "z", "abc", "m"],
+                "-ERR value is not a valid float\r\n",
+            ),
+        ],
+    )
+    .await;
+    golden(
+        a,
+        "errors",
+        &[
+            (&["SET", "str", "x"], "+OK\r\n"),
+            (
+                &["LPUSH", "str", "a"],
+                "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n",
+            ),
+            (
+                &["HGET", "z", "f"],
+                "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n",
+            ),
+            (&["FOO", "1"], "-ERR unknown command 'FOO'\r\n"),
+            (
+                &["GET"],
+                "-ERR wrong number of arguments for 'get' command\r\n",
+            ),
+            (
+                &["SET", "k", "v", "EX", "0"],
+                "-ERR invalid expire time in 'set' command\r\n",
+            ),
+            (&["SET", "k", "v", "NX", "XX"], "-ERR syntax error\r\n"),
+            (&["PING"], "+PONG\r\n"),
+            (&["PING", "hi"], "$2\r\nhi\r\n"),
+            (&["ECHO", "hey"], "$3\r\nhey\r\n"),
+        ],
+    )
+    .await;
     golden(a, "transactions", &[
         (&["MULTI"], "+OK\r\n"), (&["SET", "tk", "1"], "+QUEUED\r\n"), (&["INCR", "tk"], "+QUEUED\r\n"), (&["LPUSH", "tk", "x"], "+QUEUED\r\n"),
         (&["EXEC"], "*3\r\n+OK\r\n:2\r\n-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"),
@@ -3637,18 +4599,29 @@ async fn t_golden() {
     let mut pubr = Client::connect(a).await.unwrap();
     let read = async |s: &mut TcpStream, want: &str| {
         let mut got = vec![0u8; want.len()];
-        tokio::time::timeout(IO_TIMEOUT, s.read_exact(&mut got)).await.unwrap().unwrap();
+        tokio::time::timeout(IO_TIMEOUT, s.read_exact(&mut got))
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(String::from_utf8_lossy(&got), want);
     };
-    sub.write_all(&encode_cmd(&["SUBSCRIBE", "c"])).await.unwrap();
+    sub.write_all(&encode_cmd(&["SUBSCRIBE", "c"]))
+        .await
+        .unwrap();
     read(&mut sub, "*3\r\n$9\r\nsubscribe\r\n$1\r\nc\r\n:1\r\n").await;
-    sub.write_all(&encode_cmd(&["PSUBSCRIBE", "n*"])).await.unwrap();
+    sub.write_all(&encode_cmd(&["PSUBSCRIBE", "n*"]))
+        .await
+        .unwrap();
     read(&mut sub, "*3\r\n$10\r\npsubscribe\r\n$2\r\nn*\r\n:2\r\n").await;
     assert_eq!(pubr.cmd(&["PUBLISH", "c", "hi"]).await.unwrap(), n(1));
     assert_eq!(pubr.cmd(&["PUBLISH", "news", "x"]).await.unwrap(), n(1));
     assert_eq!(pubr.cmd(&["PUBLISH", "other", "x"]).await.unwrap(), n(0));
     read(&mut sub, "*3\r\n$7\r\nmessage\r\n$1\r\nc\r\n$2\r\nhi\r\n").await;
-    read(&mut sub, "*4\r\n$8\r\npmessage\r\n$2\r\nn*\r\n$4\r\nnews\r\n$1\r\nx\r\n").await;
+    read(
+        &mut sub,
+        "*4\r\n$8\r\npmessage\r\n$2\r\nn*\r\n$4\r\nnews\r\n$1\r\nx\r\n",
+    )
+    .await;
     sub.write_all(&encode_cmd(&["PING"])).await.unwrap();
     read(&mut sub, "*2\r\n$4\r\npong\r\n$0\r\n\r\n").await;
     sub.write_all(&encode_cmd(&["GET", "k"])).await.unwrap();
@@ -3660,7 +4633,9 @@ async fn t_golden() {
     sub.write_all(&encode_cmd(&["GET", "k"])).await.unwrap(); // back to normal mode
     read(&mut sub, "$-1\r\n").await;
     srv.shutdown().await.unwrap();
-    println!("  golden transcripts: 9 families, byte-exact replies incl. errors, WRONGTYPE, EXECABORT, subscriber mode");
+    println!(
+        "  golden transcripts: 9 families, byte-exact replies incl. errors, WRONGTYPE, EXECABORT, subscriber mode"
+    );
 }
 
 async fn t_protocol() {
@@ -3668,7 +4643,9 @@ async fn t_protocol() {
     let a = srv.addr;
     let mut c = Client::connect(a).await.unwrap();
     // inline commands (telnet style), several in one packet
-    c.send_raw(b"SET inl 5\r\nGET inl\nPING\r\n\r\n   \r\nINCR inl\r\n").await.unwrap();
+    c.send_raw(b"SET inl 5\r\nGET inl\nPING\r\n\r\n   \r\nINCR inl\r\n")
+        .await
+        .unwrap();
     for want in [Frame::ok(), b("5"), Frame::Simple("PONG".into()), n(6)] {
         assert_eq!(c.read_frame().await.unwrap(), want);
     }
@@ -3682,55 +4659,101 @@ async fn t_protocol() {
     assert_eq!(c.cmd(&["GET", "split"]).await.unwrap(), b("he\r\nllo"));
     // binary-safe values and a 900 KB value spanning many reads
     let big = vec![0xABu8; 900_000];
-    assert_eq!(c.cmd(&[&b"SET"[..], b"big", &big]).await.unwrap(), Frame::ok());
+    assert_eq!(
+        c.cmd(&[&b"SET"[..], b"big", &big]).await.unwrap(),
+        Frame::ok()
+    );
     assert_eq!(c.cmd(&["STRLEN", "big"]).await.unwrap(), n(900_000));
-    assert_eq!(c.cmd(&[&b"GET"[..], b"big"]).await.unwrap(), Frame::Bulk(big));
+    assert_eq!(
+        c.cmd(&[&b"GET"[..], b"big"]).await.unwrap(),
+        Frame::Bulk(big)
+    );
     // protocol errors: reply -ERR, then the server closes the connection
     let cases: &[(&[u8], &str)] = &[
-        (b"*2\r\n$3\r\nGET\r\n:5\r\n", "-ERR Protocol error: expected '$', got ':'\r\n"),
-        (b"*1\r\n$2000000\r\n", "-ERR Protocol error: bulk string exceeds the configured limit\r\n"),
+        (
+            b"*2\r\n$3\r\nGET\r\n:5\r\n",
+            "-ERR Protocol error: expected '$', got ':'\r\n",
+        ),
+        (
+            b"*1\r\n$2000000\r\n",
+            "-ERR Protocol error: bulk string exceeds the configured limit\r\n",
+        ),
         (b"*abc\r\n", "-ERR Protocol error: invalid integer\r\n"),
-        (b"*1\r\n$3\r\nabcde\r\n", "-ERR Protocol error: expected CRLF after bulk payload\r\n"),
-        (b"*999999999\r\n", "-ERR Protocol error: array exceeds the configured limit\r\n"),
+        (
+            b"*1\r\n$3\r\nabcde\r\n",
+            "-ERR Protocol error: expected CRLF after bulk payload\r\n",
+        ),
+        (
+            b"*999999999\r\n",
+            "-ERR Protocol error: array exceeds the configured limit\r\n",
+        ),
     ];
     for (bytes, want) in cases {
         let mut bad = Client::connect(a).await.unwrap();
         bad.send_raw(bytes).await.unwrap();
-        assert_eq!(bad.read_frame().await.unwrap(), Frame::Error(want[1..want.len() - 2].into()));
-        assert!(bad.closed_by_peer().await, "connection must be closed after a protocol error");
+        assert_eq!(
+            bad.read_frame().await.unwrap(),
+            Frame::Error(want[1..want.len() - 2].into())
+        );
+        assert!(
+            bad.closed_by_peer().await,
+            "connection must be closed after a protocol error"
+        );
     }
     // good commands BEFORE the bad bytes are still answered, in order
     let mut bad = Client::connect(a).await.unwrap();
     bad.send_raw(b"PING\r\nECHO ok\r\n*x\r\n").await.unwrap();
-    assert_eq!(bad.read_frame().await.unwrap(), Frame::Simple("PONG".into()));
+    assert_eq!(
+        bad.read_frame().await.unwrap(),
+        Frame::Simple("PONG".into())
+    );
     assert_eq!(bad.read_frame().await.unwrap(), b("ok"));
-    assert!(matches!(bad.read_frame().await.unwrap(), Frame::Error(e) if e.starts_with("ERR Protocol error")));
+    assert!(
+        matches!(bad.read_frame().await.unwrap(), Frame::Error(e) if e.starts_with("ERR Protocol error"))
+    );
     assert!(bad.closed_by_peer().await);
     // an endless line with no newline is cut off at the limit instead of buffering forever
     let mut bad = Client::connect(a).await.unwrap();
     bad.send_raw(&vec![b'x'; 70_000]).await.unwrap();
-    assert!(matches!(bad.read_frame().await.unwrap(), Frame::Error(e) if e.contains("too big inline request")));
+    assert!(
+        matches!(bad.read_frame().await.unwrap(), Frame::Error(e) if e.contains("too big inline request"))
+    );
     assert!(bad.closed_by_peer().await);
     // QUIT closes politely
     let mut q = Client::connect(a).await.unwrap();
     assert_eq!(q.cmd(&["QUIT"]).await.unwrap(), Frame::ok());
     assert!(q.closed_by_peer().await);
-    assert_eq!(c.cmd(&["PING"]).await.unwrap(), Frame::Simple("PONG".into())); // the first connection is unaffected
+    assert_eq!(
+        c.cmd(&["PING"]).await.unwrap(),
+        Frame::Simple("PONG".into())
+    ); // the first connection is unaffected
     srv.shutdown().await.unwrap();
-    println!("  protocol: inline, byte-at-a-time frames, 900KB binary value, 5 malformed-frame kinds close the connection, 70KB newline-less line rejected");
+    println!(
+        "  protocol: inline, byte-at-a-time frames, 900KB binary value, 5 malformed-frame kinds close the connection, 70KB newline-less line rejected"
+    );
 }
 
 async fn t_pipeline() {
     let (srv, _) = mem_server().await;
     let mut c = Client::connect(srv.addr).await.unwrap();
     // 1000 commands in ONE write: replies must come back complete and in order
-    let cmds: Vec<Vec<String>> = (0..1000).map(|i| if i % 2 == 0 { vec!["RPUSH".into(), "pl".into(), i.to_string()] } else { vec!["LLEN".into(), "pl".into()] }).collect();
+    let cmds: Vec<Vec<String>> = (0..1000)
+        .map(|i| {
+            if i % 2 == 0 {
+                vec!["RPUSH".into(), "pl".into(), i.to_string()]
+            } else {
+                vec!["LLEN".into(), "pl".into()]
+            }
+        })
+        .collect();
     let got = c.pipeline(&cmds).await.unwrap();
     for (i, g) in got.iter().enumerate() {
         assert_eq!(*g, n(i as i64 / 2 + 1), "reply #{i}");
     }
     // the same pipeline written in random-sized pieces, with replies read concurrently by another task
-    let wire: Vec<u8> = (0..1000).flat_map(|i| encode_cmd(&["INCR", "pc", &i.to_string()][..2])).collect();
+    let wire: Vec<u8> = (0..1000)
+        .flat_map(|i| encode_cmd(&["INCR", "pc", &i.to_string()][..2]))
+        .collect();
     let (mut rng, mut pos) = (Rng(3), 0);
     let mut c2 = Client::connect(srv.addr).await.unwrap();
     while pos < wire.len() {
@@ -3743,7 +4766,9 @@ async fn t_pipeline() {
     }
     assert_eq!(c.cmd(&["GET", "pc"]).await.unwrap(), b("1000"));
     srv.shutdown().await.unwrap();
-    println!("  pipelining: 1000 mixed commands in one write answered in order; 1000 INCR in random-sized fragments");
+    println!(
+        "  pipelining: 1000 mixed commands in one write answered in order; 1000 INCR in random-sized fragments"
+    );
 }
 
 async fn t_concurrent_incr() {
@@ -3756,28 +4781,41 @@ async fn t_concurrent_incr() {
             let mut c = Client::connect(addr).await.unwrap();
             let mut seen = Vec::with_capacity(1000);
             for _ in 0..1000 {
-                let Frame::Int(v) = c.cmd(&["INCR", "ctr"]).await.unwrap() else { panic!() };
+                let Frame::Int(v) = c.cmd(&["INCR", "ctr"]).await.unwrap() else {
+                    panic!()
+                };
                 seen.push(v);
             }
-            assert!(seen.windows(2).all(|w| w[0] < w[1]), "one client observes a strictly increasing counter");
+            assert!(
+                seen.windows(2).all(|w| w[0] < w[1]),
+                "one client observes a strictly increasing counter"
+            );
             seen
         });
     }
     let mut all = vec![false; 50_001];
     while let Some(r) = tasks.join_next().await {
         for v in r.unwrap() {
-            assert!(!std::mem::replace(&mut all[v as usize], true), "INCR returned {v} twice");
+            assert!(
+                !std::mem::replace(&mut all[v as usize], true),
+                "INCR returned {v} twice"
+            );
         }
     }
     assert!(all[1..].iter().all(|x| *x));
     let mut c = Client::connect(srv.addr).await.unwrap();
     assert_eq!(c.cmd(&["GET", "ctr"]).await.unwrap(), b("50000"));
     srv.shutdown().await.unwrap();
-    println!("  50 clients x 1000 INCR: counter == 50000, every value 1..=50000 returned exactly once ({:.2}s)", t0.elapsed().as_secs_f64());
+    println!(
+        "  50 clients x 1000 INCR: counter == 50000, every value 1..=50000 returned exactly once ({:.2}s)",
+        t0.elapsed().as_secs_f64()
+    );
 }
 
 async fn t_blocking() {
-    let srv = start(Config::default(), Arc::new(SystemClock)).await.unwrap();
+    let srv = start(Config::default(), Arc::new(SystemClock))
+        .await
+        .unwrap();
     let a = srv.addr;
     let mut ctl = Client::connect(a).await.unwrap();
     // five clients block on the same list, one at a time so their arrival order is known
@@ -3789,65 +4827,118 @@ async fn t_blocking() {
         }));
         ctl.wait_info("blocked_clients", |v| v == i + 1).await;
     }
-    assert_eq!(ctl.cmd(&["RPUSH", "q", "a", "b", "c", "d", "e"]).await.unwrap(), n(5));
+    assert_eq!(
+        ctl.cmd(&["RPUSH", "q", "a", "b", "c", "d", "e"])
+            .await
+            .unwrap(),
+        n(5)
+    );
     for w in waiters {
         let (i, reply) = w.await.unwrap();
-        assert_eq!(reply, arr(&["q", ["a", "b", "c", "d", "e"][i as usize]]), "waiter {i} must be served in arrival order");
+        assert_eq!(
+            reply,
+            arr(&["q", ["a", "b", "c", "d", "e"][i as usize]]),
+            "waiter {i} must be served in arrival order"
+        );
     }
     assert_eq!(ctl.cmd(&["LLEN", "q"]).await.unwrap(), n(0));
     // BRPOP takes from the tail; multi-key BLPOP returns the key that fired
-    let w = tokio::spawn(async move { Client::connect(a).await.unwrap().cmd(&["BRPOP", "x", "y", "5"]).await.unwrap() });
+    let w = tokio::spawn(async move {
+        Client::connect(a)
+            .await
+            .unwrap()
+            .cmd(&["BRPOP", "x", "y", "5"])
+            .await
+            .unwrap()
+    });
     ctl.wait_info("blocked_clients", |v| v == 1).await;
     ctl.cmd(&["RPUSH", "y", "1", "2"]).await.unwrap();
     assert_eq!(w.await.unwrap(), arr(&["y", "2"]));
     // timeout: nil after about the requested time
     let t0 = Instant::now();
-    assert_eq!(ctl.cmd(&["BLPOP", "nokey", "0.3"]).await.unwrap(), Frame::NullArray);
+    assert_eq!(
+        ctl.cmd(&["BLPOP", "nokey", "0.3"]).await.unwrap(),
+        Frame::NullArray
+    );
     let el = t0.elapsed();
-    assert!(el >= Duration::from_millis(280) && el < Duration::from_secs(3), "timeout took {el:?}");
+    assert!(
+        el >= Duration::from_millis(280) && el < Duration::from_secs(3),
+        "timeout took {el:?}"
+    );
     // a pipelined command AFTER a blocking one waits for it: replies stay in order
     let w = tokio::spawn(async move {
         let mut c = Client::connect(a).await.unwrap();
-        c.pipeline(&[vec!["BLPOP", "pq", "5"], vec!["PING"], vec!["GET", "after"]]).await.unwrap()
+        c.pipeline(&[vec!["BLPOP", "pq", "5"], vec!["PING"], vec!["GET", "after"]])
+            .await
+            .unwrap()
     });
     ctl.wait_info("blocked_clients", |v| v == 1).await;
     ctl.cmd(&["SET", "after", "yes"]).await.unwrap(); // must NOT be visible to the paused batch before it resumes... it is: later reads see it
     ctl.cmd(&["RPUSH", "pq", "item"]).await.unwrap();
-    assert_eq!(w.await.unwrap(), vec![arr(&["pq", "item"]), Frame::Simple("PONG".into()), b("yes")]);
+    assert_eq!(
+        w.await.unwrap(),
+        vec![arr(&["pq", "item"]), Frame::Simple("PONG".into()), b("yes")]
+    );
     // a client that disconnects while blocked must not swallow the next element
     let ghost = Client::connect(a).await.unwrap();
     let mut ghost = ghost;
-    ghost.send_raw(&encode_cmd(&["BLPOP", "dq", "0"])).await.unwrap();
+    ghost
+        .send_raw(&encode_cmd(&["BLPOP", "dq", "0"]))
+        .await
+        .unwrap();
     ctl.wait_info("blocked_clients", |v| v == 1).await;
     drop(ghost);
     ctl.wait_info("blocked_clients", |v| v == 0).await;
     ctl.cmd(&["RPUSH", "dq", "x"]).await.unwrap();
     assert_eq!(ctl.cmd(&["LLEN", "dq"]).await.unwrap(), n(1));
     // inside MULTI a blocking pop never blocks
-    let r = ctl.pipeline(&[vec!["MULTI"], vec!["BLPOP", "empty", "0"], vec!["EXEC"]]).await.unwrap();
+    let r = ctl
+        .pipeline(&[vec!["MULTI"], vec!["BLPOP", "empty", "0"], vec!["EXEC"]])
+        .await
+        .unwrap();
     assert_eq!(r[2], Frame::Array(vec![Frame::NullArray]));
     // graceful shutdown with a client parked in BLPOP 0 must not hang
     let mut parked = Client::connect(a).await.unwrap();
-    parked.send_raw(&encode_cmd(&["BLPOP", "forever", "0"])).await.unwrap();
+    parked
+        .send_raw(&encode_cmd(&["BLPOP", "forever", "0"]))
+        .await
+        .unwrap();
     ctl.wait_info("blocked_clients", |v| v == 1).await;
     let t0 = Instant::now();
     srv.shutdown().await.unwrap();
     assert!(parked.closed_by_peer().await);
-    println!("  blocking: 5 BLPOP waiters served FIFO, BRPOP/multi-key, 0.3s timeout took {el:?}, pipeline resumes in order, ghost waiter skipped, shutdown with a parked client {:?}", t0.elapsed());
+    println!(
+        "  blocking: 5 BLPOP waiters served FIFO, BRPOP/multi-key, 0.3s timeout took {el:?}, pipeline resumes in order, ghost waiter skipped, shutdown with a parked client {:?}",
+        t0.elapsed()
+    );
 }
 
 async fn t_transactions() {
     let (srv, _) = mem_server().await;
     let a = srv.addr;
-    let (mut c1, mut c2) = (Client::connect(a).await.unwrap(), Client::connect(a).await.unwrap());
+    let (mut c1, mut c2) = (
+        Client::connect(a).await.unwrap(),
+        Client::connect(a).await.unwrap(),
+    );
     // conflict: another client writes the watched key between WATCH and EXEC
     c1.cmd(&["SET", "balance", "100"]).await.unwrap();
     assert_eq!(c1.cmd(&["WATCH", "balance"]).await.unwrap(), Frame::ok());
     assert_eq!(c2.cmd(&["INCR", "balance"]).await.unwrap(), n(101));
     c1.cmd(&["MULTI"]).await.unwrap();
-    assert_eq!(c1.cmd(&["SET", "balance", "0"]).await.unwrap(), Frame::Simple("QUEUED".into()));
-    assert_eq!(c1.cmd(&["EXEC"]).await.unwrap(), Frame::NullArray, "EXEC must abort with a nil array");
-    assert_eq!(c1.cmd(&["GET", "balance"]).await.unwrap(), b("101"), "nothing from the aborted transaction ran");
+    assert_eq!(
+        c1.cmd(&["SET", "balance", "0"]).await.unwrap(),
+        Frame::Simple("QUEUED".into())
+    );
+    assert_eq!(
+        c1.cmd(&["EXEC"]).await.unwrap(),
+        Frame::NullArray,
+        "EXEC must abort with a nil array"
+    );
+    assert_eq!(
+        c1.cmd(&["GET", "balance"]).await.unwrap(),
+        b("101"),
+        "nothing from the aborted transaction ran"
+    );
     // no conflict: EXEC runs; and the watch is cleared afterwards
     c1.cmd(&["WATCH", "balance"]).await.unwrap();
     c1.cmd(&["MULTI"]).await.unwrap();
@@ -3856,23 +4947,42 @@ async fn t_transactions() {
     c2.cmd(&["SET", "balance", "7"]).await.unwrap();
     c1.cmd(&["MULTI"]).await.unwrap();
     c1.cmd(&["INCR", "balance"]).await.unwrap();
-    assert_eq!(c1.cmd(&["EXEC"]).await.unwrap(), Frame::Array(vec![n(8)]), "watch was released by the previous EXEC");
+    assert_eq!(
+        c1.cmd(&["EXEC"]).await.unwrap(),
+        Frame::Array(vec![n(8)]),
+        "watch was released by the previous EXEC"
+    );
     // UNWATCH and DISCARD release the watch; deleting / expiring / FLUSHALL a watched key counts as a change
-    for breaker in [vec!["DEL", "w"], vec!["FLUSHALL"], vec!["PEXPIRE", "w", "5000"], vec!["APPEND", "w", "x"]] {
+    for breaker in [
+        vec!["DEL", "w"],
+        vec!["FLUSHALL"],
+        vec!["PEXPIRE", "w", "5000"],
+        vec!["APPEND", "w", "x"],
+    ] {
         c1.cmd(&["SET", "w", "1"]).await.unwrap();
         c1.cmd(&["WATCH", "w"]).await.unwrap();
         c2.cmd(&breaker).await.unwrap();
         c1.cmd(&["MULTI"]).await.unwrap();
-        assert_eq!(c1.cmd(&["EXEC"]).await.unwrap(), Frame::NullArray, "{breaker:?} must dirty the watch");
+        assert_eq!(
+            c1.cmd(&["EXEC"]).await.unwrap(),
+            Frame::NullArray,
+            "{breaker:?} must dirty the watch"
+        );
     }
     c1.cmd(&["WATCH", "w"]).await.unwrap();
     c1.cmd(&["UNWATCH"]).await.unwrap();
     c2.cmd(&["SET", "w", "2"]).await.unwrap();
     c1.cmd(&["MULTI"]).await.unwrap();
     assert_eq!(c1.cmd(&["EXEC"]).await.unwrap(), Frame::Array(vec![]));
-    assert!(matches!(c1.cmd(&["WATCH", "w"]).await.unwrap(), Frame::Simple(_)));
+    assert!(matches!(
+        c1.cmd(&["WATCH", "w"]).await.unwrap(),
+        Frame::Simple(_)
+    ));
     c1.cmd(&["MULTI"]).await.unwrap();
-    assert!(matches!(c1.cmd(&["WATCH", "w"]).await.unwrap(), Frame::Error(_)));
+    assert!(matches!(
+        c1.cmd(&["WATCH", "w"]).await.unwrap(),
+        Frame::Error(_)
+    ));
     c1.cmd(&["DISCARD"]).await.unwrap();
     // optimistic-locking retry loop: 10 clients x 20 transfers each, no lost update whatever the interleaving
     c1.cmd(&["MSET", "from", "1000", "to", "0"]).await.unwrap();
@@ -3883,9 +4993,19 @@ async fn t_transactions() {
             for _ in 0..20 {
                 loop {
                     c.cmd(&["WATCH", "from", "to"]).await.unwrap();
-                    let Frame::Bulk(f) = c.cmd(&["GET", "from"]).await.unwrap() else { panic!() };
+                    let Frame::Bulk(f) = c.cmd(&["GET", "from"]).await.unwrap() else {
+                        panic!()
+                    };
                     let from: i64 = String::from_utf8(f).unwrap().parse().unwrap();
-                    let r = c.pipeline(&[vec!["MULTI".to_string()], vec!["SET".into(), "from".into(), (from - 1).to_string()], vec!["INCR".into(), "to".into()], vec!["EXEC".into()]]).await.unwrap();
+                    let r = c
+                        .pipeline(&[
+                            vec!["MULTI".to_string()],
+                            vec!["SET".into(), "from".into(), (from - 1).to_string()],
+                            vec!["INCR".into(), "to".into()],
+                            vec!["EXEC".into()],
+                        ])
+                        .await
+                        .unwrap();
                     if r[3] != Frame::NullArray {
                         break;
                     }
@@ -3899,35 +5019,59 @@ async fn t_transactions() {
     while let Some(r) = tasks.join_next().await {
         retries += r.unwrap();
     }
-    assert_eq!(c1.cmd(&["MGET", "from", "to"]).await.unwrap(), arr(&["800", "200"]));
+    assert_eq!(
+        c1.cmd(&["MGET", "from", "to"]).await.unwrap(),
+        arr(&["800", "200"])
+    );
     srv.shutdown().await.unwrap();
-    println!("  transactions: WATCH conflict aborts (nil), 4 breaker commands dirty the watch, UNWATCH/DISCARD release it; 200 CAS transfers had {retries} aborted attempts, 0 lost updates");
+    println!(
+        "  transactions: WATCH conflict aborts (nil), 4 breaker commands dirty the watch, UNWATCH/DISCARD release it; 200 CAS transfers had {retries} aborted attempts, 0 lost updates"
+    );
 }
 
 async fn t_pubsub() {
-    let srv = start(Config::default(), Arc::new(SystemClock)).await.unwrap();
+    let srv = start(Config::default(), Arc::new(SystemClock))
+        .await
+        .unwrap();
     let a = srv.addr;
     // 3 subscribers, one also holds a matching pattern; one publisher, 1000 messages
     let mut subs = Vec::new();
     for i in 0..3 {
         let mut s = Client::connect(a).await.unwrap();
-        assert_eq!(s.cmd(&["SUBSCRIBE", "news"]).await.unwrap(), Frame::Array(vec![b("subscribe"), b("news"), n(1)]));
+        assert_eq!(
+            s.cmd(&["SUBSCRIBE", "news"]).await.unwrap(),
+            Frame::Array(vec![b("subscribe"), b("news"), n(1)])
+        );
         if i == 2 {
-            assert_eq!(s.cmd(&["PSUBSCRIBE", "n*"]).await.unwrap(), Frame::Array(vec![b("psubscribe"), b("n*"), n(2)]));
+            assert_eq!(
+                s.cmd(&["PSUBSCRIBE", "n*"]).await.unwrap(),
+                Frame::Array(vec![b("psubscribe"), b("n*"), n(2)])
+            );
         }
         subs.push(s);
     }
     let mut p = Client::connect(a).await.unwrap();
-    let msgs: Vec<Vec<String>> = (0..1000).map(|i| vec!["PUBLISH".into(), "news".into(), format!("msg{i}")]).collect();
+    let msgs: Vec<Vec<String>> = (0..1000)
+        .map(|i| vec!["PUBLISH".into(), "news".into(), format!("msg{i}")])
+        .collect();
     let counts = p.pipeline(&msgs).await.unwrap();
-    assert!(counts[..1000].iter().all(|c| *c == n(4)), "3 channel subscriptions + 1 pattern subscription");
+    assert!(
+        counts[..1000].iter().all(|c| *c == n(4)),
+        "3 channel subscriptions + 1 pattern subscription"
+    );
     for (si, s) in subs.iter_mut().enumerate() {
         let mut next = 0;
         let expected = if si == 2 { 2000 } else { 1000 };
         for _ in 0..expected {
-            let Frame::Array(f) = s.read_frame().await.unwrap() else { panic!() };
+            let Frame::Array(f) = s.read_frame().await.unwrap() else {
+                panic!()
+            };
             match f[0].text().as_str() {
-                "message" => assert_eq!(f[2], b(&format!("msg{next}")), "sub {si}: out of order or duplicated"),
+                "message" => assert_eq!(
+                    f[2],
+                    b(&format!("msg{next}")),
+                    "sub {si}: out of order or duplicated"
+                ),
                 "pmessage" => {
                     assert_eq!(si, 2);
                     assert_eq!(f[3], b(&format!("msg{}", next - 1)));
@@ -3940,11 +5084,22 @@ async fn t_pubsub() {
         }
         // nothing more arrives: exactly once
         s.send_raw(&encode_cmd(&["PING"])).await.unwrap();
-        assert_eq!(s.read_frame().await.unwrap(), Frame::Array(vec![b("pong"), b("")]));
+        assert_eq!(
+            s.read_frame().await.unwrap(),
+            Frame::Array(vec![b("pong"), b("")])
+        );
     }
     srv.shutdown().await.unwrap();
     // slow subscriber: never reads, queue holds 256 frames, messages are 64 KB: it must be disconnected, others unaffected
-    let srv = start(Config { push_buffer: 256, ..Config::default() }, Arc::new(SystemClock)).await.unwrap();
+    let srv = start(
+        Config {
+            push_buffer: 256,
+            ..Config::default()
+        },
+        Arc::new(SystemClock),
+    )
+    .await
+    .unwrap();
     let a = srv.addr;
     let mut p = Client::connect(a).await.unwrap();
     let mut lazy = Client::connect(a).await.unwrap();
@@ -3966,7 +5121,11 @@ async fn t_pubsub() {
     let (got, _healthy) = reader.await.unwrap();
     assert_eq!(got, 1000, "the healthy subscriber got every message");
     let kills = p.wait_info("slow_subscriber_disconnects", |v| v >= 1).await;
-    assert_eq!(p.cmd(&["PUBLISH", "firehose", "again"]).await.unwrap(), n(1), "only the healthy subscriber is left");
+    assert_eq!(
+        p.cmd(&["PUBLISH", "firehose", "again"]).await.unwrap(),
+        n(1),
+        "only the healthy subscriber is left"
+    );
     // the slow client eventually sees the connection die (after draining whatever the kernel buffered)
     let mut dead = false;
     for _ in 0..100_000 {
@@ -3980,7 +5139,9 @@ async fn t_pubsub() {
     }
     assert!(dead, "slow subscriber was not disconnected");
     srv.shutdown().await.unwrap();
-    println!("  pub/sub: 3 subscribers x 1000 msgs in order exactly once (+pattern dup), subscriber mode, slow subscriber cut off (disconnects={kills}) while healthy one got all 1000");
+    println!(
+        "  pub/sub: 3 subscribers x 1000 msgs in order exactly once (+pattern dup), subscriber mode, slow subscriber cut off (disconnects={kills}) while healthy one got all 1000"
+    );
 }
 
 async fn t_expiry() {
@@ -3988,62 +5149,140 @@ async fn t_expiry() {
     let (srv, clock) = mem_server().await;
     let mut c = Client::connect(srv.addr).await.unwrap();
     let cmds: Vec<Vec<String>> = (0..10_000)
-        .map(|i| if i % 5 < 3 { vec!["SET".into(), format!("e{i}"), "v".into(), "PX".into(), "100".into()] } else if i % 5 == 3 { vec!["SET".into(), format!("l{i}"), "v".into(), "PX".into(), "100000".into()] } else { vec!["SET".into(), format!("p{i}"), "v".into()] })
+        .map(|i| {
+            if i % 5 < 3 {
+                vec![
+                    "SET".into(),
+                    format!("e{i}"),
+                    "v".into(),
+                    "PX".into(),
+                    "100".into(),
+                ]
+            } else if i % 5 == 3 {
+                vec![
+                    "SET".into(),
+                    format!("l{i}"),
+                    "v".into(),
+                    "PX".into(),
+                    "100000".into(),
+                ]
+            } else {
+                vec!["SET".into(), format!("p{i}"), "v".into()]
+            }
+        })
         .collect();
     c.pipeline(&cmds).await.unwrap();
     assert_eq!(c.info_u64("expired_keys").await, 0);
     clock.advance(200); // 6000 keys are now dead but nobody has touched them
-    assert_eq!(c.cmd(&["DBSIZE"]).await.unwrap(), n(10_000), "expired keys linger until touched or sampled (like Redis)");
-    assert_eq!(c.cmd(&["GET", "e0"]).await.unwrap(), Frame::Null, "LAZY expiry: the access itself deletes the key");
+    assert_eq!(
+        c.cmd(&["DBSIZE"]).await.unwrap(),
+        n(10_000),
+        "expired keys linger until touched or sampled (like Redis)"
+    );
+    assert_eq!(
+        c.cmd(&["GET", "e0"]).await.unwrap(),
+        Frame::Null,
+        "LAZY expiry: the access itself deletes the key"
+    );
     assert_eq!(c.cmd(&["DBSIZE"]).await.unwrap(), n(9_999));
     let mut rounds = 0;
     let mut left_expired = 5_999;
     while left_expired > 0 && rounds < 30 {
-        let removed = if let Frame::Int(v) = c.cmd(&["DEBUG", "EXPIRE-CYCLE"]).await.unwrap() { v } else { panic!() };
+        let removed = if let Frame::Int(v) = c.cmd(&["DEBUG", "EXPIRE-CYCLE"]).await.unwrap() {
+            v
+        } else {
+            panic!()
+        };
         left_expired -= removed;
         rounds += 1;
         if rounds == 1 {
             let frac = left_expired as f64 / (left_expired + 2_000) as f64;
-            assert!(frac < 0.5, "one cycle must cut the garbage from 75% to well below half, got {frac:.2}");
-            println!("    one sampling cycle removed {removed} keys; garbage fraction now {:.1}% (it stops once a 20-key sample is <=25% expired, so this is noisy)", frac * 100.0);
+            assert!(
+                frac < 0.5,
+                "one cycle must cut the garbage from 75% to well below half, got {frac:.2}"
+            );
+            println!(
+                "    one sampling cycle removed {removed} keys; garbage fraction now {:.1}% (it stops once a 20-key sample is <=25% expired, so this is noisy)",
+                frac * 100.0
+            );
         }
     }
     // each cycle stops once a sample looks clean, so the last stragglers survive many cycles; a sweep (SCAN of all TTLs) finishes
-    let rest = if let Frame::Int(v) = c.cmd(&["DEBUG", "SWEEP"]).await.unwrap() { v } else { panic!() };
+    let rest = if let Frame::Int(v) = c.cmd(&["DEBUG", "SWEEP"]).await.unwrap() {
+        v
+    } else {
+        panic!()
+    };
     assert_eq!(c.cmd(&["DBSIZE"]).await.unwrap(), n(4_000));
     assert_eq!(c.info_u64("expired_keys").await, 6_000);
-    println!("    {rounds} extra cycles + sweep of {rest}; 6000 expired keys reclaimed, 4000 live keys untouched");
+    println!(
+        "    {rounds} extra cycles + sweep of {rest}; 6000 expired keys reclaimed, 4000 live keys untouched"
+    );
     srv.shutdown().await.unwrap();
 
     // real time, real timer: no client ever touches the keys, yet the background cycle reclaims them
-    let srv = start(Config::default(), Arc::new(SystemClock)).await.unwrap();
+    let srv = start(Config::default(), Arc::new(SystemClock))
+        .await
+        .unwrap();
     let mut c = Client::connect(srv.addr).await.unwrap();
-    let cmds: Vec<Vec<String>> = (0..500).map(|i| vec!["SET".into(), format!("t{i}"), "v".into(), "PX".into(), "60".into()]).collect();
+    let cmds: Vec<Vec<String>> = (0..500)
+        .map(|i| {
+            vec![
+                "SET".into(),
+                format!("t{i}"),
+                "v".into(),
+                "PX".into(),
+                "60".into(),
+            ]
+        })
+        .collect();
     c.pipeline(&cmds).await.unwrap();
     let t0 = Instant::now();
     c.wait_info("expired_keys", |v| v == 500).await;
     assert_eq!(c.cmd(&["DBSIZE"]).await.unwrap(), n(0));
-    println!("    background cycle reclaimed 500 never-touched keys {:?} after they expired", t0.elapsed().saturating_sub(Duration::from_millis(60)));
+    println!(
+        "    background cycle reclaimed 500 never-touched keys {:?} after they expired",
+        t0.elapsed().saturating_sub(Duration::from_millis(60))
+    );
     // TTL semantics
     c.cmd(&["SET", "s", "v", "EX", "100"]).await.unwrap();
-    assert_eq!(c.cmd(&["SET", "s", "v2", "KEEPTTL"]).await.unwrap(), Frame::ok());
-    assert!(matches!(c.cmd(&["TTL", "s"]).await.unwrap(), Frame::Int(98..=100)));
+    assert_eq!(
+        c.cmd(&["SET", "s", "v2", "KEEPTTL"]).await.unwrap(),
+        Frame::ok()
+    );
+    assert!(matches!(
+        c.cmd(&["TTL", "s"]).await.unwrap(),
+        Frame::Int(98..=100)
+    ));
     c.cmd(&["SET", "s", "v3"]).await.unwrap();
-    assert_eq!(c.cmd(&["TTL", "s"]).await.unwrap(), n(-1), "plain SET clears the TTL");
+    assert_eq!(
+        c.cmd(&["TTL", "s"]).await.unwrap(),
+        n(-1),
+        "plain SET clears the TTL"
+    );
     srv.shutdown().await.unwrap();
 }
 
 async fn t_scan() {
     let (srv, _) = mem_server().await;
     let mut c = Client::connect(srv.addr).await.unwrap();
-    let cmds: Vec<Vec<String>> = (0..1000).map(|i| vec!["SET".into(), format!("k{i:04}"), "v".into()]).collect();
+    let cmds: Vec<Vec<String>> = (0..1000)
+        .map(|i| vec!["SET".into(), format!("k{i:04}"), "v".into()])
+        .collect();
     c.pipeline(&cmds).await.unwrap();
     let (mut cursor, mut seen, mut iters) = ("0".to_string(), BTreeMap::<String, u32>::new(), 0);
     loop {
-        let Frame::Array(r) = c.cmd(&["SCAN", &cursor, "COUNT", "7", "MATCH", "k*"]).await.unwrap() else { panic!() };
+        let Frame::Array(r) = c
+            .cmd(&["SCAN", &cursor, "COUNT", "7", "MATCH", "k*"])
+            .await
+            .unwrap()
+        else {
+            panic!()
+        };
         cursor = r[0].text();
         let Frame::Array(keys) = &r[1] else { panic!() };
-        keys.iter().for_each(|k| *seen.entry(k.text()).or_default() += 1);
+        keys.iter()
+            .for_each(|k| *seen.entry(k.text()).or_default() += 1);
         iters += 1;
         if iters == 20 {
             // mutate while the iteration is in flight: delete some keys, add others
@@ -4056,11 +5295,20 @@ async fn t_scan() {
             break;
         }
     }
-    let must: Vec<String> = (0..1000).filter(|i| i % 3 != 0).map(|i| format!("k{i:04}")).collect();
-    assert!(must.iter().all(|k| seen.get(k) == Some(&1)), "every key present for the whole scan appears exactly once");
+    let must: Vec<String> = (0..1000)
+        .filter(|i| i % 3 != 0)
+        .map(|i| format!("k{i:04}"))
+        .collect();
+    assert!(
+        must.iter().all(|k| seen.get(k) == Some(&1)),
+        "every key present for the whole scan appears exactly once"
+    );
     assert!(seen.values().all(|v| *v == 1));
     srv.shutdown().await.unwrap();
-    println!("  scan: {iters} cursor steps with deletes+inserts mid-iteration; all {} stable keys returned exactly once", must.len());
+    println!(
+        "  scan: {iters} cursor steps with deletes+inserts mid-iteration; all {} stable keys returned exactly once",
+        must.len()
+    );
 }
 
 // ================================================================ 13. tests: persistence
@@ -4071,14 +5319,36 @@ type Unit = Vec<Vec<&'static str>>;
 fn units() -> Vec<Unit> {
     let one = |c: &[&'static str]| -> Unit { vec![c.to_vec()] };
     let mut u: Vec<Unit> = vec![
-        one(&["SET", "a", "1"]), one(&["INCR", "a"]), one(&["RPUSH", "l", "x", "y", "z"]), one(&["HSET", "h", "f", "1", "g", "2"]),
-        one(&["SADD", "s", "a", "b", "c"]), one(&["ZADD", "z", "1", "a", "2", "b"]), one(&["EXPIRE", "a", "100"]), one(&["LPOP", "l"]),
-        one(&["HINCRBY", "h", "f", "5"]), one(&["SREM", "s", "b"]), one(&["ZINCRBY", "z", "2.5", "a"]), one(&["SET", "t", "v", "PX", "50000"]),
+        one(&["SET", "a", "1"]),
+        one(&["INCR", "a"]),
+        one(&["RPUSH", "l", "x", "y", "z"]),
+        one(&["HSET", "h", "f", "1", "g", "2"]),
+        one(&["SADD", "s", "a", "b", "c"]),
+        one(&["ZADD", "z", "1", "a", "2", "b"]),
+        one(&["EXPIRE", "a", "100"]),
+        one(&["LPOP", "l"]),
+        one(&["HINCRBY", "h", "f", "5"]),
+        one(&["SREM", "s", "b"]),
+        one(&["ZINCRBY", "z", "2.5", "a"]),
+        one(&["SET", "t", "v", "PX", "50000"]),
         one(&["MSET", "m1", "1", "m2", "2"]),
-        vec![vec!["MULTI"], vec!["SET", "tx1", "1"], vec!["RPUSH", "tx2", "q"], vec!["INCR", "a"], vec!["EXEC"]],
-        one(&["RENAME", "m1", "m3"]), one(&["DEL", "m2"]), one(&["LPUSH", "l2", "1", "2", "3"]), one(&["LTRIM", "l2", "0", "0"]),
-        one(&["SETEX", "se", "30", "v"]), one(&["PERSIST", "t"]), one(&["ZREM", "z", "b"]), one(&["HDEL", "h", "g"]),
-        one(&["GETSET", "a", "new"]), one(&["BLPOP", "l", "0"]),
+        vec![
+            vec!["MULTI"],
+            vec!["SET", "tx1", "1"],
+            vec!["RPUSH", "tx2", "q"],
+            vec!["INCR", "a"],
+            vec!["EXEC"],
+        ],
+        one(&["RENAME", "m1", "m3"]),
+        one(&["DEL", "m2"]),
+        one(&["LPUSH", "l2", "1", "2", "3"]),
+        one(&["LTRIM", "l2", "0", "0"]),
+        one(&["SETEX", "se", "30", "v"]),
+        one(&["PERSIST", "t"]),
+        one(&["ZREM", "z", "b"]),
+        one(&["HDEL", "h", "g"]),
+        one(&["GETSET", "a", "new"]),
+        one(&["BLPOP", "l", "0"]),
     ];
     u.extend((0..40).map(|_| one(&["INCR", "ctr"])));
     u
@@ -4092,7 +5362,11 @@ async fn run_unit(c: &mut Client, u: &Unit) {
 }
 
 fn aof_cfg(path: &Path, p: Fsync) -> Config {
-    Config { aof: Some((path.to_path_buf(), p)), active_expire_every: None, ..Config::default() }
+    Config {
+        aof: Some((path.to_path_buf(), p)),
+        active_expire_every: None,
+        ..Config::default()
+    }
 }
 
 async fn t_aof() {
@@ -4111,7 +5385,9 @@ async fn t_aof() {
 
     // 1. fsync=always: record the file size after each acknowledged unit
     let clock = ManualClock::new(1_000_000);
-    let srv = start(aof_cfg(&path, Fsync::Always), clock.clone()).await.unwrap();
+    let srv = start(aof_cfg(&path, Fsync::Always), clock.clone())
+        .await
+        .unwrap();
     let mut c = Client::connect(srv.addr).await.unwrap();
     let (mut sizes, t0) = (vec![0u64], Instant::now());
     for u in &us {
@@ -4119,25 +5395,39 @@ async fn t_aof() {
         sizes.push(fs::metadata(&path).unwrap().len());
     }
     let always_ms = t0.elapsed().as_secs_f64() * 1000.0;
-    assert!(sizes.windows(2).all(|w| w[0] < w[1]), "every acknowledged write is already in the file");
+    assert!(
+        sizes.windows(2).all(|w| w[0] < w[1]),
+        "every acknowledged write is already in the file"
+    );
     let fsyncs = c.info_u64("aof_fsyncs").await;
-    assert!(fsyncs >= us.len() as u64, "always: at least one fsync per acknowledged unit ({fsyncs})");
+    assert!(
+        fsyncs >= us.len() as u64,
+        "always: at least one fsync per acknowledged unit ({fsyncs})"
+    );
     let state_a = dump_all(&mut c).await;
     assert_eq!(state_a, *expected.last().unwrap());
     srv.shutdown().await.unwrap();
     let full = fs::read(&path).unwrap();
 
     // 2. replay on startup reproduces the state exactly
-    let srv = start(aof_cfg(&path, Fsync::Always), clock.clone()).await.unwrap();
+    let srv = start(aof_cfg(&path, Fsync::Always), clock.clone())
+        .await
+        .unwrap();
     let mut c = Client::connect(srv.addr).await.unwrap();
     assert_eq!(dump_all(&mut c).await, state_a);
     assert_eq!(c.info_u64("aof_truncated_bytes").await, 0);
     // 3. rewrite: compaction alone, then a rewrite while writes keep arriving
     let before = c.info_u64("aof_current_size").await;
-    assert!(matches!(c.cmd(&["BGREWRITEAOF"]).await.unwrap(), Frame::Simple(_)));
+    assert!(matches!(
+        c.cmd(&["BGREWRITEAOF"]).await.unwrap(),
+        Frame::Simple(_)
+    ));
     c.wait_info("aof_rewrites", |v| v == 1).await;
     let compact = c.info_u64("aof_current_size").await;
-    assert!(compact < before, "rewrite must shrink a log full of overwrites ({before} -> {compact})");
+    assert!(
+        compact < before,
+        "rewrite must shrink a log full of overwrites ({before} -> {compact})"
+    );
     assert_eq!(dump_all(&mut c).await, state_a);
     let mut cmds: Vec<Vec<&str>> = vec![vec!["BGREWRITEAOF"]];
     cmds.extend((0..200).map(|_| vec!["INCR", "ctr"]));
@@ -4148,21 +5438,38 @@ async fn t_aof() {
     assert_eq!(c.cmd(&["GET", "ctr"]).await.unwrap(), b("240"));
     let state_b = dump_all(&mut c).await;
     srv.shutdown().await.unwrap();
-    let srv = start(aof_cfg(&path, Fsync::Always), clock.clone()).await.unwrap();
+    let srv = start(aof_cfg(&path, Fsync::Always), clock.clone())
+        .await
+        .unwrap();
     let mut c = Client::connect(srv.addr).await.unwrap();
-    assert_eq!(dump_all(&mut c).await, state_b, "rewritten AOF replays to the same state");
+    assert_eq!(
+        dump_all(&mut c).await,
+        state_b,
+        "rewritten AOF replays to the same state"
+    );
     srv.shutdown().await.unwrap();
-    println!("  aof: {} units, replay == original; rewrite {before} -> {compact} bytes; a second rewrite with 200 concurrent INCRs loses none; state identical after restart", us.len());
+    println!(
+        "  aof: {} units, replay == original; rewrite {before} -> {compact} bytes; a second rewrite with 200 concurrent INCRs loses none; state identical after restart",
+        us.len()
+    );
 
     // 4. crash recovery: cut the log at many points (mid-record, last byte, record boundary) and restart
     let mut cuts = 0;
     for j in [0usize, 2, 5, 12, 13, 14, 20, 23, us.len() - 1] {
-        for cut in [sizes[j], sizes[j] + (sizes[j + 1] - sizes[j]) / 2, sizes[j + 1] - 1] {
+        for cut in [
+            sizes[j],
+            sizes[j] + (sizes[j + 1] - sizes[j]) / 2,
+            sizes[j + 1] - 1,
+        ] {
             let p = dir.join(&format!("crash{cuts}.aof"));
             fs::write(&p, &full[..cut as usize]).unwrap();
             let srv = start(aof_cfg(&p, Fsync::No), clock.clone()).await.unwrap();
             let mut c = Client::connect(srv.addr).await.unwrap();
-            assert_eq!(dump_all(&mut c).await, expected[j], "cut at {cut} inside unit {j}: must equal the committed prefix");
+            assert_eq!(
+                dump_all(&mut c).await,
+                expected[j],
+                "cut at {cut} inside unit {j}: must equal the committed prefix"
+            );
             assert_eq!(c.info_u64("aof_truncated_bytes").await, cut - sizes[j]);
             c.cmd(&["SET", "after", "1"]).await.unwrap(); // appending after recovery must start on a clean boundary
             srv.shutdown().await.unwrap();
@@ -4176,13 +5483,21 @@ async fn t_aof() {
             cuts += 1;
         }
     }
-    println!("  aof crash recovery: {cuts} truncation points (incl. inside a MULTI/EXEC block) all recover exactly the committed prefix and keep appending cleanly");
+    println!(
+        "  aof crash recovery: {cuts} truncation points (incl. inside a MULTI/EXEC block) all recover exactly the committed prefix and keep appending cleanly"
+    );
 
     // 5. the three fsync policies
     let mut row = vec![];
-    for (pol, name) in [(Fsync::No, "no"), (Fsync::EverySec, "everysec"), (Fsync::Always, "always")] {
+    for (pol, name) in [
+        (Fsync::No, "no"),
+        (Fsync::EverySec, "everysec"),
+        (Fsync::Always, "always"),
+    ] {
         let p = dir.join(&format!("{name}.aof"));
-        let srv = start(aof_cfg(&p, pol), Arc::new(SystemClock)).await.unwrap();
+        let srv = start(aof_cfg(&p, pol), Arc::new(SystemClock))
+            .await
+            .unwrap();
         let mut c = Client::connect(srv.addr).await.unwrap();
         let t0 = Instant::now();
         for i in 0..30 {
@@ -4198,28 +5513,46 @@ async fn t_aof() {
         }
         assert!(fs::metadata(&p).unwrap().len() > 0);
         srv.shutdown().await.unwrap();
-        let srv = start(aof_cfg(&p, pol), Arc::new(SystemClock)).await.unwrap();
+        let srv = start(aof_cfg(&p, pol), Arc::new(SystemClock))
+            .await
+            .unwrap();
         let mut c = Client::connect(srv.addr).await.unwrap();
-        assert_eq!(c.cmd(&["DBSIZE"]).await.unwrap(), n(30), "graceful shutdown flushed everything");
+        assert_eq!(
+            c.cmd(&["DBSIZE"]).await.unwrap(),
+            n(30),
+            "graceful shutdown flushed everything"
+        );
         srv.shutdown().await.unwrap();
         row.push(format!("{name}: {ms:.1} ms/30 writes"));
     }
-    println!("  fsync policies (30 sequential SETs): {} (always: {always_ms:.0} ms for {} units)", row.join(", "), us.len());
+    println!(
+        "  fsync policies (30 sequential SETs): {} (always: {always_ms:.0} ms for {} units)",
+        row.join(", "),
+        us.len()
+    );
 }
 
 async fn t_rdb() {
     let dir = TempDir::new("rdb");
     let path = dir.join("dump.mrdb");
     let clock = ManualClock::new(1_000_000);
-    let cfg = Config { rdb: Some(path.clone()), active_expire_every: None, ..Config::default() };
+    let cfg = Config {
+        rdb: Some(path.clone()),
+        active_expire_every: None,
+        ..Config::default()
+    };
     let srv = start(cfg.clone(), clock.clone()).await.unwrap();
     let mut c = Client::connect(srv.addr).await.unwrap();
     for u in &units() {
         run_unit(&mut c, u).await;
     }
     c.cmd(&["SET", "gone", "v", "PX", "100"]).await.unwrap();
-    c.cmd(&["ZADD", "fz", "-inf", "lo", "0.1", "frac", "+inf", "hi"]).await.unwrap();
-    c.cmd(&["SET", "bin", "\u{0}\u{1}\r\n\u{ff}"]).await.unwrap();
+    c.cmd(&["ZADD", "fz", "-inf", "lo", "0.1", "frac", "+inf", "hi"])
+        .await
+        .unwrap();
+    c.cmd(&["SET", "bin", "\u{0}\u{1}\r\n\u{ff}"])
+        .await
+        .unwrap();
     clock.advance(200);
     let state = dump_all(&mut c).await;
     assert!(!state.iter().any(|l| l.starts_with("gone ")));
@@ -4227,7 +5560,10 @@ async fn t_rdb() {
     let size = fs::metadata(&path).unwrap().len();
     c.cmd(&["INCR", "ctr"]).await.unwrap();
     assert_eq!(c.info_u64("rdb_changes_since_last_save").await, 1);
-    assert!(matches!(c.cmd(&["BGSAVE"]).await.unwrap(), Frame::Simple(_)));
+    assert!(matches!(
+        c.cmd(&["BGSAVE"]).await.unwrap(),
+        Frame::Simple(_)
+    ));
     c.wait_info("rdb_saves", |v| v == 2).await;
     c.wait_info("rdb_bgsave_in_progress", |v| v == 0).await;
     srv.shutdown().await.unwrap();
@@ -4235,7 +5571,10 @@ async fn t_rdb() {
     let mut c = Client::connect(srv.addr).await.unwrap();
     let mut restored = dump_all(&mut c).await;
     let ctr = restored.iter().position(|l| l.starts_with("ctr ")).unwrap();
-    assert!(restored.remove(ctr).contains("\"41\""), "BGSAVE captured the INCR made after SAVE");
+    assert!(
+        restored.remove(ctr).contains("\"41\""),
+        "BGSAVE captured the INCR made after SAVE"
+    );
     let mut want = state.clone();
     want.remove(want.iter().position(|l| l.starts_with("ctr ")).unwrap());
     assert_eq!(restored, want);
@@ -4256,9 +5595,14 @@ async fn t_rdb() {
     let mut bad = good.clone();
     bad[good.len() / 2] ^= 0x40;
     fs::write(&path, &bad).unwrap();
-    let err = start(cfg, clock.clone()).await.err().expect("corrupt snapshot must not load");
+    let err = start(cfg, clock.clone())
+        .await
+        .err()
+        .expect("corrupt snapshot must not load");
     assert_eq!(err.kind(), io::ErrorKind::InvalidData);
-    println!("  rdb: SAVE+BGSAVE round trip ({size} bytes, expired key skipped, -inf/+inf/fractions/binary exact); 2000 corruptions all rejected: {err}");
+    println!(
+        "  rdb: SAVE+BGSAVE round trip ({size} bytes, expired key skipped, -inf/+inf/fractions/binary exact); 2000 corruptions all rejected: {err}"
+    );
 }
 
 // ================================================================ 14. measurements and the demo session
@@ -4272,7 +5616,11 @@ fn bench_models() {
             let (mut m, mut acc) = (HashMap::<u64, u64>::new(), 0);
             while let Ok((reqs, reply)) = rx.recv() {
                 for (k, w) in reqs {
-                    if w { m.insert(k, k); } else { acc += m.get(&k).copied().unwrap_or(0); }
+                    if w {
+                        m.insert(k, k);
+                    } else {
+                        acc += m.get(&k).copied().unwrap_or(0);
+                    }
                 }
                 let _ = reply.send(acc);
             }
@@ -4287,7 +5635,9 @@ fn bench_models() {
                     let mut i = 0;
                     while i < OPS {
                         let k = batch.min(OPS - i);
-                        let reqs = (0..k).map(|_| (rng.below(10_000), rng.chance(50))).collect();
+                        let reqs = (0..k)
+                            .map(|_| (rng.below(10_000), rng.chance(50)))
+                            .collect();
                         tx.send((reqs, rtx.clone())).unwrap();
                         rrx.recv().unwrap();
                         i += k;
@@ -4300,7 +5650,8 @@ fn bench_models() {
         (threads * OPS) as f64 / t0.elapsed().as_secs_f64()
     };
     let sharded = |threads: usize| -> f64 {
-        let shards: Vec<parking_lot::Mutex<HashMap<u64, u64>>> = (0..16).map(|_| Default::default()).collect();
+        let shards: Vec<parking_lot::Mutex<HashMap<u64, u64>>> =
+            (0..16).map(|_| Default::default()).collect();
         let t0 = Instant::now();
         std::thread::scope(|s| {
             for t in 0..threads {
@@ -4310,17 +5661,39 @@ fn bench_models() {
                     for _ in 0..OPS {
                         let (k, w) = (rng.below(10_000), rng.chance(50));
                         let mut g = shards[(k % 16) as usize].lock();
-                        if w { g.insert(k, k); } else { g.get(&k); }
+                        if w {
+                            g.insert(k, k);
+                        } else {
+                            g.get(&k);
+                        }
                     }
                 });
             }
         });
         (threads * OPS) as f64 / t0.elapsed().as_secs_f64()
     };
-    println!("  {:<44}{:>14}{:>14}", "model (ops/s, mixed 50% SET / 50% GET)", "1 thread", "8 threads");
-    println!("  {:<44}{:>14.0}{:>14.0}", "single executor, 1 op per round trip", executor(1, 1), executor(8, 1));
-    println!("  {:<44}{:>14.0}{:>14.0}", "single executor, 64 ops per round trip", executor(1, 64), executor(8, 64));
-    println!("  {:<44}{:>14.0}{:>14.0}", "16 shards, one Mutex each", sharded(1), sharded(8));
+    println!(
+        "  {:<44}{:>14}{:>14}",
+        "model (ops/s, mixed 50% SET / 50% GET)", "1 thread", "8 threads"
+    );
+    println!(
+        "  {:<44}{:>14.0}{:>14.0}",
+        "single executor, 1 op per round trip",
+        executor(1, 1),
+        executor(8, 1)
+    );
+    println!(
+        "  {:<44}{:>14.0}{:>14.0}",
+        "single executor, 64 ops per round trip",
+        executor(1, 64),
+        executor(8, 64)
+    );
+    println!(
+        "  {:<44}{:>14.0}{:>14.0}",
+        "16 shards, one Mutex each",
+        sharded(1),
+        sharded(8)
+    );
 }
 
 async fn bench_ops(addr: SocketAddr, conns: usize, each: usize, set: bool, depth: usize) -> f64 {
@@ -4335,7 +5708,11 @@ async fn bench_ops(addr: SocketAddr, conns: usize, each: usize, set: bool, depth
                 let cmds: Vec<Vec<String>> = (0..k)
                     .map(|j| {
                         let key = format!("bench:{}", (t * 7919 + i + j) % 1000);
-                        if set { vec!["SET".into(), key, "value-0123456789".into()] } else { vec!["GET".into(), key] }
+                        if set {
+                            vec!["SET".into(), key, "value-0123456789".into()]
+                        } else {
+                            vec!["GET".into(), key]
+                        }
                     })
                     .collect();
                 c.pipeline(&cmds).await.unwrap();
@@ -4350,32 +5727,89 @@ async fn bench_ops(addr: SocketAddr, conns: usize, each: usize, set: bool, depth
 }
 
 async fn t_session_and_bench() {
-    let srv = start(Config::default(), Arc::new(SystemClock)).await.unwrap();
+    let srv = start(Config::default(), Arc::new(SystemClock))
+        .await
+        .unwrap();
     let mut c = Client::connect(srv.addr).await.unwrap();
     let mut sub = Client::connect(srv.addr).await.unwrap();
     println!("  --- sample session (redis-cli style) ---");
     let script: &[&[&str]] = &[
-        &["PING"], &["SET", "greeting", "hello world"], &["GET", "greeting"], &["INCR", "visits"], &["INCRBY", "visits", "41"],
-        &["SET", "session:42", "alice", "EX", "30"], &["TTL", "session:42"], &["RPUSH", "queue", "job1", "job2", "job3"],
-        &["LPOP", "queue"], &["LRANGE", "queue", "0", "-1"], &["HSET", "user:1", "name", "ada", "age", "36"], &["HGETALL", "user:1"],
-        &["SADD", "tags", "rust", "redis", "rust"], &["SMEMBERS", "tags"],
-        &["ZADD", "leaderboard", "120", "ann", "95", "bob", "310", "cy"], &["ZREVRANGE", "leaderboard", "0", "1", "WITHSCORES"],
-        &["ZRANK", "leaderboard", "ann"], &["ZINCRBY", "leaderboard", "250", "bob"], &["ZRANGEBYSCORE", "leaderboard", "200", "+inf"],
-        &["LPUSH", "greeting", "x"], &["SUBSCRIBE", "alerts"], &["PUBLISH", "alerts", "disk full"], &["BLPOP", "empty", "0.1"],
-        &["MULTI"], &["INCR", "visits"], &["GET", "visits"], &["EXEC"], &["SCAN", "0", "MATCH", "user:*"], &["FOO"],
+        &["PING"],
+        &["SET", "greeting", "hello world"],
+        &["GET", "greeting"],
+        &["INCR", "visits"],
+        &["INCRBY", "visits", "41"],
+        &["SET", "session:42", "alice", "EX", "30"],
+        &["TTL", "session:42"],
+        &["RPUSH", "queue", "job1", "job2", "job3"],
+        &["LPOP", "queue"],
+        &["LRANGE", "queue", "0", "-1"],
+        &["HSET", "user:1", "name", "ada", "age", "36"],
+        &["HGETALL", "user:1"],
+        &["SADD", "tags", "rust", "redis", "rust"],
+        &["SMEMBERS", "tags"],
+        &[
+            "ZADD",
+            "leaderboard",
+            "120",
+            "ann",
+            "95",
+            "bob",
+            "310",
+            "cy",
+        ],
+        &["ZREVRANGE", "leaderboard", "0", "1", "WITHSCORES"],
+        &["ZRANK", "leaderboard", "ann"],
+        &["ZINCRBY", "leaderboard", "250", "bob"],
+        &["ZRANGEBYSCORE", "leaderboard", "200", "+inf"],
+        &["LPUSH", "greeting", "x"],
+        &["SUBSCRIBE", "alerts"],
+        &["PUBLISH", "alerts", "disk full"],
+        &["BLPOP", "empty", "0.1"],
+        &["MULTI"],
+        &["INCR", "visits"],
+        &["GET", "visits"],
+        &["EXEC"],
+        &["SCAN", "0", "MATCH", "user:*"],
+        &["FOO"],
     ];
     for cmd in script {
-        let line = cmd.iter().map(|w| if w.contains(' ') { format!("{w:?}") } else { w.to_string() }).collect::<Vec<_>>().join(" ");
-        let r = if cmd[0] == "SUBSCRIBE" { sub.cmd(cmd).await.unwrap() } else { c.cmd(cmd).await.unwrap() };
-        println!("  {}> {line}\n  {}", srv.addr, render(&r, 0).replace('\n', "\n  "));
+        let line = cmd
+            .iter()
+            .map(|w| {
+                if w.contains(' ') {
+                    format!("{w:?}")
+                } else {
+                    w.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let r = if cmd[0] == "SUBSCRIBE" {
+            sub.cmd(cmd).await.unwrap()
+        } else {
+            c.cmd(cmd).await.unwrap()
+        };
+        println!(
+            "  {}> {line}\n  {}",
+            srv.addr,
+            render(&r, 0).replace('\n', "\n  ")
+        );
         if cmd[0] == "PUBLISH" {
             let m = sub.read_frame().await.unwrap();
-            println!("  (subscriber connection receives)\n  {}", render(&m, 0).replace('\n', "\n  "));
+            println!(
+                "  (subscriber connection receives)\n  {}",
+                render(&m, 0).replace('\n', "\n  ")
+            );
         }
     }
     println!("  --- throughput (loopback, release build; machine dependent) ---");
     let _ = bench_ops(srv.addr, 1, 2000, true, 1).await; // warm up
-    for (conns, each, depth, label) in [(1, 20_000, 1, "1 conn, no pipelining"), (50, 2_000, 1, "50 conns, no pipelining"), (1, 100_000, 100, "1 conn, pipeline depth 100")] {
+    for (conns, each, depth, label) in [
+        (1, 20_000, 1, "1 conn, no pipelining"),
+        (50, 2_000, 1, "50 conns, no pipelining"),
+        (1, 100_000, 100, "1 conn, pipeline depth 100"),
+    ] {
         let set = bench_ops(srv.addr, conns, each, true, depth).await;
         let get = bench_ops(srv.addr, conns, each, false, depth).await;
         println!("  {label:<28} SET {set:>10.0} ops/s   GET {get:>10.0} ops/s");
@@ -4392,7 +5826,10 @@ async fn sub_first(sub: &mut Client, cmd: &[&str]) -> Frame {
 async fn step<F: std::future::Future<Output = ()>>(name: &str, f: F) {
     println!("== {name}");
     let t0 = Instant::now();
-    if tokio::time::timeout(Duration::from_secs(25), f).await.is_err() {
+    if tokio::time::timeout(Duration::from_secs(25), f)
+        .await
+        .is_err()
+    {
         panic!("step '{name}' timed out");
     }
     println!("   ({:.2}s)", t0.elapsed().as_secs_f64());
@@ -4401,7 +5838,10 @@ async fn step<F: std::future::Future<Output = ()>>(name: &str, f: F) {
 #[tokio::main]
 async fn main() {
     let t0 = Instant::now();
-    println!("mini redis: {} commands, concurrency model = ONE executor thread fed by a channel\n", TABLE.len());
+    println!(
+        "mini redis: {} commands, concurrency model = ONE executor thread fed by a channel\n",
+        TABLE.len()
+    );
     step("glob matcher", async { t_glob() }).await;
     step("skip list sorted set", async { t_skiplist() }).await;
     step("RESP parser", async { t_resp_parser() }).await;
@@ -4421,9 +5861,16 @@ async fn main() {
     step("blocking pops", t_blocking()).await;
     step("transactions: MULTI/EXEC/WATCH", t_transactions()).await;
     step("pub/sub", t_pubsub()).await;
-    step("AOF: replay, rewrite, crash recovery, fsync policies", t_aof()).await;
+    step(
+        "AOF: replay, rewrite, crash recovery, fsync policies",
+        t_aof(),
+    )
+    .await;
     step("RDB snapshot", t_rdb()).await;
-    step("concurrency models", async { tokio::task::spawn_blocking(bench_models).await.unwrap() }).await;
+    step("concurrency models", async {
+        tokio::task::spawn_blocking(bench_models).await.unwrap()
+    })
+    .await;
     step("session + throughput", t_session_and_bench()).await;
     println!("\nall checks passed in {:.1}s", t0.elapsed().as_secs_f64());
 }

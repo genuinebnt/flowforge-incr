@@ -4,7 +4,7 @@ Stage 3 of the PEBBLE compiler project (stage 1: `cb-compiler`, the front end). 
 
 ```text
 cd cookbook
-cargo run -q -p cb-compiler-tools -- fmt FILE [--check]
+cargo run -q -p cb-compiler-tools -- fmt FILE [--check] [--best-effort]
 cargo run -q -p cb-compiler-tools -- highlight FILE [--format=ansi|html|json] [--semantic]
 cargo run -q -p cb-compiler-tools -- lsp [--sync=full|incremental]      # JSON-RPC on stdin/stdout
 cargo run -q -p cb-compiler-tools -- gen-editors                        # regenerate editors/
@@ -20,9 +20,11 @@ Exit codes: 0 success; 1 input problem (`fmt` of a file with syntax errors, `fmt
 | `src/fmt/` | formatter: `doc.rs` (Wadler document algebra + printer), `build.rs` (AST to doc, comment re-attachment), `mod.rs` (API, safety net) |
 | `src/highlight.rs` | lexical and semantic highlighter; ANSI, HTML, JSON renderers |
 | `src/textmate.rs` | generates the TextMate grammar and VS Code extension files |
-| `src/lsp/` | `transport` (framing), `server` (lifecycle, sync, dispatch), `snapshot` (analysis + UTF-16), `features`, `completion`, `semtok` |
+| `src/lsp/` | `transport` (framing), `server` (lifecycle, sync, dispatch), `snapshot` (analysis + UTF-16), `features`, `completion`, `semtok`, `nav` (highlight, selection, call hierarchy), `workspace` + `fuzzy` (workspace symbols) |
+| `src/analysis.rs`, `src/eol.rs` | the only module that calls the compiler; line-ending policy |
+| `scripts/` | `lsp_smoke.py`, `nvim_smoke.lua`, `helix_smoke.py` |
 | `editors/` | generated `pebble.tmLanguage.json` and the `vscode/` extension scaffold (no `node_modules` needed to read it) |
-| `tests/` | `fmt.rs`, `highlight.rs`, `lsp.rs` (properties), `lsp_golden.rs` + `lsp/*.jsonl` (transcripts) |
+| `tests/` | `fmt.rs`, `fmt_range.rs`, `highlight.rs`, `editors.rs` (+ `vscode/mock.js`; needs `node` for the mock run, skips it with a message otherwise), `lsp.rs`, `lsp_workspace.rs`, `lsp_stdio.rs`, `rename_safety.rs`, `lsp_golden.rs` + `lsp/*.jsonl` |
 | `docs/` | `LSP.md`, `FORMATTER.md`, `HIGHLIGHTING.md` |
 
 ## What is tested

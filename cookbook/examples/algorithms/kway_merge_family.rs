@@ -57,7 +57,11 @@ fn gen_lists(r: &mut Rng, round: usize) -> Vec<Vec<u32>> {
     };
     (0..k)
         .map(|_| {
-            let len = if r.below(5) == 0 { 0 } else { r.below(12) as usize };
+            let len = if r.below(5) == 0 {
+                0
+            } else {
+                r.below(12) as usize
+            };
             let mut v: Vec<u32> = (0..len).map(|_| r.below(maxv) as u32).collect();
             v.sort();
             v
@@ -103,7 +107,12 @@ fn sift_down(h: &mut [(u32, usize)], mut i: usize, c: &mut u64) {
 fn heap_merge(lists: &[Vec<u32>]) -> (Vec<u32>, u64) {
     let mut c = 0;
     let mut pos = vec![0usize; lists.len()];
-    let mut heap: Vec<(u32, usize)> = lists.iter().enumerate().filter(|(_, l)| !l.is_empty()).map(|(i, l)| (l[0], i)).collect();
+    let mut heap: Vec<(u32, usize)> = lists
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| !l.is_empty())
+        .map(|(i, l)| (l[0], i))
+        .collect();
     for i in (0..heap.len() / 2).rev() {
         sift_down(&mut heap, i, &mut c);
     }
@@ -154,7 +163,12 @@ impl LoserTree {
         for (i, l) in lists.iter().enumerate() {
             heads[i] = l.first().map(|&v| (v, i));
         }
-        let mut t = LoserTree { heads, tree: vec![0; k], winner: 0, k };
+        let mut t = LoserTree {
+            heads,
+            tree: vec![0; k],
+            winner: 0,
+            k,
+        };
         t.winner = t.build(1, c);
         t
     }
@@ -297,7 +311,13 @@ struct RunReader<'a> {
 }
 impl<'a> RunReader<'a> {
     fn new(data: &'a [u32], b: usize) -> Self {
-        RunReader { data, pos: 0, buffered_until: 0, b, reads: 0 }
+        RunReader {
+            data,
+            pos: 0,
+            buffered_until: 0,
+            b,
+            reads: 0,
+        }
     }
     fn peek(&mut self) -> Option<u32> {
         if self.pos >= self.data.len() {
@@ -392,7 +412,10 @@ fn lsm_oracle(levels: &[Vec<Kv>], bottom: bool) -> Vec<Kv> {
             m.insert(k, v); // later (newer) insert overwrites
         }
     }
-    let mut v: Vec<Kv> = m.into_iter().filter(|kv| !bottom || kv.1.is_some()).collect();
+    let mut v: Vec<Kv> = m
+        .into_iter()
+        .filter(|kv| !bottom || kv.1.is_some())
+        .collect();
     v.sort();
     v
 }
@@ -403,7 +426,9 @@ struct Node {
     next: List,
 }
 fn to_list(v: &[u32]) -> List {
-    v.iter().rev().fold(None, |next, &val| Some(Box::new(Node { val, next })))
+    v.iter()
+        .rev()
+        .fold(None, |next, &val| Some(Box::new(Node { val, next })))
 }
 fn from_list(mut l: &List) -> Vec<u32> {
     let mut v = Vec::new();
@@ -482,7 +507,11 @@ fn smallest_range_brute(lists: &[Vec<i64>]) -> Option<(i64, i64)> {
     los.sort();
     let mut best: Option<(i64, i64)> = None;
     for lo in los {
-        let hi = lists.iter().map(|l| l.iter().copied().find(|&x| x >= lo)).collect::<Option<Vec<_>>>().map(|v| v.into_iter().max().unwrap());
+        let hi = lists
+            .iter()
+            .map(|l| l.iter().copied().find(|&x| x >= lo))
+            .collect::<Option<Vec<_>>>()
+            .map(|v| v.into_iter().max().unwrap());
         if let Some(hi) = hi {
             if best.is_none_or(|b| hi - lo < b.1 - b.0) {
                 best = Some((lo, hi));
@@ -515,7 +544,9 @@ fn k_smallest_pair_sums(a: &[i64], b: &[i64], k: usize) -> Vec<i64> {
     }
     let mut out = Vec::new();
     while out.len() < k {
-        let Some(Reverse((s, i, j))) = heap.pop() else { break };
+        let Some(Reverse((s, i, j))) = heap.pop() else {
+            break;
+        };
         out.push(s);
         if j + 1 < b.len() {
             heap.push(Reverse((a[i] + b[j + 1], i, j + 1)));
@@ -529,7 +560,12 @@ fn nth_ugly(n: usize, primes: &[u64]) -> u64 {
     let mut ugly = vec![1u64];
     let mut idx = vec![0usize; primes.len()];
     while ugly.len() < n {
-        let next = primes.iter().zip(&idx).map(|(&p, &i)| p * ugly[i]).min().unwrap();
+        let next = primes
+            .iter()
+            .zip(&idx)
+            .map(|(&p, &i)| p * ugly[i])
+            .min()
+            .unwrap();
         ugly.push(next);
         for (k, &p) in primes.iter().enumerate() {
             if p * ugly[idx[k]] == next {
@@ -728,7 +764,11 @@ fn merge_seq<T: Ord + Copy>(a: &[T], b: &[T], out: &mut [T]) {
 /// (unlike splitting `a` into p pieces and binary searching `b`, which can be badly imbalanced).
 fn merge_path_parallel<T: Ord + Copy + Send + Sync>(a: &[T], b: &[T], p: usize) -> Vec<T> {
     let n = a.len() + b.len();
-    let mut out: Vec<T> = if n == 0 { Vec::new() } else { vec![if a.is_empty() { b[0] } else { a[0] }; n] };
+    let mut out: Vec<T> = if n == 0 {
+        Vec::new()
+    } else {
+        vec![if a.is_empty() { b[0] } else { a[0] }; n]
+    };
     let cuts: Vec<(usize, usize)> = (0..=p)
         .map(|t| {
             let d = t * n / p;
@@ -766,20 +806,49 @@ fn main() {
         sum_heap += hc;
         sum_loser += lc;
     }
-    assert!(sum_loser <= sum_heap, "loser tree {sum_loser} should not exceed heap {sum_heap}");
-    println!("part 1: {N} instances: comparisons heap = {sum_heap}, loser tree = {sum_loser} (ratio {:.2})", sum_heap as f64 / sum_loser as f64);
+    assert!(
+        sum_loser <= sum_heap,
+        "loser tree {sum_loser} should not exceed heap {sum_heap}"
+    );
+    println!(
+        "part 1: {N} instances: comparisons heap = {sum_heap}, loser tree = {sum_loser} (ratio {:.2})",
+        sum_heap as f64 / sum_loser as f64
+    );
     // one large instance shows the log k vs 2 log k gap clearly
-    let big: Vec<Vec<u32>> = (0..64).map(|_| { let mut v: Vec<u32> = (0..500).map(|_| r.below(1 << 20) as u32).collect(); v.sort(); v }).collect();
+    let big: Vec<Vec<u32>> = (0..64)
+        .map(|_| {
+            let mut v: Vec<u32> = (0..500).map(|_| r.below(1 << 20) as u32).collect();
+            v.sort();
+            v
+        })
+        .collect();
     let ((hb, hc), (lb, lc)) = (heap_merge(&big), loser_tree_merge(&big));
     assert_eq!(hb, lb);
     assert!(lc < hc);
-    println!("        k=64, 32000 keys: heap {hc} vs loser tree {lc} comparisons ({:.2} vs {:.2} per output)", hc as f64 / 32000.0, lc as f64 / 32000.0);
+    println!(
+        "        k=64, 32000 keys: heap {hc} vs loser tree {lc} comparisons ({:.2} vs {:.2} per output)",
+        hc as f64 / 32000.0,
+        lc as f64 / 32000.0
+    );
 
     // Part 2: lazy adapter, stability, laziness.
     for round in 0..N {
         let lists = gen_lists(&mut r, round);
-        let tagged: Vec<Vec<Tagged>> = lists.iter().enumerate().map(|(i, l)| l.iter().map(|&k| Tagged { key: k, tag: i as u32 }).collect()).collect();
-        let got: Vec<(u32, u32)> = kmerge(tagged.iter().map(|l| l.iter().copied())).map(|t| (t.key, t.tag)).collect();
+        let tagged: Vec<Vec<Tagged>> = lists
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                l.iter()
+                    .map(|&k| Tagged {
+                        key: k,
+                        tag: i as u32,
+                    })
+                    .collect()
+            })
+            .collect();
+        let got: Vec<(u32, u32)> = kmerge(tagged.iter().map(|l| l.iter().copied()))
+            .map(|t| (t.key, t.tag))
+            .collect();
         let mut want: Vec<(u32, u32)> = tagged.iter().flatten().map(|t| (t.key, t.tag)).collect();
         want.sort_by_key(|x| x.0); // std sort is stable: concatenation order = source order
         assert_eq!(got, want, "stable on ties by source index");
@@ -794,7 +863,15 @@ fn main() {
         let nruns = 1 + r.below(12) as usize;
         let b = 1 + r.below(6) as usize;
         let fan_in = 2 + r.below(4) as usize;
-        let runs: Vec<Vec<u32>> = (0..nruns).map(|_| { let mut v: Vec<u32> = (0..r.below(30)).map(|_| r.below(if round % 2 == 0 { 100 } else { 2 }) as u32).collect(); v.sort(); v }).collect();
+        let runs: Vec<Vec<u32>> = (0..nruns)
+            .map(|_| {
+                let mut v: Vec<u32> = (0..r.below(30))
+                    .map(|_| r.below(if round % 2 == 0 { 100 } else { 2 }) as u32)
+                    .collect();
+                v.sort();
+                v
+            })
+            .collect();
         let want = oracle(&runs);
         let (got, passes, io) = external_sort(runs.clone(), fan_in, b);
         assert_eq!(got, want);
@@ -807,13 +884,21 @@ fn main() {
         if nruns > 1 {
             let (_, rd, wr) = merge_pass(&runs, fan_in, b);
             let exp_rd: u64 = runs.iter().map(|x| x.len().div_ceil(b) as u64).sum();
-            assert_eq!(rd, exp_rd, "every block of every run is read exactly once per pass");
-            let exp_wr: u64 = runs.chunks(fan_in).map(|g| g.iter().map(|x| x.len()).sum::<usize>().div_ceil(b) as u64).sum();
+            assert_eq!(
+                rd, exp_rd,
+                "every block of every run is read exactly once per pass"
+            );
+            let exp_wr: u64 = runs
+                .chunks(fan_in)
+                .map(|g| g.iter().map(|x| x.len()).sum::<usize>().div_ceil(b) as u64)
+                .sum();
             assert_eq!(wr, exp_wr);
             assert!(io >= rd + wr);
         }
     }
-    println!("part 3a: external merge sort: block reads/writes match ceil(len/B), passes = ceil(log_F runs)");
+    println!(
+        "part 3a: external merge sort: block reads/writes match ceil(len/B), passes = ceil(log_F runs)"
+    );
 
     // Part 3b: LSM compaction.
     for round in 0..N {
@@ -823,19 +908,42 @@ fn main() {
                 let mut m: std::collections::BTreeMap<u32, Option<u32>> = Default::default();
                 for _ in 0..r.below(10) {
                     let k = r.below(12) as u32;
-                    m.insert(k, if r.below(4) == 0 { None } else { Some((lv * 100) as u32 + r.below(100) as u32) });
+                    m.insert(
+                        k,
+                        if r.below(4) == 0 {
+                            None
+                        } else {
+                            Some((lv * 100) as u32 + r.below(100) as u32)
+                        },
+                    );
                 }
                 m.into_iter().collect()
             })
             .collect();
         for bottom in [false, true] {
-            assert_eq!(lsm_compact(&levels, bottom), lsm_oracle(&levels, bottom), "round {round} bottom={bottom}");
+            assert_eq!(
+                lsm_compact(&levels, bottom),
+                lsm_oracle(&levels, bottom),
+                "round {round} bottom={bottom}"
+            );
         }
     }
-    let levels = vec![vec![(1, None), (3, Some(30))], vec![(1, Some(10)), (2, Some(20))], vec![(2, Some(2)), (4, Some(4))]];
-    assert_eq!(lsm_compact(&levels, true), vec![(2, Some(20)), (3, Some(30)), (4, Some(4))]);
-    assert_eq!(lsm_compact(&levels, false), vec![(1, None), (2, Some(20)), (3, Some(30)), (4, Some(4))]);
-    println!("part 3b: LSM compaction: newest wins; tombstone kept above the bottom level, dropped at the bottom");
+    let levels = vec![
+        vec![(1, None), (3, Some(30))],
+        vec![(1, Some(10)), (2, Some(20))],
+        vec![(2, Some(2)), (4, Some(4))],
+    ];
+    assert_eq!(
+        lsm_compact(&levels, true),
+        vec![(2, Some(20)), (3, Some(30)), (4, Some(4))]
+    );
+    assert_eq!(
+        lsm_compact(&levels, false),
+        vec![(1, None), (2, Some(20)), (3, Some(30)), (4, Some(4))]
+    );
+    println!(
+        "part 3b: LSM compaction: newest wins; tombstone kept above the bottom level, dropped at the bottom"
+    );
 
     // Part 3c: linked lists.
     for round in 0..N {
@@ -849,20 +957,45 @@ fn main() {
     for round in 0..N {
         let k = 1 + r.below(5) as usize;
         let maxv = if round % 3 == 0 { 2 } else { 40 };
-        let lists: Vec<Vec<i64>> = (0..k).map(|_| { let mut v: Vec<i64> = (0..r.below(7)).map(|_| r.below(maxv) as i64).collect(); v.sort(); v }).collect();
-        assert_eq!(smallest_range(&lists), smallest_range_brute(&lists), "{lists:?}");
+        let lists: Vec<Vec<i64>> = (0..k)
+            .map(|_| {
+                let mut v: Vec<i64> = (0..r.below(7)).map(|_| r.below(maxv) as i64).collect();
+                v.sort();
+                v
+            })
+            .collect();
+        assert_eq!(
+            smallest_range(&lists),
+            smallest_range_brute(&lists),
+            "{lists:?}"
+        );
 
         let (rows, cols) = (1 + r.below(5) as usize, 1 + r.below(5) as usize);
-        let m: Vec<Vec<i64>> = (0..rows).map(|_| { let mut v: Vec<i64> = (0..cols).map(|_| r.below(30) as i64).collect(); v.sort(); v }).collect();
+        let m: Vec<Vec<i64>> = (0..rows)
+            .map(|_| {
+                let mut v: Vec<i64> = (0..cols).map(|_| r.below(30) as i64).collect();
+                v.sort();
+                v
+            })
+            .collect();
         let mut flat: Vec<i64> = m.iter().flatten().copied().collect();
         flat.sort();
         let kk = 1 + r.below(flat.len() as u64) as usize;
         assert_eq!(kth_in_matrix(&m, kk), flat[kk - 1]);
 
-        let mk = |r: &mut Rng| { let mut v: Vec<i64> = (0..1 + r.below(6)).map(|_| r.below(20) as i64 - 5).collect(); v.sort(); v };
+        let mk = |r: &mut Rng| {
+            let mut v: Vec<i64> = (0..1 + r.below(6))
+                .map(|_| r.below(20) as i64 - 5)
+                .collect();
+            v.sort();
+            v
+        };
         let (a, b) = (mk(&mut r), mk(&mut r));
         let kk = 1 + r.below(10) as usize;
-        let mut sums: Vec<i64> = a.iter().flat_map(|x| b.iter().map(move |y| x + y)).collect();
+        let mut sums: Vec<i64> = a
+            .iter()
+            .flat_map(|x| b.iter().map(move |y| x + y))
+            .collect();
         sums.sort();
         sums.truncate(kk);
         assert_eq!(k_smallest_pair_sums(&a, &b, kk), sums);
@@ -874,11 +1007,20 @@ fn main() {
         want.truncate(kk);
         assert_eq!(top_k(stream.into_iter(), kk), want);
 
-        let arrs: Vec<Vec<i64>> = (0..1 + r.below(5)).map(|_| { let mut v: Vec<i64> = (0..r.below(6)).map(|_| r.below(21) as i64 - 10).collect(); v.sort(); v }).collect();
+        let arrs: Vec<Vec<i64>> = (0..1 + r.below(5))
+            .map(|_| {
+                let mut v: Vec<i64> = (0..r.below(6)).map(|_| r.below(21) as i64 - 10).collect();
+                v.sort();
+                v
+            })
+            .collect();
         let mut all: Vec<i64> = arrs.iter().flatten().copied().collect();
         if !all.is_empty() {
             all.sort();
-            assert_eq!(median_of_arrays(&arrs), (all[(all.len() - 1) / 2], all[all.len() / 2]));
+            assert_eq!(
+                median_of_arrays(&arrs),
+                (all[(all.len() - 1) / 2], all[all.len() / 2])
+            );
         }
     }
     for primes in [&[2u64, 3, 5][..], &[2, 7, 13, 19], &[3, 5]] {
@@ -894,11 +1036,19 @@ fn main() {
             assert_eq!(nth_ugly(i + 1, primes), w);
         }
     }
-    println!("part 4: smallest range, matrix k-th, pair sums, ugly numbers, top-k, median of k arrays: ok ({N} rounds)");
+    println!(
+        "part 4: smallest range, matrix k-th, pair sums, ugly numbers, top-k, median of k arrays: ok ({N} rounds)"
+    );
 
     // Part 5: two-way variants.
     for round in 0..N {
-        let mk = |r: &mut Rng| { let mut v: Vec<u32> = (0..r.below(40)).map(|_| r.below(if round % 3 == 0 { 3 } else { 500 }) as u32).collect(); v.sort(); v };
+        let mk = |r: &mut Rng| {
+            let mut v: Vec<u32> = (0..r.below(40))
+                .map(|_| r.below(if round % 3 == 0 { 3 } else { 500 }) as u32)
+                .collect();
+            v.sort();
+            v
+        };
         let (a, b) = (mk(&mut r), mk(&mut r));
         let (want, _) = linear_merge_count(&a, &b);
         assert_eq!(gallop_merge(&a, &b).0, want, "gallop");
@@ -912,22 +1062,35 @@ fn main() {
         let mut seq = vec![Tagged { key: 0, tag: 9 }; ta.len() + tb.len()];
         merge_seq(&ta, &tb, &mut seq);
         let par = merge_path_parallel(&ta, &tb, 4);
-        assert!(seq.iter().zip(&par).all(|(x, y)| x.key == y.key && x.tag == y.tag));
+        assert!(
+            seq.iter()
+                .zip(&par)
+                .all(|(x, y)| x.key == y.key && x.tag == y.tag)
+        );
     }
     let a: Vec<u32> = (0..100_000).collect();
     let b: Vec<u32> = (100_000..200_000).collect();
     let (_, lin) = linear_merge_count(&a, &b);
     let (g, gal) = gallop_merge(&a, &b);
     assert!(g.windows(2).all(|w| w[0] <= w[1]));
-    assert!(gal * 100 < lin, "galloping should need far fewer comparisons on block-shaped input");
+    assert!(
+        gal * 100 < lin,
+        "galloping should need far fewer comparisons on block-shaped input"
+    );
     let ai: Vec<u32> = (0..50_000).map(|x| x * 2).collect();
     let bi: Vec<u32> = (0..50_000).map(|x| x * 2 + 1).collect();
     let (_, lin2) = linear_merge_count(&ai, &bi);
     let (_, gal2) = gallop_merge(&ai, &bi);
-    println!("part 5: block-shaped input: linear {lin} vs galloping {gal} comparisons; interleaved: linear {lin2} vs galloping {gal2}");
+    println!(
+        "part 5: block-shaped input: linear {lin} vs galloping {gal} comparisons; interleaved: linear {lin2} vs galloping {gal2}"
+    );
     // merge path balance: even when all of `a` precedes `b`, every thread gets n/p outputs
-    let cuts: Vec<usize> = (0..=4).map(|t| diag_split(&a, &b, t * 200_000 / 4)).collect();
+    let cuts: Vec<usize> = (0..=4)
+        .map(|t| diag_split(&a, &b, t * 200_000 / 4))
+        .collect();
     assert_eq!(cuts, vec![0, 50_000, 100_000, 100_000, 100_000]);
-    println!("        merge path cuts for a<b, p=4: i = {cuts:?} (each thread merges exactly 50000 outputs)");
+    println!(
+        "        merge path cuts for a<b, p=4: i = {cuts:?} (each thread merges exactly 50000 outputs)"
+    );
     println!("all kway_merge_family checks passed");
 }

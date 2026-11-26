@@ -123,7 +123,8 @@ impl Conn {
 }
 
 fn run_server(mut poll: Poll, mut listener: TcpListener) -> io::Result<Stats> {
-    poll.registry().register(&mut listener, LISTENER, Interest::READABLE)?;
+    poll.registry()
+        .register(&mut listener, LISTENER, Interest::READABLE)?;
     let mut events = Events::with_capacity(256);
     let mut conns: HashMap<Token, Conn> = HashMap::new();
     let mut next = 2usize;
@@ -165,7 +166,17 @@ fn run_server(mut poll: Poll, mut listener: TcpListener) -> io::Result<Stats> {
                             let t = Token(next);
                             next += 1;
                             poll.registry().register(&mut s, t, Interest::READABLE)?;
-                            conns.insert(t, Conn { stream: s, rbuf: vec![], out: vec![], wpos: 0, peer_closed: false, writable_interest: false });
+                            conns.insert(
+                                t,
+                                Conn {
+                                    stream: s,
+                                    rbuf: vec![],
+                                    out: vec![],
+                                    wpos: 0,
+                                    peer_closed: false,
+                                    writable_interest: false,
+                                },
+                            );
                             st.accepted += 1;
                             st.max_open = st.max_open.max(conns.len());
                         }
@@ -175,7 +186,9 @@ fn run_server(mut poll: Poll, mut listener: TcpListener) -> io::Result<Stats> {
                     }
                 },
                 tok => {
-                    let Some(c) = conns.get_mut(&tok) else { continue };
+                    let Some(c) = conns.get_mut(&tok) else {
+                        continue;
+                    };
                     let mut dead = ev.is_error();
                     if !dead && (ev.is_readable() || ev.is_read_closed()) {
                         dead = c.on_readable(&mut st).is_err();
@@ -192,7 +205,11 @@ fn run_server(mut poll: Poll, mut listener: TcpListener) -> io::Result<Stats> {
                         st.closed += 1;
                     } else if c.pending() != c.writable_interest {
                         // toggle WRITABLE interest only while there is queued output
-                        let interest = if c.pending() { Interest::READABLE | Interest::WRITABLE } else { Interest::READABLE };
+                        let interest = if c.pending() {
+                            Interest::READABLE | Interest::WRITABLE
+                        } else {
+                            Interest::READABLE
+                        };
                         poll.registry().reregister(&mut c.stream, tok, interest)?;
                         c.writable_interest = c.pending();
                     }
@@ -213,7 +230,10 @@ fn client(addr: SocketAddr) -> std::net::TcpStream {
 /// Many simultaneous connections, interleaved requests, lines split at awkward byte boundaries.
 fn many_clients(addr: SocketAddr, n: usize) {
     let mut conns: Vec<_> = (0..n).map(|_| client(addr)).collect(); // all open at once
-    let mut readers: Vec<_> = conns.iter().map(|c| BufReader::new(c.try_clone().unwrap())).collect();
+    let mut readers: Vec<_> = conns
+        .iter()
+        .map(|c| BufReader::new(c.try_clone().unwrap()))
+        .collect();
     for round in 0..10 {
         for (i, c) in conns.iter_mut().enumerate() {
             let msg = format!("conn {i} round {round}\n");
@@ -267,7 +287,11 @@ fn bulk_client(addr: SocketAddr, lines: usize) {
         assert_eq!(line, format!("LINE {i:08} {}\n", "X".repeat(60)));
     }
     line.clear();
-    assert_eq!(r.read_line(&mut line).unwrap(), 0, "EOF after the last response");
+    assert_eq!(
+        r.read_line(&mut line).unwrap(),
+        0,
+        "EOF after the last response"
+    );
     writer.join().unwrap();
 }
 
@@ -297,11 +321,24 @@ fn main() -> io::Result<()> {
     println!("served in {:?}: {st:?}", t0.elapsed());
 
     assert_eq!(st.accepted, 101);
-    assert_eq!(st.closed, 101, "every connection closed cleanly (drain finished)");
+    assert_eq!(
+        st.closed, 101,
+        "every connection closed cleanly (drain finished)"
+    );
     assert_eq!(st.lines, 100 * 13 + lines);
-    assert_eq!(st.bytes_in, st.bytes_out, "uppercase echo: same byte count in and out");
-    assert!(st.max_open > 50, "connections were truly concurrent (max_open = {})", st.max_open);
-    assert!(st.write_would_block > 0, "the partial-write path was exercised");
+    assert_eq!(
+        st.bytes_in, st.bytes_out,
+        "uppercase echo: same byte count in and out"
+    );
+    assert!(
+        st.max_open > 50,
+        "connections were truly concurrent (max_open = {})",
+        st.max_open
+    );
+    assert!(
+        st.write_would_block > 0,
+        "the partial-write path was exercised"
+    );
     println!("all mio event-loop assertions passed");
     Ok(())
 }

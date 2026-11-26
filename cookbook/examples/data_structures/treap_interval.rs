@@ -49,8 +49,12 @@ type Iv = (i64, i64, u32);
 struct MaxHi;
 impl Augment<Iv> for MaxHi {
     type A = i64;
-    fn leaf(k: &Iv) -> i64 { k.1 }
-    fn combine(a: i64, b: i64) -> i64 { a.max(b) }
+    fn leaf(k: &Iv) -> i64 {
+        k.1
+    }
+    fn combine(a: i64, b: i64) -> i64 {
+        a.max(b)
+    }
 }
 
 struct Node<K, G: Augment<K>> {
@@ -71,7 +75,12 @@ struct Treap<K, G: Augment<K>> {
 
 impl<K: Ord + Copy, G: Augment<K>> Treap<K, G> {
     fn new(seed: u64) -> Self {
-        Treap { nodes: vec![], free: vec![], root: NIL, rng: Rng(seed) }
+        Treap {
+            nodes: vec![],
+            free: vec![],
+            root: NIL,
+            rng: Rng(seed),
+        }
     }
     fn len(&self) -> usize {
         self.size(self.root)
@@ -95,7 +104,14 @@ impl<K: Ord + Copy, G: Augment<K>> Treap<K, G> {
     }
     fn alloc(&mut self, key: K) -> usize {
         let pri = self.rng.next();
-        let node = Node { key, pri, l: NIL, r: NIL, size: 1, agg: G::leaf(&key) };
+        let node = Node {
+            key,
+            pri,
+            l: NIL,
+            r: NIL,
+            size: 1,
+            agg: G::leaf(&key),
+        };
         if let Some(i) = self.free.pop() {
             self.nodes[i] = node;
             i
@@ -203,15 +219,28 @@ impl<K: Ord + Copy, G: Augment<K>> Treap<K, G> {
         self.rank(hi).saturating_sub(self.rank(lo))
     }
     fn height(&self, t: usize) -> usize {
-        if t == NIL { 0 } else { 1 + self.height(self.nodes[t].l).max(self.height(self.nodes[t].r)) }
+        if t == NIL {
+            0
+        } else {
+            1 + self
+                .height(self.nodes[t].l)
+                .max(self.height(self.nodes[t].r))
+        }
     }
     /// BST order, heap order on priorities, and correct cached sizes/aggregates; returns the in-order keys.
     fn check(&self) -> Vec<K> {
         let mut out = vec![];
         self.check_rec(self.root, &mut out);
-        assert!(out.windows(2).all(|w| w[0] < w[1]), "in-order keys strictly increasing");
+        assert!(
+            out.windows(2).all(|w| w[0] < w[1]),
+            "in-order keys strictly increasing"
+        );
         assert_eq!(out.len(), self.len());
-        assert_eq!(out.len() + self.free.len(), self.nodes.len(), "no leaked nodes");
+        assert_eq!(
+            out.len() + self.free.len(),
+            self.nodes.len(),
+            "no leaked nodes"
+        );
         out
     }
     fn check_rec(&self, t: usize, out: &mut Vec<K>) {
@@ -280,24 +309,33 @@ fn test_order_statistics() {
         let pos = model.binary_search(&k);
         if r.below(100) < 60 {
             assert_eq!(t.insert(k), pos.is_err());
-            if let Err(i) = pos { model.insert(i, k) }
+            if let Err(i) = pos {
+                model.insert(i, k)
+            }
         } else {
             assert_eq!(t.remove(&k), pos.is_ok());
-            if let Ok(i) = pos { model.remove(i); }
+            if let Ok(i) = pos {
+                model.remove(i);
+            }
         }
         let rk = r.below(600) as i64;
         assert_eq!(t.rank(&rk), model.partition_point(|&x| x < rk));
         let i = r.below(model.len() + 2);
         assert_eq!(t.kth(i), model.get(i).copied());
         let (lo, hi) = (r.below(600) as i64, r.below(600) as i64);
-        let want = model.partition_point(|&x| x < hi).saturating_sub(model.partition_point(|&x| x < lo));
+        let want = model
+            .partition_point(|&x| x < hi)
+            .saturating_sub(model.partition_point(|&x| x < lo));
         assert_eq!(t.range_count(&lo, &hi), want);
         if step % 500 == 0 {
             assert_eq!(t.check(), model);
         }
     }
     assert_eq!(t.check(), model);
-    println!("order statistics: 10000 insert/remove/rank/kth/range_count ops match sorted Vec ({} keys left)", model.len());
+    println!(
+        "order statistics: 10000 insert/remove/rank/kth/range_count ops match sorted Vec ({} keys left)",
+        model.len()
+    );
 }
 
 fn test_intervals() {
@@ -316,16 +354,27 @@ fn test_intervals() {
         }
         let (a, b) = (r.below(2100) as i64, r.below(2100) as i64);
         let (a, b) = (a.min(b), a.max(b));
-        let mut want: Vec<Iv> = model.iter().copied().filter(|&(lo, hi, _)| lo <= b && hi >= a).collect();
+        let mut want: Vec<Iv> = model
+            .iter()
+            .copied()
+            .filter(|&(lo, hi, _)| lo <= b && hi >= a)
+            .collect();
         want.sort();
         assert_eq!(t.overlapping(a, b), want, "overlap [{a},{b}]");
-        let mut stab: Vec<Iv> = model.iter().copied().filter(|&(lo, hi, _)| lo <= a && a <= hi).collect();
+        let mut stab: Vec<Iv> = model
+            .iter()
+            .copied()
+            .filter(|&(lo, hi, _)| lo <= a && a <= hi)
+            .collect();
         stab.sort();
         assert_eq!(t.stabbing(a), stab);
     }
     t.check_agg(t.root);
     t.check();
-    println!("interval tree: 10000 add/remove ops, overlap + stabbing queries match naive scan ({} intervals)", model.len());
+    println!(
+        "interval tree: 10000 add/remove ops, overlap + stabbing queries match naive scan ({} intervals)",
+        model.len()
+    );
 }
 
 fn demo() {

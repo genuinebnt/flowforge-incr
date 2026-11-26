@@ -3,9 +3,9 @@
 //! Use in: static analysers that must prove "this array access / division / addition can never go wrong" for ALL inputs without running the program.   Run: cargo run --release --example abstract_interpretation_intervals
 //! COMMON USES: Astree (flight-control software proofs of absence of run-time errors), Frama-C's Eva plugin, the Clang Static Analyzer's range
 //! constraints, LLVM's ConstantRange / CorrelatedValuePropagation (drops bounds checks and overflow flags), rustc's MIR const-prop and range
-//! lints, the JIT range analyses in V8 and HotSpot that remove bounds checks, Microsoft's IKOS and Crab (open source, interval + octagon + DBM domains).
+//! lints, the JIT range analyses in V8 and HotSpot that remove bounds checks, NASA's IKOS and the Crab library (open-source abstract-interpretation frameworks).
 //! Course: Cousot and Cousot, "Abstract interpretation: a unified lattice model for static analysis of programs" (POPL 1977; cited by title only);
-//! Moller and Schwartzbach "Static Program Analysis" chapter 8 (widening and narrowing).
+//! Moller and Schwartzbach "Static Program Analysis", the material on widening and narrowing.
 #![allow(dead_code)]
 //!
 //! THE IDEA. A program's concrete behaviours are sets of states (undecidable to compute). Pick an ABSTRACT DOMAIN of finitely describable
@@ -125,8 +125,8 @@ struct Cond {
 #[derive(Clone, Debug)]
 enum Stmt {
     Assign(usize, usize, Expr),
-    Load(usize, usize, Expr),  // var = TABLE[idx]
-    Store(usize, Expr, Expr),  // OUT[idx] = val
+    Load(usize, usize, Expr), // var = TABLE[idx]
+    Store(usize, Expr, Expr), // OUT[idx] = val
     If(Cond, Vec<Stmt>, Vec<Stmt>),
     While(Cond, Vec<Stmt>),
 }
@@ -264,7 +264,11 @@ fn concrete_op(op: Op, x: i64, y: i64) -> (i64, bool, bool) {
             x / y
         }
     };
-    if (I32MIN..=I32MAX).contains(&r) { (r, false, false) } else { (r as i32 as i64, true, false) }
+    if (I32MIN..=I32MAX).contains(&r) {
+        (r, false, false)
+    } else {
+        (r as i32 as i64, true, false)
+    }
 }
 fn table(i: i64) -> i64 {
     (i * 7 + 3) % 10
@@ -277,6 +281,17 @@ struct Conc {
     events: Vec<(usize, Chk)>,
 }
 impl Conc {
+    /// Spend one unit of fuel; false when none is left. This is the ONLY place fuel decreases. An unguarded `fuel -= 1` after a loop body
+    /// that had just used the last unit would wrap to usize::MAX in release builds (no overflow checks) and make a divergent loop run forever.
+    fn tick(&mut self) -> bool {
+        match self.fuel.checked_sub(1) {
+            Some(left) => {
+                self.fuel = left;
+                true
+            }
+            None => false,
+        }
+    }
     fn eval(&mut self, e: &Expr) -> i64 {
         match e {
             Expr::Num(k) => *k,
@@ -302,10 +317,9 @@ impl Conc {
     /// Returns false when the fuel ran out (the run is abandoned; everything observed so far is still valid).
     fn exec(&mut self, stmts: &[Stmt]) -> bool {
         for s in stmts {
-            if self.fuel == 0 {
+            if !self.tick() {
                 return false;
             }
-            self.fuel -= 1;
             match s {
                 Stmt::Assign(site, v, e) => {
                     let x = self.eval(e);
@@ -314,7 +328,12 @@ impl Conc {
                 }
                 Stmt::Load(site, v, e) => {
                     let i = self.eval(e);
-                    let x = if (0..TABLE_LEN).contains(&i) { table(i) } else { self.events.push((*site, Chk::Oob)); 0 };
+                    let x = if (0..TABLE_LEN).contains(&i) {
+                        table(i)
+                    } else {
+                        self.events.push((*site, Chk::Oob));
+                        0
+                    };
                     self.vars[*v] = x;
                     self.obs.push((*site, x));
                 }
@@ -325,17 +344,20 @@ impl Conc {
                     }
                 }
                 Stmt::If(c, t, e) => {
-                    let ok = if self.test(c) { self.exec(t) } else { self.exec(e) };
+                    let ok = if self.test(c) {
+                        self.exec(t)
+                    } else {
+                        self.exec(e)
+                    };
                     if !ok {
                         return false;
                     }
                 }
                 Stmt::While(c, b) => {
                     while self.test(c) {
-                        if self.fuel == 0 || !self.exec(b) {
+                        if !self.tick() || !self.exec(b) {
                             return false;
                         }
-                        self.fuel -= 1;
                     }
                 }
             }
@@ -373,7 +395,9 @@ trait Dom: Clone + PartialEq + Debug {
     fn binop(op: Op, a: &Self, b: &Self) -> (Self, bool);
     /// Refine a and b under the assumption `a cmp b` (default: go through bounds, which every domain can produce).
     fn assume(c: Cmp, a: &Self, b: &Self) -> (Self, Self) {
-        let (Some((al, ah)), Some((bl, bh))) = (a.bounds(), b.bounds()) else { return (Self::bot(), Self::bot()) };
+        let (Some((al, ah)), Some((bl, bh))) = (a.bounds(), b.bounds()) else {
+            return (Self::bot(), Self::bot());
+        };
         let ((a1, a2), (b1, b2)) = match c {
             Cmp::Lt => ((al, ah.min(bh - 1)), (bl.max(al + 1), bh)),
             Cmp::Le => ((al, ah.min(bh)), (bl.max(al), bh)),
@@ -382,12 +406,24 @@ trait Dom: Clone + PartialEq + Debug {
             Cmp::Eq => ((al.max(bl), ah.min(bh)), (al.max(bl), ah.min(bh))),
             Cmp::Ne => {
                 let cut = |lo: i64, hi: i64, o: (i64, i64)| {
-                    if o.0 == o.1 && lo == o.0 { (lo + 1, hi) } else if o.0 == o.1 && hi == o.0 { (lo, hi - 1) } else { (lo, hi) }
+                    if o.0 == o.1 && lo == o.0 {
+                        (lo + 1, hi)
+                    } else if o.0 == o.1 && hi == o.0 {
+                        (lo, hi - 1)
+                    } else {
+                        (lo, hi)
+                    }
                 };
                 (cut(al, ah, (bl, bh)), cut(bl, bh, (al, ah)))
             }
         };
-        let r = |lo: i64, hi: i64, x: &Self| if lo > hi { Self::bot() } else { x.meet(&Self::range(lo, hi)) };
+        let r = |lo: i64, hi: i64, x: &Self| {
+            if lo > hi {
+                Self::bot()
+            } else {
+                x.meet(&Self::range(lo, hi))
+            }
+        };
         (r(a1, a2, a), r(b1, b2, b))
     }
 }
@@ -429,8 +465,26 @@ impl Dom for Itv {
             (Itv::Bot, x) | (x, Itv::Bot) => x,
             (Itv::R(a, b), Itv::R(c, d)) => {
                 // next threshold below / above the new bound; the i32 limits are always thresholds
-                let lo = if c < a { th.iter().copied().filter(|t| *t <= c).max().unwrap_or(I32MIN).max(I32MIN) } else { a };
-                let hi = if d > b { th.iter().copied().filter(|t| *t >= d).min().unwrap_or(I32MAX).min(I32MAX) } else { b };
+                let lo = if c < a {
+                    th.iter()
+                        .copied()
+                        .filter(|t| *t <= c)
+                        .max()
+                        .unwrap_or(I32MIN)
+                        .max(I32MIN)
+                } else {
+                    a
+                };
+                let hi = if d > b {
+                    th.iter()
+                        .copied()
+                        .filter(|t| *t >= d)
+                        .min()
+                        .unwrap_or(I32MAX)
+                        .min(I32MAX)
+                } else {
+                    b
+                };
                 Itv::R(lo, hi)
             }
         }
@@ -439,7 +493,11 @@ impl Dom for Itv {
         if lo > hi { Itv::Bot } else { Itv::R(lo, hi) }
     }
     fn bounds(&self) -> Option<(i64, i64)> {
-        if let Itv::R(a, b) = *self { Some((a, b)) } else { None }
+        if let Itv::R(a, b) = *self {
+            Some((a, b))
+        } else {
+            None
+        }
     }
     fn contains(&self, v: i64) -> bool {
         matches!(*self, Itv::R(a, b) if a <= v && v <= b)
@@ -448,7 +506,9 @@ impl Dom for Itv {
         !self.contains(0)
     }
     fn binop(op: Op, a: &Self, b: &Self) -> (Self, bool) {
-        let (Itv::R(al, ah), Itv::R(bl, bh)) = (*a, *b) else { return (Itv::Bot, false) };
+        let (Itv::R(al, ah), Itv::R(bl, bh)) = (*a, *b) else {
+            return (Itv::Bot, false);
+        };
         let (lo, hi) = match op {
             Op::Add => (al + bl, ah + bh),
             Op::Sub => (al - bh, ah - bl),
@@ -458,18 +518,28 @@ impl Dom for Itv {
             }
             Op::Div => {
                 // split the divisor around zero; division by exactly zero yields 0 in our semantics
-                let mut r = if bl <= 0 && 0 <= bh { Itv::R(0, 0) } else { Itv::Bot };
+                let mut r = if bl <= 0 && 0 <= bh {
+                    Itv::R(0, 0)
+                } else {
+                    Itv::Bot
+                };
                 for (l, h) in [(bl.max(1), bh), (bl, bh.min(-1))] {
                     if l <= h {
                         let q = [al / l, al / h, ah / l, ah / h];
                         r = r.join(&Itv::R(*q.iter().min().unwrap(), *q.iter().max().unwrap()));
                     }
                 }
-                let Itv::R(l, h) = r else { return (Itv::Bot, false) };
+                let Itv::R(l, h) = r else {
+                    return (Itv::Bot, false);
+                };
                 (l, h)
             }
         };
-        if lo < I32MIN || hi > I32MAX { (Itv::top(), true) } else { (Itv::R(lo, hi), false) }
+        if lo < I32MIN || hi > I32MAX {
+            (Itv::top(), true)
+        } else {
+            (Itv::R(lo, hi), false)
+        }
     }
 }
 
@@ -509,14 +579,30 @@ impl Dom for Sign {
         if lo > hi {
             return Sign(0);
         }
-        Sign((if lo < 0 { NEG } else { 0 }) | (if lo <= 0 && hi >= 0 { ZERO } else { 0 }) | (if hi > 0 { POS } else { 0 }))
+        Sign(
+            (if lo < 0 { NEG } else { 0 })
+                | (if lo <= 0 && hi >= 0 { ZERO } else { 0 })
+                | (if hi > 0 { POS } else { 0 }),
+        )
     }
     fn bounds(&self) -> Option<(i64, i64)> {
         if self.0 == 0 {
             return None;
         }
-        let lo = if self.0 & NEG != 0 { I32MIN } else if self.0 & ZERO != 0 { 0 } else { 1 };
-        let hi = if self.0 & POS != 0 { I32MAX } else if self.0 & ZERO != 0 { 0 } else { -1 };
+        let lo = if self.0 & NEG != 0 {
+            I32MIN
+        } else if self.0 & ZERO != 0 {
+            0
+        } else {
+            1
+        };
+        let hi = if self.0 & POS != 0 {
+            I32MAX
+        } else if self.0 & ZERO != 0 {
+            0
+        } else {
+            -1
+        };
         Some((lo, hi))
     }
     fn contains(&self, v: i64) -> bool {
@@ -535,9 +621,23 @@ impl Dom for Sign {
                 r |= match op {
                     Op::Add => add1(x, y),
                     Op::Sub => add1(x, neg1(y)),
-                    Op::Mul => if x == ZERO || y == ZERO { ZERO } else if x == y { POS } else { NEG },
+                    Op::Mul => {
+                        if x == ZERO || y == ZERO {
+                            ZERO
+                        } else if x == y {
+                            POS
+                        } else {
+                            NEG
+                        }
+                    }
                     Op::Div => {
-                        if y == ZERO || x == ZERO { ZERO } else if x == y { ZERO | POS } else { ZERO | NEG }
+                        if y == ZERO || x == ZERO {
+                            ZERO
+                        } else if x == y {
+                            ZERO | POS
+                        } else {
+                            ZERO | NEG
+                        }
                     }
                 };
             }
@@ -546,12 +646,18 @@ impl Dom for Sign {
         let no_pos = |s: u8| s & POS == 0;
         let no_neg = |s: u8| s & NEG == 0;
         let safe = match op {
-            Op::Add => a == ZERO || b == ZERO || (no_pos(a) && no_neg(b)) || (no_neg(a) && no_pos(b)),
+            Op::Add => {
+                a == ZERO || b == ZERO || (no_pos(a) && no_neg(b)) || (no_neg(a) && no_pos(b))
+            }
             Op::Sub => b == ZERO || (no_neg(a) && no_neg(b)),
             Op::Mul => a == ZERO || b == ZERO,
             Op::Div => !(a & NEG != 0 && b & NEG != 0), // only MIN / -1 overflows
         };
-        if safe { (Sign(r), false) } else { (Sign(7), true) }
+        if safe {
+            (Sign(r), false)
+        } else {
+            (Sign(7), true)
+        }
     }
 }
 fn neg1(s: u8) -> u8 {
@@ -594,10 +700,20 @@ impl Dom for Par {
         Par(self.0 & o.0)
     }
     fn range(lo: i64, hi: i64) -> Self {
-        if lo > hi { Par(0) } else if lo == hi { Par(1 << lo.rem_euclid(2)) } else { Par(3) }
+        if lo > hi {
+            Par(0)
+        } else if lo == hi {
+            Par(1 << lo.rem_euclid(2))
+        } else {
+            Par(3)
+        }
     }
     fn bounds(&self) -> Option<(i64, i64)> {
-        if self.0 == 0 { None } else { Some((I32MIN, I32MAX)) }
+        if self.0 == 0 {
+            None
+        } else {
+            Some((I32MIN, I32MAX))
+        }
     }
     fn contains(&self, v: i64) -> bool {
         self.0 >> v.rem_euclid(2) & 1 == 1
@@ -633,7 +749,9 @@ impl Prod {
     /// The reduction: each component tightens the other.
     fn reduce(self) -> Prod {
         let Prod(i, p) = self;
-        let (Itv::R(mut lo, mut hi), true) = (i, p.0 != 0) else { return Prod(Itv::Bot, Par(0)) };
+        let (Itv::R(mut lo, mut hi), true) = (i, p.0 != 0) else {
+            return Prod(Itv::Bot, Par(0));
+        };
         if p.0 != 3 {
             let want = if p.0 == 1 { 0 } else { 1 };
             if lo.rem_euclid(2) != want {
@@ -646,8 +764,16 @@ impl Prod {
         if lo > hi {
             return Prod(Itv::Bot, Par(0));
         }
-        let p = if lo == hi { p.meet(&Par::range(lo, lo)) } else { p };
-        if p.is_bot() { Prod(Itv::Bot, Par(0)) } else { Prod(Itv::R(lo, hi), p) }
+        let p = if lo == hi {
+            p.meet(&Par::range(lo, lo))
+        } else {
+            p
+        };
+        if p.is_bot() {
+            Prod(Itv::Bot, Par(0))
+        } else {
+            Prod(Itv::R(lo, hi), p)
+        }
     }
 }
 impl Dom for Prod {
@@ -724,9 +850,15 @@ fn widen_env<D: Dom>(a: &Env<D>, b: &Env<D>, th: &[i64]) -> Env<D> {
     }
 }
 fn meet_env<D: Dom>(a: &Env<D>, b: &Env<D>) -> Env<D> {
-    let (Some(x), Some(y)) = (a, b) else { return None };
+    let (Some(x), Some(y)) = (a, b) else {
+        return None;
+    };
     let v: Vec<D> = x.iter().zip(y).map(|(p, q)| p.meet(q)).collect();
-    if v.iter().any(D::is_bot) { None } else { Some(v) }
+    if v.iter().any(D::is_bot) {
+        None
+    } else {
+        Some(v)
+    }
 }
 fn leq_env<D: Dom>(a: &Env<D>, b: &Env<D>) -> bool {
     match (a, b) {
@@ -738,7 +870,14 @@ fn leq_env<D: Dom>(a: &Env<D>, b: &Env<D>) -> bool {
 
 impl<D: Dom> An<D> {
     fn new(cfg: Config) -> Self {
-        An { cfg, rec: true, alarms: HashSet::new(), vals: HashMap::new(), iters: 0, fuse_trips: 0 }
+        An {
+            cfg,
+            rec: true,
+            alarms: HashSet::new(),
+            vals: HashMap::new(),
+            iters: 0,
+            fuse_trips: 0,
+        }
     }
     fn alarm(&mut self, s: usize, c: Chk) {
         if self.rec {
@@ -857,7 +996,11 @@ impl<D: Dom> An<D> {
             let entry = self.assume_opt(c, &inv, true);
             let after = self.exec(body, entry);
             let cand = join_env(&init, &after);
-            let next = if self.cfg.widen && it >= self.cfg.delay { widen_env(&inv, &cand, &self.cfg.thresholds) } else { join_env(&inv, &cand) };
+            let next = if self.cfg.widen && it >= self.cfg.delay {
+                widen_env(&inv, &cand, &self.cfg.thresholds)
+            } else {
+                join_env(&inv, &cand)
+            };
             if leq_env(&next, &inv) {
                 break;
             }
@@ -891,7 +1034,15 @@ impl<D: Dom> An<D> {
 
 fn analyze<D: Dom>(p: &Prog, cfg: &Config) -> (An<D>, Env<D>) {
     let mut an = An::<D>::new(cfg.clone());
-    let init: Vec<D> = (0..NV).map(|i| if i < 2 { D::range(p.ranges[i].0, p.ranges[i].1) } else { D::constant(0) }).collect();
+    let init: Vec<D> = (0..NV)
+        .map(|i| {
+            if i < 2 {
+                D::range(p.ranges[i].0, p.ranges[i].1)
+            } else {
+                D::constant(0)
+            }
+        })
+        .collect();
     let out = an.exec(&p.stmts, Some(init));
     (an, out)
 }
@@ -899,15 +1050,27 @@ fn make_config(p: &Prog, thresholds: bool, narrow: usize, widen: bool) -> Config
     let mut c = HashSet::new();
     collect_consts(&p.stmts, &mut c);
     c.extend([-1, 0, 1]);
-    let mut th: Vec<i64> = if thresholds { c.into_iter().collect() } else { vec![] };
+    let mut th: Vec<i64> = if thresholds {
+        c.into_iter().collect()
+    } else {
+        vec![]
+    };
     th.sort();
-    Config { thresholds: th, narrow, widen, delay: 1 }
+    Config {
+        thresholds: th,
+        narrow,
+        widen,
+        delay: 1,
+    }
 }
 /// (proven safe, total) checks.
 fn precision(p: &Prog, alarms: &HashSet<(usize, Chk)>) -> (usize, usize) {
     let mut all = vec![];
     all_checks(&p.stmts, &mut all);
-    (all.iter().filter(|c| !alarms.contains(c)).count(), all.len())
+    (
+        all.iter().filter(|c| !alarms.contains(c)).count(),
+        all.len(),
+    )
 }
 
 // ---------------------------------------------------------------- random programs
@@ -919,7 +1082,11 @@ struct Gen<'a> {
 }
 impl Gen<'_> {
     fn expr(&mut self, d: u32) -> Expr {
-        let k = if d == 0 { self.rng.below(2) } else { self.rng.below(5) };
+        let k = if d == 0 {
+            self.rng.below(2)
+        } else {
+            self.rng.below(5)
+        };
         match k {
             0 => num(self.rng.range(-3, 12)),
             1 => var(self.rng.below(NV as u64) as usize),
@@ -975,10 +1142,14 @@ impl Gen<'_> {
                 out.push(Stmt::If(c, t, e));
             }
             75..=99 if depth > 0 => {
-                // a counted loop: the counter is locked so the body cannot make it diverge
+                // a counted loop: the body cannot assign the counter. It CAN assign a variable bound (and so diverge); the concrete runs have fuel.
                 let c = self.free_var();
                 self.locked.push(c);
-                let bound = if self.rng.chance(60) { num(self.rng.range(2, 20)) } else { var(self.rng.below(2) as usize) };
+                let bound = if self.rng.chance(60) {
+                    num(self.rng.range(2, 20))
+                } else {
+                    var(self.rng.below(2) as usize)
+                };
                 out.push(self.b.assign(c, num(0)));
                 let mut body = self.block(depth - 1);
                 let inc = self.b.bin(Op::Add, var(c), num(1));
@@ -999,13 +1170,18 @@ fn random_prog(rng: &mut Rng) -> Prog {
         (lo, lo + rng.range(0, 12))
     };
     let ranges = [r(rng), r(rng)];
-    let mut g = Gen { rng, b: B::default(), locked: vec![] };
+    let mut g = Gen {
+        rng,
+        b: B::default(),
+        locked: vec![],
+    };
     let stmts = g.block(2).into_iter().chain(g.block(2)).collect();
     Prog { stmts, ranges }
 }
 
 // ---------------------------------------------------------------- verification
 
+const FUEL: usize = 4000;
 fn run_concrete(p: &Prog, rng: &mut Rng) -> Conc {
     let pick = |rng: &mut Rng, (lo, hi): (i64, i64)| match rng.below(6) {
         0 => lo,
@@ -1013,19 +1189,38 @@ fn run_concrete(p: &Prog, rng: &mut Rng) -> Conc {
         _ => rng.range(lo, hi),
     };
     let vars = [pick(rng, p.ranges[0]), pick(rng, p.ranges[1]), 0, 0];
-    let mut c = Conc { vars, fuel: 4000, obs: vec![], events: vec![] };
+    let mut c = Conc {
+        vars,
+        fuel: FUEL,
+        obs: vec![],
+        events: vec![],
+    };
     c.exec(&p.stmts);
+    assert!(c.fuel <= FUEL, "fuel only ever decreases");
     c
 }
 /// Every observed value is inside the inferred abstraction and every concrete error happened at an alarmed site.
 fn check_sound<D: Dom>(_p: &Prog, an: &An<D>, runs: &[Conc]) {
     for r in runs {
         for (s, v) in &r.obs {
-            let a = an.vals.get(s).unwrap_or_else(|| panic!("{}: site {s} executed but analysis thinks it is unreachable", D::name()));
-            assert!(a.contains(*v), "{}: site {s} observed {v} outside {a:?}", D::name());
+            let a = an.vals.get(s).unwrap_or_else(|| {
+                panic!(
+                    "{}: site {s} executed but analysis thinks it is unreachable",
+                    D::name()
+                )
+            });
+            assert!(
+                a.contains(*v),
+                "{}: site {s} observed {v} outside {a:?}",
+                D::name()
+            );
         }
         for ev in &r.events {
-            assert!(an.alarms.contains(ev), "{}: concrete error {ev:?} at a site the analysis proved safe", D::name());
+            assert!(
+                an.alarms.contains(ev),
+                "{}: concrete error {ev:?} at a site the analysis proved safe",
+                D::name()
+            );
         }
     }
 }
@@ -1036,21 +1231,38 @@ fn check_ops<D: Dom>(rng: &mut Rng) {
     for _ in 0..3000 {
         let mk = |rng: &mut Rng| -> Vec<i64> {
             let big = rng.chance(15);
-            (0..1 + rng.below(4)).map(|_| if big { rng.range(I32MAX - 20, I32MAX) * [1, -1][rng.below(2) as usize] } else { rng.range(-12, 12) }).collect()
+            (0..1 + rng.below(4))
+                .map(|_| {
+                    if big {
+                        rng.range(I32MAX - 20, I32MAX) * [1, -1][rng.below(2) as usize]
+                    } else {
+                        rng.range(-12, 12)
+                    }
+                })
+                .collect()
         };
         let (sa, sb) = (mk(rng), mk(rng));
         let (a, b) = (alpha(&sa), alpha(&sb));
-        for k in sa.iter().chain(&sb) {
-            assert!(alpha(&sa).contains(*k) || !sa.contains(k), "S must be inside gamma(alpha(S))");
-        }
-        assert!(sa.iter().all(|k| a.contains(*k)), "{}: S not inside gamma(alpha(S))", D::name());
+        assert!(
+            sa.iter().all(|k| a.contains(*k)) && sb.iter().all(|k| b.contains(*k)),
+            "{}: S not inside gamma(alpha(S))",
+            D::name()
+        );
         for op in [Op::Add, Op::Sub, Op::Mul, Op::Div] {
             let (r, ovf) = D::binop(op, &a, &b);
             for x in &sa {
                 for y in &sb {
                     let (v, o, _dz) = concrete_op(op, *x, *y);
-                    assert!(r.contains(v), "{}: {op:?}({x},{y}) = {v} not in {r:?} (from {a:?}, {b:?})", D::name());
-                    assert!(!o || ovf, "{}: {op:?}({x},{y}) overflowed but flag is false", D::name());
+                    assert!(
+                        r.contains(v),
+                        "{}: {op:?}({x},{y}) = {v} not in {r:?} (from {a:?}, {b:?})",
+                        D::name()
+                    );
+                    assert!(
+                        !o || ovf,
+                        "{}: {op:?}({x},{y}) overflowed but flag is false",
+                        D::name()
+                    );
                 }
             }
         }
@@ -1060,7 +1272,11 @@ fn check_ops<D: Dom>(rng: &mut Rng) {
             for x in &sa {
                 for y in &sb {
                     if c.holds(*x, *y) {
-                        assert!(a2.contains(*x) && b2.contains(*y), "{}: assume {c:?} dropped ({x},{y})", D::name());
+                        assert!(
+                            a2.contains(*x) && b2.contains(*y),
+                            "{}: assume {c:?} dropped ({x},{y})",
+                            D::name()
+                        );
                     }
                 }
             }
@@ -1141,33 +1357,64 @@ impl Dbm {
         let (mut a, mut b) = (self.clone(), o.clone());
         a.close();
         b.close();
-        Dbm { m: a.m.iter().zip(&b.m).map(|(r, s)| r.iter().zip(s).map(|(x, y)| *x.max(y)).collect()).collect() }
+        Dbm {
+            m: a.m
+                .iter()
+                .zip(&b.m)
+                .map(|(r, s)| r.iter().zip(s).map(|(x, y)| *x.max(y)).collect())
+                .collect(),
+        }
     }
     /// Standard DBM widening: keep a constraint only if the new iterate did not weaken it. Never close the result (that can break termination).
     fn widen(&self, o: &Dbm) -> Dbm {
         let mut b = o.clone();
         b.close();
-        Dbm { m: self.m.iter().zip(&b.m).map(|(r, s)| r.iter().zip(s).map(|(x, y)| if y <= x { *x } else { INF }).collect()).collect() }
+        Dbm {
+            m: self
+                .m
+                .iter()
+                .zip(&b.m)
+                .map(|(r, s)| {
+                    r.iter()
+                        .zip(s)
+                        .map(|(x, y)| if y <= x { *x } else { INF })
+                        .collect()
+                })
+                .collect(),
+        }
     }
     fn bounds(&self, x: usize) -> (i64, i64) {
-        (if self.m[0][x] >= INF { I32MIN } else { -self.m[0][x] }, if self.m[x][0] >= INF { I32MAX } else { self.m[x][0] })
+        (
+            if self.m[0][x] >= INF {
+                I32MIN
+            } else {
+                -self.m[0][x]
+            },
+            if self.m[x][0] >= INF {
+                I32MAX
+            } else {
+                self.m[x][0]
+            },
+        )
     }
 }
 fn dbm_demo() {
     // x in [0,10]; y = x; z = y - x. Intervals: z in [-10,10]. Zones: z - 0 <= 0 and 0 - z <= 0 (z is exactly 0).
-    let (x, y, z) = (1, 2, 3);
-    let mut d = Dbm::new(4);
+    let (x, y) = (1, 2);
+    let mut d = Dbm::new(3);
     d.add(x, 0, 10);
     d.add(0, x, 0);
     d.assign_var(y, x, 0);
-    // z = y - x is not a difference-of-one-variable assignment, but z = y - x with y - x <= 0 and x - y <= 0 gives z in [0,0]:
+    // intervals forget that y and x move together; the zone keeps both y - x <= 0 and x - y <= 0:
     let (ylo, yhi) = d.bounds(y);
     let itv = Itv::binop(Op::Sub, &Itv::R(ylo, yhi), &Itv::R(0, 10)).0;
     let rel = d.m[y][x].max(d.m[x][y]);
-    println!("  y = x with x in [0,10]: interval y - x = {itv:?}; zones know y - x <= {} and x - y <= {} (exactly 0)", d.m[y][x], d.m[x][y]);
+    println!(
+        "  y = x with x in [0,10]: interval y - x = {itv:?}; zones know y - x <= {} and x - y <= {} (exactly 0)",
+        d.m[y][x], d.m[x][y]
+    );
     assert_eq!(itv, Itv::R(-10, 10));
     assert_eq!(rel, 0);
-    let _ = z;
 
     // while (i < n) i = i + 1  with n in [0,100]; i starts at 0. Variables: 0 zero, 1 = i, 2 = n.
     let (i, n) = (1, 2);
@@ -1196,7 +1443,10 @@ fn dbm_demo() {
     exit.add(n, i, 0); // exit guard i >= n  (n - i <= 0)
     assert!(exit.close());
     let (ilo, ihi) = exit.bounds(i);
-    println!("  loop `while (i < n) i = i + 1`, n in [0,100]: zones converge in {iters} widening steps; at exit i - n <= {} and n - i <= {} (i == n), so i in [{ilo},{ihi}]", exit.m[i][n], exit.m[n][i]);
+    println!(
+        "  loop `while (i < n) i = i + 1`, n in [0,100]: zones converge in {iters} widening steps; at exit i - n <= {} and n - i <= {} (i == n), so i in [{ilo},{ihi}]",
+        exit.m[i][n], exit.m[n][i]
+    );
     assert_eq!((exit.m[i][n], exit.m[n][i]), (0, 0));
     assert_eq!((ilo, ihi), (0, 100));
 }
@@ -1226,7 +1476,11 @@ fn dbm_closure_property(rng: &mut Rng) {
             for b in -4..=4i64 {
                 for c in -4..=4i64 {
                     let x = [0, a, b, c];
-                    if d.m.iter().enumerate().all(|(i, r)| r.iter().enumerate().all(|(j, c)| *c >= INF || x[i] - x[j] <= *c)) {
+                    if d.m.iter().enumerate().all(|(i, r)| {
+                        r.iter()
+                            .enumerate()
+                            .all(|(j, c)| *c >= INF || x[i] - x[j] <= *c)
+                    }) {
                         any = true;
                         for i in 0..4 {
                             for j in 0..4 {
@@ -1237,17 +1491,25 @@ fn dbm_closure_property(rng: &mut Rng) {
                 }
             }
         }
-        assert_eq!(feasible, any, "closure feasibility disagrees with brute force for {cons:?}");
+        assert_eq!(
+            feasible, any,
+            "closure feasibility disagrees with brute force for {cons:?}"
+        );
         if feasible {
             let mut cl = d.clone();
             cl.close();
-            assert_eq!(cl.m, best, "closed DBM must equal the exact implied bounds for {cons:?}");
+            assert_eq!(
+                cl.m, best,
+                "closed DBM must equal the exact implied bounds for {cons:?}"
+            );
             sat_cases += 1;
         } else {
             unsat_cases += 1;
         }
     }
-    println!("  closure == brute force on {sat_cases} satisfiable and {unsat_cases} unsatisfiable random constraint sets");
+    println!(
+        "  closure == brute force on {sat_cases} satisfiable and {unsat_cases} unsatisfiable random constraint sets"
+    );
 }
 
 // ---------------------------------------------------------------- demos
@@ -1255,7 +1517,10 @@ fn dbm_closure_property(rng: &mut Rng) {
 fn demo_programs() -> Vec<(&'static str, Prog)> {
     let mut out = vec![];
     // 1. sum the table: i < 8 is safe, i <= 8 is not
-    for (name, op) in [("sum table[0..8) with i < 8", Cmp::Lt), ("sum table[0..=8] with i <= 8", Cmp::Le)] {
+    for (name, op) in [
+        ("sum table[0..8) with i < 8", Cmp::Lt),
+        ("sum table[0..=8] with i <= 8", Cmp::Le),
+    ] {
         let mut b = B::default();
         let init_i = b.assign(2, num(0));
         let init_s = b.assign(3, num(0));
@@ -1264,7 +1529,17 @@ fn demo_programs() -> Vec<(&'static str, Prog)> {
         let acc = b.assign(3, add);
         let inc = b.bin(Op::Add, var(2), num(1));
         let step = b.assign(2, inc);
-        out.push((name, Prog { stmts: vec![init_i, init_s, Stmt::While(cond(op, var(2), num(8)), vec![ld, acc, step])], ranges: [(0, 0), (0, 0)] }));
+        out.push((
+            name,
+            Prog {
+                stmts: vec![
+                    init_i,
+                    init_s,
+                    Stmt::While(cond(op, var(2), num(8)), vec![ld, acc, step]),
+                ],
+                ranges: [(0, 0), (0, 0)],
+            },
+        ));
     }
     // 2. divide by an odd number: only parity proves it
     let mut b = B::default();
@@ -1273,13 +1548,28 @@ fn demo_programs() -> Vec<(&'static str, Prog)> {
     let s1 = b.assign(2, d);
     let q = b.bin(Op::Div, num(100), var(2));
     let s2 = b.assign(3, q);
-    out.push(("100 / (2*k + 1), k in [-5,5]", Prog { stmts: vec![s1, s2], ranges: [(-5, 5), (0, 0)] }));
+    out.push((
+        "100 / (2*k + 1), k in [-5,5]",
+        Prog {
+            stmts: vec![s1, s2],
+            ranges: [(-5, 5), (0, 0)],
+        },
+    ));
     // 3. product of inputs: depends on the input range
-    for (name, hi) in [("x * y with x,y in [0,1000]", 1000), ("x * y with x,y in [0,100000]", 100000)] {
+    for (name, hi) in [
+        ("x * y with x,y in [0,1000]", 1000),
+        ("x * y with x,y in [0,100000]", 100000),
+    ] {
         let mut b = B::default();
         let p = b.bin(Op::Mul, var(0), var(1));
         let s = b.assign(2, p);
-        out.push((name, Prog { stmts: vec![s], ranges: [(0, hi), (0, hi)] }));
+        out.push((
+            name,
+            Prog {
+                stmts: vec![s],
+                ranges: [(0, hi), (0, hi)],
+            },
+        ));
     }
     // 4. out[i] = i for i in 0..8 (store index proof needs the loop invariant)
     let mut b = B::default();
@@ -1287,7 +1577,16 @@ fn demo_programs() -> Vec<(&'static str, Prog)> {
     let st = b.store(var(2), var(2));
     let inc = b.bin(Op::Add, var(2), num(1));
     let step = b.assign(2, inc);
-    out.push(("out[i] = i, i in 0..8", Prog { stmts: vec![init, Stmt::While(cond(Cmp::Lt, var(2), num(8)), vec![st, step])], ranges: [(0, 0), (0, 0)] }));
+    out.push((
+        "out[i] = i, i in 0..8",
+        Prog {
+            stmts: vec![
+                init,
+                Stmt::While(cond(Cmp::Lt, var(2), num(8)), vec![st, step]),
+            ],
+            ranges: [(0, 0), (0, 0)],
+        },
+    ));
     out
 }
 fn loop_demo() {
@@ -1296,7 +1595,13 @@ fn loop_demo() {
     let init = b.assign(2, num(0));
     let inc = b.bin(Op::Add, var(2), num(1));
     let step = b.assign(2, inc);
-    let p = Prog { stmts: vec![init, Stmt::While(cond(Cmp::Lt, var(2), num(100)), vec![step])], ranges: [(0, 0), (0, 0)] };
+    let p = Prog {
+        stmts: vec![
+            init,
+            Stmt::While(cond(Cmp::Lt, var(2), num(100)), vec![step]),
+        ],
+        ranges: [(0, 0), (0, 0)],
+    };
     println!("  i = 0; while (i < 100) i = i + 1     (value of i at loop exit)");
     for (label, th, narrow, widen) in [
         ("no widening (join only)", false, 0, false),
@@ -1306,9 +1611,15 @@ fn loop_demo() {
     ] {
         let (an, out) = analyze::<Itv>(&p, &make_config(&p, th, narrow, widen));
         let exit = out.map(|e| e[2]);
-        println!("    {label}: exit i = {exit:?}, fixpoint iterations {}, gave up (fuse) {}", an.iters, an.fuse_trips);
+        println!(
+            "    {label}: exit i = {exit:?}, fixpoint iterations {}, gave up (fuse) {}",
+            an.iters, an.fuse_trips
+        );
         if label.starts_with("no widening") {
-            assert!(an.iters >= 100, "without widening the chain [0,0] < [0,1] < ... takes one step per value");
+            assert!(
+                an.iters >= 100,
+                "without widening the chain [0,0] < [0,1] < ... takes one step per value"
+            );
         } else {
             assert_eq!(an.fuse_trips, 0);
         }
@@ -1317,15 +1628,45 @@ fn loop_demo() {
         }
     }
 }
+/// A diverging loop must stop for EVERY fuel budget, including those where the body consumes exactly the last unit.
+fn fuel_regression() {
+    let mut b = B::default();
+    let body = vec![b.assign(2, num(1))];
+    let diverge = [Stmt::While(cond(Cmp::Lt, num(0), num(1)), body)];
+    for fuel in 0..20 {
+        let mut c = Conc {
+            vars: [0; NV],
+            fuel,
+            obs: vec![],
+            events: vec![],
+        };
+        assert!(!c.exec(&diverge), "a diverging loop cannot finish");
+        assert_eq!(c.fuel, 0);
+    }
+}
 fn galois_demo() {
-    println!("  alpha({{1,2,5}}) = {:?}, alpha({{-3,4}}) = {:?} (sign mask), alpha({{2,4,10}}) = {:?} (parity mask)", [1, 2, 5].iter().fold(Itv::Bot, |a, k| a.join(&Itv::constant(*k))), [-3, 4].iter().fold(Sign::bot(), |a, k| a.join(&Sign::constant(*k))), [2, 4, 10].iter().fold(Par::bot(), |a, k| a.join(&Par::constant(*k))));
+    println!(
+        "  alpha({{1,2,5}}) = {:?}, alpha({{-3,4}}) = {:?} (sign mask), alpha({{2,4,10}}) = {:?} (parity mask)",
+        [1, 2, 5]
+            .iter()
+            .fold(Itv::Bot, |a, k| a.join(&Itv::constant(*k))),
+        [-3, 4]
+            .iter()
+            .fold(Sign::bot(), |a, k| a.join(&Sign::constant(*k))),
+        [2, 4, 10]
+            .iter()
+            .fold(Par::bot(), |a, k| a.join(&Par::constant(*k)))
+    );
     // gamma(alpha(S)) is bigger than S: that is the precision loss; alpha(gamma(a)) = a for these domains (a Galois INSERTION)
     let a = Itv::R(1, 5);
     let g: Vec<i64> = (-10..=10).filter(|v| a.contains(*v)).collect();
     let back = g.iter().fold(Itv::Bot, |x, k| x.join(&Itv::constant(*k)));
     assert_eq!(back, a);
     let r = Prod::range(1, 6).meet(&Prod(Itv::top(), Par(1)));
-    println!("  reduced product: [1,6] meet even = {r:?}  (interval tightened to [2,6]); singleton [4,4] with parity top gets parity {:?}", Prod(Itv::R(4, 4), Par::top()).reduce().1);
+    println!(
+        "  reduced product: [1,6] meet even = {r:?}  (interval tightened to [2,6]); singleton [4,4] with parity top gets parity {:?}",
+        Prod(Itv::R(4, 4), Par::top()).reduce().1
+    );
     assert_eq!(r.0, Itv::R(2, 6));
     assert_eq!(Prod(Itv::R(4, 4), Par::top()).reduce().1, Par(1));
 }
@@ -1338,13 +1679,22 @@ fn main() {
     check_ops::<Sign>(&mut rng);
     check_ops::<Par>(&mut rng);
     check_ops::<Prod>(&mut rng);
-    println!("  local soundness (op, guards, widening bound) held for 4 domains x 3000 random set pairs");
+    println!(
+        "  local soundness (op, guards, widening bound) held for 4 domains x 3000 random set pairs"
+    );
+
+    fuel_regression();
 
     println!("\n== widening and narrowing on a counting loop ==");
     loop_demo();
 
-    println!("\n== hand-written programs: how many checks does each domain prove? (proven/total) ==");
-    println!("  {:<34} {:>10} {:>10} {:>10} {:>18}", "program", "interval", "sign", "parity", "interval x parity");
+    println!(
+        "\n== hand-written programs: how many checks does each domain prove? (proven/total) =="
+    );
+    println!(
+        "  {:<34} {:>10} {:>10} {:>10} {:>18}",
+        "program", "interval", "sign", "parity", "interval x parity"
+    );
     for (name, p) in demo_programs() {
         let cfg = make_config(&p, true, 2, true);
         let cell = |alarms: &HashSet<(usize, Chk)>| {
@@ -1355,15 +1705,29 @@ fn main() {
         let (s, _) = analyze::<Sign>(&p, &cfg);
         let (q, _) = analyze::<Par>(&p, &cfg);
         let (r, _) = analyze::<Prod>(&p, &cfg);
-        println!("  {:<34} {:>10} {:>10} {:>10} {:>18}", name, cell(&a.alarms), cell(&s.alarms), cell(&q.alarms), cell(&r.alarms));
+        println!(
+            "  {:<34} {:>10} {:>10} {:>10} {:>18}",
+            name,
+            cell(&a.alarms),
+            cell(&s.alarms),
+            cell(&q.alarms),
+            cell(&r.alarms)
+        );
         // spot checks of the narrative
         let has = |an: &HashSet<(usize, Chk)>, c: Chk| an.iter().any(|(_, k)| *k == c);
         match name {
-            "sum table[0..8) with i < 8" => assert!(!has(&a.alarms, Chk::Oob), "intervals prove i in [0,7]"),
-            "sum table[0..=8] with i <= 8" => assert!(has(&a.alarms, Chk::Oob), "off-by-one must alarm"),
+            "sum table[0..8) with i < 8" => {
+                assert!(!has(&a.alarms, Chk::Oob), "intervals prove i in [0,7]")
+            }
+            "sum table[0..=8] with i <= 8" => {
+                assert!(has(&a.alarms, Chk::Oob), "off-by-one must alarm")
+            }
             "100 / (2*k + 1), k in [-5,5]" => {
                 assert!(has(&a.alarms, Chk::Div), "interval [-9,11] contains 0");
-                assert!(!has(&q.alarms, Chk::Div) && !has(&r.alarms, Chk::Div), "parity: 2k+1 is odd, never 0");
+                assert!(
+                    !has(&q.alarms, Chk::Div) && !has(&r.alarms, Chk::Div),
+                    "parity: 2k+1 is odd, never 0"
+                );
             }
             "x * y with x,y in [0,1000]" => assert!(!has(&a.alarms, Chk::Ovf)),
             "x * y with x,y in [0,100000]" => assert!(has(&a.alarms, Chk::Ovf)),
@@ -1375,8 +1739,13 @@ fn main() {
     dbm_demo();
     dbm_closure_property(&mut rng);
 
-    println!("\n== 2000 random programs: soundness against concrete runs, termination, precision ==");
-    let configs: [(&str, bool, usize, bool); 2] = [("thresholds+narrowing", true, 2, true), ("plain widening", false, 0, true)];
+    println!(
+        "\n== 2000 random programs: soundness against concrete runs, termination, precision =="
+    );
+    let configs: [(&str, bool, usize, bool); 2] = [
+        ("thresholds+narrowing", true, 2, true),
+        ("plain widening", false, 0, true),
+    ];
     let mut safe = vec![[0usize; 2]; 6];
     let mut total = 0usize;
     let (mut obs_total, mut event_total, mut fuse_no_widen) = (0, 0, 0);
@@ -1393,12 +1762,13 @@ fn main() {
         for (_, c) in &checks {
             kind_total[*c as usize] += 1;
         }
-        let kind_idx = |c: &Chk| match c { Chk::Ovf => 0, Chk::Div => 1, Chk::Oob => 2 };
-        let _ = kind_idx;
         for (ci, (_, th, nar, wid)) in configs.iter().enumerate() {
             let cfg = make_config(&p, *th, *nar, *wid);
             let (an, _) = analyze::<Itv>(&p, &cfg);
-            assert_eq!(an.fuse_trips, 0, "widening must terminate without needing the fuse");
+            assert_eq!(
+                an.fuse_trips, 0,
+                "widening must terminate without needing the fuse"
+            );
             check_sound(&p, &an, &runs);
             safe[ci][0] += precision(&p, &an.alarms).0;
             if ci == 0 {
@@ -1442,18 +1812,49 @@ fn main() {
         fuse_no_widen += an.fuse_trips;
         check_sound(&p, &an, &runs);
     }
-    println!("  {obs_total} observed values were all inside the inferred abstractions; {event_total} concrete run-time errors all happened at alarmed sites");
-    println!("  widening terminated on all 2000 programs (fuse never tripped); without widening the fuse tripped {fuse_no_widen} times (and stayed sound)");
-    println!("\n  checks proven safe out of {total} (ovf {}, div {}, oob {}):", kind_total[0], kind_total[1], kind_total[2]);
-    println!("  {:<24} {:>8} {:>8} {:>8} {:>8}", "domain", "total", "overflow", "div0", "bounds");
-    let names = ["interval (thr+narrow)", "sign", "parity", "interval x parity"];
-    println!("  {:<24} {:>8} {:>8} {:>8} {:>8}", "interval (plain widen)", safe[1][0], "-", "-", "-");
+    println!(
+        "  {obs_total} observed values were all inside the inferred abstractions; {event_total} concrete run-time errors all happened at alarmed sites"
+    );
+    println!(
+        "  widening terminated on all 2000 programs (fuse never tripped); without widening the fuse tripped {fuse_no_widen} times (and stayed sound)"
+    );
+    println!(
+        "\n  checks proven safe out of {total} (ovf {}, div {}, oob {}):",
+        kind_total[0], kind_total[1], kind_total[2]
+    );
+    println!(
+        "  {:<24} {:>8} {:>8} {:>8} {:>8}",
+        "domain", "total", "overflow", "div0", "bounds"
+    );
+    let names = [
+        "interval (thr+narrow)",
+        "sign",
+        "parity",
+        "interval x parity",
+    ];
+    println!(
+        "  {:<24} {:>8} {:>8} {:>8} {:>8}",
+        "interval (plain widen)", safe[1][0], "-", "-", "-"
+    );
     for (i, n) in names.iter().enumerate() {
-        println!("  {:<24} {:>8} {:>8} {:>8} {:>8}", n, safe[[0, 2, 3, 4][i]][0], by_kind[i][0], by_kind[i][1], by_kind[i][2]);
+        println!(
+            "  {:<24} {:>8} {:>8} {:>8} {:>8}",
+            n,
+            safe[[0, 2, 3, 4][i]][0],
+            by_kind[i][0],
+            by_kind[i][1],
+            by_kind[i][2]
+        );
     }
     // precision ordering that must hold by construction
-    assert!(safe[0][0] >= safe[1][0], "narrowing and thresholds cannot lose checks");
-    assert!(safe[4][0] >= safe[0][0], "the reduced product is at least as precise as intervals");
+    assert!(
+        safe[0][0] >= safe[1][0],
+        "narrowing and thresholds cannot lose checks"
+    );
+    assert!(
+        safe[4][0] >= safe[0][0],
+        "the reduced product is at least as precise as intervals"
+    );
     assert!(safe[4][0] >= safe[3][0]);
     println!("\nall assertions passed");
 }

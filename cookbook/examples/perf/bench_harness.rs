@@ -25,7 +25,12 @@ fn bench<R>(name: &str, mut f: impl FnMut() -> R) {
         })
         .collect();
     samples.sort();
-    println!("{name:<28} median {:>10.2?}  min {:>10.2?}  max {:>10.2?}", samples[samples.len() / 2], samples[0], samples[samples.len() - 1]);
+    println!(
+        "{name:<28} median {:>10.2?}  min {:>10.2?}  max {:>10.2?}",
+        samples[samples.len() / 2],
+        samples[0],
+        samples[samples.len() - 1]
+    );
 }
 
 fn main() {
@@ -36,21 +41,37 @@ fn main() {
     let ids: Vec<u32> = (0..2000).map(|i| i * 7).collect();
     let queries: Vec<u32> = (0..2000).map(|i| i * 3).collect();
 
-    bench("Vec::contains (O(n) each)", || queries.iter().filter(|q| ids.contains(q)).count());
+    bench("Vec::contains (O(n) each)", || {
+        queries.iter().filter(|q| ids.contains(q)).count()
+    });
 
     let set: HashSet<u32> = ids.iter().copied().collect();
-    bench("HashSet lookups (O(1) each)", || queries.iter().filter(|q| set.contains(q)).count());
+    bench("HashSet lookups (O(1) each)", || {
+        queries.iter().filter(|q| set.contains(q)).count()
+    });
 
     let mut sorted = ids.clone();
     sorted.sort_unstable();
-    bench("sorted + binary_search", || queries.iter().filter(|q| sorted.binary_search(q).is_ok()).count());
+    bench("sorted + binary_search", || {
+        queries
+            .iter()
+            .filter(|q| sorted.binary_search(q).is_ok())
+            .count()
+    });
 
-    bench("build HashSet (setup cost)", || ids.iter().copied().collect::<HashSet<u32>>().len());
+    bench("build HashSet (setup cost)", || {
+        ids.iter().copied().collect::<HashSet<u32>>().len()
+    });
 
     // Sanity: all strategies must agree before you compare speed
     let a = queries.iter().filter(|q| ids.contains(q)).count();
     let b = queries.iter().filter(|q| set.contains(q)).count();
-    let c = queries.iter().filter(|q| sorted.binary_search(q).is_ok()).count();
+    let c = queries
+        .iter()
+        .filter(|q| sorted.binary_search(q).is_ok())
+        .count();
     assert!(a == b && b == c);
-    println!("\nall agree: {a} matches. Lesson: the winner depends on n and on whether setup is amortised.");
+    println!(
+        "\nall agree: {a} matches. Lesson: the winner depends on n and on whether setup is amortised."
+    );
 }

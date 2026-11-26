@@ -42,7 +42,18 @@ impl Rng {
 
 /// Edge cases, powers of two, sparse and dense random words.
 fn inputs() -> Vec<u64> {
-    let mut v = vec![0, 1, 2, 3, u64::MAX, u64::MAX - 1, 1 << 63, (1 << 63) - 1, 0x5555_5555_5555_5555, 0xAAAA_AAAA_AAAA_AAAA];
+    let mut v = vec![
+        0,
+        1,
+        2,
+        3,
+        u64::MAX,
+        u64::MAX - 1,
+        1 << 63,
+        (1 << 63) - 1,
+        0x5555_5555_5555_5555,
+        0xAAAA_AAAA_AAAA_AAAA,
+    ];
     v.extend((0..64).map(|i| 1u64 << i));
     v.extend((0..64).map(|i| (1u64 << i).wrapping_sub(1)));
     let mut r = Rng(0x1234_5678_9abc_def1);
@@ -92,7 +103,14 @@ fn reverse_bits(mut x: u64) -> u64 {
 }
 fn reverse_bits_halves(mut x: u64) -> u64 {
     // literal "swap halves" recursion: 32, 16, 8, 4, 2, 1
-    for (s, m) in [(32, 0x0000_0000_ffff_ffffu64), (16, 0x0000_ffff_0000_ffff), (8, 0x00ff_00ff_00ff_00ff), (4, 0x0f0f_0f0f_0f0f_0f0f), (2, 0x3333_3333_3333_3333), (1, 0x5555_5555_5555_5555)] {
+    for (s, m) in [
+        (32, 0x0000_0000_ffff_ffffu64),
+        (16, 0x0000_ffff_0000_ffff),
+        (8, 0x00ff_00ff_00ff_00ff),
+        (4, 0x0f0f_0f0f_0f0f_0f0f),
+        (2, 0x3333_3333_3333_3333),
+        (1, 0x5555_5555_5555_5555),
+    ] {
         x = (x >> s & m) | (x & m) << s;
     }
     x
@@ -284,8 +302,18 @@ fn main() {
     let xs = inputs();
     for &x in &xs {
         // lowest set bit
-        assert_eq!(isolate_lowest(x), if x == 0 { 0 } else { 1 << x.trailing_zeros() });
-        assert_eq!(clear_lowest(x), if x == 0 { 0 } else { x ^ (1 << x.trailing_zeros()) });
+        assert_eq!(
+            isolate_lowest(x),
+            if x == 0 { 0 } else { 1 << x.trailing_zeros() }
+        );
+        assert_eq!(
+            clear_lowest(x),
+            if x == 0 {
+                0
+            } else {
+                x ^ (1 << x.trailing_zeros())
+            }
+        );
         // popcount, parity, reversal
         assert_eq!(popcount_kernighan(x), x.count_ones());
         assert_eq!(popcount_swar(x), x.count_ones());
@@ -307,7 +335,10 @@ fn main() {
         // Morton: round trip and equal to PDEP of the interleave masks
         let (a, b) = (x as u32, (x >> 32) as u32);
         assert_eq!(unmorton(morton(a, b)), (a, b));
-        assert_eq!(morton(a, b), pdep(a as u64, 0x5555_5555_5555_5555) | pdep(b as u64, 0xAAAA_AAAA_AAAA_AAAA));
+        assert_eq!(
+            morton(a, b),
+            pdep(a as u64, 0x5555_5555_5555_5555) | pdep(b as u64, 0xAAAA_AAAA_AAAA_AAAA)
+        );
         assert_eq!(pext(morton(a, b), 0x5555_5555_5555_5555), a as u64);
         // transpose is an involution and moves bit (r,c) to (c,r)
         let t = transpose8x8(x);
@@ -318,7 +349,11 @@ fn main() {
         // sign extension
         for bits in [1u32, 5, 8, 13, 32, 63] {
             let field = x & ((1u64 << bits) - 1);
-            let naive = if field >> (bits - 1) & 1 == 1 { field as i64 - (1i64 << bits) } else { field as i64 };
+            let naive = if field >> (bits - 1) & 1 == 1 {
+                field as i64 - (1i64 << bits)
+            } else {
+                field as i64
+            };
             assert_eq!(sign_extend(field, bits), naive);
         }
         // rank / select
@@ -336,7 +371,10 @@ fn main() {
         assert_eq!(abs_bl(s), s.wrapping_abs());
         assert_eq!(sign_bl(s), s.signum());
     }
-    println!("[verified] {} inputs through lowest-bit, popcount, parity, reverse, pow2, zero-byte, Gray, Morton, transpose, sign-extend, rank/select, min/max/abs/sign", xs.len());
+    println!(
+        "[verified] {} inputs through lowest-bit, popcount, parity, reverse, pow2, zero-byte, Gray, Morton, transpose, sign-extend, rank/select, min/max/abs/sign",
+        xs.len()
+    );
 
     // Gosper's hack against brute force
     for k in 1..=6u32 {
@@ -358,7 +396,11 @@ fn main() {
     for _ in 0..2000 {
         let (src, mask) = (r.next(), r.next() & r.next());
         let packed = pext(src, mask);
-        assert_eq!(pdep(packed, mask), src & mask, "pdep inverts pext on the masked bits");
+        assert_eq!(
+            pdep(packed, mask),
+            src & mask,
+            "pdep inverts pext on the masked bits"
+        );
         assert!(mask.count_ones() == 64 || packed >> mask.count_ones() == 0);
     }
 
@@ -380,10 +422,16 @@ fn main() {
     for _ in 0..1000 {
         let (a, b, c) = (r.next(), r.next(), r.next());
         assert_eq!(clmul(a, b), clmul(b, a));
-        assert_eq!(clmul(a ^ b, c), clmul(a, c) ^ clmul(b, c), "distributes over XOR");
+        assert_eq!(
+            clmul(a ^ b, c),
+            clmul(a, c) ^ clmul(b, c),
+            "distributes over XOR"
+        );
         assert_eq!(clmul(a, 1), a as u128);
         assert_eq!(clmul(a, 2), (a as u128) << 1);
-        let naive = (0..64).filter(|&i| b >> i & 1 == 1).fold(0u128, |acc, i| acc ^ (a as u128) << i);
+        let naive = (0..64)
+            .filter(|&i| b >> i & 1 == 1)
+            .fold(0u128, |acc, i| acc ^ (a as u128) << i);
         assert_eq!(clmul(a, b), naive);
     }
 
@@ -394,7 +442,21 @@ fn main() {
     // division by constants
     println!("[division by constants] magic multiplier and shift for x / d on u32:");
     let mut r2 = Rng(0xd1f1_d1f1_1234_4321);
-    for d in [3u32, 5, 6, 7, 10, 11, 13, 100, 641, 1000, 65537, 1_000_000_007, u32::MAX] {
+    for d in [
+        3u32,
+        5,
+        6,
+        7,
+        10,
+        11,
+        13,
+        100,
+        641,
+        1000,
+        65537,
+        1_000_000_007,
+        u32::MAX,
+    ] {
         let magic = magic_u32(d);
         let mut cases: Vec<u32> = vec![0, 1, d - 1, d, d + 1, u32::MAX, u32::MAX - 1, u32::MAX / 2];
         cases.extend((0..2000).map(|_| r2.next() as u32));
@@ -420,22 +482,40 @@ fn main() {
 
     // Z-order range query: sort points by Morton key, scan only the key interval of the query box
     let mut pr = Rng(0x2020_0202_abab_cdcd);
-    let pts: Vec<(u32, u32)> = (0..20_000).map(|_| ((pr.next() % 1024) as u32, (pr.next() % 1024) as u32)).collect();
+    let pts: Vec<(u32, u32)> = (0..20_000)
+        .map(|_| ((pr.next() % 1024) as u32, (pr.next() % 1024) as u32))
+        .collect();
     let mut keyed: Vec<(u64, (u32, u32))> = pts.iter().map(|&p| (morton(p.0, p.1), p)).collect();
     keyed.sort();
     for q in 0..50 {
         let (x0, y0) = ((pr.next() % 900) as u32, (pr.next() % 900) as u32);
-        let (x1, y1) = (x0 + 1 + (pr.next() % (20 + q * 4)) as u32, y0 + 1 + (pr.next() % (20 + q * 4)) as u32);
+        let (x1, y1) = (
+            x0 + 1 + (pr.next() % (20 + q * 4)) as u32,
+            y0 + 1 + (pr.next() % (20 + q * 4)) as u32,
+        );
         let (lo, hi) = (morton(x0, y0), morton(x1, y1)); // monotone: every point in the box has a key in [lo, hi]
         let start = keyed.partition_point(|k| k.0 < lo);
         let end = keyed.partition_point(|k| k.0 <= hi);
-        let mut hits: Vec<(u32, u32)> = keyed[start..end].iter().map(|k| k.1).filter(|p| (x0..=x1).contains(&p.0) && (y0..=y1).contains(&p.1)).collect();
-        let mut brute: Vec<(u32, u32)> = pts.iter().cloned().filter(|p| (x0..=x1).contains(&p.0) && (y0..=y1).contains(&p.1)).collect();
+        let mut hits: Vec<(u32, u32)> = keyed[start..end]
+            .iter()
+            .map(|k| k.1)
+            .filter(|p| (x0..=x1).contains(&p.0) && (y0..=y1).contains(&p.1))
+            .collect();
+        let mut brute: Vec<(u32, u32)> = pts
+            .iter()
+            .cloned()
+            .filter(|p| (x0..=x1).contains(&p.0) && (y0..=y1).contains(&p.1))
+            .collect();
         hits.sort();
         brute.sort();
         assert_eq!(hits, brute);
         if q == 0 {
-            println!("[z-order] box ({x0},{y0})-({x1},{y1}): scanned {} of {} keys for {} hits", end - start, keyed.len(), hits.len());
+            println!(
+                "[z-order] box ({x0},{y0})-({x1},{y1}): scanned {} of {} keys for {} hits",
+                end - start,
+                keyed.len(),
+                hits.len()
+            );
         }
     }
 
@@ -454,6 +534,8 @@ fn main() {
     }
     let intr = t1.elapsed();
     assert_eq!(acc, acc2);
-    println!("[bench] {n} popcounts: SWAR {swar:?}, count_ones {intr:?} (LLVM may even turn the SWAR form into POPCNT)");
+    println!(
+        "[bench] {n} popcounts: SWAR {swar:?}, count_ones {intr:?} (LLVM may even turn the SWAR form into POPCNT)"
+    );
     println!("all bit tricks verified");
 }

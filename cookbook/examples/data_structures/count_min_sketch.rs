@@ -63,7 +63,13 @@ impl CountMin {
     fn new(eps: f64, delta: f64) -> Self {
         let (width, depth) = dimensions(eps, delta);
         let seeds = (0..depth as u64).map(|r| mix(r + 1)).collect();
-        CountMin { width, depth, cells: vec![0; width * depth], seeds, total: 0 }
+        CountMin {
+            width,
+            depth,
+            cells: vec![0; width * depth],
+            seeds,
+            total: 0,
+        }
     }
     fn slot(&self, row: usize, key: u64) -> usize {
         row * self.width + (mix(key ^ self.seeds[row]) % self.width as u64) as usize
@@ -85,7 +91,10 @@ impl CountMin {
         }
     }
     fn estimate(&self, key: u64) -> u32 {
-        (0..self.depth).map(|r| self.cells[self.slot(r, key)]).min().unwrap()
+        (0..self.depth)
+            .map(|r| self.cells[self.slot(r, key)])
+            .min()
+            .unwrap()
     }
     fn bytes(&self) -> usize {
         self.cells.len() * std::mem::size_of::<u32>()
@@ -102,7 +111,11 @@ struct TopK {
 
 impl TopK {
     fn new(k: usize) -> Self {
-        TopK { k, best: HashMap::new(), heap: BinaryHeap::new() }
+        TopK {
+            k,
+            best: HashMap::new(),
+            heap: BinaryHeap::new(),
+        }
     }
     fn observe(&mut self, key: u64, est: u32) {
         if self.best.contains_key(&key) || self.best.len() < self.k {
@@ -164,36 +177,60 @@ fn main() {
         cons.add_conservative(k, 1);
         top.observe(k, plain.estimate(k));
     }
-    println!("eps={eps} delta={delta} -> width={} depth={}, N={}", plain.width, plain.depth, stream.len());
+    println!(
+        "eps={eps} delta={delta} -> width={} depth={}, N={}",
+        plain.width,
+        plain.depth,
+        stream.len()
+    );
 
     // 1) Never underestimates; 2) the eps*N bound holds for >= (1-delta) of keys (generous margin).
     let bound = (eps * n) as u32;
     let (mut within, mut err_plain, mut err_cons) = (0usize, 0u64, 0u64);
     for (&k, &t) in &exact {
         let (p, c) = (plain.estimate(k), cons.estimate(k));
-        assert!(p >= t && c >= t, "underestimate for key {k}: true {t}, plain {p}, conservative {c}");
+        assert!(
+            p >= t && c >= t,
+            "underestimate for key {k}: true {t}, plain {p}, conservative {c}"
+        );
         within += (p <= t + bound) as usize;
         err_plain += (p - t) as u64;
         err_cons += (c - t) as u64;
     }
     let frac = within as f64 / exact.len() as f64;
-    println!("distinct keys {}: {:.2}% within eps*N={bound} (need >= {:.0}%)", exact.len(), frac * 100.0, (1.0 - delta) * 100.0 - 1.0);
+    println!(
+        "distinct keys {}: {:.2}% within eps*N={bound} (need >= {:.0}%)",
+        exact.len(),
+        frac * 100.0,
+        (1.0 - delta) * 100.0 - 1.0
+    );
     assert!(frac >= 1.0 - delta - 0.01);
     println!("total overestimate: plain {err_plain}, conservative {err_cons}");
-    assert!(err_cons <= err_plain, "conservative update must not be worse");
+    assert!(
+        err_cons <= err_plain,
+        "conservative update must not be worse"
+    );
 
     // Heavy hitters: the true top-5 must all appear in the tracker's top-10.
     let mut truth: Vec<_> = exact.iter().map(|(&k, &c)| (k, c)).collect();
     truth.sort_by_key(|&(k, c)| (Reverse(c), k));
     let ranked = top.ranked();
     for (k, c) in &truth[..5] {
-        assert!(ranked.iter().any(|(rk, _)| rk == k), "heavy hitter {k} (count {c}) missed");
+        assert!(
+            ranked.iter().any(|(rk, _)| rk == k),
+            "heavy hitter {k} (count {c}) missed"
+        );
     }
     println!("top-3 tracked: {:?}", &ranked[..3]);
     println!("top-3 exact:   {:?}", &truth[..3]);
 
     // Memory: the sketch is fixed-size; the exact table grows with distinct keys.
     let exact_lower_bound = exact.len() * (8 + 4);
-    println!("memory: sketch {} KiB (fixed) vs exact table >= {} KiB for {} keys", plain.bytes() / 1024, exact_lower_bound / 1024, exact.len());
+    println!(
+        "memory: sketch {} KiB (fixed) vs exact table >= {} KiB for {} keys",
+        plain.bytes() / 1024,
+        exact_lower_bound / 1024,
+        exact.len()
+    );
     assert!(plain.bytes() < exact_lower_bound);
 }

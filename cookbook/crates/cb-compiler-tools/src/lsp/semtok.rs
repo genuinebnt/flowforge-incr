@@ -5,8 +5,27 @@ use super::snapshot::Snapshot;
 use crate::highlight::{Class, HlToken, Mods, semantic};
 use serde_json::{Value, json};
 
-const TYPES: [&str; 11] = ["function", "variable", "parameter", "type", "enumMember", "property", "keyword", "string", "number", "operator", "comment"];
-const MODIFIERS: [&str; 6] = ["declaration", "readonly", "mutable", "defaultLibrary", "deprecated", "unused"];
+const TYPES: [&str; 11] = [
+    "function",
+    "variable",
+    "parameter",
+    "type",
+    "enumMember",
+    "property",
+    "keyword",
+    "string",
+    "number",
+    "operator",
+    "comment",
+];
+const MODIFIERS: [&str; 6] = [
+    "declaration",
+    "readonly",
+    "mutable",
+    "defaultLibrary",
+    "deprecated",
+    "unused",
+];
 
 pub fn legend() -> Value {
     json!({"tokenTypes": TYPES, "tokenModifiers": MODIFIERS})
@@ -31,8 +50,19 @@ fn type_index(c: Class) -> Option<usize> {
 
 fn modifier_bits(t: &HlToken) -> u32 {
     let m: Mods = t.mods;
-    let flags = [m.declaration, t.class == Class::Constant, m.mutable, m.builtin, m.deprecated, m.unused];
-    flags.iter().enumerate().filter(|(_, on)| **on).fold(0, |acc, (i, _)| acc | (1 << i))
+    let flags = [
+        m.declaration,
+        t.class == Class::Constant,
+        m.mutable,
+        m.builtin,
+        m.deprecated,
+        m.unused,
+    ];
+    flags
+        .iter()
+        .enumerate()
+        .filter(|(_, on)| **on)
+        .fold(0, |acc, (i, _)| acc | (1 << i))
 }
 
 /// (line, start col, length) in UTF-16 units, split per line (the protocol forbids multi-line tokens).
@@ -60,7 +90,9 @@ pub fn absolute(s: &Snapshot) -> Vec<AbsToken> {
     // Merge adjacent string/escape pieces (and equal neighbours) to keep the payload small.
     let mut merged: Vec<(usize, u32, HlToken)> = Vec::new();
     for t in toks {
-        let Some(ty) = type_index(t.class) else { continue };
+        let Some(ty) = type_index(t.class) else {
+            continue;
+        };
         let bits = modifier_bits(&t);
         if let Some((pty, pbits, prev)) = merged.last_mut()
             && *pty == ty
@@ -102,7 +134,10 @@ pub fn full_data(s: &Snapshot) -> Vec<u32> {
 /// Tokens overlapping the range `start..end` (LSP positions as (line, character)); the
 /// encoding is still relative to the start of the document, as the protocol requires.
 pub fn range_data(s: &Snapshot, start: (usize, usize), end: (usize, usize)) -> Vec<u32> {
-    let kept: Vec<AbsToken> = absolute(s).into_iter().filter(|&(l, c, n, _, _)| (l, c) < end && (l, c + n) > start).collect();
+    let kept: Vec<AbsToken> = absolute(s)
+        .into_iter()
+        .filter(|&(l, c, n, _, _)| (l, c) < end && (l, c + n) > start)
+        .collect();
     encode(&kept)
 }
 
@@ -124,8 +159,18 @@ pub fn diff(old: &[u32], new: &[u32]) -> Option<(usize, usize, Vec<u32>)> {
     }
     let pre = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let max_suf = old.len().min(new.len()) - pre;
-    let suf = old.iter().rev().zip(new.iter().rev()).take(max_suf).take_while(|(a, b)| a == b).count();
-    Some((pre, old.len() - pre - suf, new[pre..new.len() - suf].to_vec()))
+    let suf = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take(max_suf)
+        .take_while(|(a, b)| a == b)
+        .count();
+    Some((
+        pre,
+        old.len() - pre - suf,
+        new[pre..new.len() - suf].to_vec(),
+    ))
 }
 
 #[cfg(test)]
@@ -134,7 +179,13 @@ mod tests {
 
     #[test]
     fn diff_then_apply_is_identity() {
-        let cases: [(&[u32], &[u32]); 5] = [(&[1, 2, 3], &[1, 2, 3]), (&[1, 2, 3], &[1, 9, 3]), (&[], &[4, 5]), (&[4, 5], &[]), (&[1, 2, 3, 4], &[1, 4])];
+        let cases: [(&[u32], &[u32]); 5] = [
+            (&[1, 2, 3], &[1, 2, 3]),
+            (&[1, 2, 3], &[1, 9, 3]),
+            (&[], &[4, 5]),
+            (&[4, 5], &[]),
+            (&[1, 2, 3, 4], &[1, 4]),
+        ];
         for (old, new) in cases {
             let edits: Vec<_> = diff(old, new).into_iter().collect();
             assert_eq!(apply_edits(old, &edits), new);

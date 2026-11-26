@@ -57,7 +57,11 @@ struct SeqLock<const N: usize> {
 
 impl<const N: usize> SeqLock<N> {
     fn new(init: [u64; N]) -> Self {
-        Self { seq: AtomicU64::new(0), words: init.map(AtomicU64::new), writers: Mutex::new(()) }
+        Self {
+            seq: AtomicU64::new(0),
+            words: init.map(AtomicU64::new),
+            writers: Mutex::new(()),
+        }
     }
 
     fn write(&self, v: &[u64; N]) {
@@ -103,7 +107,12 @@ struct Quote {
 
 impl Quote {
     fn from_bid(bid: u64) -> Self {
-        Quote { bid, ask: bid + 7, tag: bid ^ 0xABCD_EF01_2345_6789, checksum: bid.wrapping_mul(31) }
+        Quote {
+            bid,
+            ask: bid + 7,
+            tag: bid ^ 0xABCD_EF01_2345_6789,
+            checksum: bid.wrapping_mul(31),
+        }
     }
     fn is_consistent(&self) -> bool {
         *self == Quote::from_bid(self.bid)
@@ -112,7 +121,12 @@ impl Quote {
         [self.bid, self.ask, self.tag, self.checksum]
     }
     fn from_words(w: [u64; 4]) -> Self {
-        Quote { bid: w[0], ask: w[1], tag: w[2], checksum: w[3] }
+        Quote {
+            bid: w[0],
+            ask: w[1],
+            tag: w[2],
+            checksum: w[3],
+        }
     }
 }
 
@@ -143,7 +157,11 @@ fn seqlock_stress() {
                         let (words, r) = lock.read();
                         let q = Quote::from_words(words);
                         assert!(q.is_consistent(), "TORN READ: {q:?}");
-                        assert!(q.bid >= last_bid, "time went backwards: {} after {last_bid}", q.bid);
+                        assert!(
+                            q.bid >= last_bid,
+                            "time went backwards: {} after {last_bid}",
+                            q.bid
+                        );
                         last_bid = q.bid;
                         retries += r as u64;
                     }
@@ -153,12 +171,20 @@ fn seqlock_stress() {
             .collect::<Vec<_>>();
         let retries: u64 = readers.into_iter().map(|h| h.join().unwrap()).sum();
         done.store(true, Relaxed);
-        (READERS as u64 * READS_PER_READER, retries, writer.join().unwrap())
+        (
+            READERS as u64 * READS_PER_READER,
+            retries,
+            writer.join().unwrap(),
+        )
     });
     assert_eq!(total_reads, 20_000_000);
     assert!(writes > 0);
     let final_q = Quote::from_words(lock.read().0);
-    assert_eq!(final_q, Quote::from_bid(writes), "the last write is the one readers see");
+    assert_eq!(
+        final_q,
+        Quote::from_bid(writes),
+        "the last write is the one readers see"
+    );
     println!(
         "A. seqlock: {total_reads} reads, 0 torn, {writes} writes, {total_retries} discarded attempts, {:?}",
         t.elapsed()
@@ -192,7 +218,9 @@ fn naive_torn_demo() {
         done.store(true, Relaxed);
         torn
     });
-    println!("A. naive per-word atomics with no sequence counter: {torn} torn reads out of 2M (machine dependent)");
+    println!(
+        "A. naive per-word atomics with no sequence counter: {torn} torn reads out of 2M (machine dependent)"
+    );
 }
 
 // ================================================================ PART B: scheduler simulation
@@ -252,7 +280,18 @@ struct Sim<'a> {
 
 impl<'a> Sim<'a> {
     fn new(specs: &'a [TaskSpec], proto: Protocol) -> Self {
-        let nlocks = specs.iter().flat_map(|s| &s.ops).filter_map(|o| if let Op::Lock(l) = o { Some(l + 1) } else { None }).max().unwrap_or(0);
+        let nlocks = specs
+            .iter()
+            .flat_map(|s| &s.ops)
+            .filter_map(|o| {
+                if let Op::Lock(l) = o {
+                    Some(l + 1)
+                } else {
+                    None
+                }
+            })
+            .max()
+            .unwrap_or(0);
         let mut ceiling = vec![0u8; nlocks];
         for s in specs {
             for op in &s.ops {
@@ -263,9 +302,21 @@ impl<'a> Sim<'a> {
         }
         let tasks = specs
             .iter()
-            .map(|spec| Task { spec, pc: 0, left: 0, held: vec![], blocked_on: None, done: false })
+            .map(|spec| Task {
+                spec,
+                pc: 0,
+                left: 0,
+                held: vec![],
+                blocked_on: None,
+                done: false,
+            })
             .collect();
-        Sim { proto, tasks, owner: vec![None; nlocks], ceiling }
+        Sim {
+            proto,
+            tasks,
+            owner: vec![None; nlocks],
+            ceiling,
+        }
     }
 
     /// Effective priority of every task under the protocol.
@@ -319,7 +370,10 @@ impl<'a> Sim<'a> {
                 }
                 Op::Lock(l) => {
                     if self.owner[l].is_some() {
-                        assert!(self.proto != Protocol::Ceiling, "under ICPP a lock is never found held");
+                        assert!(
+                            self.proto != Protocol::Ceiling,
+                            "under ICPP a lock is never found held"
+                        );
                         self.tasks[i].blocked_on = Some(l);
                         return Settled::Blocked;
                     }
@@ -367,10 +421,17 @@ impl<'a> Sim<'a> {
                     },
                 }
             };
-            let waiting = (0..n).filter(|&i| self.tasks[i].spec.release <= now && !self.tasks[i].done).count();
+            let waiting = (0..n)
+                .filter(|&i| self.tasks[i].spec.release <= now && !self.tasks[i].done)
+                .count();
             let Some(i) = pick else {
                 if waiting > 0 {
-                    return Outcome { finish, inversion, deadlock_at: Some(now), timeline };
+                    return Outcome {
+                        finish,
+                        inversion,
+                        deadlock_at: Some(now),
+                        timeline,
+                    };
                 }
                 timeline.push('.');
                 now += 1;
@@ -379,7 +440,11 @@ impl<'a> Sim<'a> {
             };
             for h in 0..n {
                 let t = &self.tasks[h];
-                if h != i && t.spec.release <= now && !t.done && self.tasks[i].spec.prio < t.spec.prio {
+                if h != i
+                    && t.spec.release <= now
+                    && !t.done
+                    && self.tasks[i].spec.prio < t.spec.prio
+                {
                     inversion[h] += 1;
                 }
             }
@@ -389,7 +454,12 @@ impl<'a> Sim<'a> {
             last = Some(i);
             self.settle(i, now, &mut finish); // run Unlock etc. at the instant the compute ends
         }
-        Outcome { finish, inversion, deadlock_at: None, timeline }
+        Outcome {
+            finish,
+            inversion,
+            deadlock_at: None,
+            timeline,
+        }
     }
 }
 
@@ -399,23 +469,41 @@ const CS_LEN: u32 = 4; // length of L's critical section
 /// `mediums` tasks (prio 2) of 20 ticks each arrive at t=3 and need no lock.
 fn pathfinder(mediums: usize) -> Vec<TaskSpec> {
     let mut v = vec![
-        TaskSpec { name: "L", prio: 1, release: 0, ops: vec![Op::Lock(0), Op::Compute(CS_LEN), Op::Unlock(0)] },
-        TaskSpec { name: "H", prio: 3, release: 2, ops: vec![Op::Lock(0), Op::Compute(2), Op::Unlock(0)] },
+        TaskSpec {
+            name: "L",
+            prio: 1,
+            release: 0,
+            ops: vec![Op::Lock(0), Op::Compute(CS_LEN), Op::Unlock(0)],
+        },
+        TaskSpec {
+            name: "H",
+            prio: 3,
+            release: 2,
+            ops: vec![Op::Lock(0), Op::Compute(2), Op::Unlock(0)],
+        },
     ];
     for _ in 0..mediums {
-        v.push(TaskSpec { name: "M", prio: 2, release: 3, ops: vec![Op::Compute(20)] });
+        v.push(TaskSpec {
+            name: "M",
+            prio: 2,
+            release: 3,
+            ops: vec![Op::Compute(20)],
+        });
     }
     v
 }
 
 fn inversion_experiment() {
-    println!("B. priority inversion: ticks H is delayed by lower-priority work (critical section = {CS_LEN} ticks)");
+    println!(
+        "B. priority inversion: ticks H is delayed by lower-priority work (critical section = {CS_LEN} ticks)"
+    );
     println!("   mediums | none    | inheritance | ceiling");
     let mut none_prev = 0;
     for m in [0usize, 1, 3, 10] {
         let specs = pathfinder(m);
-        let res: Vec<Outcome> =
-            [Protocol::None, Protocol::Inheritance, Protocol::Ceiling].map(|p| Sim::new(&specs, p).run()).into();
+        let res: Vec<Outcome> = [Protocol::None, Protocol::Inheritance, Protocol::Ceiling]
+            .map(|p| Sim::new(&specs, p).run())
+            .into();
         let inv: Vec<u32> = res.iter().map(|o| o.inversion[1]).collect();
         println!("   {m:7} | {:7} | {:11} | {:7}", inv[0], inv[1], inv[2]);
         // Without a protocol every medium task adds its full 20 ticks to H's delay: unbounded in the number of mediums.
@@ -423,7 +511,10 @@ fn inversion_experiment() {
         assert!(m == 0 || inv[0] > none_prev);
         none_prev = inv[0];
         // With either protocol the delay is at most one critical section, whatever the medium load.
-        assert!(inv[1] <= CS_LEN && inv[2] <= CS_LEN, "bounded blocking: {inv:?}");
+        assert!(
+            inv[1] <= CS_LEN && inv[2] <= CS_LEN,
+            "bounded blocking: {inv:?}"
+        );
         for o in &res {
             assert!(o.deadlock_at.is_none() && o.finish.iter().all(Option::is_some));
         }
@@ -444,13 +535,27 @@ fn nested_locks() -> Vec<TaskSpec> {
             name: "1",
             prio: 1,
             release: 0,
-            ops: vec![Op::Lock(0), Op::Compute(2), Op::Lock(1), Op::Compute(1), Op::Unlock(1), Op::Unlock(0)],
+            ops: vec![
+                Op::Lock(0),
+                Op::Compute(2),
+                Op::Lock(1),
+                Op::Compute(1),
+                Op::Unlock(1),
+                Op::Unlock(0),
+            ],
         },
         TaskSpec {
             name: "2",
             prio: 3,
             release: 1,
-            ops: vec![Op::Lock(1), Op::Compute(1), Op::Lock(0), Op::Compute(1), Op::Unlock(0), Op::Unlock(1)],
+            ops: vec![
+                Op::Lock(1),
+                Op::Compute(1),
+                Op::Lock(0),
+                Op::Compute(1),
+                Op::Unlock(0),
+                Op::Unlock(1),
+            ],
         },
     ]
 }
@@ -463,7 +568,10 @@ fn deadlock_experiment() {
         match (p, o.deadlock_at) {
             (Protocol::Ceiling, None) => {
                 assert!(o.finish.iter().all(Option::is_some));
-                println!("   {p:?}: no deadlock, finished at {:?}, timeline {}", o.finish, o.timeline);
+                println!(
+                    "   {p:?}: no deadlock, finished at {:?}, timeline {}",
+                    o.finish, o.timeline
+                );
             }
             (_, Some(t)) => println!("   {p:?}: DEADLOCK at t={t}, timeline {}", o.timeline),
             (p, None) => panic!("{p:?} was expected to deadlock"),
@@ -471,8 +579,18 @@ fn deadlock_experiment() {
     }
     // Inheritance fixes inversion but not the lock-order cycle; the ceiling serialises the critical sections so the cycle never forms.
     assert!(Sim::new(&specs, Protocol::None).run().deadlock_at.is_some());
-    assert!(Sim::new(&specs, Protocol::Inheritance).run().deadlock_at.is_some());
-    assert!(Sim::new(&specs, Protocol::Ceiling).run().deadlock_at.is_none());
+    assert!(
+        Sim::new(&specs, Protocol::Inheritance)
+            .run()
+            .deadlock_at
+            .is_some()
+    );
+    assert!(
+        Sim::new(&specs, Protocol::Ceiling)
+            .run()
+            .deadlock_at
+            .is_none()
+    );
 }
 
 fn main() {

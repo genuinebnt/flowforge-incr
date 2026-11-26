@@ -81,7 +81,13 @@ fn poly1305(key: &[u8; 32], msg: &[u8]) -> [u8; 16] {
     const M: u64 = 0x3ff_ffff;
     let l = |o: usize| le32(&key[o..]) as u64;
     // Clamp r (the masks clear the bits RFC 8439 requires to be zero).
-    let r = [l(0) & 0x3ff_ffff, (l(3) >> 2) & 0x3ffff03, (l(6) >> 4) & 0x3ffc0ff, (l(9) >> 6) & 0x3f03fff, (l(12) >> 8) & 0x00fffff];
+    let r = [
+        l(0) & 0x3ff_ffff,
+        (l(3) >> 2) & 0x3ffff03,
+        (l(6) >> 4) & 0x3ffc0ff,
+        (l(9) >> 6) & 0x3f03fff,
+        (l(12) >> 8) & 0x00fffff,
+    ];
     let s5 = [r[1] * 5, r[2] * 5, r[3] * 5, r[4] * 5];
     let mut h = [0u64; 5];
     for chunk in msg.chunks(16) {
@@ -154,7 +160,11 @@ fn poly1305(key: &[u8; 32], msg: &[u8]) -> [u8; 16] {
     for i in 0..5 {
         h[i] = (h[i] & !mask) | (g[i] & mask);
     }
-    let h128 = (h[0] as u128) | ((h[1] as u128) << 26) | ((h[2] as u128) << 52) | ((h[3] as u128) << 78) | ((h[4] as u128) << 104);
+    let h128 = (h[0] as u128)
+        | ((h[1] as u128) << 26)
+        | ((h[2] as u128) << 52)
+        | ((h[3] as u128) << 78)
+        | ((h[4] as u128) << 104);
     let pad = u128::from_le_bytes(key[16..32].try_into().unwrap());
     h128.wrapping_add(pad).to_le_bytes()
 }
@@ -186,7 +196,13 @@ fn aead_encrypt(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], pt: &[u8]) -> (Vec
 struct AuthError;
 
 /// Verifies the tag before touching the ciphertext with the cipher: no plaintext is released on failure.
-fn aead_decrypt(key: &[u8; 32], nonce: &[u8; 12], aad: &[u8], ct: &[u8], tag: &[u8; 16]) -> Result<Vec<u8>, AuthError> {
+fn aead_decrypt(
+    key: &[u8; 32],
+    nonce: &[u8; 12],
+    aad: &[u8],
+    ct: &[u8],
+    tag: &[u8; 16],
+) -> Result<Vec<u8>, AuthError> {
     let expect = aead_tag(key, nonce, aad, ct);
     if !ct_eq(&expect, tag) {
         return Err(AuthError);
@@ -199,8 +215,13 @@ fn hex(b: &[u8]) -> String {
 }
 
 fn unhex(s: &str) -> Vec<u8> {
-    let s: String = s.chars().filter(|c| !c.is_whitespace() && *c != ':').collect();
-    (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect()
+    let s: String = s
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != ':')
+        .collect();
+    (0..s.len() / 2)
+        .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+        .collect()
 }
 
 struct Rng(u64);
@@ -226,7 +247,10 @@ fn main() {
     s[2] = 0x9b8d6f43;
     s[3] = 0x01234567;
     quarter_round(&mut s, 0, 1, 2, 3);
-    assert_eq!([s[0], s[1], s[2], s[3]], [0xea2a92f4, 0xcb1cf8ce, 0x4581472e, 0x5881c4bb]);
+    assert_eq!(
+        [s[0], s[1], s[2], s[3]],
+        [0xea2a92f4, 0xcb1cf8ce, 0x4581472e, 0x5881c4bb]
+    );
 
     // 2.3.2 block function
     let key: [u8; 32] = core::array::from_fn(|i| i as u8);
@@ -249,8 +273,13 @@ fn main() {
     println!("ChaCha20 encryption OK (114 bytes)");
 
     // 2.5.2 Poly1305
-    let pk: [u8; 32] = unhex("85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b").try_into().unwrap();
-    assert_eq!(hex(&poly1305(&pk, b"Cryptographic Forum Research Group")), "a8061dc1305136c6c22b8baf0c0127a9");
+    let pk: [u8; 32] = unhex("85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b")
+        .try_into()
+        .unwrap();
+    assert_eq!(
+        hex(&poly1305(&pk, b"Cryptographic Forum Research Group")),
+        "a8061dc1305136c6c22b8baf0c0127a9"
+    );
     println!("Poly1305 OK");
 
     // 2.8.2 AEAD
@@ -263,23 +292,41 @@ fn main() {
         "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b6116"
     );
     assert_eq!(hex(&atag), "1ae10b594f09e26a7e902ecbd0600691");
-    assert_eq!(aead_decrypt(&akey, &anonce, &aad, &act, &atag).unwrap(), SUNSCREEN);
+    assert_eq!(
+        aead_decrypt(&akey, &anonce, &aad, &act, &atag).unwrap(),
+        SUNSCREEN
+    );
     println!("AEAD RFC 8439 2.8.2 OK, tag = {}", hex(&atag));
 
     // Tampering with ciphertext, AAD, tag, or nonce is rejected.
     let mut bad_ct = act.clone();
     bad_ct[5] ^= 1;
-    assert_eq!(aead_decrypt(&akey, &anonce, &aad, &bad_ct, &atag), Err(AuthError));
+    assert_eq!(
+        aead_decrypt(&akey, &anonce, &aad, &bad_ct, &atag),
+        Err(AuthError)
+    );
     let mut bad_aad = aad.clone();
     bad_aad[0] ^= 0x80;
-    assert_eq!(aead_decrypt(&akey, &anonce, &bad_aad, &act, &atag), Err(AuthError));
+    assert_eq!(
+        aead_decrypt(&akey, &anonce, &bad_aad, &act, &atag),
+        Err(AuthError)
+    );
     let mut bad_tag = atag;
     bad_tag[15] ^= 1;
-    assert_eq!(aead_decrypt(&akey, &anonce, &aad, &act, &bad_tag), Err(AuthError));
+    assert_eq!(
+        aead_decrypt(&akey, &anonce, &aad, &act, &bad_tag),
+        Err(AuthError)
+    );
     let mut bad_nonce = anonce;
     bad_nonce[0] ^= 1;
-    assert_eq!(aead_decrypt(&akey, &bad_nonce, &aad, &act, &atag), Err(AuthError));
-    assert_eq!(aead_decrypt(&akey, &anonce, &aad, &act[..act.len() - 1], &atag), Err(AuthError));
+    assert_eq!(
+        aead_decrypt(&akey, &bad_nonce, &aad, &act, &atag),
+        Err(AuthError)
+    );
+    assert_eq!(
+        aead_decrypt(&akey, &anonce, &aad, &act[..act.len() - 1], &atag),
+        Err(AuthError)
+    );
     println!("tampering with ct / aad / tag / nonce / truncation: all rejected");
 
     // Nonce reuse: identical keystream leaks the XOR of the plaintexts.
@@ -294,7 +341,10 @@ fn main() {
     let recovered: Vec<u8> = cx.iter().zip(p1).map(|(a, b)| a ^ b).collect();
     assert_eq!(&recovered[..], &p2[..]);
     assert_ne!(t1, t2);
-    println!("NONCE REUSE: c1^c2 == p1^p2, recovered {:?} from a known plaintext", String::from_utf8_lossy(&recovered));
+    println!(
+        "NONCE REUSE: c1^c2 == p1^p2, recovered {:?} from a known plaintext",
+        String::from_utf8_lossy(&recovered)
+    );
 
     // Seeded random round trips, with a random single-bit ciphertext flip that must be rejected.
     let mut rng = Rng(0xdead_beef_cafe_f00d);

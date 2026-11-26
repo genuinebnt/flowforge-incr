@@ -49,10 +49,24 @@ fn main() {
     let (head, rest) = data.split_at(4);
     let len = u32::from_be_bytes(rest[..4].try_into().unwrap()) as usize;
     let body = &rest[4..4 + len];
-    println!("{:?} {len} {:?}", std::str::from_utf8(head), std::str::from_utf8(body));
+    println!(
+        "{:?} {len} {:?}",
+        std::str::from_utf8(head),
+        std::str::from_utf8(body)
+    );
     println!("{:?}", data.chunks(5).map(|c| c.len()).collect::<Vec<_>>());
-    println!("{:?}", [1u8, 2, 3, 4, 5, 6].chunks_exact(4).map(|c| c.iter().map(|&x| x as u32).sum::<u32>()).collect::<Vec<_>>());
-    println!("{:?} {}", data.iter().position(|&b| b == 0), data.starts_with(b"HEAD"));
+    println!(
+        "{:?}",
+        [1u8, 2, 3, 4, 5, 6]
+            .chunks_exact(4)
+            .map(|c| c.iter().map(|&x| x as u32).sum::<u32>())
+            .collect::<Vec<_>>()
+    );
+    println!(
+        "{:?} {}",
+        data.iter().position(|&b| b == 0),
+        data.starts_with(b"HEAD")
+    );
     println!("{:?}", data.windows(2).filter(|w| w == b"he").count());
 
     // UTF-8 validation
@@ -61,14 +75,27 @@ fn main() {
     println!("{}", String::from_utf8_lossy(&bad)); // invalid bytes become U+FFFD
 
     // hex formatting and bit tricks
-    let hex: String = [0xde_u8, 0xad, 0xbe, 0xef].iter().map(|b| format!("{b:02x}")).collect();
+    let hex: String = [0xde_u8, 0xad, 0xbe, 0xef]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     println!("{hex}");
     let mut flags = 0u8;
     flags |= 1 << 3; // set bit 3
     flags |= 1 << 0;
     flags &= !(1 << 0); // clear bit 0
-    println!("{flags:08b} bit3={} ones={} lz={} tz={}", flags & (1 << 3) != 0, flags.count_ones(), flags.leading_zeros(), flags.trailing_zeros());
-    println!("{} {}", 255u8.checked_add(1).is_none(), 250u8.saturating_add(10));
+    println!(
+        "{flags:08b} bit3={} ones={} lz={} tz={}",
+        flags & (1 << 3) != 0,
+        flags.count_ones(),
+        flags.leading_zeros(),
+        flags.trailing_zeros()
+    );
+    println!(
+        "{} {}",
+        255u8.checked_add(1).is_none(),
+        250u8.saturating_add(10)
+    );
     println!("{} {}", 250u8.wrapping_add(10), 7u32.is_power_of_two());
 
     // varint round trip

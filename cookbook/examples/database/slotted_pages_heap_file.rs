@@ -83,7 +83,9 @@ struct Page {
 }
 
 fn fnv32(data: &[u8]) -> u32 {
-    data.iter().fold(0x811c_9dc5u32, |h, &x| (h ^ x as u32).wrapping_mul(0x0100_0193))
+    data.iter().fold(0x811c_9dc5u32, |h, &x| {
+        (h ^ x as u32).wrapping_mul(0x0100_0193)
+    })
 }
 
 impl Page {
@@ -207,7 +209,9 @@ impl Page {
     /// Slide every live tuple to the back of the page. Slot ids (hence rids) are untouched.
     fn compact(&mut self) {
         COMPACTIONS.fetch_add(1, Ordering::Relaxed);
-        let tuples: Vec<(usize, Vec<u8>)> = (0..self.nslots()).filter_map(|i| self.get(i).map(|t| (i, t.to_vec()))).collect();
+        let tuples: Vec<(usize, Vec<u8>)> = (0..self.nslots())
+            .filter_map(|i| self.get(i).map(|t| (i, t.to_vec())))
+            .collect();
         self.set_u16(12, PAGE_SIZE);
         self.set_u16(14, 0);
         for (i, t) in tuples {
@@ -304,9 +308,22 @@ struct FileDisk {
 }
 impl FileDisk {
     fn create(tag: &str) -> FileDisk {
-        let path = std::env::temp_dir().join(format!("cookbook_heap_{}_{tag}.db", std::process::id()));
-        let f = OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).expect("create temp file");
-        FileDisk { f, path, n: 0, reads: 0, writes: 0 }
+        let path =
+            std::env::temp_dir().join(format!("cookbook_heap_{}_{tag}.db", std::process::id()));
+        let f = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&path)
+            .expect("create temp file");
+        FileDisk {
+            f,
+            path,
+            n: 0,
+            reads: 0,
+            writes: 0,
+        }
     }
 }
 impl Drop for FileDisk {
@@ -318,16 +335,22 @@ impl PageStore for FileDisk {
     fn read(&mut self, id: u32) -> Page {
         self.reads += 1;
         let mut p = Page::zeroed();
-        self.f.read_exact_at(&mut p.b, id as u64 * PAGE_SIZE as u64).expect("pread");
+        self.f
+            .read_exact_at(&mut p.b, id as u64 * PAGE_SIZE as u64)
+            .expect("pread");
         p
     }
     fn write(&mut self, id: u32, p: &Page) {
         self.writes += 1;
-        self.f.write_all_at(&p.b, id as u64 * PAGE_SIZE as u64).expect("pwrite");
+        self.f
+            .write_all_at(&p.b, id as u64 * PAGE_SIZE as u64)
+            .expect("pwrite");
     }
     fn allocate(&mut self) -> u32 {
         self.n += 1;
-        self.f.write_all_at(&[0; PAGE_SIZE], (self.n as u64 - 1) * PAGE_SIZE as u64).expect("extend");
+        self.f
+            .write_all_at(&[0; PAGE_SIZE], (self.n as u64 - 1) * PAGE_SIZE as u64)
+            .expect("extend");
         self.n - 1
     }
     fn pages(&self) -> u32 {
@@ -389,8 +412,14 @@ fn decode(b: &[u8]) -> Rec {
     };
     match b[0] {
         0 => Rec::Inline(data()),
-        1 => Rec::Forward(Rid { page: u32_at(1), slot: u16::from_le_bytes([b[5], b[6]]) }),
-        2 => Rec::Overflow { len: u32_at(1) as usize, first: u32_at(5) },
+        1 => Rec::Forward(Rid {
+            page: u32_at(1),
+            slot: u16::from_le_bytes([b[5], b[6]]),
+        }),
+        2 => Rec::Overflow {
+            len: u32_at(1) as usize,
+            first: u32_at(5),
+        },
         3 => Rec::Moved(data()),
         t => panic!("bad record tag {t}"),
     }
@@ -438,16 +467,33 @@ type R<T> = Result<T, HeapError>;
 
 impl<D: PageStore> HeapFile<D> {
     fn new(disk: D, placement: Placement) -> Self {
-        HeapFile { disk, dir: Vec::new(), free_pages: Vec::new(), placement, stats: Stats::default() }
+        HeapFile {
+            disk,
+            dir: Vec::new(),
+            free_pages: Vec::new(),
+            placement,
+            stats: Stats::default(),
+        }
     }
     fn load(&mut self, id: u32) -> R<Page> {
         let p = self.disk.read(id);
-        if p.verify() { Ok(p) } else { Err(HeapError::Corrupt(id)) }
+        if p.verify() {
+            Ok(p)
+        } else {
+            Err(HeapError::Corrupt(id))
+        }
     }
     fn store(&mut self, id: u32, p: &mut Page) {
         p.seal();
         self.disk.write(id, p);
-        self.dir[id as usize] = Entry { kind: p.kind(), free: if p.kind() == KIND_SLOTTED { p.total_free() } else { 0 } };
+        self.dir[id as usize] = Entry {
+            kind: p.kind(),
+            free: if p.kind() == KIND_SLOTTED {
+                p.total_free()
+            } else {
+                0
+            },
+        };
     }
     /// A raw page for the slotted or overflow role: reuse a freed overflow page before growing the file.
     fn alloc_page(&mut self) -> u32 {
@@ -455,7 +501,10 @@ impl<D: PageStore> HeapFile<D> {
             return id;
         }
         let id = self.disk.allocate();
-        self.dir.push(Entry { kind: KIND_FREE, free: 0 });
+        self.dir.push(Entry {
+            kind: KIND_FREE,
+            free: 0,
+        });
         id
     }
     fn new_slotted_page(&mut self) -> u32 {
@@ -466,17 +515,25 @@ impl<D: PageStore> HeapFile<D> {
     }
     fn find_page(&mut self, need: usize) -> R<Option<u32>> {
         match self.placement {
-            Placement::Directory => Ok(self.dir.iter().position(|e| e.kind == KIND_SLOTTED && e.free >= need).map(|i| i as u32)),
+            Placement::Directory => Ok(self
+                .dir
+                .iter()
+                .position(|e| e.kind == KIND_SLOTTED && e.free >= need)
+                .map(|i| i as u32)),
             Placement::LinkedList => {
                 for id in 0..self.dir.len() as u32 {
-                    if self.dir[id as usize].kind == KIND_SLOTTED && self.load(id)?.total_free() >= need {
+                    if self.dir[id as usize].kind == KIND_SLOTTED
+                        && self.load(id)?.total_free() >= need
+                    {
                         return Ok(Some(id));
                     }
                 }
                 Ok(None)
             }
             Placement::AppendOnly => {
-                let last = (0..self.dir.len()).rev().find(|&i| self.dir[i].kind == KIND_SLOTTED);
+                let last = (0..self.dir.len())
+                    .rev()
+                    .find(|&i| self.dir[i].kind == KIND_SLOTTED);
                 Ok(last.filter(|&i| self.dir[i].free >= need).map(|i| i as u32))
             }
         }
@@ -490,7 +547,10 @@ impl<D: PageStore> HeapFile<D> {
         let mut p = self.load(id)?;
         let slot = p.insert(rec).expect("directory promised room");
         self.store(id, &mut p);
-        Ok(Rid { page: id, slot: slot as u16 })
+        Ok(Rid {
+            page: id,
+            slot: slot as u16,
+        })
     }
     /// Large values live in a chain of overflow pages; the home record keeps just (len, first page).
     fn write_chain(&mut self, data: &[u8]) -> u32 {
@@ -519,7 +579,10 @@ impl<D: PageStore> HeapFile<D> {
         while id != NONE {
             let p = self.load(id)?;
             let next = u32::from_le_bytes([p.b[10], p.b[11], p.b[12], p.b[13]]);
-            self.dir[id as usize] = Entry { kind: KIND_FREE, free: 0 };
+            self.dir[id as usize] = Entry {
+                kind: KIND_FREE,
+                free: 0,
+            };
             self.free_pages.push(id);
             id = next;
         }
@@ -594,7 +657,10 @@ impl<D: PageStore> HeapFile<D> {
         } else {
             let target = self.place(&enc_data(3, data))?;
             let mut p = self.load(rid.page)?; // placement may have rewritten pages
-            assert!(p.update(rid.slot as usize, &enc_forward(target)), "a pointer always fits over a record");
+            assert!(
+                p.update(rid.slot as usize, &enc_forward(target)),
+                "a pointer always fits over a record"
+            );
             self.store(rid.page, &mut p);
             self.stats.forwarded += 1;
         }
@@ -610,7 +676,10 @@ impl<D: PageStore> HeapFile<D> {
             }
             let p = self.load(id)?;
             for s in 0..p.nslots() {
-                let rid = Rid { page: id, slot: s as u16 };
+                let rid = Rid {
+                    page: id,
+                    slot: s as u16,
+                };
                 if let Some(Rec::Moved(_)) = p.get(s).map(decode) {
                     continue; // reached through its forward pointer instead
                 }
@@ -630,7 +699,11 @@ impl<D: PageStore> HeapFile<D> {
         }
         let p = self.load(id).expect("checksum");
         p.check().unwrap_or_else(|m| panic!("page {id}: {m}"));
-        assert_eq!(e.free, p.total_free(), "directory out of sync with page {id}");
+        assert_eq!(
+            e.free,
+            p.total_free(),
+            "directory out of sync with page {id}"
+        );
     }
     fn check_all(&mut self) {
         assert_eq!(self.dir.len() as u32, self.disk.pages());
@@ -644,7 +717,9 @@ impl<D: PageStore> HeapFile<D> {
             let p = self.load(id).unwrap();
             for s in 0..p.nslots() {
                 match p.get(s).map(decode) {
-                    Some(Rec::Forward(t)) => assert!(forwards.insert(t), "two forwards to one target"),
+                    Some(Rec::Forward(t)) => {
+                        assert!(forwards.insert(t), "two forwards to one target")
+                    }
                     Some(Rec::Moved(_)) => moved += 1,
                     Some(Rec::Overflow { len, first }) => {
                         let (mut n, mut pid) = (0, first);
@@ -661,12 +736,21 @@ impl<D: PageStore> HeapFile<D> {
                 }
             }
         }
-        assert_eq!(forwards.len(), moved, "forward pointers and moved records must pair up");
+        assert_eq!(
+            forwards.len(),
+            moved,
+            "forward pointers and moved records must pair up"
+        );
         for t in &forwards {
             assert!(matches!(self.record_at(*t).unwrap(), Some(Rec::Moved(_))));
         }
-        let overflow_pages: HashSet<u32> = (0..self.dir.len() as u32).filter(|&i| self.dir[i as usize].kind == KIND_OVERFLOW).collect();
-        assert_eq!(overflow_pages, chain_pages, "leaked or dangling overflow pages");
+        let overflow_pages: HashSet<u32> = (0..self.dir.len() as u32)
+            .filter(|&i| self.dir[i as usize].kind == KIND_OVERFLOW)
+            .collect();
+        assert_eq!(
+            overflow_pages, chain_pages,
+            "leaked or dangling overflow pages"
+        );
         let free: HashSet<u32> = self.free_pages.iter().copied().collect();
         assert!(free.iter().all(|&i| self.dir[i as usize].kind == KIND_FREE));
     }
@@ -705,7 +789,8 @@ fn gen_data(rng: &mut Rng) -> Vec<u8> {
 }
 
 fn digest(h: u64, x: &[u8]) -> u64 {
-    x.iter().fold(h, |h, &b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
+    x.iter()
+        .fold(h, |h, &b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
 }
 
 /// Random operations against a HashMap oracle; returns a digest of every observable result (for cross-backend equality).
@@ -720,7 +805,10 @@ fn model_test<D: PageStore>(heap: &mut HeapFile<D>, ops: usize, seed: u64) -> u6
         if r < 35 || keys.is_empty() {
             let data = gen_data(&mut rng);
             let rid = heap.insert(&data).unwrap();
-            assert!(model.insert(rid, data).is_none(), "rid {rid:?} handed out twice while live");
+            assert!(
+                model.insert(rid, data).is_none(),
+                "rid {rid:?} handed out twice while live"
+            );
             keys.push(rid);
             h = digest(h, &[rid.page as u8, rid.slot as u8]);
             touched = rid.page;
@@ -760,12 +848,22 @@ fn model_test<D: PageStore>(heap: &mut HeapFile<D>, ops: usize, seed: u64) -> u6
 // ---------- targeted demos ----------
 fn page_demo() {
     let mut p = Page::new_slotted(7);
-    let ids: Vec<usize> = (0..6).map(|i| p.insert(&pad(vec![i as u8; 40 + i * 5])).unwrap()).collect();
-    println!("page after 6 inserts: slots={} contiguous_free={} total_free={}", p.nslots(), p.contiguous_free(), p.total_free());
+    let ids: Vec<usize> = (0..6)
+        .map(|i| p.insert(&pad(vec![i as u8; 40 + i * 5])).unwrap())
+        .collect();
+    println!(
+        "page after 6 inserts: slots={} contiguous_free={} total_free={}",
+        p.nslots(),
+        p.contiguous_free(),
+        p.total_free()
+    );
     p.delete(ids[1]);
     p.delete(ids[3]);
     let (cf, tf) = (p.contiguous_free(), p.total_free());
-    println!("after deleting slots 1 and 3: contiguous_free={cf} total_free={tf} (holes={})", tf - cf);
+    println!(
+        "after deleting slots 1 and 3: contiguous_free={cf} total_free={tf} (holes={})",
+        tf - cf
+    );
     assert!(tf - cf > 0);
     // Insert something bigger than the gap but smaller than gap+holes: forces in-page compaction.
     let before = COMPACTIONS.load(Ordering::Relaxed);
@@ -775,10 +873,17 @@ fn page_demo() {
     assert_eq!(s, ids[1], "tombstone slot is reused");
     assert_eq!(COMPACTIONS.load(Ordering::Relaxed), before + 1);
     for &i in &[0usize, 2, 4, 5] {
-        assert_eq!(p.get(i).unwrap(), &pad(vec![i as u8; 40 + i * 5])[..], "slot {i} moved bytes but kept its id");
+        assert_eq!(
+            p.get(i).unwrap(),
+            &pad(vec![i as u8; 40 + i * 5])[..],
+            "slot {i} moved bytes but kept its id"
+        );
     }
     p.check().unwrap();
-    println!("insert of {} bytes compacted the page; slot ids 0,2,4,5 still resolve to their data", big.len());
+    println!(
+        "insert of {} bytes compacted the page; slot ids 0,2,4,5 still resolve to their data",
+        big.len()
+    );
     // Oversize insert must fail cleanly.
     assert!(p.insert(&vec![1; PAGE_SIZE]).is_none());
     // Checksum detects a flipped bit.
@@ -791,19 +896,29 @@ fn page_demo() {
 fn update_demo() {
     let mut heap = HeapFile::new(SimDisk::default(), Placement::Directory);
     // Fill one page tightly so that growing a tuple must relocate.
-    let rids: Vec<Rid> = (0..8).map(|i| heap.insert(&vec![i as u8; 50]).unwrap()).collect();
+    let rids: Vec<Rid> = (0..8)
+        .map(|i| heap.insert(&vec![i as u8; 50]).unwrap())
+        .collect();
     assert!(rids.iter().all(|r| r.page == 0));
     let victim = rids[2];
     let st = heap.stats;
     heap.update(victim, &vec![0xAB; 110]).unwrap(); // does not fit in page 0 any more
     assert_eq!(heap.stats.forwarded, st.forwarded + 1);
     assert_eq!(heap.read(victim).unwrap().unwrap(), vec![0xAB; 110]);
-    println!("grown tuple relocated behind a forward pointer; rid {victim:?} unchanged, data intact");
+    println!(
+        "grown tuple relocated behind a forward pointer; rid {victim:?} unchanged, data intact"
+    );
     let p0 = heap.load(0).unwrap();
-    assert!(matches!(decode(p0.get(victim.slot as usize).unwrap()), Rec::Forward(_)));
+    assert!(matches!(
+        decode(p0.get(victim.slot as usize).unwrap()),
+        Rec::Forward(_)
+    ));
     // Shrink it: the data comes home, the Moved record is freed (collapse).
     heap.update(victim, &[1, 2, 3]).unwrap();
-    assert!(matches!(decode(heap.load(0).unwrap().get(victim.slot as usize).unwrap()), Rec::Inline(_)));
+    assert!(matches!(
+        decode(heap.load(0).unwrap().get(victim.slot as usize).unwrap()),
+        Rec::Inline(_)
+    ));
     heap.check_all();
     // A big value goes to overflow pages and back.
     let big: Vec<u8> = (0..1300u32).map(|i| (i % 251) as u8).collect();
@@ -819,7 +934,9 @@ fn update_demo() {
     heap.insert(&big).unwrap();
     assert_eq!(heap.disk.pages(), pages_before, "overflow pages reused");
     heap.check_all();
-    println!("overflow chain of {ov} pages allocated, freed on shrink and recycled by the next big insert");
+    println!(
+        "overflow chain of {ov} pages allocated, freed on shrink and recycled by the next big insert"
+    );
 }
 
 fn corruption_demo<D: PageStore>(name: &str, disk: D) {
@@ -828,24 +945,39 @@ fn corruption_demo<D: PageStore>(name: &str, disk: D) {
     assert!(heap.read(rid).unwrap().is_some());
     heap.disk.flip_bit(rid.page, 400);
     match heap.read(rid) {
-        Err(HeapError::Corrupt(p)) => println!("{name}: flipped bit on page {p} detected by the page checksum"),
+        Err(HeapError::Corrupt(p)) => {
+            println!("{name}: flipped bit on page {p} detected by the page checksum")
+        }
         other => panic!("corruption not detected: {other:?}"),
     }
 }
 
 fn placement_demo() {
-    println!("\n--- placement strategies: 4000 variable inserts, delete 60%, then 2000 more inserts ---");
-    println!("{:<12} {:>7} {:>9} {:>10} {:>10} {:>10}", "placement", "pages", "util %", "page reads", "page writes", "holes B");
+    println!(
+        "\n--- placement strategies: 4000 variable inserts, delete 60%, then 2000 more inserts ---"
+    );
+    println!(
+        "{:<12} {:>7} {:>9} {:>10} {:>10} {:>10}",
+        "placement", "pages", "util %", "page reads", "page writes", "holes B"
+    );
     let mut results = Vec::new();
-    for pl in [Placement::Directory, Placement::LinkedList, Placement::AppendOnly] {
+    for pl in [
+        Placement::Directory,
+        Placement::LinkedList,
+        Placement::AppendOnly,
+    ] {
         let mut heap = HeapFile::new(SimDisk::default(), pl);
         let mut rng = Rng(99);
-        let mut rids: Vec<Rid> = (0..4000).map(|_| heap.insert(&rng.var_bytes(10, 100)).unwrap()).collect();
+        let mut rids: Vec<Rid> = (0..4000)
+            .map(|_| heap.insert(&rng.var_bytes(10, 100)).unwrap())
+            .collect();
         for _ in 0..2400 {
             let i = rng.below(rids.len());
             heap.delete(rids.swap_remove(i)).unwrap();
         }
-        let mut again: Vec<Rid> = (0..2000).map(|_| heap.insert(&rng.var_bytes(10, 100)).unwrap()).collect();
+        let mut again: Vec<Rid> = (0..2000)
+            .map(|_| heap.insert(&rng.var_bytes(10, 100)).unwrap())
+            .collect();
         rids.append(&mut again);
         heap.check_all();
         let (sl, ov, payload, holes, total) = heap.space();
@@ -855,22 +987,44 @@ fn placement_demo() {
             Placement::LinkedList => "linked-list",
             Placement::AppendOnly => "append-only",
         };
-        println!("{name:<12} {:>7} {:>8.1}% {r:>10} {w:>10} {holes:>10}", sl + ov, 100.0 * payload as f64 / total as f64);
+        println!(
+            "{name:<12} {:>7} {:>8.1}% {r:>10} {w:>10} {holes:>10}",
+            sl + ov,
+            100.0 * payload as f64 / total as f64
+        );
         results.push((pl, sl, r, rids));
     }
     let (dir, ll, ao) = (&results[0], &results[1], &results[2]);
-    assert_eq!(dir.3, ll.3, "linked list and directory both do first-fit: identical rids");
-    assert!(ll.2 > 5 * dir.2, "walking the chain costs far more reads than the directory ({} vs {})", ll.2, dir.2);
-    assert!(ao.1 > dir.1, "append-only wastes the space freed by deletes");
+    assert_eq!(
+        dir.3, ll.3,
+        "linked list and directory both do first-fit: identical rids"
+    );
+    assert!(
+        ll.2 > 5 * dir.2,
+        "walking the chain costs far more reads than the directory ({} vs {})",
+        ll.2,
+        dir.2
+    );
+    assert!(
+        ao.1 > dir.1,
+        "append-only wastes the space freed by deletes"
+    );
 }
 
 fn workload_table() {
     println!("\n--- space utilisation and fragmentation by workload (512-byte pages) ---");
-    println!("{:<34} {:>6} {:>8} {:>9} {:>9}", "workload", "pages", "util %", "holes B", "compacts");
+    println!(
+        "{:<34} {:>6} {:>8} {:>9} {:>9}",
+        "workload", "pages", "util %", "holes B", "compacts"
+    );
     let report = |name: &str, heap: &mut HeapFile<SimDisk>, c0: u64| {
         let (sl, ov, payload, holes, total) = heap.space();
         let c = COMPACTIONS.load(Ordering::Relaxed) - c0;
-        println!("{name:<34} {:>6} {:>7.1}% {holes:>9} {c:>9}", sl + ov, 100.0 * payload as f64 / total as f64);
+        println!(
+            "{name:<34} {:>6} {:>7.1}% {holes:>9} {c:>9}",
+            sl + ov,
+            100.0 * payload as f64 / total as f64
+        );
         100.0 * payload as f64 / total as f64
     };
     let new = || HeapFile::new(SimDisk::default(), Placement::Directory);
@@ -885,7 +1039,9 @@ fn workload_table() {
 
     let c0 = COMPACTIONS.load(Ordering::Relaxed);
     let mut h = new();
-    let mut rids: Vec<Rid> = (0..3000).map(|_| h.insert(&rng.var_bytes(5, 110)).unwrap()).collect();
+    let mut rids: Vec<Rid> = (0..3000)
+        .map(|_| h.insert(&rng.var_bytes(5, 110)).unwrap())
+        .collect();
     let var = report("insert 3000 x 5..115B", &mut h, c0);
 
     let c0 = COMPACTIONS.load(Ordering::Relaxed);
@@ -903,15 +1059,25 @@ fn workload_table() {
 
     let c0 = COMPACTIONS.load(Ordering::Relaxed);
     let mut h2 = new();
-    let rids2: Vec<Rid> = (0..3000).map(|_| h2.insert(&rng.bytes(20)).unwrap()).collect();
+    let rids2: Vec<Rid> = (0..3000)
+        .map(|_| h2.insert(&rng.bytes(20)).unwrap())
+        .collect();
     for r in &rids2 {
         h2.update(*r, &rng.bytes(60)).unwrap();
     }
     report("grow every tuple 20B -> 60B", &mut h2, c0);
-    println!("    (forwarded {} of {} grown tuples, {} grew in place)", h2.stats.forwarded, rids2.len(), h2.stats.in_place);
+    println!(
+        "    (forwarded {} of {} grown tuples, {} grew in place)",
+        h2.stats.forwarded,
+        rids2.len(),
+        h2.stats.in_place
+    );
     assert!(h2.stats.forwarded > 0);
     assert!(fixed > 80.0, "fixed-size tuples pack tightly: {fixed:.1}%");
-    assert!(var > 70.0 && churn < var, "deletes leave the file emptier than it was: {churn:.1} vs {var:.1}");
+    assert!(
+        var > 70.0 && churn < var,
+        "deletes leave the file emptier than it was: {churn:.1} vs {var:.1}"
+    );
     let _ = rids;
 }
 
@@ -935,8 +1101,16 @@ fn main() {
         "slotted pages={sl} overflow pages={ov} payload={payload}B of {total}B ({:.1}% utilised, {holes}B holes) io: {r} reads {w} writes",
         100.0 * payload as f64 / total as f64
     );
-    println!("stats: {:?}, in-page compactions: {compactions}", heap.stats);
-    assert!(heap.stats.forwarded > 100 && heap.stats.in_place > 1000 && heap.stats.overflow_values > 50 && heap.stats.collapsed > 0);
+    println!(
+        "stats: {:?}, in-page compactions: {compactions}",
+        heap.stats
+    );
+    assert!(
+        heap.stats.forwarded > 100
+            && heap.stats.in_place > 1000
+            && heap.stats.overflow_values > 50
+            && heap.stats.collapsed > 0
+    );
     assert!(compactions > 100);
 
     println!("\n--- same workload on a real file (positional IO) vs the simulated disk ---");
@@ -947,7 +1121,10 @@ fn main() {
     assert_eq!(da, db, "both backends must behave identically");
     assert_eq!(a.disk.io(), b.disk.io());
     assert_eq!(a.scan().unwrap(), b.scan().unwrap());
-    println!("4000 ops: identical rids, data and IO counts ({:?}) on both backends; digest {da:016x}", a.disk.io());
+    println!(
+        "4000 ops: identical rids, data and IO counts ({:?}) on both backends; digest {da:016x}",
+        a.disk.io()
+    );
     let _ = sim_digest;
 
     placement_demo();

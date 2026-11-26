@@ -8,11 +8,11 @@
 //! INVARIANT (tested): the returned spans are contiguous, start at 0, end at
 //! `src.len()`, and their texts concatenate to the source.
 
-use crate::docs;
 use crate::analysis::Analysis;
-use crate::analysis::sema::{DefKind, DefInfo, DefId};
+use crate::analysis::sema::{DefId, DefInfo, DefKind};
 use crate::analysis::source::Span;
 use crate::analysis::syntax::{CommentKind, TokenKind, lex};
+use crate::docs;
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -129,7 +129,13 @@ pub struct Mods {
 impl Mods {
     pub fn names(&self) -> Vec<&'static str> {
         let mut v = Vec::new();
-        for (on, n) in [(self.mutable, "mutable"), (self.declaration, "declaration"), (self.unused, "unused"), (self.deprecated, "deprecated"), (self.builtin, "builtin")] {
+        for (on, n) in [
+            (self.mutable, "mutable"),
+            (self.declaration, "declaration"),
+            (self.unused, "unused"),
+            (self.deprecated, "deprecated"),
+            (self.builtin, "builtin"),
+        ] {
             if on {
                 v.push(n);
             }
@@ -158,7 +164,30 @@ fn is_operator(k: &TokenKind) -> bool {
     use TokenKind::*;
     matches!(
         k,
-        Arrow | FatArrow | Eq | EqEq | NotEq | Lt | Le | Gt | Ge | Plus | Minus | Star | Slash | Percent | PlusEq | MinusEq | StarEq | SlashEq | PercentEq | AndAnd | OrOr | Bang | Pipe | DotDot
+        Arrow
+            | FatArrow
+            | Eq
+            | EqEq
+            | NotEq
+            | Lt
+            | Le
+            | Gt
+            | Ge
+            | Plus
+            | Minus
+            | Star
+            | Slash
+            | Percent
+            | PlusEq
+            | MinusEq
+            | StarEq
+            | SlashEq
+            | PercentEq
+            | AndAnd
+            | OrOr
+            | Bang
+            | Pipe
+            | DotDot
     )
 }
 
@@ -172,7 +201,11 @@ fn string_pieces(src: &str, sp: Span, out: &mut Vec<HlToken>) {
     let mut chars = text.char_indices().peekable();
     let push = |a: usize, b: usize, class: Class, out: &mut Vec<HlToken>| {
         if a < b {
-            out.push(HlToken { span: Span::new(base + a, base + b), class, mods: Mods::default() });
+            out.push(HlToken {
+                span: Span::new(base + a, base + b),
+                class,
+                mods: Mods::default(),
+            });
         }
     };
     while let Some((i, c)) = chars.next() {
@@ -203,7 +236,8 @@ fn string_pieces(src: &str, sp: Span, out: &mut Vec<HlToken>) {
 pub fn lexical(src: &str) -> Vec<HlToken> {
     let (toks, comments, _) = lex(src);
     let mut items: Vec<HlToken> = Vec::with_capacity(toks.len() + comments.len());
-    let sig: Vec<&crate::analysis::syntax::Token> = toks.iter().filter(|t| t.kind != TokenKind::Eof).collect();
+    let sig: Vec<&crate::analysis::syntax::Token> =
+        toks.iter().filter(|t| t.kind != TokenKind::Eof).collect();
     for (i, t) in sig.iter().enumerate() {
         let prev = i.checked_sub(1).map(|j| &sig[j].kind);
         let next = sig.get(i + 1).map(|t| &t.kind);
@@ -220,11 +254,23 @@ pub fn lexical(src: &str) -> Vec<HlToken> {
             k if is_operator(k) => Class::Operator,
             _ => Class::Punctuation,
         };
-        items.push(HlToken { span: t.span, class, mods: Mods::default() });
+        items.push(HlToken {
+            span: t.span,
+            class,
+            mods: Mods::default(),
+        });
     }
     for c in &comments {
-        let class = if c.kind == CommentKind::DocLine { Class::DocComment } else { Class::Comment };
-        items.push(HlToken { span: c.span, class, mods: Mods::default() });
+        let class = if c.kind == CommentKind::DocLine {
+            Class::DocComment
+        } else {
+            Class::Comment
+        };
+        items.push(HlToken {
+            span: c.span,
+            class,
+            mods: Mods::default(),
+        });
     }
     items.sort_by_key(|t| (t.span.start, t.span.end));
     fill_gaps(src, items)
@@ -237,7 +283,9 @@ fn ident_class(name: &str, prev: Option<&TokenKind>, next: Option<&TokenKind>) -
     if prev == Some(&TokenKind::Fn) || next == Some(&TokenKind::LParen) {
         return Class::Function;
     }
-    if prev.is_some_and(|k| matches!(k, TokenKind::Struct | TokenKind::Enum)) || BUILTIN_TYPES.contains(&name) {
+    if prev.is_some_and(|k| matches!(k, TokenKind::Struct | TokenKind::Enum))
+        || BUILTIN_TYPES.contains(&name)
+    {
         return Class::Type;
     }
     if name.chars().next().is_some_and(char::is_uppercase) {
@@ -252,13 +300,21 @@ fn fill_gaps(src: &str, items: Vec<HlToken>) -> Vec<HlToken> {
     let mut at = 0usize;
     for t in items {
         if (t.span.start as usize) > at {
-            out.push(HlToken { span: Span::new(at, t.span.start as usize), class: Class::Whitespace, mods: Mods::default() });
+            out.push(HlToken {
+                span: Span::new(at, t.span.start as usize),
+                class: Class::Whitespace,
+                mods: Mods::default(),
+            });
         }
         at = t.span.end as usize;
         out.push(t);
     }
     if at < src.len() {
-        out.push(HlToken { span: Span::new(at, src.len()), class: Class::Whitespace, mods: Mods::default() });
+        out.push(HlToken {
+            span: Span::new(at, src.len()),
+            class: Class::Whitespace,
+            mods: Mods::default(),
+        });
     }
     out
 }
@@ -274,8 +330,19 @@ pub struct NameTable {
 
 impl NameTable {
     pub fn new(an: &Analysis) -> NameTable {
-        let mut entries: Vec<(u32, u32, DefId)> = an.index.use_sites().iter().map(|(s, d)| (s.start, s.end, *d)).collect();
-        entries.extend(an.index.defs.iter().filter(|d| !d.name.is_empty() && !d.span.is_empty()).map(|d| (d.span.start, d.span.end, d.id)));
+        let mut entries: Vec<(u32, u32, DefId)> = an
+            .index
+            .use_sites()
+            .iter()
+            .map(|(s, d)| (s.start, s.end, *d))
+            .collect();
+        entries.extend(
+            an.index
+                .defs
+                .iter()
+                .filter(|d| !d.name.is_empty() && !d.span.is_empty())
+                .map(|d| (d.span.start, d.span.end, d.id)),
+        );
         entries.sort_by_key(|e| (e.0, e.1));
         entries.dedup_by_key(|e| (e.0, e.1));
         NameTable { entries }
@@ -285,7 +352,20 @@ impl NameTable {
     pub fn lookup(&self, offset: usize) -> Option<(Span, DefId)> {
         let o = offset as u32;
         let i = self.entries.partition_point(|e| e.0 <= o);
-        self.entries[..i].iter().rev().take(2).find(|e| e.0 <= o && o < e.1).map(|e| (Span { start: e.0, end: e.1 }, e.2))
+        self.entries[..i]
+            .iter()
+            .rev()
+            .take(2)
+            .find(|e| e.0 <= o && o < e.1)
+            .map(|e| {
+                (
+                    Span {
+                        start: e.0,
+                        end: e.1,
+                    },
+                    e.2,
+                )
+            })
     }
 }
 
@@ -315,7 +395,10 @@ fn deprecated_defs(src: &str, an: &Analysis) -> HashSet<DefId> {
     an.index
         .symbols()
         .iter()
-        .filter(|s| docs::doc_comment(src, &an.comments, s.full_span.start as usize).is_some_and(|d| docs::is_deprecated(&d)))
+        .filter(|s| {
+            docs::doc_comment(src, &an.comments, s.full_span.start as usize)
+                .is_some_and(|d| docs::is_deprecated(&d))
+        })
         .map(|s| s.def)
         .collect()
 }
@@ -327,10 +410,16 @@ pub fn semantic(src: &str, an: &Analysis) -> Vec<HlToken> {
     let deprecated = deprecated_defs(src, an);
     let mut toks = lexical(src);
     for t in toks.iter_mut() {
-        if !matches!(t.class, Class::Variable | Class::Function | Class::Type | Class::EnumVariant) {
+        if !matches!(
+            t.class,
+            Class::Variable | Class::Function | Class::Type | Class::EnumVariant
+        ) {
             continue;
         }
-        if let Some((sp, def)) = table.lookup(t.span.start as usize).filter(|(sp, _)| *sp == t.span) {
+        if let Some((sp, def)) = table
+            .lookup(t.span.start as usize)
+            .filter(|(sp, _)| *sp == t.span)
+        {
             let d = an.index.def(def);
             t.class = class_of_def(d);
             t.mods = Mods {
@@ -340,7 +429,9 @@ pub fn semantic(src: &str, an: &Analysis) -> Vec<HlToken> {
                 deprecated: deprecated.contains(&def),
                 builtin: false,
             };
-        } else if t.class == Class::Function && crate::analysis::sema::Builtin::from_name(t.span.slice(src)).is_some() {
+        } else if t.class == Class::Function
+            && crate::analysis::sema::Builtin::from_name(t.span.slice(src)).is_some()
+        {
             t.mods.builtin = true;
         }
     }
@@ -435,11 +526,18 @@ const DARK: [(Class, &str); 16] = [
 
 /// A standalone HTML page with inline CSS; colours follow `prefers-color-scheme`.
 pub fn render_html(src: &str, toks: &[HlToken], title: &str) -> String {
-    let rules = |table: &[(Class, &str)]| table.iter().map(|(c, col)| format!(".c-{}{{color:{col}}}", c.name())).collect::<Vec<_>>().join("");
+    let rules = |table: &[(Class, &str)]| {
+        table
+            .iter()
+            .map(|(c, col)| format!(".c-{}{{color:{col}}}", c.name()))
+            .collect::<Vec<_>>()
+            .join("")
+    };
     let mut body = String::with_capacity(src.len() * 3);
     for t in toks {
         let text = escape_html(t.span.slice(src));
-        if t.class == Class::Whitespace || (t.class == Class::Variable && t.mods == Mods::default()) {
+        if t.class == Class::Whitespace || (t.class == Class::Variable && t.mods == Mods::default())
+        {
             body.push_str(&text);
             continue;
         }

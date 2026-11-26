@@ -36,5 +36,8 @@ pub fn lex(src: &str) -> (Vec<Token>, Vec<syntax::Comment>, Vec<diag::Diagnostic
 pub fn run(an: &Analysis) -> (String, Option<String>) {
     let mut out = Vec::new();
     let res = pebble::interp::run(&an.hir, &mut out);
-    (String::from_utf8_lossy(&out).into_owned(), res.err().map(|e| e.to_string()))
+    (
+        String::from_utf8_lossy(&out).into_owned(),
+        res.err().map(|e| e.to_string()),
+    )
 }

@@ -45,7 +45,10 @@ impl Iterator for WordBits {
 
 impl BitSet {
     fn new(nbits: usize) -> Self {
-        BitSet { words: vec![0; nbits.div_ceil(64)], nbits }
+        BitSet {
+            words: vec![0; nbits.div_ceil(64)],
+            nbits,
+        }
     }
     fn set(&mut self, i: usize) {
         assert!(i < self.nbits);
@@ -62,12 +65,23 @@ impl BitSet {
         self.words.iter().map(|w| w.count_ones() as usize).sum()
     }
     fn iter(&self) -> impl Iterator<Item = usize> + '_ {
-        self.words.iter().enumerate().flat_map(|(i, &w)| WordBits(w).map(move |b| i * 64 + b))
+        self.words
+            .iter()
+            .enumerate()
+            .flat_map(|(i, &w)| WordBits(w).map(move |b| i * 64 + b))
     }
     fn zip_words(&self, other: &BitSet, f: impl Fn(u64, u64) -> u64) -> BitSet {
         assert_eq!(self.nbits, other.nbits, "bitsets must share a universe");
-        let words = self.words.iter().zip(&other.words).map(|(&a, &b)| f(a, b)).collect();
-        BitSet { words, nbits: self.nbits }
+        let words = self
+            .words
+            .iter()
+            .zip(&other.words)
+            .map(|(&a, &b)| f(a, b))
+            .collect();
+        BitSet {
+            words,
+            nbits: self.nbits,
+        }
     }
     fn union(&self, o: &BitSet) -> BitSet {
         self.zip_words(o, |a, b| a | b)
@@ -110,7 +124,10 @@ impl RankSelect {
         let (w, r) = (i / 64, i % 64);
         let first = w / WORDS_PER_SAMPLE * WORDS_PER_SAMPLE;
         let mut n = self.samples[w / WORDS_PER_SAMPLE] as usize;
-        n += self.bits.words[first..w].iter().map(|x| x.count_ones() as usize).sum::<usize>();
+        n += self.bits.words[first..w]
+            .iter()
+            .map(|x| x.count_ones() as usize)
+            .sum::<usize>();
         if r > 0 {
             n += (self.bits.words[w] & ((1u64 << r) - 1)).count_ones() as usize;
         }
@@ -170,7 +187,8 @@ impl Container {
             Container::Bitmap { words, card } => (words.clone(), *card),
             Container::Array(a) => {
                 let mut words = vec![0u64; BITMAP_WORDS];
-                a.iter().for_each(|&x| words[x as usize / 64] |= 1 << (x % 64));
+                a.iter()
+                    .for_each(|&x| words[x as usize / 64] |= 1 << (x % 64));
                 (words, a.len())
             }
         }
@@ -180,7 +198,10 @@ impl Container {
         if card > ARRAY_MAX {
             return Container::Bitmap { words, card };
         }
-        let arr = words.iter().enumerate().flat_map(|(i, &w)| WordBits(w).map(move |b| (i * 64 + b) as u16));
+        let arr = words
+            .iter()
+            .enumerate()
+            .flat_map(|(i, &w)| WordBits(w).map(move |b| (i * 64 + b) as u16));
         Container::Array(arr.collect())
     }
     fn from_sorted(v: Vec<u16>) -> Container {
@@ -232,14 +253,18 @@ impl Container {
         match self {
             Container::Array(a) => Box::new(a.iter().copied()),
             Container::Bitmap { words, .. } => Box::new(
-                words.iter().enumerate().flat_map(|(i, &w)| WordBits(w).map(move |b| (i * 64 + b) as u16)),
+                words
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(i, &w)| WordBits(w).map(move |b| (i * 64 + b) as u16)),
             ),
         }
     }
     fn union(&self, other: &Container) -> Container {
         match (self, other) {
             (Container::Array(a), Container::Array(b)) => Container::from_sorted(merge_union(a, b)),
-            (Container::Array(a), bm @ Container::Bitmap { .. }) | (bm @ Container::Bitmap { .. }, Container::Array(a)) => {
+            (Container::Array(a), bm @ Container::Bitmap { .. })
+            | (bm @ Container::Bitmap { .. }, Container::Array(a)) => {
                 let (mut words, mut card) = bm.to_bitmap();
                 for &x in a {
                     let (w, m) = (x as usize / 64, 1u64 << (x % 64));
@@ -258,7 +283,8 @@ impl Container {
     fn intersect(&self, other: &Container) -> Container {
         match (self, other) {
             (Container::Array(a), Container::Array(b)) => Container::Array(merge_intersect(a, b)),
-            (Container::Array(a), bm @ Container::Bitmap { .. }) | (bm @ Container::Bitmap { .. }, Container::Array(a)) => {
+            (Container::Array(a), bm @ Container::Bitmap { .. })
+            | (bm @ Container::Bitmap { .. }, Container::Array(a)) => {
                 Container::Array(a.iter().copied().filter(|&x| bm.contains(x)).collect())
             }
             (Container::Bitmap { words: a, .. }, Container::Bitmap { words: b, .. }) => {
@@ -331,7 +357,9 @@ impl Roaring {
     }
     fn remove(&mut self, x: u32) -> bool {
         let (hi, lo) = Self::split(x);
-        let Ok(i) = self.keys.binary_search(&hi) else { return false };
+        let Ok(i) = self.keys.binary_search(&hi) else {
+            return false;
+        };
         let had = self.containers[i].remove(lo);
         if self.containers[i].len() == 0 {
             self.keys.remove(i); // never keep empty chunks
@@ -341,7 +369,9 @@ impl Roaring {
     }
     fn contains(&self, x: u32) -> bool {
         let (hi, lo) = Self::split(x);
-        self.keys.binary_search(&hi).is_ok_and(|i| self.containers[i].contains(lo))
+        self.keys
+            .binary_search(&hi)
+            .is_ok_and(|i| self.containers[i].contains(lo))
     }
     fn len(&self) -> usize {
         self.containers.iter().map(Container::len).sum()
@@ -426,7 +456,9 @@ fn random_chunked(rng: &mut Rng, chunks: u32) -> BTreeSet<u32> {
         if n == 65_536 {
             s.extend((0..65_536u32).map(|lo| k << 16 | lo));
         } else {
-            (0..n).for_each(|_| { let _ = s.insert(k << 16 | rng.below(65_536) as u32); });
+            (0..n).for_each(|_| {
+                let _ = s.insert(k << 16 | rng.below(65_536) as u32);
+            });
         }
     }
     s
@@ -434,7 +466,9 @@ fn random_chunked(rng: &mut Rng, chunks: u32) -> BTreeSet<u32> {
 
 fn roaring_from(s: &BTreeSet<u32>) -> Roaring {
     let mut r = Roaring::default();
-    s.iter().for_each(|&x| { let _ = r.insert(x); });
+    s.iter().for_each(|&x| {
+        let _ = r.insert(x);
+    });
     r
 }
 
@@ -444,14 +478,25 @@ fn check_roaring(r: &Roaring, s: &BTreeSet<u32>) {
     for c in &r.containers {
         // the representation invariant is what keeps memory bounded
         match c {
-            Container::Array(a) => assert!(a.len() <= ARRAY_MAX && a.windows(2).all(|w| w[0] < w[1])),
+            Container::Array(a) => {
+                assert!(a.len() <= ARRAY_MAX && a.windows(2).all(|w| w[0] < w[1]))
+            }
             Container::Bitmap { card, .. } => assert!(*card > ARRAY_MAX),
         }
     }
 }
 
 fn test_bitset_and_rank_select(rng: &mut Rng) {
-    for &(nbits, density) in &[(1usize, 1u64), (63, 2), (64, 2), (65, 3), (512, 4), (1000, 2), (5000, 30), (20_000, 500)] {
+    for &(nbits, density) in &[
+        (1usize, 1u64),
+        (63, 2),
+        (64, 2),
+        (65, 3),
+        (512, 4),
+        (1000, 2),
+        (5000, 30),
+        (20_000, 500),
+    ] {
         let mut a = BitSet::new(nbits);
         let mut b = BitSet::new(nbits);
         let (mut sa, mut sb) = (BTreeSet::new(), BTreeSet::new());
@@ -478,7 +523,11 @@ fn test_bitset_and_rank_select(rng: &mut Rng) {
         let rs = RankSelect::new(a.clone());
         let elems: Vec<usize> = sa.iter().copied().collect();
         for i in 0..=nbits {
-            assert_eq!(rs.rank(i), elems.partition_point(|&e| e < i), "rank({i}) nbits={nbits}");
+            assert_eq!(
+                rs.rank(i),
+                elems.partition_point(|&e| e < i),
+                "rank({i}) nbits={nbits}"
+            );
         }
         for (k, &e) in elems.iter().enumerate() {
             assert_eq!(rs.select(k), Some(e));
@@ -505,13 +554,17 @@ fn test_roaring(rng: &mut Rng) {
     }
     // Conversion boundary: 4096 stays an array, 4097 becomes a bitmap, removing one converts back.
     let mut r = Roaring::default();
-    (0..4096u32).for_each(|x| { let _ = r.insert(x * 2); });
+    (0..4096u32).for_each(|x| {
+        let _ = r.insert(x * 2);
+    });
     assert!(matches!(r.containers[0], Container::Array(_)));
     r.insert(1);
     assert!(matches!(r.containers[0], Container::Bitmap { .. }));
     assert!(r.remove(1) && !r.remove(1));
     assert!(matches!(r.containers[0], Container::Array(_)));
-    (0..4096u32).for_each(|x| { let _ = r.remove(x * 2); });
+    (0..4096u32).for_each(|x| {
+        let _ = r.remove(x * 2);
+    });
     assert_eq!(r.len(), 0);
     assert!(r.keys.is_empty());
 }
@@ -526,13 +579,20 @@ fn main() {
     [3, 10, 64, 65, 99].iter().for_each(|&i| b.set(i));
     let rs = RankSelect::new(b);
     println!("set bits: {:?}", rs.bits.iter().collect::<Vec<_>>());
-    println!("rank(65)={} (bits below 65)  select(3)={:?} (4th set bit)", rs.rank(65), rs.select(3));
+    println!(
+        "rank(65)={} (bits below 65)  select(3)={:?} (4th set bit)",
+        rs.rank(65),
+        rs.select(3)
+    );
     assert_eq!((rs.rank(65), rs.select(3)), (3, Some(65)));
 
     // Memory comparison: universe of 2^22 values (4M ids), varying cardinality.
     const UNIVERSE: u32 = 1 << 22;
     println!("\nmemory for subsets of a 4M-id universe (bytes):");
-    println!("{:>10} {:>12} {:>12} {:>12} {:>10}", "elements", "sorted u32", "dense bits", "roaring", "roaring/best");
+    println!(
+        "{:>10} {:>12} {:>12} {:>12} {:>10}",
+        "elements", "sorted u32", "dense bits", "roaring", "roaring/best"
+    );
     let mut prev_ratio = f64::MAX;
     for &n in &[1_000u64, 20_000, 200_000, 1_000_000, 3_000_000] {
         let s: BTreeSet<u32> = (0..n).map(|_| rng.below(UNIVERSE as u64) as u32).collect();
@@ -540,11 +600,23 @@ fn main() {
         assert!(r.iter().eq(s.iter().copied()));
         let (list, dense, roar) = (4 * s.len(), UNIVERSE as usize / 8, r.memory_bytes());
         let ratio = roar as f64 / list.min(dense) as f64;
-        println!("{:>10} {:>12} {:>12} {:>12} {:>9.2}x", s.len(), list, dense, roar, ratio);
+        println!(
+            "{:>10} {:>12} {:>12} {:>12} {:>9.2}x",
+            s.len(),
+            list,
+            dense,
+            roar,
+            ratio
+        );
         assert!(roar < list.max(dense), "roaring should never be the worst");
-        assert!(ratio < 1.2, "roaring stays within 20% of the better flat layout");
+        assert!(
+            ratio < 1.2,
+            "roaring stays within 20% of the better flat layout"
+        );
         prev_ratio = prev_ratio.min(ratio);
     }
-    println!("roaring tracks the better of the two layouts at every density; best ratio {prev_ratio:.2}x");
+    println!(
+        "roaring tracks the better of the two layouts at every density; best ratio {prev_ratio:.2}x"
+    );
     println!("ok");
 }

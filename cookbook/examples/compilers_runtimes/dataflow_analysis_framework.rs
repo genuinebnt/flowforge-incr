@@ -144,7 +144,11 @@ impl Instr {
         }
     }
     fn expr(&self) -> Option<Expr> {
-        if let Instr::Bin(_, op, a, b) = *self { Some((op, a, b)) } else { None }
+        if let Instr::Bin(_, op, a, b) = *self {
+            Some((op, a, b))
+        } else {
+            None
+        }
     }
 }
 impl Term {
@@ -164,7 +168,11 @@ impl Term {
 }
 impl Item<'_> {
     fn def(&self) -> Option<Var> {
-        if let Item::I(i) = self { Some(i.def()) } else { None }
+        if let Item::I(i) = self {
+            Some(i.def())
+        } else {
+            None
+        }
     }
     fn uses(&self) -> Vec<Var> {
         match self {
@@ -183,7 +191,11 @@ impl Cfg {
     }
     fn item(&self, b: usize, k: usize) -> Item<'_> {
         let blk = &self.blocks[b];
-        if k < blk.instrs.len() { Item::I(&blk.instrs[k]) } else { Item::T(&blk.term) }
+        if k < blk.instrs.len() {
+            Item::I(&blk.instrs[k])
+        } else {
+            Item::T(&blk.term)
+        }
     }
     fn succs(&self, b: usize) -> Vec<usize> {
         self.blocks[b].term.succs()
@@ -220,17 +232,39 @@ fn var_of(s: &str) -> Var {
     c as usize - 'a' as usize
 }
 fn opnd_of(s: &str) -> Opnd {
-    s.parse::<i64>().map(Opnd::I).unwrap_or_else(|_| Opnd::V(var_of(s)))
+    s.parse::<i64>()
+        .map(Opnd::I)
+        .unwrap_or_else(|_| Opnd::V(var_of(s)))
 }
 fn parse_cfg(src: &str) -> Cfg {
-    let lines: Vec<&str> = src.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    let names: Vec<&str> = lines.iter().map(|l| l.split(':').next().unwrap().trim()).collect();
-    let target = |s: &str| names.iter().position(|n| *n == s).unwrap_or_else(|| panic!("no block {s}"));
+    let lines: Vec<&str> = src
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let names: Vec<&str> = lines
+        .iter()
+        .map(|l| l.split(':').next().unwrap().trim())
+        .collect();
+    let target = |s: &str| {
+        names
+            .iter()
+            .position(|n| *n == s)
+            .unwrap_or_else(|| panic!("no block {s}"))
+    };
     let mut blocks = vec![];
     for l in &lines {
         let body = l.split_once(':').unwrap().1;
-        let mut stmts: Vec<&str> = body.split(';').map(str::trim).filter(|s| !s.is_empty()).collect();
-        let t: Vec<&str> = stmts.pop().expect("block needs a terminator").split_whitespace().collect();
+        let mut stmts: Vec<&str> = body
+            .split(';')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .collect();
+        let t: Vec<&str> = stmts
+            .pop()
+            .expect("block needs a terminator")
+            .split_whitespace()
+            .collect();
         let term = match t[0] {
             "jump" => Term::Jump(target(t[1])),
             "br" => Term::Br(var_of(t[1]), target(t[2]), target(t[3])),
@@ -350,7 +384,11 @@ fn points<A: Analysis>(a: &A, cfg: &Cfg, b: usize, entry: &A::Fact) -> Vec<A::Fa
 }
 fn block_transfer<A: Analysis>(a: &A, cfg: &Cfg, b: usize, f: &A::Fact) -> A::Fact {
     let p = points(a, cfg, b, f);
-    if A::FORWARD { p[cfg.items(b)].clone() } else { p[0].clone() }
+    if A::FORWARD {
+        p[cfg.items(b)].clone()
+    } else {
+        p[0].clone()
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -406,14 +444,30 @@ fn flow_for<A: Analysis>(cfg: &Cfg) -> Flow {
     if A::FORWARD {
         let mut entry = vec![false; n];
         entry[0] = true;
-        Flow { preds, succs, entry, prio }
+        Flow {
+            preds,
+            succs,
+            entry,
+            prio,
+        }
     } else {
-        let entry = (0..n).map(|b| matches!(cfg.blocks[b].term, Term::Ret(_))).collect();
-        Flow { preds: succs, succs: preds, entry, prio }
+        let entry = (0..n)
+            .map(|b| matches!(cfg.blocks[b].term, Term::Ret(_)))
+            .collect();
+        Flow {
+            preds: succs,
+            succs: preds,
+            entry,
+            prio,
+        }
     }
 }
 fn compute_in<A: Analysis>(a: &A, fl: &Flow, outs: &[A::Fact], b: usize) -> A::Fact {
-    let mut acc = if fl.entry[b] { a.boundary() } else { a.bottom() };
+    let mut acc = if fl.entry[b] {
+        a.boundary()
+    } else {
+        a.bottom()
+    };
     for &p in &fl.preds[b] {
         acc = a.join(&acc, &outs[p]);
     }
@@ -460,7 +514,12 @@ fn solve<A: Analysis>(a: &A, cfg: &Cfg, order: Order) -> Solution<A::Fact> {
     let fl = flow_for::<A>(cfg);
     let mut ins = vec![a.bottom(); n];
     let mut outs = vec![a.bottom(); n];
-    let mut wl = Worklist { order, q: VecDeque::new(), set: BTreeSet::new(), queued: vec![false; n] };
+    let mut wl = Worklist {
+        order,
+        q: VecDeque::new(),
+        set: BTreeSet::new(),
+        queued: vec![false; n],
+    };
     for b in 0..n {
         wl.push(b, &fl.prio);
     }
@@ -483,7 +542,8 @@ fn solve<A: Analysis>(a: &A, cfg: &Cfg, order: Order) -> Solution<A::Fact> {
 fn is_fixpoint<A: Analysis>(a: &A, cfg: &Cfg, s: &Solution<A::Fact>) -> bool {
     let fl = flow_for::<A>(cfg);
     (0..cfg.n()).all(|b| {
-        s.ins[b] == compute_in(a, &fl, &s.outs, b) && s.outs[b] == block_transfer(a, cfg, b, &s.ins[b])
+        s.ins[b] == compute_in(a, &fl, &s.outs, b)
+            && s.outs[b] == block_transfer(a, cfg, b, &s.ins[b])
     })
 }
 fn check_monotone<A: Analysis>(a: &A, cfg: &Cfg, rng: &mut Rng) {
@@ -493,10 +553,22 @@ fn check_monotone<A: Analysis>(a: &A, cfg: &Cfg, rng: &mut Rng) {
                 let x = a.arbitrary(rng);
                 let y = a.join(&x, &a.arbitrary(rng));
                 assert!(leq(a, &x, &y));
-                assert_eq!(a.join(&x, &y), a.join(&y, &x), "{}: join not commutative", a.name());
+                assert_eq!(
+                    a.join(&x, &y),
+                    a.join(&y, &x),
+                    "{}: join not commutative",
+                    a.name()
+                );
                 assert_eq!(a.join(&x, &x), x, "{}: join not idempotent", a.name());
-                let (tx, ty) = (a.transfer(cfg.item(b, k), (b, k), &x), a.transfer(cfg.item(b, k), (b, k), &y));
-                assert!(leq(a, &tx, &ty), "{}: transfer not monotone at ({b},{k}): {x:?} <= {y:?} but {tx:?} !<= {ty:?}", a.name());
+                let (tx, ty) = (
+                    a.transfer(cfg.item(b, k), (b, k), &x),
+                    a.transfer(cfg.item(b, k), (b, k), &y),
+                );
+                assert!(
+                    leq(a, &tx, &ty),
+                    "{}: transfer not monotone at ({b},{k}): {x:?} <= {y:?} but {tx:?} !<= {ty:?}",
+                    a.name()
+                );
             }
         }
     }
@@ -507,10 +579,20 @@ fn check_monotone<A: Analysis>(a: &A, cfg: &Cfg, rng: &mut Rng) {
 fn analyze<A: Analysis>(a: &A, cfg: &Cfg) -> (Vec<Vec<A::Fact>>, [usize; 3]) {
     let sols: Vec<Solution<A::Fact>> = ORDERS.iter().map(|o| solve(a, cfg, *o)).collect();
     for s in &sols[1..] {
-        assert!(s.ins == sols[0].ins && s.outs == sols[0].outs, "{}: worklist orders disagree", a.name());
+        assert!(
+            s.ins == sols[0].ins && s.outs == sols[0].outs,
+            "{}: worklist orders disagree",
+            a.name()
+        );
     }
-    assert!(is_fixpoint(a, cfg, &sols[2]), "{}: not a fixpoint", a.name());
-    let pf = (0..cfg.n()).map(|b| points(a, cfg, b, &sols[2].ins[b])).collect();
+    assert!(
+        is_fixpoint(a, cfg, &sols[2]),
+        "{}: not a fixpoint",
+        a.name()
+    );
+    let pf = (0..cfg.n())
+        .map(|b| points(a, cfg, b, &sols[2].ins[b]))
+        .collect();
     (pf, [sols[0].evals, sols[1].evals, sols[2].evals])
 }
 
@@ -538,7 +620,11 @@ impl ReachingDefs {
             }
         }
         assert!(next <= 64);
-        ReachingDefs { id, defs_of, universe: if next == 64 { !0 } else { (1u64 << next) - 1 } }
+        ReachingDefs {
+            id,
+            defs_of,
+            universe: if next == 64 { !0 } else { (1u64 << next) - 1 },
+        }
     }
 }
 impl Analysis for ReachingDefs {
@@ -566,7 +652,10 @@ impl Analysis for ReachingDefs {
         rng.next() & self.universe
     }
     fn show(&self, f: &u64) -> String {
-        let ids: Vec<String> = (0..64).filter(|i| f >> i & 1 == 1).map(|i| format!("d{i}")).collect();
+        let ids: Vec<String> = (0..64)
+            .filter(|i| f >> i & 1 == 1)
+            .map(|i| format!("d{i}"))
+            .collect();
         format!("{{{}}}", ids.join(","))
     }
 }
@@ -581,7 +670,10 @@ fn mask(vs: &[Var]) -> u64 {
     vs.iter().fold(0, |m, v| m | 1 << v)
 }
 fn show_vars(f: u64) -> String {
-    let v: Vec<String> = (0..NV).filter(|i| f >> i & 1 == 1).map(|i| ((b'a' + i as u8) as char).to_string()).collect();
+    let v: Vec<String> = (0..NV)
+        .filter(|i| f >> i & 1 == 1)
+        .map(|i| ((b'a' + i as u8) as char).to_string())
+        .collect();
     format!("{{{}}}", v.join(","))
 }
 impl Analysis for Liveness {
@@ -637,7 +729,12 @@ impl ExprInfo {
         }
         let idx = exprs.iter().enumerate().map(|(i, e)| (*e, i)).collect();
         let universe = (1u64 << exprs.len()) - 1;
-        ExprInfo { exprs, idx, mentions, universe }
+        ExprInfo {
+            exprs,
+            idx,
+            mentions,
+            universe,
+        }
     }
     fn show(&self, f: u64) -> String {
         let v: Vec<String> = (0..self.exprs.len())
@@ -979,7 +1076,8 @@ fn check_busy(info: &ExprInfo, pf: &[Vec<u64>], tr: &Trace, cfg: &Cfg) -> bool {
             }
             let want = expr_vals(&s.regs, e);
             let later = tr.steps[t..].iter().any(|u| {
-                matches!(cfg.item(u.b, u.k), Item::I(ins) if ins.expr() == Some(*e)) && expr_vals(&u.regs, e) == want
+                matches!(cfg.item(u.b, u.k), Item::I(ins) if ins.expr() == Some(*e))
+                    && expr_vals(&u.regs, e) == want
             });
             if !later {
                 return false;
@@ -998,13 +1096,19 @@ fn check_cp(pf: &[Vec<CpEnv>], tr: &Trace) -> bool {
     })
 }
 fn check_sign(pf: &[Vec<SignEnv>], tr: &Trace) -> bool {
-    tr.steps.iter().all(|s| (0..NV).all(|v| pf[s.b][s.k][v] & sign_bit(s.regs[v]) != 0))
+    tr.steps
+        .iter()
+        .all(|s| (0..NV).all(|v| pf[s.b][s.k][v] & sign_bit(s.regs[v]) != 0))
 }
 
 // ---------------------------------------------------------------- random programs
 
 fn random_opnd(rng: &mut Rng) -> Opnd {
-    if rng.chance(70) { Opnd::V(rng.below(NV as u64) as usize) } else { Opnd::I(rng.range(-2, 3)) }
+    if rng.chance(70) {
+        Opnd::V(rng.below(NV as u64) as usize)
+    } else {
+        Opnd::I(rng.range(-2, 3))
+    }
 }
 fn random_instr(rng: &mut Rng) -> Instr {
     let d = rng.below(NV as u64) as usize;
@@ -1043,7 +1147,10 @@ fn ladder(n: usize) -> Cfg {
     let mut blocks = vec![];
     for b in 0..n {
         let d = b % NV;
-        let instrs = vec![Instr::Bin(d, Op::Add, Opnd::V((d + 1) % NV), Opnd::I(1)), Instr::Copy((d + 2) % NV, d)];
+        let instrs = vec![
+            Instr::Bin(d, Op::Add, Opnd::V((d + 1) % NV), Opnd::I(1)),
+            Instr::Copy((d + 2) % NV, d),
+        ];
         let term = if b == n - 1 {
             Term::Ret(0)
         } else if b % 4 == 3 {
@@ -1062,8 +1169,16 @@ fn demo_report<A: Analysis>(a: &A, cfg: &Cfg) {
     let sol = solve(a, cfg, Order::Rpo);
     println!("  {}:", a.name());
     for b in 0..cfg.n() {
-        let (before, after) = if A::FORWARD { (&sol.ins[b], &sol.outs[b]) } else { (&sol.outs[b], &sol.ins[b]) };
-        println!("    b{b}: start {:<34} end {}", a.show(before), a.show(after));
+        let (before, after) = if A::FORWARD {
+            (&sol.ins[b], &sol.outs[b])
+        } else {
+            (&sol.outs[b], &sol.ins[b])
+        };
+        println!(
+            "    b{b}: start {:<34} end {}",
+            a.show(before),
+            a.show(after)
+        );
     }
 }
 
@@ -1087,7 +1202,12 @@ fn main() {
     let cfg = parse_cfg(DEMO);
     println!("== demo CFG (b3 -> b0 is a back edge; `a + b` is computed in b0 and b3) ==");
     demo_report(&ReachingDefs::new(&cfg), &cfg);
-    demo_report(&Liveness { ignore_term_uses: false }, &cfg);
+    demo_report(
+        &Liveness {
+            ignore_term_uses: false,
+        },
+        &cfg,
+    );
     demo_report(&AvailExprs(ExprInfo::new(&cfg)), &cfg);
     demo_report(&VeryBusy(ExprInfo::new(&cfg)), &cfg);
     demo_report(&ConstProp, &cfg);
@@ -1096,15 +1216,34 @@ fn main() {
     let ae = AvailExprs(ExprInfo::new(&cfg));
     let s = solve(&ae, &cfg, Order::Rpo);
     let ab = ae.0.idx[&(Op::Add, Opnd::V(0), Opnd::V(1))];
-    assert_eq!(s.ins[3] >> ab & 1, 0, "b1 kills a+b on one path, so it is not available at the join");
-    assert_eq!(s.ins[1] >> ab & 1, 1, "a+b was computed in b0 and nothing killed it on the way to b1");
+    assert_eq!(
+        s.ins[3] >> ab & 1,
+        0,
+        "b1 kills a+b on one path, so it is not available at the join"
+    );
+    assert_eq!(
+        s.ins[1] >> ab & 1,
+        1,
+        "a+b was computed in b0 and nothing killed it on the way to b1"
+    );
     let vb = VeryBusy(ExprInfo::new(&cfg));
     let sv = solve(&vb, &cfg, Order::Rpo);
-    assert_eq!(sv.outs[1] >> ab & 1, 1, "b1 evaluates a+b first, so it is very busy at its start");
+    assert_eq!(
+        sv.outs[1] >> ab & 1,
+        1,
+        "b1 evaluates a+b first, so it is very busy at its start"
+    );
 
     // ---- 2. the randomized battery
     let mut rng = Rng(0x00DA_7AF1_0D00_0001);
-    let names = ["reaching-defs", "liveness", "available-exprs", "very-busy-exprs", "const-prop", "sign"];
+    let names = [
+        "reaching-defs",
+        "liveness",
+        "available-exprs",
+        "very-busy-exprs",
+        "const-prop",
+        "sign",
+    ];
     let mut stats: Vec<Stats> = names.iter().map(|_| Stats::default()).collect();
     let (mut buggy_caught, mut unsound_live_checked) = (0, 0);
     let mut total_steps = 0usize;
@@ -1120,7 +1259,9 @@ fn main() {
         total_steps += traces.iter().map(|t| t.steps.len()).sum::<usize>();
 
         let rd = ReachingDefs::new(&cfg);
-        let live = Liveness { ignore_term_uses: false };
+        let live = Liveness {
+            ignore_term_uses: false,
+        };
         let ae = AvailExprs(ExprInfo::new(&cfg));
         let vb = VeryBusy(ExprInfo::new(&cfg));
         for a in [&rd as &dyn Monotone, &live, &ae, &vb, &ConstProp, &Sign] {
@@ -1135,51 +1276,101 @@ fn main() {
             s.points_checked += pts;
         };
         let (pf, ev) = analyze(&rd, &cfg);
-        assert!(traces.iter().all(|t| check_rd(&rd, &pf, t, &cfg)), "reaching defs unsound");
+        assert!(
+            traces.iter().all(|t| check_rd(&rd, &pf, t, &cfg)),
+            "reaching defs unsound"
+        );
         record(0, ev, 0);
         let (pf, ev) = analyze(&live, &cfg);
-        assert!(traces.iter().all(|t| check_live(&pf, t, &cfg)), "liveness unsound");
+        assert!(
+            traces.iter().all(|t| check_live(&pf, t, &cfg)),
+            "liveness unsound"
+        );
         record(1, ev, 0);
         // failure injection: the buggy liveness must be flagged whenever some branch variable is only read by the branch
-        let bug = Liveness { ignore_term_uses: true };
+        let bug = Liveness {
+            ignore_term_uses: true,
+        };
         let (bpf, _) = analyze(&bug, &cfg);
         unsound_live_checked += 1;
         if !traces.iter().all(|t| check_live(&bpf, t, &cfg)) {
             buggy_caught += 1;
         }
         let (pf, ev) = analyze(&ae, &cfg);
-        assert!(traces.iter().all(|t| check_avail(&ae.0, &pf, t, &cfg)), "available exprs unsound");
+        assert!(
+            traces.iter().all(|t| check_avail(&ae.0, &pf, t, &cfg)),
+            "available exprs unsound"
+        );
         record(2, ev, 0);
         let (pf, ev) = analyze(&vb, &cfg);
-        assert!(traces.iter().all(|t| check_busy(&vb.0, &pf, t, &cfg)), "very busy exprs unsound");
+        assert!(
+            traces.iter().all(|t| check_busy(&vb.0, &pf, t, &cfg)),
+            "very busy exprs unsound"
+        );
         record(3, ev, 0);
         let (pf, ev) = analyze(&ConstProp, &cfg);
-        assert!(traces.iter().all(|t| check_cp(&pf, t)), "constant propagation unsound");
+        assert!(
+            traces.iter().all(|t| check_cp(&pf, t)),
+            "constant propagation unsound"
+        );
         record(4, ev, 0);
         let (pf, ev) = analyze(&Sign, &cfg);
-        assert!(traces.iter().all(|t| check_sign(&pf, t)), "sign analysis unsound");
+        assert!(
+            traces.iter().all(|t| check_sign(&pf, t)),
+            "sign analysis unsound"
+        );
         record(5, ev, 0);
     }
-    assert!(buggy_caught > 50, "failure injection: the checker should catch the buggy liveness often, caught {buggy_caught}");
-    println!("\n== {PROGRAMS} random CFGs, {total_steps} concrete steps checked: all six analyses sound, fixpoints, monotone, order-independent ==");
-    println!("failure injection: buggy liveness (ignores `br x` reads) caught on {buggy_caught}/{unsound_live_checked} programs");
+    assert!(
+        buggy_caught > 50,
+        "failure injection: the checker should catch the buggy liveness often, caught {buggy_caught}"
+    );
+    println!(
+        "\n== {PROGRAMS} random CFGs, {total_steps} concrete steps checked: all six analyses sound, fixpoints, monotone, order-independent =="
+    );
+    println!(
+        "failure injection: buggy liveness (ignores `br x` reads) caught on {buggy_caught}/{unsound_live_checked} programs"
+    );
     println!("\naverage transfer evaluations per program (lower is better):");
-    println!("  {:<17} {:>8} {:>8} {:>8}", "analysis", "FIFO", "LIFO", "RPO-pq");
+    println!(
+        "  {:<17} {:>8} {:>8} {:>8}",
+        "analysis", "FIFO", "LIFO", "RPO-pq"
+    );
     for (i, n) in names.iter().enumerate() {
         let s = &stats[i];
         let avg = |k: usize| s.evals[k] as f64 / s.programs as f64;
-        println!("  {:<17} {:>8.2} {:>8.2} {:>8.2}", n, avg(0), avg(1), avg(2));
+        println!(
+            "  {:<17} {:>8.2} {:>8.2} {:>8.2}",
+            n,
+            avg(0),
+            avg(1),
+            avg(2)
+        );
     }
 
     // ---- 3. the order matters at scale
     println!("\nladder CFGs (nested back edges): evaluations by worklist order");
-    println!("  {:>5}  {:<15} {:>8} {:>8} {:>8}", "n", "analysis", "FIFO", "LIFO", "RPO-pq");
+    println!(
+        "  {:>5}  {:<15} {:>8} {:>8} {:>8}",
+        "n", "analysis", "FIFO", "LIFO", "RPO-pq"
+    );
     for n in [40usize, 160, 640] {
         let cfg = ladder(n);
-        let (_, e) = analyze(&Liveness { ignore_term_uses: false }, &cfg);
-        println!("  {:>5}  {:<15} {:>8} {:>8} {:>8}", n, "liveness", e[0], e[1], e[2]);
+        let (_, e) = analyze(
+            &Liveness {
+                ignore_term_uses: false,
+            },
+            &cfg,
+        );
+        println!(
+            "  {:>5}  {:<15} {:>8} {:>8} {:>8}",
+            n, "liveness", e[0], e[1], e[2]
+        );
         let (_, e) = analyze(&ConstProp, &cfg);
-        println!("  {:>5}  {:<15} {:>8} {:>8} {:>8}", n, "const-prop", e[0], e[1], e[2]);
+        println!(
+            "  {:>5}  {:<15} {:>8} {:>8} {:>8}",
+            n, "const-prop", e[0], e[1], e[2]
+        );
         // the mirror-image order is the right one for the opposite direction: a fixed order cannot win both
         assert!(e[2] <= e[0] * 2);
     }

@@ -94,7 +94,13 @@ impl<'a> Table<'a> {
     /// `shift` = number of hash bits already consumed by radix partitioning (0 for the no-partition join).
     fn build(t: &'a [T], shift: u32) -> Self {
         let cap = t.len().next_power_of_two().max(1);
-        let mut tab = Table { t, head: vec![0; cap], next: vec![0; t.len()], mask: cap - 1, shift };
+        let mut tab = Table {
+            t,
+            head: vec![0; cap],
+            next: vec![0; t.len()],
+            mask: cap - 1,
+            shift,
+        };
         for (i, &(k, _)) in t.iter().enumerate() {
             let b = tab.bucket(k);
             tab.next[i] = tab.head[b];
@@ -174,11 +180,19 @@ impl Cfg {
     /// Spread `bits` over `passes` passes as evenly as possible.
     fn spread(bits: u32, passes: u32, wc: bool) -> Cfg {
         if bits == 0 {
-            return Cfg { bits_per_pass: vec![], wc };
+            return Cfg {
+                bits_per_pass: vec![],
+                wc,
+            };
         }
         let passes = passes.clamp(1, bits);
-        let v = (0..passes).map(|i| bits / passes + u32::from(i < bits % passes)).collect();
-        Cfg { bits_per_pass: v, wc }
+        let v = (0..passes)
+            .map(|i| bits / passes + u32::from(i < bits % passes))
+            .collect();
+        Cfg {
+            bits_per_pass: v,
+            wc,
+        }
     }
 }
 
@@ -280,7 +294,11 @@ fn oracle(r: &[T], s: &[T]) -> Vec<Out> {
 fn gen_rel(rng: &mut Rng, n: usize, domain: u64, hot: bool) -> Vec<T> {
     (0..n)
         .map(|i| {
-            let k = if hot && rng.below(10) < 3 { 7 } else { rng.below(domain) as u32 };
+            let k = if hot && rng.below(10) < 3 {
+                7
+            } else {
+                rng.below(domain) as u32
+            };
             (k, i as u32) // payload = row id, so a lost or duplicated tuple changes the multiset
         })
         .collect()
@@ -297,15 +315,31 @@ fn check_partition(src: &[T], cfg: &Cfg) {
     assert_eq!(bounds.len(), (1usize << cfg.total_bits()) + 1);
     let mut seen = std::collections::HashSet::new();
     for w in bounds.windows(2) {
-        let digits: std::collections::HashSet<u64> = out[w[0]..w[1]].iter().map(|t| hash(t.0) & mask).collect();
-        assert!(digits.len() <= 1, "one partition holds a single radix value");
+        let digits: std::collections::HashSet<u64> =
+            out[w[0]..w[1]].iter().map(|t| hash(t.0) & mask).collect();
+        assert!(
+            digits.len() <= 1,
+            "one partition holds a single radix value"
+        );
         for d in digits {
             assert!(seen.insert(d), "two partitions share a radix value");
         }
     }
     // Write-combining changes the memory access pattern, never the result.
-    let plain = radix_partition(src, &Cfg { wc: false, ..cfg.clone() });
-    let comb = radix_partition(src, &Cfg { wc: true, ..cfg.clone() });
+    let plain = radix_partition(
+        src,
+        &Cfg {
+            wc: false,
+            ..cfg.clone()
+        },
+    );
+    let comb = radix_partition(
+        src,
+        &Cfg {
+            wc: true,
+            ..cfg.clone()
+        },
+    );
     assert_eq!(plain, comb);
 }
 
@@ -313,24 +347,56 @@ fn differential_test() {
     let mut rng = Rng(0x7A11_ED00_0721_0001);
     let mut total_out = 0usize;
     for case in 0..300 {
-        let (nr, ns) = [(0, 0), (0, 5), (5, 0), (1, 1), (37, 211), (400, 400), (700, 90), (90, 700)][case % 8];
+        let (nr, ns) = [
+            (0, 0),
+            (0, 5),
+            (5, 0),
+            (1, 1),
+            (37, 211),
+            (400, 400),
+            (700, 90),
+            (90, 700),
+        ][case % 8];
         let domain = [1u64, 8, 100, 100_000, 1 << 20][rng.below(5) as usize];
         let hot = rng.below(3) == 0;
         let r = gen_rel(&mut rng, nr, domain, hot);
         let s = gen_rel(&mut rng, ns, domain, hot);
         let want = oracle(&r, &s);
         total_out += want.len();
-        assert_eq!(collect(|k| no_partition_join(&r, &s, k)), want, "npj case {case}");
-        assert_eq!(collect(|k| sort_merge_join(&r, &s, k)), want, "smj case {case}");
-        let cfg = Cfg::spread(rng.below(10) as u32, 1 + rng.below(3) as u32, rng.below(2) == 0);
-        assert_eq!(collect(|k| radix_join(&r, &s, &cfg, k)), want, "radix {cfg:?} case {case}");
+        assert_eq!(
+            collect(|k| no_partition_join(&r, &s, k)),
+            want,
+            "npj case {case}"
+        );
+        assert_eq!(
+            collect(|k| sort_merge_join(&r, &s, k)),
+            want,
+            "smj case {case}"
+        );
+        let cfg = Cfg::spread(
+            rng.below(10) as u32,
+            1 + rng.below(3) as u32,
+            rng.below(2) == 0,
+        );
+        assert_eq!(
+            collect(|k| radix_join(&r, &s, &cfg, k)),
+            want,
+            "radix {cfg:?} case {case}"
+        );
         check_partition(&r, &cfg);
     }
-    println!("300 random pairs: NPJ == radix == sort-merge == oracle ({total_out} output tuples in total)");
+    println!(
+        "300 random pairs: NPJ == radix == sort-merge == oracle ({total_out} output tuples in total)"
+    );
 }
 
 // ---------------------------------------------------------------- timing
-fn time_join(r: &[T], s: &[T], reps: usize, f: impl Fn(&mut dyn FnMut(u32, u32, u32))) -> (f64, u64, u64) {
+fn time_join(
+    r: &[T],
+    s: &[T],
+    reps: usize,
+    f: impl Fn(&mut dyn FnMut(u32, u32, u32)),
+) -> (f64, u64, u64) {
     let mut best = f64::MAX;
     let (mut count, mut sum) = (0u64, 0u64);
     for _ in 0..reps {
@@ -348,35 +414,65 @@ fn time_join(r: &[T], s: &[T], reps: usize, f: impl Fn(&mut dyn FnMut(u32, u32, 
 
 /// FK-style workload: R has unique keys (shuffled), S draws keys from R uniformly, so output = |S|.
 fn fk_workload(rng: &mut Rng, n: usize) -> (Vec<T>, Vec<T>) {
-    let mut keys: Vec<u32> = (0..n as u32).map(|k| k.wrapping_mul(2_654_435_761)).collect();
+    let mut keys: Vec<u32> = (0..n as u32)
+        .map(|k| k.wrapping_mul(2_654_435_761))
+        .collect();
     for i in (1..n).rev() {
         keys.swap(i, rng.below(i as u64 + 1) as usize);
     }
-    let r: Vec<T> = keys.iter().enumerate().map(|(i, &k)| (k, i as u32)).collect();
-    let s: Vec<T> = (0..n).map(|i| (keys[rng.below(n as u64) as usize], i as u32)).collect();
+    let r: Vec<T> = keys
+        .iter()
+        .enumerate()
+        .map(|(i, &k)| (k, i as u32))
+        .collect();
+    let s: Vec<T> = (0..n)
+        .map(|i| (keys[rng.below(n as u64) as usize], i as u32))
+        .collect();
     (r, s)
 }
 
 fn crossover_table() {
     let mut rng = Rng(0xC0FF_EE00_0721_0002);
-    println!("\ntime per probe tuple (ns), |R| = |S| = 2^k, unique build keys; radix aims at ~2^12 build tuples per partition");
-    println!("{:>3} {:>10} {:>9} {:>8} {:>10} {:>10} {:>10}", "k", "R bytes", "radix cfg", "NPJ", "radix", "radix+wc", "sort-merge");
+    println!(
+        "\ntime per probe tuple (ns), |R| = |S| = 2^k, unique build keys; radix aims at ~2^12 build tuples per partition"
+    );
+    println!(
+        "{:>3} {:>10} {:>9} {:>8} {:>10} {:>10} {:>10}",
+        "k", "R bytes", "radix cfg", "NPJ", "radix", "radix+wc", "sort-merge"
+    );
     for k in [10u32, 12, 14, 16, 18, 20, 22] {
         let n = 1usize << k;
         let (r, s) = fk_workload(&mut rng, n);
         let bits = k.saturating_sub(12);
         let passes = bits.div_ceil(7).max(1); // fan-out <= 2^7 per pass keeps the scatter inside the TLB
         let cfg = Cfg::spread(bits, passes, false);
-        let cfgw = Cfg { wc: true, ..cfg.clone() };
+        let cfgw = Cfg {
+            wc: true,
+            ..cfg.clone()
+        };
         let reps = if k <= 18 { 5 } else { 2 };
         let (t0, c0, h0) = time_join(&r, &s, reps, |f| no_partition_join(&r, &s, f));
         let (t1, c1, h1) = time_join(&r, &s, reps, |f| radix_join(&r, &s, &cfg, f));
         let (t2, c2, h2) = time_join(&r, &s, reps, |f| radix_join(&r, &s, &cfgw, f));
-        let (t3, c3, h3) = if k <= 20 { time_join(&r, &s, reps, |f| sort_merge_join(&r, &s, f)) } else { (f64::NAN, c0, h0) };
-        assert!(c0 == n as u64 && c1 == c0 && c2 == c0 && c3 == c0 && h1 == h0 && h2 == h0 && h3 == h0, "all algorithms agree at k={k}");
+        let (t3, c3, h3) = if k <= 20 {
+            time_join(&r, &s, reps, |f| sort_merge_join(&r, &s, f))
+        } else {
+            (f64::NAN, c0, h0)
+        };
+        assert!(
+            c0 == n as u64 && c1 == c0 && c2 == c0 && c3 == c0 && h1 == h0 && h2 == h0 && h3 == h0,
+            "all algorithms agree at k={k}"
+        );
         let ns = |t: f64| t * 1e9 / n as f64;
         let label = format!("{}b/{}p", cfg.total_bits(), cfg.bits_per_pass.len());
-        println!("{k:>3} {:>10} {label:>9} {:>8.1} {:>10.1} {:>10.1} {:>10.1}", n * 8, ns(t0), ns(t1), ns(t2), ns(t3));
+        println!(
+            "{k:>3} {:>10} {label:>9} {:>8.1} {:>10.1} {:>10.1} {:>10.1}",
+            n * 8,
+            ns(t0),
+            ns(t1),
+            ns(t2),
+            ns(t3)
+        );
     }
 }
 
@@ -385,8 +481,14 @@ fn sweep_table() {
     let n = 1usize << 21;
     let (r, s) = fk_workload(&mut rng, n);
     let (tb, cb, hb) = time_join(&r, &s, 1, |f| no_partition_join(&r, &s, f));
-    println!("\nradix bits x passes sweep at |R| = |S| = 2^21 (NPJ baseline {:.1} ns/probe tuple); ns per probe tuple:", tb * 1e9 / n as f64);
-    println!("{:>5} {:>9} {:>9} {:>9}", "bits", "1 pass", "2 passes", "3 passes");
+    println!(
+        "\nradix bits x passes sweep at |R| = |S| = 2^21 (NPJ baseline {:.1} ns/probe tuple); ns per probe tuple:",
+        tb * 1e9 / n as f64
+    );
+    println!(
+        "{:>5} {:>9} {:>9} {:>9}",
+        "bits", "1 pass", "2 passes", "3 passes"
+    );
     for bits in [4u32, 8, 10, 12, 14] {
         let mut row = vec![];
         for passes in 1..=3 {
@@ -397,24 +499,50 @@ fn sweep_table() {
         }
         println!("{bits:>5} {}", row.join(" "));
     }
-    println!("(many partitions in one pass scatter into many streams; on small-TLB machines extra passes pay off, on this one compare the columns yourself)");
+    println!(
+        "(many partitions in one pass scatter into many streams; on small-TLB machines extra passes pay off, on this one compare the columns yourself)"
+    );
 }
 
 fn skew_demo() {
     let mut rng = Rng(0xBAD5_EED0_0721_0004);
     // Hot key: 50% of both inputs share key 7. Output is quadratic in the hot group, so keep it moderate.
     let n = 6000usize;
-    let mk = |rng: &mut Rng| -> Vec<T> { (0..n).map(|i| (if rng.below(2) == 0 { 7 } else { rng.below(1_000_000) as u32 }, i as u32)).collect() };
+    let mk = |rng: &mut Rng| -> Vec<T> {
+        (0..n)
+            .map(|i| {
+                (
+                    if rng.below(2) == 0 {
+                        7
+                    } else {
+                        rng.below(1_000_000) as u32
+                    },
+                    i as u32,
+                )
+            })
+            .collect()
+    };
     let (r, s) = (mk(&mut rng), mk(&mut rng));
     let cfg = Cfg::spread(8, 2, true);
     let (rp, rb) = radix_partition(&r, &cfg);
     let sizes: Vec<usize> = rb.windows(2).map(|w| w[1] - w[0]).collect();
     let biggest = *sizes.iter().max().unwrap();
-    println!("\nskew: 256 partitions over {} tuples, largest partition {} (a fair share would be ~{}): the hot key cannot be split", rp.len(), biggest, n / 256);
-    assert!(biggest >= n / 2 - 200, "the hot key keeps its tuples together");
+    println!(
+        "\nskew: 256 partitions over {} tuples, largest partition {} (a fair share would be ~{}): the hot key cannot be split",
+        rp.len(),
+        biggest,
+        n / 256
+    );
+    assert!(
+        biggest >= n / 2 - 200,
+        "the hot key keeps its tuples together"
+    );
     let want = oracle(&r, &s);
     assert_eq!(collect(|k| radix_join(&r, &s, &cfg, k)), want);
-    println!("join output {} tuples, still identical to the oracle", want.len());
+    println!(
+        "join output {} tuples, still identical to the oracle",
+        want.len()
+    );
 }
 
 fn main() {
@@ -423,10 +551,18 @@ fn main() {
     let s: Vec<T> = vec![(2, 200), (2, 201), (3, 300), (4, 400)];
     let cfg = Cfg::spread(2, 1, true);
     let (_, rb) = radix_partition(&r, &cfg);
-    println!("R split into {} partitions with sizes {:?}", rb.len() - 1, rb.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>());
+    println!(
+        "R split into {} partitions with sizes {:?}",
+        rb.len() - 1,
+        rb.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>()
+    );
     let out = collect(|k| radix_join(&r, &s, &cfg, k));
     println!("join: {out:?}");
-    assert_eq!(out.len(), 2 * 2 + 1, "key 2 is duplicated on both sides (2x2), key 4 matches once");
+    assert_eq!(
+        out.len(),
+        2 * 2 + 1,
+        "key 2 is duplicated on both sides (2x2), key 4 matches once"
+    );
 
     differential_test();
     skew_demo();

@@ -97,11 +97,16 @@ macro_rules! table {
 
 // hygiene: `x` inside the macro is a different variable from the caller's `x`.
 macro_rules! using_x {
-    ($e:expr) => {{ let x = 100; $e + x }};
+    ($e:expr) => {{
+        let x = 100;
+        $e + x
+    }};
 }
 // $crate: path robust to where the macro is used.
 macro_rules! make_color {
-    ($s:literal) => { <$crate::Color as std::str::FromStr>::from_str($s) };
+    ($s:literal) => {
+        <$crate::Color as std::str::FromStr>::from_str($s)
+    };
 }
 
 fn main() {
@@ -113,8 +118,15 @@ fn main() {
     assert_eq!(Color::ALL.len(), 3);
     assert_eq!(Color::Green.as_str(), "green");
     assert_eq!("blue".parse::<Color>(), Ok(Color::Blue));
-    assert_eq!("pink".parse::<Color>(), Err("unknown Color: pink".to_string()));
-    assert!(Color::ALL.iter().all(|c| c.as_str().parse::<Color>() == Ok(*c)));
+    assert_eq!(
+        "pink".parse::<Color>(),
+        Err("unknown Color: pink".to_string())
+    );
+    assert!(
+        Color::ALL
+            .iter()
+            .all(|c| c.as_str().parse::<Color>() == Ok(*c))
+    );
     assert_eq!(make_color!("red"), Ok(Color::Red));
 
     let (u, o) = (UserId::new(3), OrderId::new(3));
@@ -130,7 +142,9 @@ fn main() {
     check_all!(Some(3) => Some(1..=5), Err::<i32, i32>(1) => Err(_), 'x' => 'a'..='z');
     assert_eq!(double(21), 42);
 
-    fn is_even(n: u32) -> bool { n % 2 == 0 }
+    fn is_even(n: u32) -> bool {
+        n % 2 == 0
+    }
     let results = table!(is_even; 2 => true; 3 => false; 10 => true);
     assert!(results.iter().all(|(_, ok)| *ok));
     assert_eq!(results[0].0, "is_even(2)");
@@ -140,5 +154,10 @@ fn main() {
 
     let line = line!();
     assert!(line > 100 && line!() == line + 1); // line!() is the 1-based line of the call site
-    println!("{} / {} / {}", stringify!(a + b * 2), concat!("v", 1, '.', 2.5), results[1].0);
+    println!(
+        "{} / {} / {}",
+        stringify!(a + b * 2),
+        concat!("v", 1, '.', 2.5),
+        results[1].0
+    );
 }

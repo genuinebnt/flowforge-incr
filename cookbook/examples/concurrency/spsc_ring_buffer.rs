@@ -58,7 +58,9 @@ pub struct Consumer<T>(Arc<Shared<T>>);
 
 pub fn channel<T>(capacity: usize) -> (Producer<T>, Consumer<T>) {
     let cap = capacity.max(1).next_power_of_two();
-    let buf = (0..cap).map(|_| UnsafeCell::new(MaybeUninit::uninit())).collect();
+    let buf = (0..cap)
+        .map(|_| UnsafeCell::new(MaybeUninit::uninit()))
+        .collect();
     let s = Arc::new(Shared {
         buf,
         mask: cap - 1,
@@ -123,7 +125,10 @@ fn main() {
     assert_eq!(p.push(99), Err(99)); // full
     assert_eq!(c.pop(), Some(0));
     assert!(p.push(4).is_ok()); // wraps around
-    assert_eq!((1..=4).map(|_| c.pop().unwrap()).collect::<Vec<_>>(), vec![1, 2, 3, 4]);
+    assert_eq!(
+        (1..=4).map(|_| c.pop().unwrap()).collect::<Vec<_>>(),
+        vec![1, 2, 3, 4]
+    );
     assert_eq!(c.pop(), None);
 
     // two threads, 2 million items, strict order
@@ -157,7 +162,10 @@ fn main() {
     let sum = cons.join().unwrap();
     let dt = start.elapsed().as_secs_f64();
     assert_eq!(sum, N * (N - 1) / 2);
-    println!("transferred {N} u64 in {dt:.3}s = {:.1} M items/s (not asserted)", N as f64 / dt / 1e6);
+    println!(
+        "transferred {N} u64 in {dt:.3}s = {:.1} M items/s (not asserted)",
+        N as f64 / dt / 1e6
+    );
 
     // drop accounting: 10 pushed, 3 popped (dropped by us), 7 remain when the queue is dropped
     let (mut p, mut c) = channel::<Tracked>(16);
@@ -170,6 +178,10 @@ fn main() {
     assert_eq!(DROPS.load(Ordering::Relaxed), 3);
     drop(p);
     drop(c);
-    assert_eq!(DROPS.load(Ordering::Relaxed), 10, "every pushed item dropped exactly once");
+    assert_eq!(
+        DROPS.load(Ordering::Relaxed),
+        10,
+        "every pushed item dropped exactly once"
+    );
     println!("drop accounting OK");
 }

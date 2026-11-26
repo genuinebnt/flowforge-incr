@@ -16,7 +16,10 @@ enum CookError {
     #[error("usage: error_enum <path>")]
     Usage,
     #[error("cannot read {path}: {source}")]
-    Read { path: String, source: std::io::Error },
+    Read {
+        path: String,
+        source: std::io::Error,
+    },
     #[error("invalid json: {0}")]
     Parse(#[from] serde_json::Error),
     #[error("recipe `{0}` has no steps")]
@@ -25,12 +28,16 @@ enum CookError {
 
 fn run(args: &[String]) -> Result<usize, CookError> {
     let path = args.get(1).ok_or(CookError::Usage)?;
-    let text = std::fs::read_to_string(path)
-        .map_err(|source| CookError::Read { path: path.clone(), source })?;
+    let text = std::fs::read_to_string(path).map_err(|source| CookError::Read {
+        path: path.clone(),
+        source,
+    })?;
     let value: serde_json::Value = serde_json::from_str(&text)?; // `?` uses #[from]
     let steps = value["steps"].as_array().map_or(0, |s| s.len());
     if steps == 0 {
-        return Err(CookError::NoSteps(value["name"].as_str().unwrap_or("?").to_string()));
+        return Err(CookError::NoSteps(
+            value["name"].as_str().unwrap_or("?").to_string(),
+        ));
     }
     Ok(steps)
 }

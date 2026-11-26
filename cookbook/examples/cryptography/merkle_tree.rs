@@ -48,7 +48,11 @@ fn icbrt(x: u128) -> u128 {
     let (mut lo, mut hi) = (0u128, 1u128 << 36);
     while lo < hi {
         let mid = (lo + hi).div_ceil(2);
-        if mid * mid * mid <= x { lo = mid } else { hi = mid - 1 }
+        if mid * mid * mid <= x {
+            lo = mid
+        } else {
+            hi = mid - 1
+        }
     }
     lo
 }
@@ -80,13 +84,20 @@ fn compress(state: &mut [u32; 8], block: &[u8]) {
     for i in 16..64 {
         let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
         let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-        w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        w[i] = w[i - 16]
+            .wrapping_add(s0)
+            .wrapping_add(w[i - 7])
+            .wrapping_add(s1);
     }
     let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
     for i in 0..64 {
         let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
         let ch = (e & f) ^ (!e & g);
-        let t1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(k[i]).wrapping_add(w[i]);
+        let t1 = h
+            .wrapping_add(s1)
+            .wrapping_add(ch)
+            .wrapping_add(k[i])
+            .wrapping_add(w[i]);
         let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
         let maj = (a & b) ^ (a & c) ^ (b & c);
         let t2 = s0.wrapping_add(maj);
@@ -163,7 +174,10 @@ struct Step {
 impl Tree {
     fn build(leaves: &[Vec<u8>]) -> Tree {
         let hashes: Vec<Hash> = leaves.iter().map(|d| leaf_hash(d)).collect();
-        let mut t = Tree { nodes: Vec::new(), n: leaves.len() };
+        let mut t = Tree {
+            nodes: Vec::new(),
+            n: leaves.len(),
+        };
         if !hashes.is_empty() {
             t.build_range(&hashes, 0, hashes.len());
         }
@@ -176,7 +190,10 @@ impl Tree {
             let mid = lo + split(hi - lo);
             let l = self.build_range(hs, lo, mid);
             let r = self.build_range(hs, mid, hi);
-            (node_hash(&self.nodes[l].hash, &self.nodes[r].hash), Some((l, r)))
+            (
+                node_hash(&self.nodes[l].hash, &self.nodes[r].hash),
+                Some((l, r)),
+            )
         };
         self.nodes.push(TNode { hash, lo, hi, kids });
         self.nodes.len() - 1
@@ -186,7 +203,11 @@ impl Tree {
     }
     /// Root of the empty tree is H("") as in RFC 6962.
     fn root(&self) -> Hash {
-        if self.n == 0 { sha256(b"") } else { self.nodes[self.root_idx()].hash }
+        if self.n == 0 {
+            sha256(b"")
+        } else {
+            self.nodes[self.root_idx()].hash
+        }
     }
     fn prove(&self, i: usize) -> Vec<Step> {
         assert!(i < self.n);
@@ -194,10 +215,16 @@ impl Tree {
         let mut cur = self.root_idx();
         while let Some((l, r)) = self.nodes[cur].kids {
             if i < self.nodes[r].lo {
-                steps.push(Step { sibling: self.nodes[r].hash, sibling_is_left: false });
+                steps.push(Step {
+                    sibling: self.nodes[r].hash,
+                    sibling_is_left: false,
+                });
                 cur = l;
             } else {
-                steps.push(Step { sibling: self.nodes[l].hash, sibling_is_left: true });
+                steps.push(Step {
+                    sibling: self.nodes[l].hash,
+                    sibling_is_left: true,
+                });
                 cur = r;
             }
         }
@@ -209,7 +236,11 @@ impl Tree {
 fn verify(root: &Hash, leaf: &[u8], proof: &[Step]) -> bool {
     let mut h = leaf_hash(leaf);
     for s in proof {
-        h = if s.sibling_is_left { node_hash(&s.sibling, &h) } else { node_hash(&h, &s.sibling) };
+        h = if s.sibling_is_left {
+            node_hash(&s.sibling, &h)
+        } else {
+            node_hash(&h, &s.sibling)
+        };
     }
     &h == root
 }
@@ -238,7 +269,9 @@ impl Log {
     }
     fn root(&self) -> Hash {
         let mut it = self.frontier.iter().rev();
-        let Some(&(mut acc, _)) = it.next() else { return sha256(b"") };
+        let Some(&(mut acc, _)) = it.next() else {
+            return sha256(b"");
+        };
         for (h, _) in it {
             acc = node_hash(h, &acc); // smaller right subtrees fold into the bigger left ones
         }
@@ -290,7 +323,9 @@ impl Rng {
 }
 
 fn rand_leaves(rng: &mut Rng, n: usize) -> Vec<Vec<u8>> {
-    (0..n).map(|_| (0..16).map(|_| rng.next() as u8).collect()).collect()
+    (0..n)
+        .map(|_| (0..16).map(|_| rng.next() as u8).collect())
+        .collect()
 }
 
 /// Prefix-free tree (no 0x00/0x01 tags): shows why domain separation matters.
@@ -310,7 +345,11 @@ fn naive_forgery() {
     // Attacker claims a ONE-leaf tree whose single "leaf" is the concatenation of the two child hashes.
     let mut fake = sha256(b"a").to_vec();
     fake.extend_from_slice(&sha256(b"b"));
-    assert_eq!(naive_root(&[fake.clone()]), root, "without domain separation the forgery collides");
+    assert_eq!(
+        naive_root(&[fake.clone()]),
+        root,
+        "without domain separation the forgery collides"
+    );
     // With the 0x00/0x01 prefixes the forged leaf hashes differently from the real inner node.
     let real = Tree::build(&honest).root();
     assert_ne!(Tree::build(&[fake]).root(), real);
@@ -318,12 +357,24 @@ fn naive_forgery() {
 }
 
 fn test_sha256() {
-    assert_eq!(hex(&sha256(b"")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-    assert_eq!(hex(&sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert_eq!(
+        hex(&sha256(b"")),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    );
+    assert_eq!(
+        hex(&sha256(b"abc")),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
     let m448 = b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"; // 448 bits: forces 2 blocks
-    assert_eq!(hex(&sha256(m448)), "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+    assert_eq!(
+        hex(&sha256(m448)),
+        "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+    );
     let million = vec![b'a'; 1_000_000];
-    assert_eq!(hex(&sha256(&million)), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+    assert_eq!(
+        hex(&sha256(&million)),
+        "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+    );
     println!("sha256 test vectors OK; abc = {}", hex(&sha256(b"abc")));
 }
 
@@ -343,7 +394,10 @@ fn test_proofs(rng: &mut Rng) {
             assert!(!verify(&root, &bad, &p));
             if let Some(first) = p.first() {
                 let mut q = p.clone();
-                q[0] = Step { sibling: first.sibling, sibling_is_left: !first.sibling_is_left };
+                q[0] = Step {
+                    sibling: first.sibling,
+                    sibling_is_left: !first.sibling_is_left,
+                };
                 assert!(!verify(&root, leaf, &q), "flipped direction must fail");
                 q[0].sibling_is_left = first.sibling_is_left;
                 q[0].sibling[3] ^= 0x10;
@@ -359,7 +413,9 @@ fn test_proofs(rng: &mut Rng) {
     let mut abcc = abc.clone();
     abcc.push(b"c".to_vec());
     assert_ne!(Tree::build(&abc).root(), Tree::build(&abcc).root());
-    println!("inclusion proofs verified for all leaves of trees of size 1..=40; tampering rejected");
+    println!(
+        "inclusion proofs verified for all leaves of trees of size 1..=40; tampering rejected"
+    );
 }
 
 fn test_log(rng: &mut Rng) {
@@ -368,10 +424,17 @@ fn test_log(rng: &mut Rng) {
     assert_eq!(log.root(), Tree::build(&[]).root());
     for (i, d) in leaves.iter().enumerate() {
         log.append(d);
-        assert_eq!(log.root(), Tree::build(&leaves[..=i]).root(), "size {}", i + 1);
+        assert_eq!(
+            log.root(),
+            Tree::build(&leaves[..=i]).root(),
+            "size {}",
+            i + 1
+        );
         assert!(log.frontier.len() <= (i + 1).count_ones() as usize);
     }
-    println!("append-only log: incremental root == batch root for sizes 1..=200 (frontier = popcount(n) hashes)");
+    println!(
+        "append-only log: incremental root == batch root for sizes 1..=200 (frontier = popcount(n) hashes)"
+    );
 }
 
 fn test_anti_entropy(rng: &mut Rng) {
@@ -395,7 +458,10 @@ fn test_anti_entropy(rng: &mut Rng) {
             let mut found_sorted = found.clone();
             found_sorted.sort();
             assert_eq!(found_sorted, changed, "n={n} trial={trial}");
-            assert!(cmps <= 1 + 2 * k * (depth + 1), "{cmps} comparisons for k={k}");
+            assert!(
+                cmps <= 1 + 2 * k * (depth + 1),
+                "{cmps} comparisons for k={k}"
+            );
             if k == 0 {
                 assert_eq!(cmps, 1, "identical replicas cost a single root comparison");
             }
@@ -407,7 +473,9 @@ fn test_anti_entropy(rng: &mut Rng) {
         b[i][5] ^= 1;
     }
     let (found, cmps) = diff(&Tree::build(&a), &Tree::build(&b));
-    println!("anti-entropy: 4096 leaves, 3 differ -> found {found:?} with {cmps} hash comparisons (naive: 4096)");
+    println!(
+        "anti-entropy: 4096 leaves, 3 differ -> found {found:?} with {cmps} hash comparisons (naive: 4096)"
+    );
     assert!(cmps < 4096 / 20);
 }
 

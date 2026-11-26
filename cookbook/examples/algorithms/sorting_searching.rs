@@ -212,7 +212,11 @@ fn radix_sort<K: RadixKey>(v: &mut Vec<K>) {
 fn counting_sort(v: &[u32], max: u32) -> Vec<u32> {
     let mut count = vec![0usize; max as usize + 1];
     v.iter().for_each(|&x| count[x as usize] += 1);
-    count.iter().enumerate().flat_map(|(x, &c)| std::iter::repeat_n(x as u32, c)).collect()
+    count
+        .iter()
+        .enumerate()
+        .flat_map(|(x, &c)| std::iter::repeat_n(x as u32, c))
+        .collect()
 }
 
 /// k-th smallest (0-based) in expected O(n). Deterministic median-of-3 pivot; adversarial input could
@@ -390,11 +394,18 @@ fn time(input: &[u32], f: impl Fn(&mut Vec<u32>)) -> String {
 
 fn benchmark() {
     let mut rng = Rng::new(7);
-    println!("\n{:<9}{:>8} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}", "shape", "n", "std", "std_unst", "merge", "intro", "radix", "insert");
+    println!(
+        "\n{:<9}{:>8} {:>9} {:>9} {:>9} {:>9} {:>9} {:>9}",
+        "shape", "n", "std", "std_unst", "merge", "intro", "radix", "insert"
+    );
     for n in [1_000usize, 20_000, 500_000] {
         for s in ["random", "sorted", "reversed", "dups", "nearly"] {
             let data = shape(s, n, &mut rng);
-            let insert = if n <= 20_000 { time(&data, |v| insertion_sort(v)) } else { format!("{:>9}", "-") };
+            let insert = if n <= 20_000 {
+                time(&data, |v| insertion_sort(v))
+            } else {
+                format!("{:>9}", "-")
+            };
             println!(
                 "{s:<9}{n:>8} {} {} {} {} {} {insert}",
                 time(&data, |v| v.sort()),
@@ -429,7 +440,10 @@ fn main() {
             radix_sort(&mut e);
             let mut f = data.clone();
             heapsort(&mut f);
-            assert!([&a, &b, &c, &d, &e, &f].iter().all(|r| **r == want), "shape {s} n {n}");
+            assert!(
+                [&a, &b, &c, &d, &e, &f].iter().all(|r| **r == want),
+                "shape {s} n {n}"
+            );
             if !data.is_empty() {
                 assert_eq!(counting_sort(&data, *data.iter().max().unwrap()).len(), n);
             }
@@ -459,12 +473,22 @@ fn main() {
             self.0.key.cmp(&o.0.key) // ignores `id` on purpose
         }
     }
-    let items: Vec<ByKey> = (0..4000).map(|id| ByKey(Keyed { key: rng.below(20) as u32, id })).collect();
+    let items: Vec<ByKey> = (0..4000)
+        .map(|id| {
+            ByKey(Keyed {
+                key: rng.below(20) as u32,
+                id,
+            })
+        })
+        .collect();
     let mut mine = items.clone();
     merge_sort(&mut mine);
     let mut want = items;
     want.sort(); // std's stable sort
-    assert!(mine.iter().zip(&want).all(|(a, b)| a.0 == b.0), "merge sort must be stable");
+    assert!(
+        mine.iter().zip(&want).all(|(a, b)| a.0 == b.0),
+        "merge sort must be stable"
+    );
     println!("merge sort is stable (identical ids order to std::sort)");
 
     // quickselect
@@ -504,7 +528,11 @@ fn main() {
     }
     let miss = interpolation_search(&uniform, 1).0.is_some() == uniform.binary_search(&1).is_ok();
     assert!(miss);
-    println!("avg probes over {n} uniform keys: interpolation {:.1}, binary {:.1}", ip as f64 / queries as f64, bp as f64 / queries as f64);
+    println!(
+        "avg probes over {n} uniform keys: interpolation {:.1}, binary {:.1}",
+        ip as f64 / queries as f64,
+        bp as f64 / queries as f64
+    );
     assert!(ip < bp, "interpolation should win on uniform data");
 
     // ternary search

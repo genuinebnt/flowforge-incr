@@ -69,10 +69,16 @@ fn demo_datagram_boundaries() {
     let mut buf = [0u8; 64];
     for m in msgs {
         let (n, from) = rx.recv_from(&mut buf).unwrap();
-        assert_eq!(&buf[..n], m, "one send = one recv, even for an EMPTY datagram");
+        assert_eq!(
+            &buf[..n],
+            m,
+            "one send = one recv, even for an EMPTY datagram"
+        );
         assert_eq!(from, tx.local_addr().unwrap());
     }
-    println!("   4 sends (1, 2, 0, 4 bytes) -> 4 recvs with the same sizes; a TCP stream would give no such guarantee");
+    println!(
+        "   4 sends (1, 2, 0, 4 bytes) -> 4 recvs with the same sizes; a TCP stream would give no such guarantee"
+    );
 }
 
 fn demo_truncation() {
@@ -86,14 +92,20 @@ fn demo_truncation() {
     match rx.recv_from(&mut small) {
         Ok((n, _)) => {
             assert_eq!((n, &small[..n]), (4, &b"0123"[..]));
-            println!("   10-byte datagram read into a 4-byte buffer -> got {n} bytes; the other 6 are GONE");
+            println!(
+                "   10-byte datagram read into a 4-byte buffer -> got {n} bytes; the other 6 are GONE"
+            );
         }
         // Windows reports WSAEMSGSIZE as an error (the buffer is still filled); Unix truncates silently.
         Err(e) => println!("   platform reports truncation as an error: {e}"),
     }
     let mut big = [0u8; 64];
     let (n, _) = rx.recv_from(&mut big).unwrap();
-    assert_eq!(&big[..n], b"second", "the NEXT recv starts at the next datagram, not at byte 4");
+    assert_eq!(
+        &big[..n],
+        b"second",
+        "the NEXT recv starts at the next datagram, not at byte 4"
+    );
 }
 
 fn demo_connect() {
@@ -112,9 +124,15 @@ fn demo_connect() {
     b.send(b"pong").unwrap();
     let n = a.recv(&mut buf).unwrap();
     assert_eq!(&buf[..n], b"pong", "the stranger's datagram never shows up");
-    a.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
-    assert!(is_timeout(&a.recv(&mut buf).unwrap_err()), "nothing else is queued");
-    println!("   connected socket ignored a datagram from another source; send/recv need no address");
+    a.set_read_timeout(Some(Duration::from_millis(100)))
+        .unwrap();
+    assert!(
+        is_timeout(&a.recv(&mut buf).unwrap_err()),
+        "nothing else is queued"
+    );
+    println!(
+        "   connected socket ignored a datagram from another source; send/recv need no address"
+    );
 }
 
 fn demo_broadcast_multicast() {
@@ -123,11 +141,14 @@ fn demo_broadcast_multicast() {
     println!("   SO_BROADCAST default = {}", s.broadcast().unwrap());
     s.set_broadcast(true).unwrap();
     assert!(s.broadcast().unwrap());
-    println!("   (broadcast = send to 255.255.255.255 or a subnet's .255; needs SO_BROADCAST; not sent here, it would leave the host)");
+    println!(
+        "   (broadcast = send to 255.255.255.255 or a subnet's .255; needs SO_BROADCAST; not sent here, it would leave the host)"
+    );
     // Multicast: join a group on the any-interface, TTL 0 so packets never leave this machine, loopback on.
     let group = Ipv4Addr::new(239, 255, 42, 99);
     let rx = UdpSocket::bind("0.0.0.0:0").unwrap();
-    rx.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+    rx.set_read_timeout(Some(Duration::from_millis(300)))
+        .unwrap();
     let port = rx.local_addr().unwrap().port();
     let joined = rx.join_multicast_v4(&group, &Ipv4Addr::UNSPECIFIED);
     let tx = UdpSocket::bind("0.0.0.0:0").unwrap();
@@ -136,7 +157,9 @@ fn demo_broadcast_multicast() {
     let sent = tx.send_to(b"hello group", SocketAddrV4::new(group, port));
     let mut buf = [0u8; 32];
     match (joined, sent, rx.recv_from(&mut buf)) {
-        (Ok(()), Ok(_), Ok((n, _))) => println!("   multicast join + loopback delivered {n} bytes to group {group}"),
+        (Ok(()), Ok(_), Ok((n, _))) => {
+            println!("   multicast join + loopback delivered {n} bytes to group {group}")
+        }
         (j, s, r) => println!(
             "   multicast not delivered here (join={:?}, send={:?}, recv={:?}); it needs a multicast-capable interface route",
             j.map_err(|e| e.kind()),
@@ -144,7 +167,9 @@ fn demo_broadcast_multicast() {
             r.map(|x| x.0).map_err(|e| e.kind())
         ),
     }
-    println!("   (receivers JOIN a group with IGMP/MLD; the sender just sends to 224.0.0.0/4 with a TTL controlling scope)");
+    println!(
+        "   (receivers JOIN a group with IGMP/MLD; the sender just sends to 224.0.0.0/4 with a TTL controlling scope)"
+    );
 }
 
 #[cfg(unix)]
@@ -156,17 +181,39 @@ mod sys {
     pub fn set_int(fd: RawFd, level: i32, name: i32, val: i32) -> io::Result<()> {
         // SAFETY: `val` outlives the call and the length passed is exactly size_of::<c_int>().
         let r = unsafe {
-            libc::setsockopt(fd, level, name, &val as *const i32 as *const libc::c_void, size_of::<i32>() as libc::socklen_t)
+            libc::setsockopt(
+                fd,
+                level,
+                name,
+                &val as *const i32 as *const libc::c_void,
+                size_of::<i32>() as libc::socklen_t,
+            )
         };
-        if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+        if r == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
     }
 
     pub fn get_int(fd: RawFd, level: i32, name: i32) -> io::Result<i32> {
         let mut val: i32 = 0;
         let mut len = size_of::<i32>() as libc::socklen_t;
         // SAFETY: `val` and `len` are valid, writable and correctly sized for an int-valued option.
-        let r = unsafe { libc::getsockopt(fd, level, name, &mut val as *mut i32 as *mut libc::c_void, &mut len) };
-        if r == 0 { Ok(val) } else { Err(io::Error::last_os_error()) }
+        let r = unsafe {
+            libc::getsockopt(
+                fd,
+                level,
+                name,
+                &mut val as *mut i32 as *mut libc::c_void,
+                &mut len,
+            )
+        };
+        if r == 0 {
+            Ok(val)
+        } else {
+            Err(io::Error::last_os_error())
+        }
     }
 
     fn sockaddr(addr: SocketAddrV4) -> libc::sockaddr_in {
@@ -174,19 +221,35 @@ mod sys {
         let mut sa: libc::sockaddr_in = unsafe { std::mem::zeroed() };
         sa.sin_family = libc::AF_INET as libc::sa_family_t;
         sa.sin_port = addr.port().to_be();
-        sa.sin_addr = libc::in_addr { s_addr: u32::from(*addr.ip()).to_be() };
+        sa.sin_addr = libc::in_addr {
+            s_addr: u32::from(*addr.ip()).to_be(),
+        };
         sa
     }
 
     fn bind_fd(fd: RawFd, addr: SocketAddrV4) -> io::Result<()> {
         let sa = sockaddr(addr);
         // SAFETY: `sa` is a valid sockaddr_in and the length matches its type.
-        let r = unsafe { libc::bind(fd, &sa as *const _ as *const libc::sockaddr, size_of::<libc::sockaddr_in>() as libc::socklen_t) };
-        if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+        let r = unsafe {
+            libc::bind(
+                fd,
+                &sa as *const _ as *const libc::sockaddr,
+                size_of::<libc::sockaddr_in>() as libc::socklen_t,
+            )
+        };
+        if r == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
     }
 
     /// Create a UDP socket, apply SO_REUSEADDR / SO_REUSEPORT BEFORE bind (options only matter then), bind.
-    pub fn udp_bind(addr: SocketAddrV4, reuse_addr: bool, reuse_port: bool) -> io::Result<UdpSocket> {
+    pub fn udp_bind(
+        addr: SocketAddrV4,
+        reuse_addr: bool,
+        reuse_port: bool,
+    ) -> io::Result<UdpSocket> {
         // SAFETY: plain socket(2) call; the result is checked.
         let fd = unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM, 0) };
         if fd < 0 {
@@ -236,17 +299,29 @@ fn demo_socket_options() {
     let port = first.local_addr().unwrap().port();
     let addr = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
     let plain = udp_bind(addr, false, false);
-    assert_eq!(plain.unwrap_err().kind(), ErrorKind::AddrInUse, "no option: second bind must fail");
-    let second = udp_bind(addr, false, true).expect("SO_REUSEPORT on both sockets allows sharing the port");
+    assert_eq!(
+        plain.unwrap_err().kind(),
+        ErrorKind::AddrInUse,
+        "no option: second bind must fail"
+    );
+    let second =
+        udp_bind(addr, false, true).expect("SO_REUSEPORT on both sockets allows sharing the port");
     let addr_only = udp_bind(addr, true, false);
     println!(
         "   bind same port: plain -> EADDRINUSE; both SO_REUSEPORT -> ok; SO_REUSEADDR only -> {} (semantics differ per OS)",
-        match &addr_only { Ok(_) => "ok".to_string(), Err(e) => format!("{:?}", e.kind()) }
+        match &addr_only {
+            Ok(_) => "ok".to_string(),
+            Err(e) => format!("{:?}", e.kind()),
+        }
     );
     // Each datagram goes to one of the sharers; with many different senders both get some. (Distribution is
     // OS policy: macOS may favour one socket, Linux hashes the 4-tuple.) We only check nothing is lost.
-    first.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
-    second.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    first
+        .set_read_timeout(Some(Duration::from_millis(50)))
+        .unwrap();
+    second
+        .set_read_timeout(Some(Duration::from_millis(50)))
+        .unwrap();
     let mut seen = [0usize; 2];
     let mut senders = Vec::new();
     for i in 0..40u8 {
@@ -260,7 +335,10 @@ fn demo_socket_options() {
             seen[i] += 1;
         }
     }
-    println!("   40 datagrams from 40 sources -> socket A got {}, socket B got {}", seen[0], seen[1]);
+    println!(
+        "   40 datagrams from 40 sources -> socket A got {}, socket B got {}",
+        seen[0], seen[1]
+    );
     assert_eq!(seen[0] + seen[1], 40);
 
     // SO_RCVBUF: a tiny receive queue overflows and the kernel silently drops (UDP has no back-pressure).
@@ -276,7 +354,8 @@ fn demo_socket_options() {
             d[..4].copy_from_slice(&i.to_be_bytes());
             tx.send_to(&d, rx.local_addr().unwrap()).unwrap();
         }
-        rx.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        rx.set_read_timeout(Some(Duration::from_millis(100)))
+            .unwrap();
         let mut n = 0;
         let mut buf = [0u8; 128];
         while rx.recv_from(&mut buf).is_ok() {
@@ -286,14 +365,22 @@ fn demo_socket_options() {
     };
     let (def_sz, def_n) = flood(None);
     let (tiny_sz, tiny_n) = flood(Some(1024));
-    println!("   flood 200 x 100 B datagrams unread: default SO_RCVBUF={def_sz} -> received {def_n}; requested 1024 (kernel gave {tiny_sz}) -> received {tiny_n}");
-    assert!(tiny_n < 200 && tiny_n < def_n.max(1) + 1, "a tiny receive buffer must lose datagrams");
+    println!(
+        "   flood 200 x 100 B datagrams unread: default SO_RCVBUF={def_sz} -> received {def_n}; requested 1024 (kernel gave {tiny_sz}) -> received {tiny_n}"
+    );
+    assert!(
+        tiny_n < 200 && tiny_n < def_n.max(1) + 1,
+        "a tiny receive buffer must lose datagrams"
+    );
     let tx = udp_local();
     let snd = get_int(fd_of(&tx), libc::SOL_SOCKET, libc::SO_SNDBUF).unwrap();
     let big = tx.send_to(&vec![0u8; 20_000], "127.0.0.1:9");
     println!(
         "   SO_SNDBUF={snd}; sending one 20000-byte datagram -> {} (macOS caps UDP datagrams by net.inet.udp.maxdgram=9216; Linux allows up to 65507)",
-        match big { Ok(n) => format!("ok, {n} bytes"), Err(e) => format!("error: {e}") }
+        match big {
+            Ok(n) => format!("ok, {n} bytes"),
+            Err(e) => format!("error: {e}"),
+        }
     );
 
     // TCP options on a real connection.
@@ -304,8 +391,13 @@ fn demo_socket_options() {
     assert!(c.nodelay().unwrap());
     drop(srv);
     set_int(fd_of(&c), libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1).unwrap();
-    assert_ne!(get_int(fd_of(&c), libc::SOL_SOCKET, libc::SO_KEEPALIVE).unwrap(), 0);
-    println!("   TCP_NODELAY on (Nagle off: small writes go out immediately); SO_KEEPALIVE on (idle probes detect dead peers)");
+    assert_ne!(
+        get_int(fd_of(&c), libc::SOL_SOCKET, libc::SO_KEEPALIVE).unwrap(),
+        0
+    );
+    println!(
+        "   TCP_NODELAY on (Nagle off: small writes go out immediately); SO_KEEPALIVE on (idle probes detect dead peers)"
+    );
 
     // TCP backlog: listen(1) and never accept; extra connects beyond the queue stall (SYN dropped) or are refused.
     for backlog in [1, 128] {
@@ -319,14 +411,18 @@ fn demo_socket_options() {
                 conns.push(c);
             }
         }
-        println!("   listen backlog {backlog:3}: {ok}/12 connects completed without any accept() call (OSes round the backlog up; the rest are dropped SYNs)");
+        println!(
+            "   listen backlog {backlog:3}: {ok}/12 connects completed without any accept() call (OSes round the backlog up; the rest are dropped SYNs)"
+        );
         assert!(ok >= 1);
     }
 }
 
 #[cfg(not(unix))]
 fn demo_socket_options() {
-    println!("-- socket options: libc demo skipped on this platform (std set_nodelay/set_broadcast still work)");
+    println!(
+        "-- socket options: libc demo skipped on this platform (std set_nodelay/set_broadcast still work)"
+    );
 }
 
 // ======================================================================================================
@@ -364,7 +460,7 @@ struct ChanCfg {
     loss: f64,
     dup: f64,
     base_delay: u64, // ms one way
-    reorder: f64,    // chance a packet gets 1..=5 ms of extra delay: it then arrives AFTER its successors
+    reorder: f64, // chance a packet gets 1..=5 ms of extra delay: it then arrives AFTER its successors
 }
 // The link serialises one packet per ms (a 1000 packets/s bottleneck), so a burst is spread over time.
 
@@ -381,7 +477,15 @@ struct Channel {
 
 impl Channel {
     fn new(cfg: ChanCfg) -> Self {
-        Channel { cfg, heap: BinaryHeap::new(), order: 0, next_free: 0, sent: 0, dropped: 0, duplicated: 0 }
+        Channel {
+            cfg,
+            heap: BinaryHeap::new(),
+            order: 0,
+            next_free: 0,
+            sent: 0,
+            dropped: 0,
+            duplicated: 0,
+        }
     }
     fn send(&mut self, now: u64, p: Pkt, rng: &mut Rng) {
         self.sent += 1;
@@ -389,11 +493,20 @@ impl Channel {
             self.dropped += 1;
             return;
         }
-        let copies = if rng.chance(self.cfg.dup) { self.duplicated += 1; 2 } else { 1 };
+        let copies = if rng.chance(self.cfg.dup) {
+            self.duplicated += 1;
+            2
+        } else {
+            1
+        };
         for _ in 0..copies {
             let depart = now.max(self.next_free);
             self.next_free = depart + 1;
-            let extra = if rng.chance(self.cfg.reorder) { 1 + rng.below(5) } else { 0 };
+            let extra = if rng.chance(self.cfg.reorder) {
+                1 + rng.below(5)
+            } else {
+                0
+            };
             let at = depart + self.cfg.base_delay + extra;
             self.order += 1;
             self.heap.push(Reverse((at, self.order, p)));
@@ -420,7 +533,14 @@ struct Rto {
 
 impl Rto {
     fn new(initial: f64, min: f64, max: f64) -> Self {
-        Rto { srtt: None, rttvar: 0.0, rto: initial, backoff: 0, min, max }
+        Rto {
+            srtt: None,
+            rttvar: 0.0,
+            rto: initial,
+            backoff: 0,
+            min,
+            max,
+        }
     }
     /// A VALID sample (never from a retransmitted packet, Karn). Also clears the exponential backoff.
     fn sample(&mut self, r: f64) {
@@ -452,7 +572,9 @@ impl Rto {
 }
 
 fn payload_of(i: u32) -> u64 {
-    let mut z = (i as u64).wrapping_add(0x9E3779B97F4A7C15).wrapping_mul(0xBF58476D1CE4E5B9);
+    let mut z = (i as u64)
+        .wrapping_add(0x9E3779B97F4A7C15)
+        .wrapping_mul(0xBF58476D1CE4E5B9);
     z ^= z >> 31;
     z.wrapping_mul(0x94D049BB133111EB)
 }
@@ -493,7 +615,16 @@ struct StopAndWait {
 
 impl StopAndWait {
     fn new(n: u32) -> Self {
-        StopAndWait { n, cur: 0, in_flight: false, retx: false, sent_at: 0, deadline: 0, rto: new_rto(), st: TxStats::default() }
+        StopAndWait {
+            n,
+            cur: 0,
+            in_flight: false,
+            retx: false,
+            sent_at: 0,
+            deadline: 0,
+            rto: new_rto(),
+            st: TxStats::default(),
+        }
     }
 }
 
@@ -512,7 +643,10 @@ impl Sender for StopAndWait {
             return;
         }
         if !self.in_flight {
-            out.push(Pkt::Data { seq: self.cur, payload: payload_of(self.cur) });
+            out.push(Pkt::Data {
+                seq: self.cur,
+                payload: payload_of(self.cur),
+            });
             self.st.data_tx += 1;
             self.in_flight = true;
             self.retx = false;
@@ -520,7 +654,10 @@ impl Sender for StopAndWait {
             self.deadline = now + self.rto.current();
         } else if now >= self.deadline {
             self.rto.on_timeout();
-            out.push(Pkt::Data { seq: self.cur, payload: payload_of(self.cur) });
+            out.push(Pkt::Data {
+                seq: self.cur,
+                payload: payload_of(self.cur),
+            });
             self.st.data_tx += 1;
             self.st.retx += 1;
             self.retx = true;
@@ -553,7 +690,17 @@ struct GoBackN {
 
 impl GoBackN {
     fn new(n: u32, win: u32) -> Self {
-        GoBackN { n, win, base: 0, next: 0, sent_at: vec![0; n as usize], retx: vec![false; n as usize], deadline: None, rto: new_rto(), st: TxStats::default() }
+        GoBackN {
+            n,
+            win,
+            base: 0,
+            next: 0,
+            sent_at: vec![0; n as usize],
+            retx: vec![false; n as usize],
+            deadline: None,
+            rto: new_rto(),
+            st: TxStats::default(),
+        }
     }
 }
 
@@ -566,7 +713,11 @@ impl Sender for GoBackN {
             }
             self.rto.backoff = 0; // forward progress: new data was acked, so clear the backoff (as Linux does)
             self.base = cum;
-            self.deadline = if self.base < self.next { Some(now + self.rto.current()) } else { None };
+            self.deadline = if self.base < self.next {
+                Some(now + self.rto.current())
+            } else {
+                None
+            };
         }
     }
     fn on_tick(&mut self, now: u64, out: &mut Vec<Pkt>) {
@@ -575,7 +726,10 @@ impl Sender for GoBackN {
                 // Timeout: go back and resend EVERYTHING outstanding.
                 self.rto.on_timeout();
                 for s in self.base..self.next {
-                    out.push(Pkt::Data { seq: s, payload: payload_of(s) });
+                    out.push(Pkt::Data {
+                        seq: s,
+                        payload: payload_of(s),
+                    });
                     self.st.data_tx += 1;
                     self.st.retx += 1;
                     self.retx[s as usize] = true;
@@ -586,7 +740,10 @@ impl Sender for GoBackN {
         }
         while self.next < self.n && self.next < self.base + self.win {
             let s = self.next;
-            out.push(Pkt::Data { seq: s, payload: payload_of(s) });
+            out.push(Pkt::Data {
+                seq: s,
+                payload: payload_of(s),
+            });
             self.st.data_tx += 1;
             self.sent_at[s as usize] = now;
             if self.deadline.is_none() {
@@ -623,7 +780,18 @@ struct SelectiveRepeat {
 impl SelectiveRepeat {
     fn new(n: u32, win: u32) -> Self {
         let z = n as usize;
-        SelectiveRepeat { n, win, base: 0, next: 0, sent_at: vec![0; z], attempts: vec![0; z], acked: vec![false; z], deadline: vec![0; z], rto: new_rto(), st: TxStats::default() }
+        SelectiveRepeat {
+            n,
+            win,
+            base: 0,
+            next: 0,
+            sent_at: vec![0; z],
+            attempts: vec![0; z],
+            acked: vec![false; z],
+            deadline: vec![0; z],
+            rto: new_rto(),
+            st: TxStats::default(),
+        }
     }
     fn slide(&mut self) {
         while self.base < self.next && self.acked[self.base as usize] {
@@ -653,7 +821,10 @@ impl Sender for SelectiveRepeat {
             let i = s as usize;
             if !self.acked[i] && now >= self.deadline[i] {
                 self.attempts[i] += 1;
-                out.push(Pkt::Data { seq: s, payload: payload_of(s) });
+                out.push(Pkt::Data {
+                    seq: s,
+                    payload: payload_of(s),
+                });
                 self.st.data_tx += 1;
                 self.st.retx += 1;
                 self.deadline[i] = now + self.rto.for_attempt(self.attempts[i]);
@@ -661,7 +832,10 @@ impl Sender for SelectiveRepeat {
         }
         while self.next < self.n && self.next < self.base + self.win {
             let i = self.next as usize;
-            out.push(Pkt::Data { seq: self.next, payload: payload_of(self.next) });
+            out.push(Pkt::Data {
+                seq: self.next,
+                payload: payload_of(self.next),
+            });
             self.st.data_tx += 1;
             self.sent_at[i] = now;
             self.deadline[i] = now + self.rto.for_attempt(0);
@@ -691,7 +865,10 @@ impl Receiver for InOrderReceiver {
             delivered.push(payload);
             self.expected += 1;
         }
-        Some(Pkt::Ack { cum: self.expected, sel: None })
+        Some(Pkt::Ack {
+            cum: self.expected,
+            sel: None,
+        })
     }
 }
 
@@ -715,7 +892,10 @@ impl Receiver for SrReceiver {
             }
         }
         // Old duplicates (seq < base) are re-acked too, otherwise a lost ack would wedge the sender.
-        Some(Pkt::Ack { cum: self.base, sel: Some(seq) })
+        Some(Pkt::Ack {
+            cum: self.base,
+            sel: Some(seq),
+        })
     }
 }
 
@@ -731,7 +911,14 @@ struct RunResult {
     srtt: f64,
 }
 
-fn run(name: &'static str, n: u32, cfg: ChanCfg, seed: u64, mut tx: Box<dyn Sender>, mut rx: Box<dyn Receiver>) -> RunResult {
+fn run(
+    name: &'static str,
+    n: u32,
+    cfg: ChanCfg,
+    seed: u64,
+    mut tx: Box<dyn Sender>,
+    mut rx: Box<dyn Receiver>,
+) -> RunResult {
     let mut rng = Rng(seed);
     let mut fwd = Channel::new(cfg);
     let mut back = Channel::new(cfg);
@@ -764,15 +951,50 @@ fn run(name: &'static str, n: u32, cfg: ChanCfg, seed: u64, mut tx: Box<dyn Send
     assert_eq!(delivered.len(), want.len(), "{name}: wrong delivered count");
     assert!(delivered == want, "{name}: payload mismatch or reordering");
     let s = tx.stats();
-    RunResult { name, loss: cfg.loss, ticks: now, data_tx: s.data_tx, retx: s.retx, acks: back.sent, fwd_dropped: fwd.dropped, final_rto: tx.rto().rto as u64, srtt: tx.rto().srtt.unwrap_or(0.0) }
+    RunResult {
+        name,
+        loss: cfg.loss,
+        ticks: now,
+        data_tx: s.data_tx,
+        retx: s.retx,
+        acks: back.sent,
+        fwd_dropped: fwd.dropped,
+        final_rto: tx.rto().rto as u64,
+        srtt: tx.rto().srtt.unwrap_or(0.0),
+    }
 }
 
 fn run_protocol(proto: &'static str, n: u32, cfg: ChanCfg, seed: u64) -> RunResult {
     const WIN: u32 = 16;
     match proto {
-        "stop-and-wait" => run(proto, n, cfg, seed, Box::new(StopAndWait::new(n)), Box::new(InOrderReceiver { expected: 0 })),
-        "go-back-n" => run(proto, n, cfg, seed, Box::new(GoBackN::new(n, WIN)), Box::new(InOrderReceiver { expected: 0 })),
-        _ => run(proto, n, cfg, seed, Box::new(SelectiveRepeat::new(n, WIN)), Box::new(SrReceiver { base: 0, win: WIN, buf: vec![None; n as usize] })),
+        "stop-and-wait" => run(
+            proto,
+            n,
+            cfg,
+            seed,
+            Box::new(StopAndWait::new(n)),
+            Box::new(InOrderReceiver { expected: 0 }),
+        ),
+        "go-back-n" => run(
+            proto,
+            n,
+            cfg,
+            seed,
+            Box::new(GoBackN::new(n, WIN)),
+            Box::new(InOrderReceiver { expected: 0 }),
+        ),
+        _ => run(
+            proto,
+            n,
+            cfg,
+            seed,
+            Box::new(SelectiveRepeat::new(n, WIN)),
+            Box::new(SrReceiver {
+                base: 0,
+                win: WIN,
+                buf: vec![None; n as usize],
+            }),
+        ),
     }
 }
 
@@ -785,7 +1007,11 @@ fn test_rto_estimator() {
     for _ in 0..200 {
         r.sample(100.0);
     }
-    assert!((r.srtt.unwrap() - 100.0).abs() < 1e-9 && r.rttvar < 1e-6 && (r.rto - 101.0).abs() < 0.01, "rto={}", r.rto);
+    assert!(
+        (r.srtt.unwrap() - 100.0).abs() < 1e-9 && r.rttvar < 1e-6 && (r.rto - 101.0).abs() < 0.01,
+        "rto={}",
+        r.rto
+    );
     // Exponential backoff doubles per timeout; a fresh (valid) sample clears it.
     let base = r.current();
     r.on_timeout();
@@ -798,24 +1024,43 @@ fn test_rto_estimator() {
     let before = r.rto;
     r.sample(300.0);
     assert!(r.rto > before + 100.0 && r.srtt.unwrap() < 130.0);
-    println!("-- RTO estimator: first sample gives RTO = 3R; backoff x2 per timeout (x8 after 3); a variance spike lifts RTO at once");
+    println!(
+        "-- RTO estimator: first sample gives RTO = 3R; backoff x2 per timeout (x8 after 3); a variance spike lifts RTO at once"
+    );
 }
 
 fn demo_reliable() {
-    println!("-- reliable transport over a simulated channel: 5000 messages, window 16, delay 20 ms each way, 1000 pkt/s link, 5% duplication and reordering");
+    println!(
+        "-- reliable transport over a simulated channel: 5000 messages, window 16, delay 20 ms each way, 1000 pkt/s link, 5% duplication and reordering"
+    );
     test_rto_estimator();
     const N: u32 = 5000;
     let protos = ["stop-and-wait", "go-back-n", "selective-repeat"];
     let mut at30: Vec<RunResult> = Vec::new();
-    println!("   {:<17}{:>6}{:>11}{:>9}{:>8}{:>11}{:>11}{:>10}", "protocol", "loss", "tx/msg", "retx", "acks", "virt sec", "msgs/sec", "RTO ms");
+    println!(
+        "   {:<17}{:>6}{:>11}{:>9}{:>8}{:>11}{:>11}{:>10}",
+        "protocol", "loss", "tx/msg", "retx", "acks", "virt sec", "msgs/sec", "RTO ms"
+    );
     for (li, loss) in [0.0, 0.1, 0.3].into_iter().enumerate() {
-        let cfg = ChanCfg { loss, dup: 0.05, base_delay: 20, reorder: 0.05 };
+        let cfg = ChanCfg {
+            loss,
+            dup: 0.05,
+            base_delay: 20,
+            reorder: 0.05,
+        };
         for (pi, p) in protos.iter().enumerate() {
             let r = run_protocol(p, N, cfg, 0xC0FFEE + (li * 10 + pi) as u64);
             let secs = r.ticks as f64 / 1000.0;
             println!(
                 "   {:<17}{:>5.0}%{:>11.3}{:>9}{:>8}{:>11.1}{:>11.1}{:>10}",
-                r.name, loss * 100.0, r.data_tx as f64 / N as f64, r.retx, r.acks, secs, N as f64 / secs, r.final_rto
+                r.name,
+                loss * 100.0,
+                r.data_tx as f64 / N as f64,
+                r.retx,
+                r.acks,
+                secs,
+                N as f64 / secs,
+                r.final_rto
             );
             if loss == 0.3 {
                 at30.push(r);
@@ -826,16 +1071,38 @@ fn demo_reliable() {
     // Efficiency at 30% loss: SR retransmits only what was lost; GBN resends the window; SW is just slow.
     let txm = |r: &RunResult| r.data_tx as f64 / N as f64;
     assert!(txm(sr) < txm(gbn), "SR sends fewer packets than GBN");
-    assert!(txm(sr) < 2.0, "SR near the theoretical 1/(1-p) = 1.43 (+ spurious): got {}", txm(sr));
-    assert!(sr.ticks < gbn.ticks && gbn.ticks < sw.ticks, "throughput order SR > GBN > stop-and-wait");
-    assert!(sw.ticks > 5 * sr.ticks, "windowing buys a large speed-up over stop-and-wait");
+    assert!(
+        txm(sr) < 2.0,
+        "SR near the theoretical 1/(1-p) = 1.43 (+ spurious): got {}",
+        txm(sr)
+    );
+    assert!(
+        sr.ticks < gbn.ticks && gbn.ticks < sw.ticks,
+        "throughput order SR > GBN > stop-and-wait"
+    );
+    assert!(
+        sw.ticks > 5 * sr.ticks,
+        "windowing buys a large speed-up over stop-and-wait"
+    );
     println!(
         "   at 30% loss: SR {:.2} tx/msg vs GBN {:.2} vs SW {:.2} (theory: SR 1/(1-p) = {:.2} data packets/msg, SW 1/(1-p)^2 = 2.04 because the ack must survive too); SR is {:.1}x faster than SW",
-        txm(sr), txm(gbn), txm(sw), 1.0 / 0.7, sw.ticks as f64 / sr.ticks as f64
+        txm(sr),
+        txm(gbn),
+        txm(sw),
+        1.0 / 0.7,
+        sw.ticks as f64 / sr.ticks as f64
     );
-    println!("   SRTT converged near the true round trip (40..50 ms): sw {:.0}, gbn {:.0}, sr {:.0} ms", sw.srtt, gbn.srtt, sr.srtt);
+    println!(
+        "   SRTT converged near the true round trip (40..50 ms): sw {:.0}, gbn {:.0}, sr {:.0} ms",
+        sw.srtt, gbn.srtt, sr.srtt
+    );
     for r in [sw, gbn, sr] {
-        assert!(r.srtt > 35.0 && r.srtt < 120.0, "{} srtt {}", r.name, r.srtt);
+        assert!(
+            r.srtt > 35.0 && r.srtt < 120.0,
+            "{} srtt {}",
+            r.name,
+            r.srtt
+        );
         assert!(r.fwd_dropped > 0);
     }
 }
@@ -851,7 +1118,9 @@ fn main() {
     std::thread::sleep(Duration::from_millis(20));
     let mut buf = [0u8; 16];
     let n = s.read(&mut buf).unwrap();
-    println!("-- contrast: two TCP writes of 2 bytes arrived as one read of {n} bytes (stream, no boundaries)");
+    println!(
+        "-- contrast: two TCP writes of 2 bytes arrived as one read of {n} bytes (stream, no boundaries)"
+    );
     assert!(n >= 2 && &buf[..2] == b"ab");
 
     demo_datagram_boundaries();

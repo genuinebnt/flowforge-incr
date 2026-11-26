@@ -50,7 +50,10 @@ impl Conn {
         let old = mem::replace(self, Conn::Poisoned);
         // If this match panicked, `self` stays Poisoned: detectable, never a double drop.
         *self = match old {
-            Conn::Idle(id) => Conn::Active { buf: vec![1, 2, 3], id }, // moves `id` out by value
+            Conn::Idle(id) => Conn::Active {
+                buf: vec![1, 2, 3],
+                id,
+            }, // moves `id` out by value
             Conn::Active { buf, id } => {
                 drop(id);
                 assert_eq!(buf.len(), 3);
@@ -73,7 +76,10 @@ struct Stack {
 impl Stack {
     fn push(&mut self, n: u32) {
         let next = self.head.take();
-        self.head = Some(Box::new(Node { v: Tracked::new(n), next }));
+        self.head = Some(Box::new(Node {
+            v: Tracked::new(n),
+            next,
+        }));
     }
     fn pop(&mut self) -> Option<Tracked> {
         self.head.take().map(|n| {
@@ -127,7 +133,10 @@ fn main() {
     assert_eq!(live(), 0);
 
     // double buffer, and take on a Vec
-    let mut b = Buffers { front: vec![], back: vec![5, 6] };
+    let mut b = Buffers {
+        front: vec![],
+        back: vec![5, 6],
+    };
     assert_eq!(b.flip_and_drain(), vec![]);
     b.front.push(7);
     assert_eq!(b.flip_and_drain(), vec![5, 6, 7]);
@@ -142,13 +151,19 @@ fn main() {
     // forget: no destructor runs (a leak); the counters expose it
     let (c0, d0) = (CREATED.load(SeqCst), DROPPED.load(SeqCst));
     mem::forget(Tracked::new(9));
-    assert_eq!((CREATED.load(SeqCst) - c0, DROPPED.load(SeqCst) - d0), (1, 0));
+    assert_eq!(
+        (CREATED.load(SeqCst) - c0, DROPPED.load(SeqCst) - d0),
+        (1, 0)
+    );
     assert_eq!(live(), 1); // the one deliberate leak
 
     // size_of_val
     let arr = [0u16; 5];
     let sl: &[u16] = &arr;
-    assert_eq!((size_of_val(&arr), size_of_val(sl), size_of_val("héllo")), (10, 10, 6));
+    assert_eq!(
+        (size_of_val(&arr), size_of_val(sl), size_of_val("héllo")),
+        (10, 10, 6)
+    );
 
     // ptr::copy (overlapping ok) vs copy_nonoverlapping, on Copy data only
     let mut a = [1u32, 2, 3, 4, 5];

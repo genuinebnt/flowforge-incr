@@ -7,9 +7,10 @@ use proc_macro::TokenStream;
 use proc_macro2::TokenStream as TokenStream2;
 use quote::{quote, quote_spanned};
 use syn::{
+    Data, DeriveInput, Expr, Fields, GenericArgument, ItemFn, PathArguments, Token, Type,
     parse::{Parse, ParseStream},
-    parse_macro_input, spanned::Spanned, Data, DeriveInput, Expr, Fields, GenericArgument,
-    ItemFn, PathArguments, Token, Type,
+    parse_macro_input,
+    spanned::Spanned,
 };
 
 /// Turn `Result<TokenStream2, syn::Error>` into the TokenStream rustc wants.
@@ -67,7 +68,12 @@ fn describe_impl(input: DeriveInput) -> syn::Result<TokenStream2> {
 
 /// Render a type without the odd spaces `to_token_stream` inserts ("Vec < u8 >").
 fn ty_str(t: &Type) -> String {
-    quote!(#t).to_string().replace(" < ", "<").replace(" > ", ">").replace(" >", ">").replace(" ,", ",")
+    quote!(#t)
+        .to_string()
+        .replace(" < ", "<")
+        .replace(" > ", ">")
+        .replace(" >", ">")
+        .replace(" ,", ",")
 }
 
 // ----------------------------------------------------------------- Builder
@@ -87,7 +93,9 @@ fn option_inner(ty: &Type) -> Option<&Type> {
     if seg.ident != "Option" {
         return None;
     }
-    let PathArguments::AngleBracketed(a) = &seg.arguments else { return None };
+    let PathArguments::AngleBracketed(a) = &seg.arguments else {
+        return None;
+    };
     match a.args.first()? {
         GenericArgument::Type(t) => Some(t),
         _ => None,
@@ -166,7 +174,9 @@ fn builder_impl(input: DeriveInput) -> syn::Result<TokenStream2> {
 pub fn timed(args: TokenStream, item: TokenStream) -> TokenStream {
     if !args.is_empty() {
         let a: TokenStream2 = args.into();
-        return syn::Error::new_spanned(a, "#[timed] takes no arguments").to_compile_error().into();
+        return syn::Error::new_spanned(a, "#[timed] takes no arguments")
+            .to_compile_error()
+            .into();
     }
     let mut f = parse_macro_input!(item as ItemFn);
     let name = f.sig.ident.to_string();
@@ -205,10 +215,16 @@ pub fn memoize(_args: TokenStream, item: TokenStream) -> TokenStream {
 
 fn memoize_impl(f: ItemFn) -> syn::Result<TokenStream2> {
     if f.sig.asyncness.is_some() {
-        return Err(syn::Error::new_spanned(f.sig.asyncness, "#[memoize] does not support async fn"));
+        return Err(syn::Error::new_spanned(
+            f.sig.asyncness,
+            "#[memoize] does not support async fn",
+        ));
     }
     let syn::ReturnType::Type(_, ret) = &f.sig.output else {
-        return Err(syn::Error::new_spanned(&f.sig, "#[memoize] needs a return type"));
+        return Err(syn::Error::new_spanned(
+            &f.sig,
+            "#[memoize] needs a return type",
+        ));
     };
     let mut names = vec![];
     let mut tys = vec![];
@@ -219,10 +235,18 @@ fn memoize_impl(f: ItemFn) -> syn::Result<TokenStream2> {
                     names.push(i.ident.clone());
                     tys.push((*pt.ty).clone());
                 }
-                other => return Err(syn::Error::new(other.span(), "#[memoize] needs simple identifier arguments")),
+                other => {
+                    return Err(syn::Error::new(
+                        other.span(),
+                        "#[memoize] needs simple identifier arguments",
+                    ));
+                }
             },
             syn::FnArg::Receiver(r) => {
-                return Err(syn::Error::new_spanned(r, "#[memoize] does not support methods"));
+                return Err(syn::Error::new_spanned(
+                    r,
+                    "#[memoize] does not support methods",
+                ));
             }
         }
     }
@@ -261,7 +285,9 @@ impl Parse for Pairs {
             input.parse::<Token![=>]>()?;
             let val: Expr = input.parse()?;
             v.push((k, val));
-            if input.is_empty() { break; }
+            if input.is_empty() {
+                break;
+            }
             input.parse::<Token![,]>()?;
         }
         Ok(Pairs(v))
@@ -292,12 +318,18 @@ pub fn const_assert(input: TokenStream) -> TokenStream {
     impl Parse for A {
         fn parse(i: ParseStream) -> syn::Result<Self> {
             let e = i.parse()?;
-            let m = if i.parse::<Token![,]>().is_ok() && !i.is_empty() { Some(i.parse()?) } else { None };
+            let m = if i.parse::<Token![,]>().is_ok() && !i.is_empty() {
+                Some(i.parse()?)
+            } else {
+                None
+            };
             Ok(A(e, m))
         }
     }
     let A(cond, msg) = parse_macro_input!(input as A);
-    let text = msg.map(|m| m.value()).unwrap_or_else(|| "const assertion failed".into());
+    let text = msg
+        .map(|m| m.value())
+        .unwrap_or_else(|| "const assertion failed".into());
     // quote_spanned! makes the generated panic point at the user's condition.
     quote_spanned! { cond.span() =>
         const _: () = assert!(#cond, #text);

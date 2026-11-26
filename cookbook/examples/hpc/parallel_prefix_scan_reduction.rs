@@ -83,7 +83,15 @@ fn hillis_steele<T: Copy>(x: &[T], op: impl Fn(T, T) -> T) -> Vec<T> {
     let mut d = 1;
     while d < n {
         // reads only `cur`, writes `next`: that double buffer is what makes the round data-parallel
-        let next: Vec<T> = (0..n).map(|i| if i >= d { op(cur[i - d], cur[i]) } else { cur[i] }).collect();
+        let next: Vec<T> = (0..n)
+            .map(|i| {
+                if i >= d {
+                    op(cur[i - d], cur[i])
+                } else {
+                    cur[i]
+                }
+            })
+            .collect();
         cur = next;
         d *= 2;
     }
@@ -203,7 +211,10 @@ fn seq_segmented(vals: &[i64], flags: &[bool]) -> Vec<i64> {
 
 fn segmented_scan(vals: &[i64], flags: &[bool], threads: usize) -> Vec<i64> {
     let pairs: Vec<Seg> = vals.iter().zip(flags).map(|(&v, &f)| (f, v)).collect();
-    blocked_scan(&pairs, SEG_ID, &seg_op, threads).into_iter().map(|p| p.1).collect()
+    blocked_scan(&pairs, SEG_ID, &seg_op, threads)
+        .into_iter()
+        .map(|p| p.1)
+        .collect()
 }
 
 // ---------------------------------------------------------------- 5. reductions
@@ -215,7 +226,10 @@ fn sum_by_threads(x: &[f64], threads: usize) -> f64 {
     }
     let cl = chunk_len(x.len(), threads);
     let parts: Vec<f64> = thread::scope(|s| {
-        let hs: Vec<_> = x.chunks(cl).map(|c| s.spawn(move || c.iter().sum::<f64>())).collect();
+        let hs: Vec<_> = x
+            .chunks(cl)
+            .map(|c| s.spawn(move || c.iter().sum::<f64>()))
+            .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
     parts.iter().sum()
@@ -233,20 +247,33 @@ fn sum_fixed_tree(x: &[f64], threads: usize) -> f64 {
     let mut sums: Vec<f64> = thread::scope(|s| {
         let hs: Vec<_> = leaves
             .chunks(per)
-            .map(|grp| s.spawn(move || grp.iter().map(|l| l.iter().sum::<f64>()).collect::<Vec<f64>>()))
+            .map(|grp| {
+                s.spawn(move || {
+                    grp.iter()
+                        .map(|l| l.iter().sum::<f64>())
+                        .collect::<Vec<f64>>()
+                })
+            })
             .collect();
         hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
     });
     // pairwise tree over leaf sums; odd element is carried up unchanged (shape depends on count only)
     while sums.len() > 1 {
-        sums = sums.chunks(2).map(|p| if p.len() == 2 { p[0] + p[1] } else { p[0] }).collect();
+        sums = sums
+            .chunks(2)
+            .map(|p| if p.len() == 2 { p[0] + p[1] } else { p[0] })
+            .collect();
     }
     sums[0]
 }
 
 // ---------------------------------------------------------------- 6. stream compaction
 /// keep = predicate flags (0/1). exclusive scan of keep gives each survivor its output slot.
-fn compact<T: Copy + Send + Sync + Default>(x: &[T], keep: impl Fn(&T) -> bool + Sync, threads: usize) -> Vec<T> {
+fn compact<T: Copy + Send + Sync + Default>(
+    x: &[T],
+    keep: impl Fn(&T) -> bool + Sync,
+    threads: usize,
+) -> Vec<T> {
     let flags: Vec<u64> = x.iter().map(|v| keep(v) as u64).collect();
     let inc = blocked_scan(&flags, 0u64, &|a, b| a + b, threads);
     let total = inc.last().copied().unwrap_or(0) as usize;
@@ -266,19 +293,38 @@ fn compact<T: Copy + Send + Sync + Default>(x: &[T], keep: impl Fn(&T) -> bool +
 /// compose(f, g) = apply f first then g. Catches any scan that swaps operand order.
 type Aff = (u64, u64);
 fn aff_op(f: Aff, g: Aff) -> Aff {
-    (f.0.wrapping_mul(g.0), f.1.wrapping_mul(g.0).wrapping_add(g.1))
+    (
+        f.0.wrapping_mul(g.0),
+        f.1.wrapping_mul(g.0).wrapping_add(g.1),
+    )
 }
 const AFF_ID: Aff = (1, 0);
 
 fn check_integers(rng: &mut Rng) {
     for case in 0..2000 {
-        let n = if case % 50 == 0 { 0 } else { rng.below(300) as usize };
+        let n = if case % 50 == 0 {
+            0
+        } else {
+            rng.below(300) as usize
+        };
         let x: Vec<u64> = (0..n).map(|_| rng.next() >> 20).collect();
         let want = seq_scan(&x, |a, b| a.wrapping_add(b));
-        assert_eq!(hillis_steele(&x, |a, b| a.wrapping_add(b)), want, "HS sum n={n}");
-        assert_eq!(blelloch_inclusive(&x, 0, |a: u64, b| a.wrapping_add(b)), want, "Blelloch sum n={n}");
+        assert_eq!(
+            hillis_steele(&x, |a, b| a.wrapping_add(b)),
+            want,
+            "HS sum n={n}"
+        );
+        assert_eq!(
+            blelloch_inclusive(&x, 0, |a: u64, b| a.wrapping_add(b)),
+            want,
+            "Blelloch sum n={n}"
+        );
         for threads in [1, 2, 3, 7, 16] {
-            assert_eq!(blocked_scan(&x, 0, &|a: u64, b| a.wrapping_add(b), threads), want, "blocked n={n} t={threads}");
+            assert_eq!(
+                blocked_scan(&x, 0, &|a: u64, b| a.wrapping_add(b), threads),
+                want,
+                "blocked n={n} t={threads}"
+            );
         }
         // max: idempotent, identity 0 for u64
         let wmax = seq_scan(&x, |a, b| a.max(b));
@@ -288,10 +334,16 @@ fn check_integers(rng: &mut Rng) {
         let f: Vec<Aff> = (0..n).map(|_| (rng.next() | 1, rng.next())).collect();
         let wf = seq_scan(&f, aff_op);
         assert_eq!(hillis_steele(&f, aff_op), wf, "HS affine");
-        assert_eq!(blelloch_inclusive(&f, AFF_ID, aff_op), wf, "Blelloch affine");
+        assert_eq!(
+            blelloch_inclusive(&f, AFF_ID, aff_op),
+            wf,
+            "Blelloch affine"
+        );
         assert_eq!(blocked_scan(&f, AFF_ID, &aff_op, 4), wf, "blocked affine");
     }
-    println!("integers: HS, Blelloch, blocked == sequential on 2000 inputs (sum, max, non-commutative affine)");
+    println!(
+        "integers: HS, Blelloch, blocked == sequential on 2000 inputs (sum, max, non-commutative affine)"
+    );
 }
 
 fn check_segmented(rng: &mut Rng) {
@@ -338,7 +390,11 @@ fn check_floats(rng: &mut Rng) {
             let (mut s, mut c) = (0.0f64, 0.0f64);
             for &v in &x {
                 let t = s + v;
-                c += if s.abs() >= v.abs() { (s - t) + v } else { (v - t) + s };
+                c += if s.abs() >= v.abs() {
+                    (s - t) + v
+                } else {
+                    (v - t) + s
+                };
                 s = t;
             }
             s + c
@@ -350,33 +406,55 @@ fn check_floats(rng: &mut Rng) {
             results.push(a.to_bits());
             let b = sum_by_threads(&x, t);
             // error is bounded by ~ n*eps*sum|x|; use a generous tolerance relative to sum of magnitudes
-            max_rel = max_rel.max(((a - exact_ish).abs() / scale).max((b - exact_ish).abs() / scale));
+            max_rel =
+                max_rel.max(((a - exact_ish).abs() / scale).max((b - exact_ish).abs() / scale));
         }
-        assert!(results.windows(2).all(|w| w[0] == w[1]), "fixed tree must be bit-identical across thread counts (case {case})");
-        let by: Vec<u64> = [1, 2, 3, 5, 8].iter().map(|&t| sum_by_threads(&x, t).to_bits()).collect();
+        assert!(
+            results.windows(2).all(|w| w[0] == w[1]),
+            "fixed tree must be bit-identical across thread counts (case {case})"
+        );
+        let by: Vec<u64> = [1, 2, 3, 5, 8]
+            .iter()
+            .map(|&t| sum_by_threads(&x, t).to_bits())
+            .collect();
         if by.windows(2).any(|w| w[0] != w[1]) {
             differing_thread_results += 1;
         }
         // float scan: blocked vs sequential within tolerance (different bracketing)
         let want = seq_scan(&x, |a, b| a + b);
         let got = blocked_scan(&x, 0.0, &|a: f64, b| a + b, 4);
-        let run_scale = x.iter().map(|v| v.abs()).fold(0.0, f64::max).max(1e-300) * (n as f64).max(1.0);
+        let run_scale =
+            x.iter().map(|v| v.abs()).fold(0.0, f64::max).max(1e-300) * (n as f64).max(1.0);
         for (w, g) in want.iter().zip(&got) {
-            assert!((w - g).abs() <= 1e-12 * run_scale, "float scan drift too large");
+            assert!(
+                (w - g).abs() <= 1e-12 * run_scale,
+                "float scan drift too large"
+            );
         }
     }
-    assert!(max_rel < 1e-12, "float reductions should be accurate to ~n*eps relative to sum|x|, got {max_rel:e}");
-    println!("floats: fixed-tree sum bit-identical for threads 1,2,3,5,8 on 2000 inputs; max rel err vs Neumaier {max_rel:.1e}");
+    assert!(
+        max_rel < 1e-12,
+        "float reductions should be accurate to ~n*eps relative to sum|x|, got {max_rel:e}"
+    );
+    println!(
+        "floats: fixed-tree sum bit-identical for threads 1,2,3,5,8 on 2000 inputs; max rel err vs Neumaier {max_rel:.1e}"
+    );
     println!(
         "        naive per-thread split gave DIFFERENT bits for different thread counts in {differing_thread_results}/2000 inputs (the reproducibility problem)"
     );
-    assert!(differing_thread_results > 0, "expected at least one visible non-reproducible case");
+    assert!(
+        differing_thread_results > 0,
+        "expected at least one visible non-reproducible case"
+    );
 }
 
 // ---------------------------------------------------------------- work counting
 fn work_counts() {
     println!("\noperator applications (work), n = power of two:");
-    println!("{:>8} {:>14} {:>12} {:>10} {:>10}", "n", "Hillis-Steele", "Blelloch", "HS/n", "Bl/n");
+    println!(
+        "{:>8} {:>14} {:>12} {:>10} {:>10}",
+        "n", "Hillis-Steele", "Blelloch", "HS/n", "Bl/n"
+    );
     for lg in [4u32, 8, 12, 16] {
         let n = 1usize << lg;
         let x: Vec<u64> = (0..n as u64).collect();
@@ -391,7 +469,11 @@ fn work_counts() {
             a + b
         });
         let bl = c.get();
-        println!("{n:>8} {hs:>14} {bl:>12} {:>10.2} {:>10.2}", hs as f64 / n as f64, bl as f64 / n as f64);
+        println!(
+            "{n:>8} {hs:>14} {bl:>12} {:>10.2} {:>10.2}",
+            hs as f64 / n as f64,
+            bl as f64 / n as f64
+        );
         // exact formulas: HS applies op to (n - d) elements per round; Blelloch does (n-1) up + (n-1) down
         let want_hs: u64 = (0..lg).map(|k| (n - (1usize << k)) as u64).sum();
         assert_eq!(hs, want_hs, "Hillis-Steele work formula");
@@ -405,7 +487,11 @@ fn time<R>(label: &str, bytes: f64, f: impl FnOnce() -> R) -> R {
     let t = Instant::now();
     let r = f();
     let s = t.elapsed().as_secs_f64();
-    println!("  {label:<34} {:>8.2} ms  {:>7.2} GB/s (touched)", s * 1e3, bytes / s / 1e9);
+    println!(
+        "  {label:<34} {:>8.2} ms  {:>7.2} GB/s (touched)",
+        s * 1e3,
+        bytes / s / 1e9
+    );
     r
 }
 
@@ -418,21 +504,33 @@ fn timings() {
     println!("\ntimings, n = {n} u64 (printed only; machine dependent):");
     let want = time("sequential scan", bytes, || seq_scan(&x, add));
     for t in [1, 2, 4, 8] {
-        let got = time(&format!("blocked 3-phase, {t} threads"), bytes * 1.5, || blocked_scan(&x, 0, &add, t));
+        let got = time(
+            &format!("blocked 3-phase, {t} threads"),
+            bytes * 1.5,
+            || blocked_scan(&x, 0, &add, t),
+        );
         assert_eq!(got, want);
     }
     let small = &x[..1 << 16];
     let w2 = seq_scan(small, add);
-    let g = time("Hillis-Steele (n=65536, serial)", 0.0, || hillis_steele(small, add));
+    let g = time("Hillis-Steele (n=65536, serial)", 0.0, || {
+        hillis_steele(small, add)
+    });
     assert_eq!(g, w2);
-    let g = time("Blelloch (n=65536, serial)", 0.0, || blelloch_inclusive(small, 0, add));
+    let g = time("Blelloch (n=65536, serial)", 0.0, || {
+        blelloch_inclusive(small, 0, add)
+    });
     assert_eq!(g, w2);
     let xf: Vec<f64> = (0..n).map(|_| rng.f64()).collect();
     println!("float reductions (value shown to reveal bracketing differences):");
     for t in [1, 2, 3, 4, 8] {
         let a = sum_by_threads(&xf, t);
         let b = sum_fixed_tree(&xf, t);
-        println!("  threads {t}: per-thread-split {a:.10} bits {:016x} | fixed-tree {b:.10} bits {:016x}", a.to_bits(), b.to_bits());
+        println!(
+            "  threads {t}: per-thread-split {a:.10} bits {:016x} | fixed-tree {b:.10} bits {:016x}",
+            a.to_bits(),
+            b.to_bits()
+        );
     }
 }
 
@@ -441,8 +539,14 @@ fn demo() {
     println!("input              {x:?}");
     println!("inclusive scan     {:?}", seq_scan(&x, |a, b| a + b));
     println!("Hillis-Steele      {:?}", hillis_steele(&x, |a, b| a + b));
-    println!("Blelloch exclusive {:?}", blelloch_exclusive(&x, 0, |a, b| a + b));
-    println!("blocked (3 thr)    {:?}", blocked_scan(&x, 0, &|a: u64, b| a + b, 3));
+    println!(
+        "Blelloch exclusive {:?}",
+        blelloch_exclusive(&x, 0, |a, b| a + b)
+    );
+    println!(
+        "blocked (3 thr)    {:?}",
+        blocked_scan(&x, 0, &|a: u64, b| a + b, 3)
+    );
     let flags = [true, false, false, true, false, true, false, false];
     let v: Vec<i64> = x.iter().map(|&a| a as i64).collect();
     println!("segmented flags    {flags:?}");

@@ -121,7 +121,9 @@ impl<'a> P<'a> {
     fn ident(&mut self) -> Option<String> {
         self.ws();
         let st = self.i;
-        while self.i < self.s.len() && (self.s[self.i].is_ascii_alphanumeric() || b"_'".contains(&self.s[self.i])) {
+        while self.i < self.s.len()
+            && (self.s[self.i].is_ascii_alphanumeric() || b"_'".contains(&self.s[self.i]))
+        {
             self.i += 1;
         }
         (st != self.i).then(|| String::from_utf8_lossy(&self.s[st..self.i]).into_owned())
@@ -144,7 +146,8 @@ impl<'a> P<'a> {
             return Ok(body);
         }
         let mut f = self.atom()?;
-        while matches!(self.peek(), Some(c) if c == b'(' || c == b'_' || c == b'\'' || c.is_ascii_alphanumeric()) {
+        while matches!(self.peek(), Some(c) if c == b'(' || c == b'_' || c == b'\'' || c.is_ascii_alphanumeric())
+        {
             f = app(f, self.atom()?);
         }
         Ok(f)
@@ -160,12 +163,18 @@ impl<'a> P<'a> {
                 self.i += 1;
                 Ok(t)
             }
-            _ => self.ident().map(|n| T::V(n)).ok_or_else(|| format!("expected a variable at byte {}", self.i)),
+            _ => self
+                .ident()
+                .map(|n| T::V(n))
+                .ok_or_else(|| format!("expected a variable at byte {}", self.i)),
         }
     }
 }
 fn parse(s: &str) -> Result<T, String> {
-    let mut p = P { s: s.as_bytes(), i: 0 };
+    let mut p = P {
+        s: s.as_bytes(),
+        i: 0,
+    };
     let t = p.term()?;
     if p.peek().is_some() {
         return Err(format!("trailing input at byte {}", p.i));
@@ -203,7 +212,13 @@ fn fresh(base: &str, avoid: &BTreeSet<String>) -> String {
 /// The rename is only needed when `x` actually occurs in the body; skipping it otherwise keeps terms small.
 fn subst(t: &T, x: &str, s: &T) -> T {
     match t {
-        T::V(y) => if y == x { s.clone() } else { t.clone() },
+        T::V(y) => {
+            if y == x {
+                s.clone()
+            } else {
+                t.clone()
+            }
+        }
         T::A(f, a) => app(subst(f, x, s), subst(a, x, s)),
         T::L(y, b) => {
             if y == x {
@@ -231,7 +246,10 @@ fn alpha_eq(a: &T, b: &T) -> bool {
     fn go<'a>(a: &'a T, b: &'a T, ea: &mut Vec<&'a str>, eb: &mut Vec<&'a str>) -> bool {
         match (a, b) {
             (T::V(x), T::V(y)) => {
-                let (px, py) = (ea.iter().rposition(|n| n == x), eb.iter().rposition(|n| n == y));
+                let (px, py) = (
+                    ea.iter().rposition(|n| n == x),
+                    eb.iter().rposition(|n| n == y),
+                );
                 match (px, py) {
                     (Some(i), Some(j)) => i == j, // bound by the same-depth binder
                     (None, None) => x == y,       // both free: names must match
@@ -304,7 +322,10 @@ fn to_db(t: &T, bound: &mut Vec<String>, free: &mut Vec<String>) -> D {
             bound.pop();
             r
         }
-        T::A(f, a) => D::A(Box::new(to_db(f, bound, free)), Box::new(to_db(a, bound, free))),
+        T::A(f, a) => D::A(
+            Box::new(to_db(f, bound, free)),
+            Box::new(to_db(a, bound, free)),
+        ),
     }
 }
 fn db(t: &T) -> D {
@@ -322,14 +343,24 @@ fn from_db(d: &D, depth: usize, free: &[String]) -> T {
 /// Add `k` to every free index (>= cutoff `c`).
 fn shift(d: &D, c: usize, k: isize) -> D {
     match d {
-        D::V(i) => D::V(if *i >= c { (*i as isize + k) as usize } else { *i }),
+        D::V(i) => D::V(if *i >= c {
+            (*i as isize + k) as usize
+        } else {
+            *i
+        }),
         D::L(b) => D::L(Box::new(shift(b, c + 1, k))),
         D::A(f, a) => D::A(Box::new(shift(f, c, k)), Box::new(shift(a, c, k))),
     }
 }
 fn subst_db(d: &D, j: usize, s: &D) -> D {
     match d {
-        D::V(i) => if *i == j { s.clone() } else { d.clone() },
+        D::V(i) => {
+            if *i == j {
+                s.clone()
+            } else {
+                d.clone()
+            }
+        }
         D::L(b) => D::L(Box::new(subst_db(b, j + 1, &shift(s, 0, 1)))),
         D::A(f, a) => D::A(Box::new(subst_db(f, j, s)), Box::new(subst_db(a, j, s))),
     }
@@ -362,16 +393,24 @@ fn step(t: &T, s: Strat) -> Option<T> {
     let deep = matches!(s, Strat::Normal | Strat::Applicative); // weak strategies never look under a lambda
     match t {
         T::V(_) => None,
-        T::L(x, b) => if deep { step(b, s).map(|b2| lam(x, b2)) } else { None },
+        T::L(x, b) => {
+            if deep {
+                step(b, s).map(|b2| lam(x, b2))
+            } else {
+                None
+            }
+        }
         T::A(f, a) => match s {
             Strat::Normal => match &**f {
                 T::L(x, b) => Some(subst(b, x, a)),
                 _ => ap2(step(f, s), a).or_else(|| step(a, s).map(|a2| app((**f).clone(), a2))),
             },
-            Strat::Applicative => ap2(step(f, s), a).or_else(|| step(a, s).map(|a2| app((**f).clone(), a2))).or_else(|| match &**f {
-                T::L(x, b) => Some(subst(b, x, a)),
-                _ => None,
-            }),
+            Strat::Applicative => ap2(step(f, s), a)
+                .or_else(|| step(a, s).map(|a2| app((**f).clone(), a2)))
+                .or_else(|| match &**f {
+                    T::L(x, b) => Some(subst(b, x, a)),
+                    _ => None,
+                }),
             Strat::ByName => match &**f {
                 T::L(x, b) => Some(subst(b, x, a)),
                 _ => ap2(step(f, s), a),
@@ -413,11 +452,22 @@ fn step_db(d: &D, applicative: bool) -> Option<D> {
         D::A(f, a) => {
             let in_f = |f2: D| D::A(Box::new(f2), a.clone());
             let in_a = |a2: D| D::A(f.clone(), Box::new(a2));
-            let contract = || if let D::L(b) = &**f { Some(beta_db(b, a)) } else { None };
+            let contract = || {
+                if let D::L(b) = &**f {
+                    Some(beta_db(b, a))
+                } else {
+                    None
+                }
+            };
             if applicative {
-                step_db(f, true).map(in_f).or_else(|| step_db(a, true).map(in_a)).or_else(contract)
+                step_db(f, true)
+                    .map(in_f)
+                    .or_else(|| step_db(a, true).map(in_a))
+                    .or_else(contract)
             } else {
-                contract().or_else(|| step_db(f, false).map(in_f)).or_else(|| step_db(a, false).map(in_a))
+                contract()
+                    .or_else(|| step_db(f, false).map(in_f))
+                    .or_else(|| step_db(a, false).map(in_a))
             }
         }
     }
@@ -520,7 +570,10 @@ fn eval(mut t: D, mut env: Env, need: bool, c: &mut Counters) -> Option<(D, Env)
                     if c.betas > c.fuel {
                         return None;
                     }
-                    env = Some(Rc::new(Node { head: arg, tail: env }));
+                    env = Some(Rc::new(Node {
+                        head: arg,
+                        tail: env,
+                    }));
                     t = *b;
                 }
             },
@@ -563,12 +616,18 @@ fn readback(t: &D, env: &Env, depth: usize) -> D {
             shift(&readback(&t2, &e2, 0), 0, depth as isize)
         }
         D::L(b) => D::L(Box::new(readback(b, env, depth + 1))),
-        D::A(f, a) => D::A(Box::new(readback(f, env, depth)), Box::new(readback(a, env, depth))),
+        D::A(f, a) => D::A(
+            Box::new(readback(f, env, depth)),
+            Box::new(readback(a, env, depth)),
+        ),
     }
 }
 /// WHNF of a closed term by name or by need; returns (readback term, counters).
 fn whnf_machine(t: &T, need: bool, fuel: usize) -> Option<(D, Counters)> {
-    let mut c = Counters { fuel, ..Default::default() };
+    let mut c = Counters {
+        fuel,
+        ..Default::default()
+    };
     let d = db(t);
     let (t2, e2) = eval(d, None, need, &mut c)?;
     Some((readback(&t2, &e2, 0), c))
@@ -591,7 +650,10 @@ const LIB: &[(&str, &str)] = &[
     ("pair", r"\a b s. s a b"),
     ("fst", r"\p. p (\a b. a)"),
     ("snd", r"\p. p (\a b. b)"),
-    ("pred", r"\n. fst (n (\p. pair (snd p) (succ (snd p))) (pair zero zero))"),
+    (
+        "pred",
+        r"\n. fst (n (\p. pair (snd p) (succ (snd p))) (pair zero zero))",
+    ),
     ("sub", r"\m n. n pred m"),
     ("leq", r"\m n. iszero (sub m n)"),
     ("nil", r"\c n. n"),
@@ -603,7 +665,10 @@ const LIB: &[(&str, &str)] = &[
     // factorial: normal order may use Y and a strict `if` because untaken branches are never evaluated.
     ("fact", r"Y (\self n. iszero n one (mul n (self (pred n))))"),
     // factorial for call-by-value: branches are thunks `\u. ..` forced by applying `id`; recursion through Z.
-    ("fact_cbv", r"Z (\self n. iszero n (\u. one) (\u. mul n (self (pred n))) id)"),
+    (
+        "fact_cbv",
+        r"Z (\self n. iszero n (\u. one) (\u. mul n (self (pred n))) id)",
+    ),
     // Scott encodings: data is its own case analysis. s_zero z s = z ; s_succ n z s = s n.
     ("s_zero", r"\z s. z"),
     ("s_succ", r"\n z s. s n"),
@@ -618,7 +683,10 @@ const LIB: &[(&str, &str)] = &[
 fn lib(src: &str) -> T {
     let mut t = pt(src);
     loop {
-        let names: Vec<String> = fv(&t).into_iter().filter(|n| LIB.iter().any(|(k, _)| k == n)).collect();
+        let names: Vec<String> = fv(&t)
+            .into_iter()
+            .filter(|n| LIB.iter().any(|(k, _)| k == n))
+            .collect();
         if names.is_empty() {
             return t;
         }
@@ -684,7 +752,8 @@ fn decode_scott(t: &T) -> Option<usize> {
     go(&db(t))
 }
 fn church_of(src_expr: &str) -> usize {
-    decode_church(&nf(&lib(src_expr)).expect("terminates")).unwrap_or_else(|| panic!("not a Church numeral: {src_expr}"))
+    decode_church(&nf(&lib(src_expr)).expect("terminates"))
+        .unwrap_or_else(|| panic!("not a Church numeral: {src_expr}"))
 }
 
 // ------------------------------------------------------------------ combinators (bracket abstraction)
@@ -736,9 +805,18 @@ struct Opt {
     bc: bool,  // use B and C
     eta: bool, // use [x](E x) = E
 }
-const NAIVE: Opt = Opt { bc: false, eta: false };
-const BC: Opt = Opt { bc: true, eta: false };
-const BC_ETA: Opt = Opt { bc: true, eta: true };
+const NAIVE: Opt = Opt {
+    bc: false,
+    eta: false,
+};
+const BC: Opt = Opt {
+    bc: true,
+    eta: false,
+};
+const BC_ETA: Opt = Opt {
+    bc: true,
+    eta: true,
+};
 /// `[x]c`: a combinator term `r` without `x` such that `r x` reduces to `c`.
 fn abstract_var(x: &str, c: &Cb, o: Opt) -> Cb {
     if o.bc && !occurs(x, c) {
@@ -801,9 +879,21 @@ fn step_cb(c: &Cb) -> Option<Cb> {
     let r = match (h, a.len()) {
         (Cb::I, n) if n >= 1 => Some(rebuild(a[0].clone(), &a[1..])),
         (Cb::K, n) if n >= 2 => Some(rebuild(a[0].clone(), &a[2..])),
-        (Cb::S, n) if n >= 3 => Some(rebuild(ap(ap(a[0].clone(), a[2].clone()), ap(a[1].clone(), a[2].clone())), &a[3..])),
-        (Cb::B, n) if n >= 3 => Some(rebuild(ap(a[0].clone(), ap(a[1].clone(), a[2].clone())), &a[3..])),
-        (Cb::C, n) if n >= 3 => Some(rebuild(ap(ap(a[0].clone(), a[2].clone()), a[1].clone()), &a[3..])),
+        (Cb::S, n) if n >= 3 => Some(rebuild(
+            ap(
+                ap(a[0].clone(), a[2].clone()),
+                ap(a[1].clone(), a[2].clone()),
+            ),
+            &a[3..],
+        )),
+        (Cb::B, n) if n >= 3 => Some(rebuild(
+            ap(a[0].clone(), ap(a[1].clone(), a[2].clone())),
+            &a[3..],
+        )),
+        (Cb::C, n) if n >= 3 => Some(rebuild(
+            ap(ap(a[0].clone(), a[2].clone()), a[1].clone()),
+            &a[3..],
+        )),
         _ => None,
     };
     if r.is_some() {
@@ -846,7 +936,11 @@ fn decode_f_x(c: &Cb) -> Option<usize> {
 fn gen_term(r: &mut Rng, d: usize, scope: &mut Vec<&'static str>) -> T {
     const NAMES: [&str; 3] = ["x", "y", "z"]; // few names on purpose: shadowing and capture happen all the time
     if d == 0 {
-        return if scope.is_empty() { lam("x", var("x")) } else { var(scope[r.below(scope.len())]) };
+        return if scope.is_empty() {
+            lam("x", var("x"))
+        } else {
+            var(scope[r.below(scope.len())])
+        };
     }
     match r.below(10) {
         0..=2 if !scope.is_empty() => var(scope[r.below(scope.len())]),
@@ -873,27 +967,51 @@ fn demo_strategies() {
         ("add 2 2", r"add (succ (succ zero)) (succ (succ zero))"),
         ("omega", "omega"),
     ];
-    println!("{:<20} {:>8} {:>12} {:>8} {:>8}", "term", "normal", "applicative", "by-name", "by-value");
+    println!(
+        "{:<20} {:>8} {:>12} {:>8} {:>8}",
+        "term", "normal", "applicative", "by-name", "by-value"
+    );
     for (name, src) in cases {
         let t = lib(src);
         let cell = |s| match run(&t, s, 5_000, 5_000) {
             Out::Done(_, n) => n.to_string(),
             Out::Fuel(_) => "F".into(),
         };
-        println!("{name:<20} {:>8} {:>12} {:>8} {:>8}", cell(Strat::Normal), cell(Strat::Applicative), cell(Strat::ByName), cell(Strat::ByValue));
+        println!(
+            "{name:<20} {:>8} {:>12} {:>8} {:>8}",
+            cell(Strat::Normal),
+            cell(Strat::Applicative),
+            cell(Strat::ByName),
+            cell(Strat::ByValue)
+        );
     }
     // normal order finds the normal form that applicative order never reaches
     let t = lib(r"(\x y. y) omega");
     assert!(matches!(run(&t, Strat::Normal, 100, 1000), Out::Done(..)));
-    assert!(matches!(run(&t, Strat::Applicative, 100, 1000), Out::Fuel(_)));
+    assert!(matches!(
+        run(&t, Strat::Applicative, 100, 1000),
+        Out::Fuel(_)
+    ));
     assert!(matches!(run(&t, Strat::ByValue, 100, 1000), Out::Fuel(_)));
     assert!(matches!(run(&t, Strat::ByName, 100, 1000), Out::Done(..)));
     // omega: every strategy runs out of fuel, one beta step at a time; it reduces to itself
     let w = lib("omega");
-    for s in [Strat::Normal, Strat::Applicative, Strat::ByName, Strat::ByValue] {
-        assert!(matches!(run(&w, s, 1000, 1000), Out::Fuel(_)), "omega must exhaust fuel under {s:?}");
+    for s in [
+        Strat::Normal,
+        Strat::Applicative,
+        Strat::ByName,
+        Strat::ByValue,
+    ] {
+        assert!(
+            matches!(run(&w, s, 1000, 1000), Out::Fuel(_)),
+            "omega must exhaust fuel under {s:?}"
+        );
     }
-    assert_eq!(step(&w, Strat::Normal).unwrap(), w, "omega reduces to itself");
+    assert_eq!(
+        step(&w, Strat::Normal).unwrap(),
+        w,
+        "omega reduces to itself"
+    );
 }
 
 fn demo_substitution() {
@@ -904,13 +1022,22 @@ fn demo_substitution() {
     assert!(alpha_eq(&pt(r"\a. \b. a b"), &pt(r"\p. \q. p q")));
     assert!(!alpha_eq(&pt(r"\a. \b. a b"), &pt(r"\a. \b. b a")));
     assert!(!alpha_eq(&pt(r"\a. a"), &pt(r"\a. b")));
-    assert!(alpha_eq(&pt(r"\x. \x. x"), &pt(r"\a. \b. b")), "shadowing: the inner x wins");
+    assert!(
+        alpha_eq(&pt(r"\x. \x. x"), &pt(r"\a. \b. b")),
+        "shadowing: the inner x wins"
+    );
     // the classic wrong answer would be \y. y
     let naive_wrong = lam("y", var("y"));
     assert!(!alpha_eq(&r, &naive_wrong));
     let d = db(&pt(r"\x. \y. x (y x)"));
     println!("de Bruijn of \\x. \\y. x (y x) = {d:?}");
-    assert_eq!(d, D::L(Box::new(D::L(Box::new(D::A(Box::new(D::V(1)), Box::new(D::A(Box::new(D::V(0)), Box::new(D::V(1))))))))));
+    assert_eq!(
+        d,
+        D::L(Box::new(D::L(Box::new(D::A(
+            Box::new(D::V(1)),
+            Box::new(D::A(Box::new(D::V(0)), Box::new(D::V(1))))
+        )))))
+    );
 }
 
 fn test_parse_print(r: &mut Rng) {
@@ -919,7 +1046,10 @@ fn test_parse_print(r: &mut Rng) {
         let s = show(&t);
         assert_eq!(parse(&s).unwrap(), t, "round trip failed for {s}");
     }
-    assert_eq!(pt(r"\x y. x y z"), lam("x", lam("y", app(app(var("x"), var("y")), var("z")))));
+    assert_eq!(
+        pt(r"\x y. x y z"),
+        lam("x", lam("y", app(app(var("x"), var("y")), var("z"))))
+    );
     assert!(parse(r"\x x").is_err() && parse("(x").is_err() && parse("x )").is_err());
     println!("parser/printer round trip: 500 random terms OK");
 }
@@ -932,7 +1062,11 @@ fn test_alpha_and_db(r: &mut Rng) {
         let v = alpha_variant(&t, &mut vec![], &mut n);
         assert!(alpha_eq(&t, &v) && db(&t) == db(&v));
         let u = random_closed(r, 6);
-        assert_eq!(alpha_eq(&t, &u), db(&t) == db(&u), "alpha_eq must coincide with de Bruijn equality");
+        assert_eq!(
+            alpha_eq(&t, &u),
+            db(&t) == db(&u),
+            "alpha_eq must coincide with de Bruijn equality"
+        );
         // db round trip, with a free variable in the mix
         let open = app(var("f"), t.clone());
         let mut free = vec![];
@@ -940,7 +1074,9 @@ fn test_alpha_and_db(r: &mut Rng) {
         assert!(alpha_eq(&from_db(&d, 0, &free), &open));
         open_ok += 1;
     }
-    println!("alpha-equivalence == de Bruijn equality, db round trip with free vars: {open_ok} terms OK");
+    println!(
+        "alpha-equivalence == de Bruijn equality, db round trip with free vars: {open_ok} terms OK"
+    );
 }
 
 fn test_named_vs_db(r: &mut Rng) {
@@ -948,7 +1084,11 @@ fn test_named_vs_db(r: &mut Rng) {
     for i in 0..2000 {
         let t = random_closed(r, 4 + i % 3);
         for applicative in [false, true] {
-            let s = if applicative { Strat::Applicative } else { Strat::Normal };
+            let s = if applicative {
+                Strat::Applicative
+            } else {
+                Strat::Normal
+            };
             let a = run(&t, s, 300, 3000);
             let b = run_db(&db(&t), applicative, 300, 3000);
             match (&a, &b) {
@@ -961,12 +1101,18 @@ fn test_named_vs_db(r: &mut Rng) {
                     assert_eq!(n1, n2);
                     fuel += 1;
                 }
-                _ => panic!("named and de Bruijn evaluators disagree on {}: {a:?} vs {b:?}", show(&t)),
+                _ => panic!(
+                    "named and de Bruijn evaluators disagree on {}: {a:?} vs {b:?}",
+                    show(&t)
+                ),
             }
         }
     }
     println!("named vs de Bruijn: 4000 runs identical ({done} normal forms, {fuel} gave up)");
-    assert!(done > 800, "generator should produce plenty of terminating terms");
+    assert!(
+        done > 800,
+        "generator should produce plenty of terminating terms"
+    );
 }
 
 fn test_church_rosser(r: &mut Rng) {
@@ -977,11 +1123,19 @@ fn test_church_rosser(r: &mut Rng) {
         let ao = run(&t, Strat::Applicative, 400, 4000);
         let rn = run_random(&t, r, 400, 4000);
         if let (Out::Done(a, _), Out::Done(b, _)) = (&no, &ao) {
-            assert!(alpha_eq(a, b), "Church-Rosser violated (normal vs applicative) on {}", show(&t));
+            assert!(
+                alpha_eq(a, b),
+                "Church-Rosser violated (normal vs applicative) on {}",
+                show(&t)
+            );
             compared += 1;
         }
         if let (Out::Done(a, _), Out::Done(b, _)) = (&no, &rn) {
-            assert!(alpha_eq(a, b), "Church-Rosser violated (normal vs random order) on {}", show(&t));
+            assert!(
+                alpha_eq(a, b),
+                "Church-Rosser violated (normal vs random order) on {}",
+                show(&t)
+            );
             compared += 1;
         }
         if matches!(no, Out::Done(..)) && !matches!(ao, Out::Done(..)) {
@@ -992,7 +1146,9 @@ fn test_church_rosser(r: &mut Rng) {
         ao_done += usize::from(matches!(ao, Out::Done(..)));
         rnd_done += usize::from(matches!(rn, Out::Done(..)));
     }
-    println!("Church-Rosser: {compared} pairwise normal-form comparisons agree; NO finished where AO gave up on {no_only} terms (AO finished {ao_done}, random {rnd_done})");
+    println!(
+        "Church-Rosser: {compared} pairwise normal-form comparisons agree; NO finished where AO gave up on {no_only} terms (AO finished {ao_done}, random {rnd_done})"
+    );
     assert!(compared > 1000);
 }
 
@@ -1001,7 +1157,10 @@ fn test_machines(r: &mut Rng) {
     let t = lib(r"(\x. and x x) (not (not (not true)))");
     let (_, name) = whnf_machine(&t, false, 10_000).unwrap();
     let (_, need) = whnf_machine(&t, true, 10_000).unwrap();
-    println!("-- sharing: by-name betas={} forces={}, by-need betas={} forces={}", name.betas, name.forces, need.betas, need.forces);
+    println!(
+        "-- sharing: by-name betas={} forces={}, by-need betas={} forces={}",
+        name.betas, name.forces, need.betas, need.forces
+    );
     assert!(need.betas < name.betas && need.forces <= name.forces);
     // readback of both is beta-equal to the original (same normal form)
     let want = db(&nf(&t).unwrap());
@@ -1011,7 +1170,10 @@ fn test_machines(r: &mut Rng) {
         assert_eq!(db(&nf(&rb_t).unwrap()), want);
     }
     // omega never gets a WHNF
-    assert!(whnf_machine(&lib("omega"), true, 5000).is_none() && whnf_machine(&lib("omega"), false, 5000).is_none());
+    assert!(
+        whnf_machine(&lib("omega"), true, 5000).is_none()
+            && whnf_machine(&lib("omega"), false, 5000).is_none()
+    );
     // random closed terms: machine WHNF readback normalises to the same normal form as the term
     let mut ok = 0;
     for i in 0..1500 {
@@ -1019,9 +1181,13 @@ fn test_machines(r: &mut Rng) {
         let Some(want) = (match run(&t, Strat::Normal, 300, 3000) {
             Out::Done(x, _) => Some(db(&x)),
             _ => None,
-        }) else { continue };
+        }) else {
+            continue;
+        };
         for need in [false, true] {
-            let Some((rb, c)) = whnf_machine(&t, need, 2000) else { panic!("machine ran out of fuel on a normalising term") };
+            let Some((rb, c)) = whnf_machine(&t, need, 2000) else {
+                panic!("machine ran out of fuel on a normalising term")
+            };
             let got = match run(&from_db(&rb, 0, &[]), Strat::Normal, 2000, 20_000) {
                 Out::Done(x, _) => db(&x),
                 _ => panic!("readback did not normalise: {}", show(&t)),
@@ -1051,44 +1217,103 @@ fn test_encodings() {
             let le = nf(&lib(&format!("leq ({cm}) ({cn})"))).unwrap();
             assert_eq!(decode_bool(&le), Some(m <= n));
         }
-        assert_eq!(church_of(&format!("pred ({})", show(&church(m)))), m.saturating_sub(1));
+        assert_eq!(
+            church_of(&format!("pred ({})", show(&church(m)))),
+            m.saturating_sub(1)
+        );
         assert_eq!(church_of(&format!("succ ({})", show(&church(m)))), m + 1);
-        assert_eq!(decode_bool(&nf(&lib(&format!("iszero ({})", show(&church(m))))).unwrap()), Some(m == 0));
+        assert_eq!(
+            decode_bool(&nf(&lib(&format!("iszero ({})", show(&church(m))))).unwrap()),
+            Some(m == 0)
+        );
     }
     // booleans
     for (a, b) in [(true, true), (true, false), (false, true), (false, false)] {
-        let (sa, sb) = (if a { "true" } else { "false" }, if b { "true" } else { "false" });
-        assert_eq!(decode_bool(&nf(&lib(&format!("and {sa} {sb}"))).unwrap()), Some(a && b));
-        assert_eq!(decode_bool(&nf(&lib(&format!("or {sa} {sb}"))).unwrap()), Some(a || b));
-        assert_eq!(decode_bool(&nf(&lib(&format!("not {sa}"))).unwrap()), Some(!a));
+        let (sa, sb) = (
+            if a { "true" } else { "false" },
+            if b { "true" } else { "false" },
+        );
+        assert_eq!(
+            decode_bool(&nf(&lib(&format!("and {sa} {sb}"))).unwrap()),
+            Some(a && b)
+        );
+        assert_eq!(
+            decode_bool(&nf(&lib(&format!("or {sa} {sb}"))).unwrap()),
+            Some(a || b)
+        );
+        assert_eq!(
+            decode_bool(&nf(&lib(&format!("not {sa}"))).unwrap()),
+            Some(!a)
+        );
     }
     // pairs and lists
-    assert_eq!(church_of(&format!("fst (pair ({}) ({}))", show(&church(7)), show(&church(2)))), 7);
-    assert_eq!(church_of(&format!("snd (pair ({}) ({}))", show(&church(7)), show(&church(2)))), 2);
-    let list = format!("cons ({}) (cons ({}) (cons ({}) nil))", show(&church(1)), show(&church(2)), show(&church(3)));
+    assert_eq!(
+        church_of(&format!(
+            "fst (pair ({}) ({}))",
+            show(&church(7)),
+            show(&church(2))
+        )),
+        7
+    );
+    assert_eq!(
+        church_of(&format!(
+            "snd (pair ({}) ({}))",
+            show(&church(7)),
+            show(&church(2))
+        )),
+        2
+    );
+    let list = format!(
+        "cons ({}) (cons ({}) (cons ({}) nil))",
+        show(&church(1)),
+        show(&church(2)),
+        show(&church(3))
+    );
     assert_eq!(church_of(&format!("sum ({list})")), 6);
     // recursion via Y in normal order
     for (n, want) in [(0, 1), (1, 1), (2, 2), (3, 6)] {
-        assert_eq!(church_of(&format!("fact ({})", show(&church(n)))), want, "fact {n}");
+        assert_eq!(
+            church_of(&format!("fact ({})", show(&church(n)))),
+            want,
+            "fact {n}"
+        );
     }
     println!("Church numerals, booleans, pairs, lists and Y-factorial agree with integers");
     // Scott numerals and lists
     let s3 = format!("s_succ (s_succ (s_succ s_zero))");
     assert_eq!(decode_scott(&nf(&lib(&s3)).unwrap()), Some(3));
-    assert_eq!(decode_scott(&nf(&lib(&format!("s_pred ({s3})"))).unwrap()), Some(2));
+    assert_eq!(
+        decode_scott(&nf(&lib(&format!("s_pred ({s3})"))).unwrap()),
+        Some(2)
+    );
     assert_eq!(decode_scott(&nf(&lib("s_pred s_zero")).unwrap()), Some(0));
-    assert_eq!(decode_scott(&nf(&lib(&format!("s_add ({s3}) ({s3})"))).unwrap()), Some(6));
-    assert_eq!(church_of("s_len (s_cons id (s_cons id (s_cons id s_nil)))"), 3);
+    assert_eq!(
+        decode_scott(&nf(&lib(&format!("s_add ({s3}) ({s3})"))).unwrap()),
+        Some(6)
+    );
+    assert_eq!(
+        church_of("s_len (s_cons id (s_cons id (s_cons id s_nil)))"),
+        3
+    );
     println!("Scott numerals: O(1) predecessor, add via Y, list length OK");
 }
 
 fn test_cbv_and_fix() {
     // Y under call-by-value diverges, Z does not
     let y_loop = lib(r"Y (\self n. n)");
-    assert!(matches!(run(&y_loop, Strat::ByValue, 500, 5000), Out::Fuel(_)), "Y diverges under CBV");
-    assert!(matches!(run(&y_loop, Strat::ByName, 500, 5000), Out::Done(..)), "Y is fine under call-by-name");
+    assert!(
+        matches!(run(&y_loop, Strat::ByValue, 500, 5000), Out::Fuel(_)),
+        "Y diverges under CBV"
+    );
+    assert!(
+        matches!(run(&y_loop, Strat::ByName, 500, 5000), Out::Done(..)),
+        "Y is fine under call-by-name"
+    );
     let z_ok = lib(r"Z (\self n. n)");
-    assert!(matches!(run(&z_ok, Strat::ByValue, 500, 5000), Out::Done(..)), "Z survives call-by-value");
+    assert!(
+        matches!(run(&z_ok, Strat::ByValue, 500, 5000), Out::Done(..)),
+        "Z survives call-by-value"
+    );
     // fact_cbv under CBV reaches a lambda value; normalising that value (normal order) decodes to 6
     let t = lib(&format!("fact_cbv ({})", show(&church(3))));
     match run(&t, Strat::ByValue, 200_000, 100_000) {
@@ -1112,35 +1337,57 @@ fn test_combinators(r: &mut Rng) {
     assert_eq!(show_cb(&to_comb(&pt(r"\x y. x"), BC)), "B K I");
     // observational: translate Church arithmetic, apply to atoms f and x, count the f's
     for (name, o) in [("naive", NAIVE), ("B,C", BC), ("B,C,eta", BC_ETA)] {
-        for (op, f) in [("add", (|a, b| a + b) as fn(usize, usize) -> usize), ("mul", |a, b| a * b)] {
+        for (op, f) in [
+            ("add", (|a, b| a + b) as fn(usize, usize) -> usize),
+            ("mul", |a, b| a * b),
+        ] {
             for (m, n) in [(0, 0), (1, 2), (2, 3), (3, 3), (4, 2)] {
                 let src = format!("{op} ({}) ({})", show(&church(m)), show(&church(n)));
-                let c = ap(ap(to_comb(&lib(&src), o), Cb::At("f".into())), Cb::At("x".into()));
+                let c = ap(
+                    ap(to_comb(&lib(&src), o), Cb::At("f".into())),
+                    Cb::At("x".into()),
+                );
                 let r = nf_cb(&c, 100_000).expect("combinator reduction terminates");
                 assert_eq!(decode_f_x(&r), Some(f(m, n)), "{name} {src}");
             }
         }
     }
-    let sizes: Vec<usize> = [NAIVE, BC, BC_ETA].iter().map(|o| cb_size(&to_comb(&lib("mul"), *o))).collect();
-    println!("size of `mul` as combinators: naive {} / B,C {} / B,C,eta {}", sizes[0], sizes[1], sizes[2]);
+    let sizes: Vec<usize> = [NAIVE, BC, BC_ETA]
+        .iter()
+        .map(|o| cb_size(&to_comb(&lib("mul"), *o)))
+        .collect();
+    println!(
+        "size of `mul` as combinators: naive {} / B,C {} / B,C,eta {}",
+        sizes[0], sizes[1], sizes[2]
+    );
     assert!(sizes[1] < sizes[0] && sizes[2] <= sizes[1]);
     // no-eta variants: lambda -> combinator -> lambda keeps the beta normal form
     let (mut checked, mut skipped) = (0, 0);
     for i in 0..1500 {
         let t = random_closed(r, 3 + i % 3);
-        let Out::Done(want, _) = run(&t, Strat::Normal, 500, 4000) else { continue };
+        let Out::Done(want, _) = run(&t, Strat::Normal, 500, 4000) else {
+            continue;
+        };
         for o in [NAIVE, BC] {
             let back = from_comb(&to_comb(&t, o));
             match run(&back, Strat::Normal, 1500, 20_000) {
                 Out::Done(got, _) => {
-                    assert!(alpha_eq(&got, &want), "SKI round trip changed the normal form of {}: {} vs {}", show(&t), show(&got), show(&want));
+                    assert!(
+                        alpha_eq(&got, &want),
+                        "SKI round trip changed the normal form of {}: {} vs {}",
+                        show(&t),
+                        show(&got),
+                        show(&want)
+                    );
                     checked += 1;
                 }
                 Out::Fuel(_) => skipped += 1,
             }
         }
     }
-    println!("lambda -> SKI/BC -> lambda keeps the normal form on {checked} runs ({skipped} skipped for fuel)");
+    println!(
+        "lambda -> SKI/BC -> lambda keeps the normal form on {checked} runs ({skipped} skipped for fuel)"
+    );
     assert!(checked > 300);
 }
 

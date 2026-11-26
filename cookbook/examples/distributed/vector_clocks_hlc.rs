@@ -101,25 +101,39 @@ impl Store {
     fn get(&self) -> (Vec<&str>, VClock) {
         let mut ctx = VClock::default();
         self.versions.iter().for_each(|v| ctx.merge(&v.clock));
-        (self.versions.iter().map(|v| v.value.as_str()).collect(), ctx)
+        (
+            self.versions.iter().map(|v| v.value.as_str()).collect(),
+            ctx,
+        )
     }
     fn put(&mut self, ctx: &VClock, value: &str) {
         let mut clock = ctx.clone();
         clock.increment(self.replica);
-        self.insert(Version { clock, value: value.to_string() });
+        self.insert(Version {
+            clock,
+            value: value.to_string(),
+        });
     }
     /// Keep a version unless something already stored dominates it; drop stored versions it dominates.
     fn insert(&mut self, v: Version) {
         let covered = |c: Causal| matches!(c, Causal::Before | Causal::Equal);
-        if self.versions.iter().any(|e| covered(v.clock.compare(&e.clock))) {
+        if self
+            .versions
+            .iter()
+            .any(|e| covered(v.clock.compare(&e.clock)))
+        {
             return;
         }
-        self.versions.retain(|e| !covered(e.clock.compare(&v.clock)));
+        self.versions
+            .retain(|e| !covered(e.clock.compare(&v.clock)));
         self.versions.push(v);
     }
     fn sync_from(&mut self, o: &Store) {
         for v in &o.versions {
-            self.insert(Version { clock: v.clock.clone(), value: v.value.clone() });
+            self.insert(Version {
+                clock: v.clock.clone(),
+                value: v.value.clone(),
+            });
         }
     }
 }
@@ -146,12 +160,19 @@ struct Hlc<C: PhysicalClock> {
 }
 impl<C: PhysicalClock> Hlc<C> {
     fn new(clock: C) -> Self {
-        Hlc { clock, last: HlcTime::default() }
+        Hlc {
+            clock,
+            last: HlcTime::default(),
+        }
     }
     /// Local event or send: wall = max(last wall, physical); the counter breaks ties while the wall part is stuck.
     fn send(&mut self) -> HlcTime {
         let wall = self.last.wall.max(self.clock.now());
-        let logical = if wall == self.last.wall { self.last.logical + 1 } else { 0 };
+        let logical = if wall == self.last.wall {
+            self.last.logical + 1
+        } else {
+            0
+        };
         self.last = HlcTime { wall, logical };
         self.last
     }
@@ -184,12 +205,21 @@ fn hlc_simulation(seed: u64) {
         }
         let (i, j) = (rng.below(3), rng.below(3));
         let ts = nodes[i].send();
-        assert!(ts > last_seen[i], "send must be strictly monotonic even if the physical clock went backwards");
+        assert!(
+            ts > last_seen[i],
+            "send must be strictly monotonic even if the physical clock went backwards"
+        );
         last_seen[i] = ts;
-        assert!(ts.wall <= true_time + EPS, "HLC wall part must stay within the clock-error bound of real time");
+        assert!(
+            ts.wall <= true_time + EPS,
+            "HLC wall part must stay within the clock-error bound of real time"
+        );
         if i != j {
             let got = nodes[j].recv(ts);
-            assert!(got > ts && got > last_seen[j], "receive happens-after the send and after our own history");
+            assert!(
+                got > ts && got > last_seen[j],
+                "receive happens-after the send and after our own history"
+            );
             assert!(got.wall <= true_time + EPS);
             last_seen[j] = got;
         }
@@ -211,12 +241,22 @@ struct Process {
 }
 impl Process {
     fn deliverable(&self, m: &Msg) -> bool {
-        m.vc.0.iter().all(|(&p, &n)| if p == m.from { n == self.delivered.get(p) + 1 } else { n <= self.delivered.get(p) })
+        m.vc.0.iter().all(|(&p, &n)| {
+            if p == m.from {
+                n == self.delivered.get(p) + 1
+            } else {
+                n <= self.delivered.get(p)
+            }
+        })
     }
     fn broadcast(&mut self, id: usize) -> Msg {
         self.delivered.increment(self.id); // delivering to ourselves is immediate
         self.log.push(id);
-        Msg { id, from: self.id, vc: self.delivered.clone() }
+        Msg {
+            id,
+            from: self.id,
+            vc: self.delivered.clone(),
+        }
     }
     fn receive(&mut self, m: Msg) {
         self.buffer.push(m);
@@ -230,7 +270,14 @@ impl Process {
 
 fn causal_simulation(seed: u64) {
     let (n, mut rng) = (4, Rng(seed * 15485863 + 11));
-    let mut procs: Vec<Process> = (0..n).map(|id| Process { id: id as u32, delivered: VClock::default(), buffer: vec![], log: vec![] }).collect();
+    let mut procs: Vec<Process> = (0..n)
+        .map(|id| Process {
+            id: id as u32,
+            delivered: VClock::default(),
+            buffer: vec![],
+            log: vec![],
+        })
+        .collect();
     let mut sent: Vec<Msg> = vec![];
     let mut net: Vec<(usize, Msg)> = vec![];
     for _ in 0..150 {
@@ -248,10 +295,17 @@ fn causal_simulation(seed: u64) {
         procs[to].receive(m);
     }
     for p in &procs {
-        assert!(p.buffer.is_empty() && p.log.len() == sent.len(), "everything is eventually delivered");
+        assert!(
+            p.buffer.is_empty() && p.log.len() == sent.len(),
+            "everything is eventually delivered"
+        );
         for (j, &later) in p.log.iter().enumerate() {
             // no message may be delivered after one that causally FOLLOWS it
-            assert!(p.log[..j].iter().all(|&earlier| sent[earlier].vc.compare(&sent[later].vc) != Causal::After));
+            assert!(
+                p.log[..j]
+                    .iter()
+                    .all(|&earlier| sent[earlier].vc.compare(&sent[later].vc) != Causal::After)
+            );
         }
     }
 }
@@ -274,12 +328,21 @@ fn main() {
     assert_eq!(p.compare(&p.clone()), Causal::Equal);
     let mut m = p.clone();
     m.merge(&q);
-    assert_eq!((m.compare(&p), m.compare(&q)), (Causal::After, Causal::After));
+    assert_eq!(
+        (m.compare(&p), m.compare(&q)),
+        (Causal::After, Causal::After)
+    );
     println!("vector clock compare/merge OK");
 
     // Dynamo-style siblings: two clients read the same version, write through different coordinators -> conflict kept.
-    let mut sa = Store { replica: 1, versions: vec![] };
-    let mut sb = Store { replica: 2, versions: vec![] };
+    let mut sa = Store {
+        replica: 1,
+        versions: vec![],
+    };
+    let mut sb = Store {
+        replica: 2,
+        versions: vec![],
+    };
     sa.put(&VClock::default(), "cart:[book]");
     sb.sync_from(&sa);
     let (_, ctx) = sa.get();
@@ -289,19 +352,33 @@ fn main() {
     sb.sync_from(&sa);
     let (vals, merged_ctx) = sa.get();
     let vals: Vec<String> = vals.into_iter().map(String::from).collect();
-    assert_eq!(vals.len(), 2, "concurrent writes are siblings, not silently overwritten");
+    assert_eq!(
+        vals.len(),
+        2,
+        "concurrent writes are siblings, not silently overwritten"
+    );
     sa.put(&merged_ctx, "cart:[book,pen,mug]"); // application-level merge, written with the merged context
     assert_eq!(sa.get().0, ["cart:[book,pen,mug]"]);
     println!("siblings detected ({vals:?}) and resolved with the merged context");
 
     // The weakness dotted version vectors fix: both clients read {1:1} but write via the SAME coordinator.
-    let mut sc = Store { replica: 1, versions: vec![] };
+    let mut sc = Store {
+        replica: 1,
+        versions: vec![],
+    };
     sc.put(&VClock::default(), "v0");
     let (_, c0) = sc.get();
     sc.put(&c0, "from client A");
     sc.put(&c0, "from client B"); // clock {1:2} again: equals A's, so A's write is silently dropped
-    assert_eq!(sc.versions.len(), 1, "a lost sibling: plain per-replica counters cannot tell these apart");
-    println!("same-coordinator concurrent writes collapse to {:?} (the case dotted version vectors solve)", sc.get().0);
+    assert_eq!(
+        sc.versions.len(),
+        1,
+        "a lost sibling: plain per-replica counters cannot tell these apart"
+    );
+    println!(
+        "same-coordinator concurrent writes collapse to {:?} (the case dotted version vectors solve)",
+        sc.get().0
+    );
 
     // HLC: stays monotonic when the physical clock goes backwards.
     let mut h = Hlc::new(Manual(Cell::new(100)));
@@ -313,5 +390,7 @@ fn main() {
     (1..=25).for_each(hlc_simulation);
     println!("25 seeded 3-node HLC runs: monotonic, causal and within the skew bound");
     (1..=60).for_each(causal_simulation);
-    println!("60 seeded causal-broadcast runs under random reordering: causal order respected, nothing lost");
+    println!(
+        "60 seeded causal-broadcast runs under random reordering: causal order respected, nothing lost"
+    );
 }

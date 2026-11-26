@@ -13,16 +13,27 @@ fn generated_programs_typecheck_and_run_soundly() {
     big_stack(|| {
         let mut traps = 0;
         for seed in 0..500u64 {
-            let mut g = Gen { rng: Rng::new(seed + 100), fns: Vec::new(), counter: 0 };
+            let mut g = Gen {
+                rng: Rng::new(seed + 100),
+                fns: Vec::new(),
+                counter: 0,
+            };
             let src = g.program();
             let an = pebble::analyze(&src, &CheckOptions::default());
             if an.has_errors() {
                 let file = pebble::source::SourceFile::new("gen.peb", src.clone());
-                panic!("seed {seed}: generated program has errors\n{}\n{src}", pebble::diag::render_all(&an.diagnostics, &file, &Default::default()));
+                panic!(
+                    "seed {seed}: generated program has errors\n{}\n{src}",
+                    pebble::diag::render_all(&an.diagnostics, &file, &Default::default())
+                );
             }
             let mut out = Vec::new();
             if let Err(e) = pebble::interp::run(&an.hir, &mut out) {
-                assert_ne!(e.kind, RuntimeErrorKind::Internal, "seed {seed}: type unsoundness: {e}\n{src}");
+                assert_ne!(
+                    e.kind,
+                    RuntimeErrorKind::Internal,
+                    "seed {seed}: type unsoundness: {e}\n{src}"
+                );
                 traps += 1;
             }
         }
@@ -35,7 +46,11 @@ fn mutated_generated_programs_never_panic_checker() {
     big_stack(|| {
         let mut rng = Rng::new(77);
         for seed in 0..400u64 {
-            let mut g = Gen { rng: Rng::new(seed + 9_000), fns: Vec::new(), counter: 0 };
+            let mut g = Gen {
+                rng: Rng::new(seed + 9_000),
+                fns: Vec::new(),
+                counter: 0,
+            };
             let mut chars: Vec<char> = g.program().chars().collect();
             for _ in 0..1 + rng.below(3) {
                 let i = rng.below(chars.len());
@@ -43,7 +58,10 @@ fn mutated_generated_programs_never_panic_checker() {
                     0 => {
                         chars.remove(i);
                     }
-                    1 => chars.insert(i, *rng.pick(&['(', ')', '{', '}', ';', '+', '1', 'x', '"', '[', ':'])),
+                    1 => chars.insert(
+                        i,
+                        *rng.pick(&['(', ')', '{', '}', ';', '+', '1', 'x', '"', '[', ':']),
+                    ),
                     _ => {
                         let j = rng.below(chars.len());
                         chars.swap(i, j);

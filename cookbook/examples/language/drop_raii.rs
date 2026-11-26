@@ -38,7 +38,10 @@ impl<F: FnMut()> Drop for Defer<F> {
 }
 
 fn risky(pool: &Rc<RefCell<Vec<u32>>>, fail: bool) -> Result<(), &'static str> {
-    let _lease = Lease { id: 7, pool: pool.clone() };
+    let _lease = Lease {
+        id: 7,
+        pool: pool.clone(),
+    };
     if fail {
         return Err("failed early"); // lease is STILL returned to the pool
     }

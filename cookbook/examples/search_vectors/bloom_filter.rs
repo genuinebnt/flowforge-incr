@@ -26,7 +26,11 @@ fn h<T: Hash>(x: &T, salt: u64) -> u64 {
 
 impl Bloom {
     fn new(m: usize, k: u32) -> Self {
-        Bloom { bits: vec![0; m.div_ceil(64)], m, k }
+        Bloom {
+            bits: vec![0; m.div_ceil(64)],
+            m,
+            k,
+        }
     }
     fn idx<T: Hash>(&self, x: &T, i: u32) -> usize {
         (h(x, 1).wrapping_add((i as u64).wrapping_mul(h(x, 2) | 1)) % self.m as u64) as usize
@@ -51,10 +55,18 @@ fn main() {
     for i in 0..n {
         bloom.insert(&format!("task-{i}"));
     }
-    assert!((0..n).all(|i| bloom.maybe_contains(&format!("task-{i}"))), "false negative!");
+    assert!(
+        (0..n).all(|i| bloom.maybe_contains(&format!("task-{i}"))),
+        "false negative!"
+    );
     let trials = 10_000;
-    let fp = (0..trials).filter(|i| bloom.maybe_contains(&format!("other-{i}"))).count();
+    let fp = (0..trials)
+        .filter(|i| bloom.maybe_contains(&format!("other-{i}")))
+        .count();
     let rate = fp as f64 / trials as f64;
-    println!("false positives: {fp}/{trials} = {:.2}% (theory ~0.8%)", rate * 100.0);
+    println!(
+        "false positives: {fp}/{trials} = {:.2}% (theory ~0.8%)",
+        rate * 100.0
+    );
     assert!(rate < 0.03);
 }

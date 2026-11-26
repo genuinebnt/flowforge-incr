@@ -111,7 +111,12 @@ const NB: usize = 16 + 8 * 36;
 
 impl Histogram {
     fn new() -> Histogram {
-        Histogram { buckets: (0..NB).map(|_| AtomicU64::new(0)).collect(), count: AtomicU64::new(0), sum: AtomicU64::new(0), max: AtomicU64::new(0) }
+        Histogram {
+            buckets: (0..NB).map(|_| AtomicU64::new(0)).collect(),
+            count: AtomicU64::new(0),
+            sum: AtomicU64::new(0),
+            max: AtomicU64::new(0),
+        }
     }
     fn index(v: u64) -> usize {
         if v < 16 {
@@ -219,7 +224,9 @@ fn osa_max(a: &[char], b: &[char], max: usize) -> usize {
         let mut row_min = i;
         for j in 1..=m {
             let cost = usize::from(a[i - 1] != b[j - 1]);
-            let mut v = (buf[r1 + j] + 1).min(buf[r2 + j - 1] + 1).min(buf[r1 + j - 1] + cost);
+            let mut v = (buf[r1 + j] + 1)
+                .min(buf[r2 + j - 1] + 1)
+                .min(buf[r1 + j - 1] + cost);
             if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
                 v = v.min(buf[r0 + j - 2] + 1);
             }
@@ -280,7 +287,10 @@ fn gram_set(s: &[char], padded: bool) -> Vec<u64> {
 
 /// Minimum number of shared padded trigrams for a typo candidate (the q-gram lemma, floored at 2 to keep candidate sets small).
 fn need_of(q: &[char]) -> usize {
-    gram_set(q, true).len().saturating_sub(4 * budget(q.len())).max(2)
+    gram_set(q, true)
+        .len()
+        .saturating_sub(4 * budget(q.len()))
+        .max(2)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -373,7 +383,13 @@ impl Terms {
                     } else {
                         let id = self.list.len() as u32;
                         self.by_norm.insert(norm.clone(), id);
-                        self.list.push(Term { text: text.trim().to_string(), norm, weight: *count as f64 * boost(now), last: now, hits: *count as u64 });
+                        self.list.push(Term {
+                            text: text.trim().to_string(),
+                            norm,
+                            weight: *count as f64 * boost(now),
+                            last: now,
+                            hits: *count as u64,
+                        });
                         touched.push((id, true));
                     }
                 }
@@ -389,7 +405,12 @@ impl Terms {
     /// Total order: more popular, then more recent, then text, then id (so no two terms ever tie).
     fn rank_cmp(&self, a: u32, b: u32) -> Ordering {
         let (x, y) = (&self.list[a as usize], &self.list[b as usize]);
-        y.weight.partial_cmp(&x.weight).unwrap_or(Ordering::Equal).then(y.last.cmp(&x.last)).then_with(|| x.norm.cmp(&y.norm)).then(a.cmp(&b))
+        y.weight
+            .partial_cmp(&x.weight)
+            .unwrap_or(Ordering::Equal)
+            .then(y.last.cmp(&x.last))
+            .then_with(|| x.norm.cmp(&y.norm))
+            .then(a.cmp(&b))
     }
 }
 
@@ -408,7 +429,9 @@ struct Trie {
 
 impl Trie {
     fn new() -> Trie {
-        Trie { nodes: vec![Node::default()] }
+        Trie {
+            nodes: vec![Node::default()],
+        }
     }
     /// Insert (or re-rank after a score increase) `id` in the top list of every node on its path, root included.
     fn promote(&mut self, norm: &str, id: u32, terms: &Terms) {
@@ -470,7 +493,9 @@ impl Trigrams {
             }
         }
         lists.sort_by_key(|l| l.len()); // rarest first
-        let Some((first, rest)) = lists.split_first() else { return Vec::new() };
+        let Some((first, rest)) = lists.split_first() else {
+            return Vec::new();
+        };
         let mut c: Vec<u32> = (*first).clone();
         for l in rest {
             c.retain(|id| l.binary_search(id).is_ok());
@@ -485,7 +510,11 @@ impl Trigrams {
                 *counts.entry(id).or_insert(0) += 1;
             }
         }
-        counts.into_iter().filter(|&(_, c)| c >= need).map(|(id, _)| id).collect()
+        counts
+            .into_iter()
+            .filter(|&(_, c)| c >= need)
+            .map(|(id, _)| id)
+            .collect()
     }
 }
 
@@ -515,11 +544,28 @@ struct Applied {
 
 impl Index {
     fn new() -> Index {
-        Index { terms: Terms::default(), trie: Trie::new(), tri: Trigrams::default(), epoch: 0 }
+        Index {
+            terms: Terms::default(),
+            trie: Trie::new(),
+            tri: Trigrams::default(),
+            epoch: 0,
+        }
     }
     fn apply(&mut self, op: &Op, now: u64) -> Applied {
-        let Some(touched) = self.terms.apply(op, now) else { return Applied { changed: false, norms: vec![], added: 0, existing: 0 } };
-        let mut a = Applied { changed: true, norms: vec![], added: 0, existing: 0 };
+        let Some(touched) = self.terms.apply(op, now) else {
+            return Applied {
+                changed: false,
+                norms: vec![],
+                added: 0,
+                existing: 0,
+            };
+        };
+        let mut a = Applied {
+            changed: true,
+            norms: vec![],
+            added: 0,
+            existing: 0,
+        };
         for (id, is_new) in touched {
             let norm = self.terms.list[id as usize].norm.clone();
             self.trie.promote(&norm, id, &self.terms);
@@ -540,10 +586,20 @@ impl Index {
     fn search(&self, qn: &str, limit: usize) -> Vec<Hit> {
         let mk = |id: u32, kind: Kind, dist: u8| {
             let t = &self.terms.list[id as usize];
-            Hit { id, term: t.text.clone(), weight: t.weight, kind, dist }
+            Hit {
+                id,
+                term: t.text.clone(),
+                weight: t.weight,
+                kind,
+                dist,
+            }
         };
         let pre = self.trie.find(qn);
-        let mut out: Vec<Hit> = pre.iter().take(limit).map(|&id| mk(id, Kind::Prefix, 0)).collect();
+        let mut out: Vec<Hit> = pre
+            .iter()
+            .take(limit)
+            .map(|&id| mk(id, Kind::Prefix, 0))
+            .collect();
         let qc: Vec<char> = qn.chars().collect();
         if pre.len() >= limit || qc.len() < 3 {
             return out;
@@ -566,7 +622,11 @@ impl Index {
         }
         let mut v: Vec<(u32, Kind, u8)> = fz.into_iter().map(|(id, (k, d))| (id, k, d)).collect();
         v.sort_by(|a, b| a.2.cmp(&b.2).then_with(|| self.terms.rank_cmp(a.0, b.0)));
-        out.extend(v.into_iter().take(limit - out.len()).map(|(id, k, d)| mk(id, k, d)));
+        out.extend(
+            v.into_iter()
+                .take(limit - out.len())
+                .map(|(id, k, d)| mk(id, k, d)),
+        );
         out
     }
 }
@@ -574,9 +634,15 @@ impl Index {
 /// Brute-force reference: classify EVERY term with `class_of`, sort by (prefix first, distance, rank), take `limit`.
 fn oracle(terms: &Terms, q: &str, limit: usize) -> Vec<(u32, Kind, u8)> {
     let qn = normalize(q);
-    let mut v: Vec<(u32, Kind, u8)> =
-        (0..terms.list.len() as u32).filter_map(|id| class_of(&qn, &terms.list[id as usize].norm).map(|(k, d)| (id, k, d))).collect();
-    v.sort_by(|a, b| (a.1 != Kind::Prefix).cmp(&(b.1 != Kind::Prefix)).then(a.2.cmp(&b.2)).then_with(|| terms.rank_cmp(a.0, b.0)));
+    let mut v: Vec<(u32, Kind, u8)> = (0..terms.list.len() as u32)
+        .filter_map(|id| class_of(&qn, &terms.list[id as usize].norm).map(|(k, d)| (id, k, d)))
+        .collect();
+    v.sort_by(|a, b| {
+        (a.1 != Kind::Prefix)
+            .cmp(&(b.1 != Kind::Prefix))
+            .then(a.2.cmp(&b.2))
+            .then_with(|| terms.rank_cmp(a.0, b.0))
+    });
     v.truncate(limit);
     v
 }
@@ -605,7 +671,14 @@ struct Lru {
 
 impl Lru {
     fn new(cap: usize) -> Lru {
-        Lru { cap, map: HashMap::new(), slots: Vec::new(), free: Vec::new(), head: NIL, tail: NIL }
+        Lru {
+            cap,
+            map: HashMap::new(),
+            slots: Vec::new(),
+            free: Vec::new(),
+            head: NIL,
+            tail: NIL,
+        }
     }
     fn len(&self) -> usize {
         self.map.len()
@@ -655,7 +728,12 @@ impl Lru {
             let t = self.tail;
             self.remove_slot(t);
         }
-        let slot = Slot { key: k.clone(), val: v, prev: NIL, next: NIL };
+        let slot = Slot {
+            key: k.clone(),
+            val: v,
+            prev: NIL,
+            next: NIL,
+        };
         let i = match self.free.pop() {
             Some(i) => {
                 self.slots[i] = slot;
@@ -678,7 +756,12 @@ impl Lru {
     }
     /// Drops every entry for which `keep` is false; returns how many were dropped.
     fn retain(&mut self, mut keep: impl FnMut(&CKey) -> bool) -> usize {
-        let dead: Vec<usize> = self.map.iter().filter(|(k, _)| !keep(k)).map(|(_, &i)| i).collect();
+        let dead: Vec<usize> = self
+            .map
+            .iter()
+            .filter(|(k, _)| !keep(k))
+            .map(|(_, &i)| i)
+            .collect();
         for &i in &dead {
             self.remove_slot(i);
         }
@@ -763,12 +846,20 @@ struct Answer {
 }
 
 impl Engine {
-    fn new(kind: StoreKind, clock: Arc<dyn Clock>, cache_cap: usize, seed: Vec<(String, u32)>) -> Engine {
+    fn new(
+        kind: StoreKind,
+        clock: Arc<dyn Clock>,
+        cache_cap: usize,
+        seed: Vec<(String, u32)>,
+    ) -> Engine {
         let e = Engine {
             clock,
             store: Store::new(kind),
             writer: Mutex::new(()),
-            cache: Mutex::new(Cache { lru: Lru::new(cache_cap), epoch: 0 }),
+            cache: Mutex::new(Cache {
+                lru: Lru::new(cache_cap),
+                epoch: 0,
+            }),
             stats: Stats {
                 suggests: AtomicU64::new(0),
                 hits: AtomicU64::new(0),
@@ -806,8 +897,18 @@ impl Engine {
             }
             (epoch, hits, false)
         });
-        (if cached { &self.stats.hits } else { &self.stats.misses }).fetch_add(1, SeqCst);
-        Answer { epoch, cached, norm, hits }
+        (if cached {
+            &self.stats.hits
+        } else {
+            &self.stats.misses
+        })
+        .fetch_add(1, SeqCst);
+        Answer {
+            epoch,
+            cached,
+            norm,
+            hits,
+        }
     }
 
     /// Writers are serialised. After the index changes, drop exactly the cache entries the change can affect and
@@ -826,7 +927,9 @@ impl Engine {
         };
         if applied.changed {
             let mut c = self.cache.lock().unwrap();
-            let dropped = c.lru.retain(|(q, _)| !applied.norms.iter().any(|t| class_of(q, t).is_some()));
+            let dropped = c
+                .lru
+                .retain(|(q, _)| !applied.norms.iter().any(|t| class_of(q, t).is_some()));
             self.stats.invalidated.fetch_add(dropped as u64, SeqCst);
             c.epoch = epoch;
         }
@@ -834,7 +937,8 @@ impl Engine {
     }
 
     fn oracle_now(&self, q: &str, limit: usize) -> Vec<(u32, Kind, u8)> {
-        self.store.with(|idx| oracle(&idx.terms, q, limit.clamp(1, K)))
+        self.store
+            .with(|idx| oracle(&idx.terms, q, limit.clamp(1, K)))
     }
     fn epoch(&self) -> u64 {
         self.store.with(|i| i.epoch)
@@ -849,20 +953,61 @@ impl Engine {
     fn metrics_text(&self) -> String {
         let s = &self.stats;
         let mut o = String::new();
-        let mut line = |name: &str, kind: &str, v: String| o.push_str(&format!("# TYPE {name} {kind}\n{name} {v}\n"));
-        line("typeahead_suggest_requests_total", "counter", s.suggests.load(SeqCst).to_string());
-        line("typeahead_cache_hits_total", "counter", s.hits.load(SeqCst).to_string());
-        line("typeahead_cache_misses_total", "counter", s.misses.load(SeqCst).to_string());
-        line("typeahead_cache_invalidated_total", "counter", s.invalidated.load(SeqCst).to_string());
-        line("typeahead_events_total", "counter", s.events.load(SeqCst).to_string());
-        line("typeahead_terms_added_total", "counter", s.adds.load(SeqCst).to_string());
-        line("typeahead_indexed_terms", "gauge", self.term_count().to_string());
-        line("typeahead_index_generation", "gauge", self.epoch().to_string());
+        let mut line = |name: &str, kind: &str, v: String| {
+            o.push_str(&format!("# TYPE {name} {kind}\n{name} {v}\n"))
+        };
+        line(
+            "typeahead_suggest_requests_total",
+            "counter",
+            s.suggests.load(SeqCst).to_string(),
+        );
+        line(
+            "typeahead_cache_hits_total",
+            "counter",
+            s.hits.load(SeqCst).to_string(),
+        );
+        line(
+            "typeahead_cache_misses_total",
+            "counter",
+            s.misses.load(SeqCst).to_string(),
+        );
+        line(
+            "typeahead_cache_invalidated_total",
+            "counter",
+            s.invalidated.load(SeqCst).to_string(),
+        );
+        line(
+            "typeahead_events_total",
+            "counter",
+            s.events.load(SeqCst).to_string(),
+        );
+        line(
+            "typeahead_terms_added_total",
+            "counter",
+            s.adds.load(SeqCst).to_string(),
+        );
+        line(
+            "typeahead_indexed_terms",
+            "gauge",
+            self.term_count().to_string(),
+        );
+        line(
+            "typeahead_index_generation",
+            "gauge",
+            self.epoch().to_string(),
+        );
         o.push_str("# TYPE typeahead_suggest_latency_us summary\n");
         for q in [0.5, 0.9, 0.99] {
-            o.push_str(&format!("typeahead_suggest_latency_us{{quantile=\"{q}\"}} {}\n", s.latency.quantile(q)));
+            o.push_str(&format!(
+                "typeahead_suggest_latency_us{{quantile=\"{q}\"}} {}\n",
+                s.latency.quantile(q)
+            ));
         }
-        o.push_str(&format!("typeahead_suggest_latency_us_sum {}\ntypeahead_suggest_latency_us_count {}\n", s.latency.sum.load(SeqCst), s.latency.count.load(SeqCst)));
+        o.push_str(&format!(
+            "typeahead_suggest_latency_us_sum {}\ntypeahead_suggest_latency_us_count {}\n",
+            s.latency.sum.load(SeqCst),
+            s.latency.count.load(SeqCst)
+        ));
         o
     }
 }
@@ -909,20 +1054,30 @@ async fn h_suggest(State(e): State<Shared>, Query(p): Query<SuggestParams>) -> J
         .iter()
         .map(|h| json!({"term": h.term, "score": (h.weight * decay * 1000.0).round() / 1000.0, "kind": h.kind.name(), "dist": h.dist}))
         .collect();
-    Json(json!({"q": p.q.unwrap_or_default(), "normalized": ans.norm, "epoch": ans.epoch, "cached": ans.cached, "suggestions": items}))
+    Json(
+        json!({"q": p.q.unwrap_or_default(), "normalized": ans.norm, "epoch": ans.epoch, "cached": ans.cached, "suggestions": items}),
+    )
 }
 
 async fn h_events(State(e): State<Shared>, Json(b): Json<EventBody>) -> (StatusCode, Json<Value>) {
     let a = e.apply(Op::Event(b.term.clone()));
     if a.changed {
-        (StatusCode::OK, Json(json!({"ok": true, "epoch": e.epoch()})))
+        (
+            StatusCode::OK,
+            Json(json!({"ok": true, "epoch": e.epoch()})),
+        )
     } else {
-        (StatusCode::NOT_FOUND, Json(json!({"ok": false, "error": format!("unknown term {:?}", b.term)})))
+        (
+            StatusCode::NOT_FOUND,
+            Json(json!({"ok": false, "error": format!("unknown term {:?}", b.term)})),
+        )
     }
 }
 
 async fn h_index(State(e): State<Shared>, Json(b): Json<IndexBody>) -> Json<Value> {
-    let a = e.apply(Op::Add(b.terms.into_iter().map(|t| (t.term, t.count)).collect()));
+    let a = e.apply(Op::Add(
+        b.terms.into_iter().map(|t| (t.term, t.count)).collect(),
+    ));
     Json(json!({"added": a.added, "existing": a.existing, "epoch": e.epoch()}))
 }
 
@@ -931,7 +1086,12 @@ async fn h_metrics(State(e): State<Shared>) -> String {
 }
 
 fn router(e: Shared) -> Router {
-    Router::new().route("/suggest", get(h_suggest)).route("/events", post(h_events)).route("/index", post(h_index)).route("/metrics", get(h_metrics)).with_state(e)
+    Router::new()
+        .route("/suggest", get(h_suggest))
+        .route("/events", post(h_events))
+        .route("/index", post(h_index))
+        .route("/metrics", get(h_metrics))
+        .with_state(e)
 }
 
 struct Http {
@@ -941,13 +1101,23 @@ struct Http {
 }
 
 async fn serve(e: Shared) -> Http {
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
     let addr = l.local_addr().unwrap();
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
     let task = tokio::spawn(async move {
-        let _ = axum::serve(l, router(e)).with_graceful_shutdown(async move { let _ = rx.await; }).await;
+        let _ = axum::serve(l, router(e))
+            .with_graceful_shutdown(async move {
+                let _ = rx.await;
+            })
+            .await;
     });
-    Http { addr, stop: Some(tx), task }
+    Http {
+        addr,
+        stop: Some(tx),
+        task,
+    }
 }
 
 impl Http {
@@ -958,7 +1128,10 @@ impl Http {
 }
 
 fn client() -> reqwest::Client {
-    reqwest::Client::builder().timeout(Duration::from_secs(5)).build().unwrap()
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap()
 }
 
 // ======================================================================== data generation and test helpers
@@ -978,14 +1151,26 @@ impl Rng {
 }
 
 const SYL: &[&str] = &[
-    "ra", "ru", "ro", "re", "ri", "sta", "sto", "ste", "tra", "tro", "lo", "mi", "ne", "ka", "zo", "qua", "an", "el", "on", "ix", "fra", "gri", "bla", "cho", "dé", "mü",
-    "ñu", "çe", "øl", "zi", "ba", "po", "vi", "su",
+    "ra", "ru", "ro", "re", "ri", "sta", "sto", "ste", "tra", "tro", "lo", "mi", "ne", "ka", "zo",
+    "qua", "an", "el", "on", "ix", "fra", "gri", "bla", "cho", "dé", "mü", "ñu", "çe", "øl", "zi",
+    "ba", "po", "vi", "su",
 ];
 
 fn gen_terms(rng: &mut Rng, n: usize) -> Vec<(String, u32)> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for t in ["Café", "Crème Brûlée", "naïve", "Zoë", "Straße", "Ångström", "日本語", "東京", "Łódź", "über"] {
+    for t in [
+        "Café",
+        "Crème Brûlée",
+        "naïve",
+        "Zoë",
+        "Straße",
+        "Ångström",
+        "日本語",
+        "東京",
+        "Łódź",
+        "über",
+    ] {
         seen.insert(normalize(t));
         out.push((t.to_string(), 1 + rng.below(50) as u32));
     }
@@ -1000,7 +1185,13 @@ fn gen_terms(rng: &mut Rng, n: usize) -> Vec<(String, u32)> {
             w.push_str(SYL[rng.below(SYL.len())]);
         }
         if rng.below(5) == 0 {
-            w = w.chars().next().unwrap().to_uppercase().chain(w.chars().skip(1)).collect();
+            w = w
+                .chars()
+                .next()
+                .unwrap()
+                .to_uppercase()
+                .chain(w.chars().skip(1))
+                .collect();
         }
         if seen.insert(normalize(&w)) {
             out.push((w, 1 + rng.below(50) as u32));
@@ -1034,19 +1225,37 @@ fn gen_query(rng: &mut Rng, terms: &Terms) -> String {
         chars[..n].iter().collect()
     };
     match rng.below(7) {
-        0 | 1 => take(rng, 1),                                   // plain prefix
+        0 | 1 => take(rng, 1), // plain prefix
         2 => {
             let w = take(rng, 3);
             mutate(rng, &w)
-        }                         // typo in a (partial) word
+        } // typo in a (partial) word
         3 => {
             let a = rng.below(chars.len().saturating_sub(2).max(1));
             let b = (a + 3 + rng.below(3)).min(chars.len());
             chars[a..b].iter().collect() // infix
         }
-        4 => t.text.to_uppercase().chars().take(1 + rng.below(4)).collect(), // upper-case, accents kept
-        5 => (0..1 + rng.below(5)).map(|_| (b'a' + rng.below(26) as u8) as char).collect(), // noise
-        _ => ["日", "東京", "ł", "ü", "Ångs", "cafe\u{301}", "crème", "naive", "stras"][rng.below(9)].to_string(),
+        4 => t
+            .text
+            .to_uppercase()
+            .chars()
+            .take(1 + rng.below(4))
+            .collect(), // upper-case, accents kept
+        5 => (0..1 + rng.below(5))
+            .map(|_| (b'a' + rng.below(26) as u8) as char)
+            .collect(), // noise
+        _ => [
+            "日",
+            "東京",
+            "ł",
+            "ü",
+            "Ångs",
+            "cafe\u{301}",
+            "crème",
+            "naive",
+            "stras",
+        ][rng.below(9)]
+        .to_string(),
     }
 }
 
@@ -1061,9 +1270,31 @@ fn ids(a: &[Hit]) -> Vec<(u32, Kind, u8)> {
 
 fn curated() -> Vec<(String, u32)> {
     [
-        ("rust", 90), ("rustup", 30), ("rustc", 25), ("ruby", 60), ("rubygems", 10), ("runtime", 20), ("rubric", 3), ("python", 120), ("pytorch", 40),
-        ("javascript", 150), ("typescript", 100), ("java", 130), ("kotlin", 35), ("golang", 50), ("swift", 45), ("haskell", 15), ("erlang", 12),
-        ("elixir", 18), ("react", 80), ("redis", 70), ("postgres", 75), ("café", 5), ("cafeteria", 2), ("Crème Brûlée", 4), ("naïve bayes", 6),
+        ("rust", 90),
+        ("rustup", 30),
+        ("rustc", 25),
+        ("ruby", 60),
+        ("rubygems", 10),
+        ("runtime", 20),
+        ("rubric", 3),
+        ("python", 120),
+        ("pytorch", 40),
+        ("javascript", 150),
+        ("typescript", 100),
+        ("java", 130),
+        ("kotlin", 35),
+        ("golang", 50),
+        ("swift", 45),
+        ("haskell", 15),
+        ("erlang", 12),
+        ("elixir", 18),
+        ("react", 80),
+        ("redis", 70),
+        ("postgres", 75),
+        ("café", 5),
+        ("cafeteria", 2),
+        ("Crème Brûlée", 4),
+        ("naïve bayes", 6),
     ]
     .iter()
     .map(|(t, c)| (t.to_string(), *c))
@@ -1071,46 +1302,92 @@ fn curated() -> Vec<(String, u32)> {
 }
 
 async fn show(c: &reqwest::Client, base: &str, q: &str, limit: usize) -> Value {
-    let resp = c.get(format!("{base}/suggest")).query(&[("q", q), ("limit", &limit.to_string())]).send().await.expect("request");
+    let resp = c
+        .get(format!("{base}/suggest"))
+        .query(&[("q", q), ("limit", &limit.to_string())])
+        .send()
+        .await
+        .expect("request");
     let status = resp.status();
     let v: Value = resp.json().await.expect("json");
-    println!("  > GET /suggest?q={q}&limit={limit}   -> {status}  epoch={} cached={} normalized={:?}", v["epoch"], v["cached"], v["normalized"].as_str().unwrap_or(""));
+    println!(
+        "  > GET /suggest?q={q}&limit={limit}   -> {status}  epoch={} cached={} normalized={:?}",
+        v["epoch"],
+        v["cached"],
+        v["normalized"].as_str().unwrap_or("")
+    );
     for (i, s) in v["suggestions"].as_array().unwrap().iter().enumerate() {
-        println!("      {}. {:<14} {:<7} dist={} score={}", i + 1, s["term"].as_str().unwrap(), s["kind"].as_str().unwrap(), s["dist"], s["score"]);
+        println!(
+            "      {}. {:<14} {:<7} dist={} score={}",
+            i + 1,
+            s["term"].as_str().unwrap(),
+            s["kind"].as_str().unwrap(),
+            s["dist"],
+            s["score"]
+        );
     }
     v
 }
 
 fn names(v: &Value) -> Vec<String> {
-    v["suggestions"].as_array().unwrap().iter().map(|s| s["term"].as_str().unwrap().to_string()).collect()
+    v["suggestions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["term"].as_str().unwrap().to_string())
+        .collect()
 }
 
 // ======================================================================== main
 
 #[tokio::main]
 async fn main() {
-    println!("=== type-ahead service: trie + trigram index + LRU + live updates (axum on loopback) ===");
+    println!(
+        "=== type-ahead service: trie + trigram index + LRU + live updates (axum on loopback) ==="
+    );
 
     // ---- 1. building blocks
     println!("\n[1] building blocks");
-    check("normalize folds case, accents, combining marks and spaces", normalize("  CAFÉ  Crème ") == "cafe creme" && normalize("cafe\u{301}") == "cafe" && normalize("Straße Ångström Łódź") == "strasse angstrom lodz");
+    check(
+        "normalize folds case, accents, combining marks and spaces",
+        normalize("  CAFÉ  Crème ") == "cafe creme"
+            && normalize("cafe\u{301}") == "cafe"
+            && normalize("Straße Ångström Łódź") == "strasse angstrom lodz",
+    );
     let cs = |s: &str| s.chars().collect::<Vec<_>>();
-    check("osa distances (swap counts as 1)", osa(&cs("rsut"), &cs("rust")) == 1 && osa(&cs("kitten"), &cs("sitting")) == 3 && osa(&cs(""), &cs("abc")) == 3 && osa(&cs("ab"), &cs("ba")) == 1);
+    check(
+        "osa distances (swap counts as 1)",
+        osa(&cs("rsut"), &cs("rust")) == 1
+            && osa(&cs("kitten"), &cs("sitting")) == 3
+            && osa(&cs(""), &cs("abc")) == 3
+            && osa(&cs("ab"), &cs("ba")) == 1,
+    );
     let mut lru = Lru::new(2);
     let h = Arc::new(Vec::new());
     lru.put(("a".into(), 1), h.clone());
     lru.put(("b".into(), 1), h.clone());
     lru.get(&("a".into(), 1));
     lru.put(("c".into(), 1), h.clone());
-    check("LRU evicts the least recently used entry", lru.get(&("b".into(), 1)).is_none() && lru.get(&("a".into(), 1)).is_some() && lru.get(&("c".into(), 1)).is_some() && lru.len() == 2);
+    check(
+        "LRU evicts the least recently used entry",
+        lru.get(&("b".into(), 1)).is_none()
+            && lru.get(&("a".into(), 1)).is_some()
+            && lru.get(&("c".into(), 1)).is_some()
+            && lru.len() == 2,
+    );
     let hist = Histogram::new();
     for v in 1..=10_000u64 {
         hist.record(v);
     }
-    check("histogram quantiles within 12.5%", (4375..=5625).contains(&hist.quantile(0.5)) && hist.quantile(0.99) >= 8660);
+    check(
+        "histogram quantiles within 12.5%",
+        (4375..=5625).contains(&hist.quantile(0.5)) && hist.quantile(0.99) >= 8660,
+    );
 
     // ---- 2. exact equality with a brute-force oracle
-    println!("\n[2] 5000 random terms, 2000 random queries: engine == brute-force oracle (cold cache, then warm cache)");
+    println!(
+        "\n[2] 5000 random terms, 2000 random queries: engine == brute-force oracle (cold cache, then warm cache)"
+    );
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     let seed = gen_terms(&mut rng, 5000);
     let clock = Arc::new(ManualClock::new(1_000));
@@ -1120,10 +1397,16 @@ async fn main() {
         let t = &seed[rng.below(seed.len())].0;
         engine.apply(Op::Event(t.clone()));
     }
-    check("5000 distinct normalized terms indexed", engine.term_count() == 5000);
+    check(
+        "5000 distinct normalized terms indexed",
+        engine.term_count() == 5000,
+    );
     let terms = engine.terms_clone();
-    let queries: Vec<(String, usize)> = (0..2000).map(|_| (gen_query(&mut rng, &terms), 1 + rng.below(20))).collect();
-    let (mut with_typo, mut with_infix, mut non_ascii, mut empty, mut compared) = (0, 0, 0, 0, 0usize);
+    let queries: Vec<(String, usize)> = (0..2000)
+        .map(|_| (gen_query(&mut rng, &terms), 1 + rng.below(20)))
+        .collect();
+    let (mut with_typo, mut with_infix, mut non_ascii, mut empty, mut compared) =
+        (0, 0, 0, 0, 0usize);
     let t0 = Instant::now();
     for (q, limit) in &queries {
         let want = oracle(&terms, q, *limit);
@@ -1138,19 +1421,42 @@ async fn main() {
         empty += want.is_empty() as usize;
         compared += want.len();
     }
-    println!("  2000 queries compared in {:?}: {with_typo} had typo matches, {with_infix} infix matches, {non_ascii} non-ASCII queries, {empty} empty results, {compared} hits compared", t0.elapsed());
-    check("engine equals the oracle on all 2000 queries (ids, kinds, distances, order)", true);
-    check("the test is not vacuous: typo, infix and non-ASCII cases all occurred", with_typo >= 50 && with_infix >= 50 && non_ascii >= 100 && compared > 5000);
+    println!(
+        "  2000 queries compared in {:?}: {with_typo} had typo matches, {with_infix} infix matches, {non_ascii} non-ASCII queries, {empty} empty results, {compared} hits compared",
+        t0.elapsed()
+    );
+    check(
+        "engine equals the oracle on all 2000 queries (ids, kinds, distances, order)",
+        true,
+    );
+    check(
+        "the test is not vacuous: typo, infix and non-ASCII cases all occurred",
+        with_typo >= 50 && with_infix >= 50 && non_ascii >= 100 && compared > 5000,
+    );
     let st = &engine.stats;
-    println!("  cache: hits={} misses={} (second run of every query should hit unless evicted)", st.hits.load(SeqCst), st.misses.load(SeqCst));
+    println!(
+        "  cache: hits={} misses={} (second run of every query should hit unless evicted)",
+        st.hits.load(SeqCst),
+        st.misses.load(SeqCst)
+    );
     check("warm lookups hit the LRU", st.hits.load(SeqCst) >= 1500);
 
     // ---- 3. cache invalidation correctness under random updates
-    println!("\n[3] cache invalidation: 400 random events interleaved with queries on 40 hot (cached) prefixes");
+    println!(
+        "\n[3] cache invalidation: 400 random events interleaved with queries on 40 hot (cached) prefixes"
+    );
     let mut hot: Vec<String> = Vec::new();
     for i in 0..40usize {
-        let stem: String = terms.list[rng.below(5000)].norm.chars().take(if i % 8 == 7 { 4 } else { 1 + i % 3 }).collect();
-        hot.push(if i % 8 == 7 { mutate(&mut rng, &stem) } else { stem });
+        let stem: String = terms.list[rng.below(5000)]
+            .norm
+            .chars()
+            .take(if i % 8 == 7 { 4 } else { 1 + i % 3 })
+            .collect();
+        hot.push(if i % 8 == 7 {
+            mutate(&mut rng, &stem)
+        } else {
+            stem
+        });
     }
     for q in &hot {
         engine.suggest(q, 10);
@@ -1161,7 +1467,12 @@ async fn main() {
         let target = if rng.below(2) == 0 {
             // pick a term the hot query actually matches, so the change MUST invalidate that entry
             let q = &hot[rng.below(hot.len())];
-            engine.suggest(q, 10).hits.first().map(|h| h.term.clone()).unwrap_or_else(|| seed[0].0.clone())
+            engine
+                .suggest(q, 10)
+                .hits
+                .first()
+                .map(|h| h.term.clone())
+                .unwrap_or_else(|| seed[0].0.clone())
         } else {
             seed[rng.below(seed.len())].0.clone()
         };
@@ -1169,18 +1480,37 @@ async fn main() {
         for _ in 0..3 {
             let q = &hot[rng.below(hot.len())];
             let got = engine.suggest(q, 10);
-            assert_eq!(ids(&got.hits), engine.oracle_now(q, 10), "stale or wrong answer for {q:?} (cached={})", got.cached);
+            assert_eq!(
+                ids(&got.hits),
+                engine.oracle_now(q, 10),
+                "stale or wrong answer for {q:?} (cached={})",
+                got.cached
+            );
         }
     }
-    println!("  entries invalidated: {}, extra cache hits during the run: {}", st.invalidated.load(SeqCst) - inv0, st.hits.load(SeqCst) - hits0);
-    check("no stale answer in 1200 post-update queries; invalidation happened and unrelated entries survived", st.invalidated.load(SeqCst) - inv0 > 50 && st.hits.load(SeqCst) - hits0 > 100);
+    println!(
+        "  entries invalidated: {}, extra cache hits during the run: {}",
+        st.invalidated.load(SeqCst) - inv0,
+        st.hits.load(SeqCst) - hits0
+    );
+    check(
+        "no stale answer in 1200 post-update queries; invalidation happened and unrelated entries survived",
+        st.invalidated.load(SeqCst) - inv0 > 50 && st.hits.load(SeqCst) - hits0 > 100,
+    );
 
     // ---- 4. choose the store: RwLock vs copy-on-write snapshot
-    println!("\n[4] RwLock vs snapshot swap: 4 reader threads + 1 writer (1 event/ms) for 300 ms each, 5000 terms, cache off");
+    println!(
+        "\n[4] RwLock vs snapshot swap: 4 reader threads + 1 writer (1 event/ms) for 300 ms each, 5000 terms, cache off"
+    );
     let probes: Vec<String> = (0..256).map(|_| gen_query(&mut rng, &terms)).collect();
     let mut results = Vec::new();
     for kind in [StoreKind::RwLock, StoreKind::Snapshot] {
-        let eng = Arc::new(Engine::new(kind, Arc::new(ManualClock::new(5)), 0, seed.clone()));
+        let eng = Arc::new(Engine::new(
+            kind,
+            Arc::new(ManualClock::new(5)),
+            0,
+            seed.clone(),
+        ));
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let readers: Vec<_> = (0..4)
             .map(|r| {
@@ -1211,22 +1541,71 @@ async fn main() {
         };
         thread::sleep(Duration::from_millis(300));
         stop.store(true, SeqCst);
-        let rs: Vec<(u64, u64)> = readers.into_iter().map(|h| h.join().expect("reader")).collect();
+        let rs: Vec<(u64, u64)> = readers
+            .into_iter()
+            .map(|h| h.join().expect("reader"))
+            .collect();
         let writes = writer.join().expect("writer");
-        let (reads, p99) = (rs.iter().map(|r| r.0).sum::<u64>(), rs.iter().map(|r| r.1).max().unwrap());
-        println!("  {:<9} reads/s={:>8.0}  writes/s={:>6.0}  reader p99={} us", format!("{kind:?}"), reads as f64 / 0.3, writes as f64 / 0.3, p99);
+        let (reads, p99) = (
+            rs.iter().map(|r| r.0).sum::<u64>(),
+            rs.iter().map(|r| r.1).max().unwrap(),
+        );
+        println!(
+            "  {:<9} reads/s={:>8.0}  writes/s={:>6.0}  reader p99={} us",
+            format!("{kind:?}"),
+            reads as f64 / 0.3,
+            writes as f64 / 0.3,
+            p99
+        );
         results.push((kind, reads as f64, writes as f64));
     }
-    let (best_r, best_w) = (results.iter().map(|r| r.1).fold(0.0, f64::max), results.iter().map(|r| r.2).fold(0.0, f64::max));
-    let chosen = results.iter().max_by(|a, b| (a.1 / best_r + a.2 / best_w).partial_cmp(&(b.1 / best_r + b.2 / best_w)).unwrap()).unwrap().0;
-    println!("  chosen for the service (best combined read+write throughput): {chosen:?}   [machine- and workload-dependent: a snapshot write clones the whole index, an RwLock write blocks readers briefly]");
-    let (a, b) = (Engine::new(StoreKind::RwLock, Arc::new(ManualClock::new(9)), 64, seed[..800].to_vec()), Engine::new(StoreKind::Snapshot, Arc::new(ManualClock::new(9)), 64, seed[..800].to_vec()));
+    let (best_r, best_w) = (
+        results.iter().map(|r| r.1).fold(0.0, f64::max),
+        results.iter().map(|r| r.2).fold(0.0, f64::max),
+    );
+    let chosen = results
+        .iter()
+        .max_by(|a, b| {
+            (a.1 / best_r + a.2 / best_w)
+                .partial_cmp(&(b.1 / best_r + b.2 / best_w))
+                .unwrap()
+        })
+        .unwrap()
+        .0;
+    println!(
+        "  chosen for the service (best combined read+write throughput): {chosen:?}   [machine- and workload-dependent: a snapshot write clones the whole index, an RwLock write blocks readers briefly]"
+    );
+    let (a, b) = (
+        Engine::new(
+            StoreKind::RwLock,
+            Arc::new(ManualClock::new(9)),
+            64,
+            seed[..800].to_vec(),
+        ),
+        Engine::new(
+            StoreKind::Snapshot,
+            Arc::new(ManualClock::new(9)),
+            64,
+            seed[..800].to_vec(),
+        ),
+    );
     for i in 0..150 {
-        let op = if i % 5 == 0 { Op::Add(vec![(format!("zq{i}x"), 1 + i as u32)]) } else { Op::Event(seed[(i * 7) % 800].0.clone()) };
+        let op = if i % 5 == 0 {
+            Op::Add(vec![(format!("zq{i}x"), 1 + i as u32)])
+        } else {
+            Op::Event(seed[(i * 7) % 800].0.clone())
+        };
         a.apply(op.clone());
         b.apply(op);
     }
-    check("both store implementations give identical answers after the same 150 writes", probes.iter().take(120).all(|q| ids(&a.suggest(q, 10).hits) == ids(&b.suggest(q, 10).hits)) && a.epoch() == b.epoch());
+    check(
+        "both store implementations give identical answers after the same 150 writes",
+        probes
+            .iter()
+            .take(120)
+            .all(|q| ids(&a.suggest(q, 10).hits) == ids(&b.suggest(q, 10).hits))
+            && a.epoch() == b.epoch(),
+    );
 
     // ---- 5. the HTTP service: transcript
     println!("\n[5] HTTP transcript on a curated dictionary (store = {chosen:?}, manual clock)");
@@ -1236,43 +1615,115 @@ async fn main() {
     let base = format!("http://{}", http.addr);
     let c = client();
     let v = show(&c, &base, "ru", 5).await;
-    check("q=ru -> rust, ruby, rustup, rustc, runtime (prefix, by popularity)", names(&v) == ["rust", "ruby", "rustup", "rustc", "runtime"] && v["suggestions"][0]["kind"] == "prefix");
+    check(
+        "q=ru -> rust, ruby, rustup, rustc, runtime (prefix, by popularity)",
+        names(&v) == ["rust", "ruby", "rustup", "rustc", "runtime"]
+            && v["suggestions"][0]["kind"] == "prefix",
+    );
     let v = show(&c, &base, "rsut", 5).await;
-    check("q=rsut (transposed typo) -> rust", names(&v).first().map(String::as_str) == Some("rust") && v["suggestions"][0]["kind"] == "typo" && v["suggestions"][0]["dist"] == 1);
+    check(
+        "q=rsut (transposed typo) -> rust",
+        names(&v).first().map(String::as_str) == Some("rust")
+            && v["suggestions"][0]["kind"] == "typo"
+            && v["suggestions"][0]["dist"] == 1,
+    );
     let v = show(&c, &base, "script", 5).await;
-    check("q=script (infix) -> javascript, typescript", names(&v) == ["javascript", "typescript"] && v["suggestions"][0]["kind"] == "infix");
+    check(
+        "q=script (infix) -> javascript, typescript",
+        names(&v) == ["javascript", "typescript"] && v["suggestions"][0]["kind"] == "infix",
+    );
     let v = show(&c, &base, "CAFÉ", 5).await;
-    check("q=CAFÉ (accent + case folded) -> café, cafeteria", names(&v) == ["café", "cafeteria"]);
+    check(
+        "q=CAFÉ (accent + case folded) -> café, cafeteria",
+        names(&v) == ["café", "cafeteria"],
+    );
     let v = show(&c, &base, "pyton", 5).await;
-    check("q=pyton (typo) -> python before pytorch", names(&v)[..2] == ["python", "pytorch"]);
+    check(
+        "q=pyton (typo) -> python before pytorch",
+        names(&v)[..2] == ["python", "pytorch"],
+    );
 
-    println!("  -- popularity changes: 40 selections of ruby; the cached 'ru' answer must be invalidated");
+    println!(
+        "  -- popularity changes: 40 selections of ruby; the cached 'ru' answer must be invalidated"
+    );
     show(&c, &base, "ru", 3).await; // primes the cache entry for (ru, 3)
     let v = show(&c, &base, "ru", 3).await;
-    check("second identical request is served from the cache", v["cached"] == true);
+    check(
+        "second identical request is served from the cache",
+        v["cached"] == true,
+    );
     let unrelated = show(&c, &base, "py", 3).await; // prime another entry
     for _ in 0..40 {
-        let r = c.post(format!("{base}/events")).json(&json!({"term": "Ruby"})).send().await.unwrap();
+        let r = c
+            .post(format!("{base}/events"))
+            .json(&json!({"term": "Ruby"}))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(r.status(), 200);
     }
     let v = show(&c, &base, "ru", 3).await;
-    check("after 40 events ruby overtakes rust and the answer is fresh", names(&v)[..2] == ["ruby", "rust"] && v["cached"] == false);
+    check(
+        "after 40 events ruby overtakes rust and the answer is fresh",
+        names(&v)[..2] == ["ruby", "rust"] && v["cached"] == false,
+    );
     let v2 = show(&c, &base, "py", 3).await;
-    check("an unrelated cached prefix survives the invalidation", v2["cached"] == true && names(&v2) == names(&unrelated) && v2["epoch"] == v["epoch"]);
-    let r = c.post(format!("{base}/events")).json(&json!({"term": "no such term"})).send().await.unwrap();
+    check(
+        "an unrelated cached prefix survives the invalidation",
+        v2["cached"] == true && names(&v2) == names(&unrelated) && v2["epoch"] == v["epoch"],
+    );
+    let r = c
+        .post(format!("{base}/events"))
+        .json(&json!({"term": "no such term"}))
+        .send()
+        .await
+        .unwrap();
     check("event for an unknown term is a 404", r.status() == 404);
-    let r: Value = c.post(format!("{base}/index")).json(&json!({"terms": [{"term": "Rustacean", "count": 200}, {"term": "rust", "count": 1}]})).send().await.unwrap().json().await.unwrap();
+    let r: Value = c
+        .post(format!("{base}/index"))
+        .json(
+            &json!({"terms": [{"term": "Rustacean", "count": 200}, {"term": "rust", "count": 1}]}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     println!("  > POST /index [Rustacean x200, rust x1] -> {r}");
     let v = show(&c, &base, "rus", 3).await;
-    check("a newly indexed term is visible immediately (cache invalidated by the add)", names(&v)[0] == "Rustacean" && r["added"] == 1 && r["existing"] == 1);
-    let m = c.get(format!("{base}/metrics")).send().await.unwrap().text().await.unwrap();
-    println!("  > GET /metrics\n{}", m.lines().filter(|l| !l.starts_with('#')).map(|l| format!("      {l}")).collect::<Vec<_>>().join("\n"));
-    check("metrics expose counters and latency quantiles", m.contains("typeahead_cache_hits_total") && m.contains("typeahead_suggest_latency_us{quantile=\"0.99\"}"));
+    check(
+        "a newly indexed term is visible immediately (cache invalidated by the add)",
+        names(&v)[0] == "Rustacean" && r["added"] == 1 && r["existing"] == 1,
+    );
+    let m = c
+        .get(format!("{base}/metrics"))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    println!(
+        "  > GET /metrics\n{}",
+        m.lines()
+            .filter(|l| !l.starts_with('#'))
+            .map(|l| format!("      {l}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    check(
+        "metrics expose counters and latency quantiles",
+        m.contains("typeahead_cache_hits_total")
+            && m.contains("typeahead_suggest_latency_us{quantile=\"0.99\"}"),
+    );
     drop(c);
     http.stop().await;
 
     // ---- 6. concurrency: 8 clients query while a writer mutates; every answer must be a valid snapshot
-    println!("\n[6] concurrency: 8 HTTP clients x 250 queries while 300 writes land; each answer is replayed against the oracle at its generation");
+    println!(
+        "\n[6] concurrency: 8 HTTP clients x 250 queries while 300 writes land; each answer is replayed against the oracle at its generation"
+    );
     let clock = Arc::new(ManualClock::new(10_000));
     let eng = Arc::new(Engine::new(chosen, clock.clone(), 128, seed.clone()));
     let base_gen = eng.epoch();
@@ -1281,11 +1732,33 @@ async fn main() {
     let mut t = 10_000u64;
     for k in 0..300usize {
         t += 1 + rng.below(300) as u64;
-        ops.push(if k % 3 == 0 { (Op::Add(vec![(format!("zq{}{}", k, SYL[k % SYL.len()]), 1 + (k % 9) as u32)]), t) } else { (Op::Event(seed[rng.below(seed.len())].0.clone()), t) });
+        ops.push(if k % 3 == 0 {
+            (
+                Op::Add(vec![(
+                    format!("zq{}{}", k, SYL[k % SYL.len()]),
+                    1 + (k % 9) as u32,
+                )]),
+                t,
+            )
+        } else {
+            (Op::Event(seed[rng.below(seed.len())].0.clone()), t)
+        });
     }
     let http = serve(eng.clone()).await;
     let base = format!("http://{}", http.addr);
-    let client_queries: Vec<Vec<String>> = (0..8).map(|i| (0..250).map(|j| if (i + j) % 9 == 0 { ["zq", "zq1", "zqra", "zq2s"][j % 4].to_string() } else { gen_query(&mut rng, &base_terms) }).collect()).collect();
+    let client_queries: Vec<Vec<String>> = (0..8)
+        .map(|i| {
+            (0..250)
+                .map(|j| {
+                    if (i + j) % 9 == 0 {
+                        ["zq", "zq1", "zqra", "zq2s"][j % 4].to_string()
+                    } else {
+                        gen_query(&mut rng, &base_terms)
+                    }
+                })
+                .collect()
+        })
+        .collect();
     let wc = client();
     let wbase = base.clone();
     let wclock = clock.clone();
@@ -1312,7 +1785,12 @@ async fn main() {
                 for (j, q) in qs.iter().enumerate() {
                     let limit = 1 + j % 10;
                     let t0 = Instant::now();
-                    let r = c.get(format!("{base}/suggest")).query(&[("q", q.as_str()), ("limit", &limit.to_string())]).send().await.expect("suggest request");
+                    let r = c
+                        .get(format!("{base}/suggest"))
+                        .query(&[("q", q.as_str()), ("limit", &limit.to_string())])
+                        .send()
+                        .await
+                        .expect("suggest request");
                     assert_eq!(r.status(), 200);
                     let v: Value = r.json().await.expect("json");
                     lat.push(t0.elapsed().as_micros() as u64);
@@ -1332,28 +1810,62 @@ async fn main() {
     writer.await.expect("writer task panicked");
     let wall = started.elapsed();
     http.stop().await;
-    check("all 2000 reads and 300 writes succeeded without a panic", recs.len() == 2000 && eng.epoch() == base_gen + 300);
+    check(
+        "all 2000 reads and 300 writes succeeded without a panic",
+        recs.len() == 2000 && eng.epoch() == base_gen + 300,
+    );
     lats.sort_unstable();
     let pct = |p: f64| lats[((lats.len() as f64 * p).ceil() as usize).clamp(1, lats.len()) - 1];
-    println!("  client-side round trip (reqwest+axum, loopback): p50={} us  p90={} us  p99={} us  max={} us; wall {:?}", pct(0.5), pct(0.9), pct(0.99), lats[lats.len() - 1], wall);
-    println!("  server-side handler latency (histogram at /metrics): p50={} us  p99={} us", eng.stats.latency.quantile(0.5), eng.stats.latency.quantile(0.99));
+    println!(
+        "  client-side round trip (reqwest+axum, loopback): p50={} us  p90={} us  p99={} us  max={} us; wall {:?}",
+        pct(0.5),
+        pct(0.9),
+        pct(0.99),
+        lats[lats.len() - 1],
+        wall
+    );
+    println!(
+        "  server-side handler latency (histogram at /metrics): p50={} us  p99={} us",
+        eng.stats.latency.quantile(0.5),
+        eng.stats.latency.quantile(0.99)
+    );
     recs.sort_by_key(|r| r.2);
     let (mut terms_at, mut applied) = (base_terms, 0usize);
     let mut distinct_gens = HashSet::new();
     for (q, limit, epoch, got) in &recs {
         let k = (epoch - base_gen) as usize;
-        assert!(k <= ops.len(), "response claims a generation from the future: {epoch}");
+        assert!(
+            k <= ops.len(),
+            "response claims a generation from the future: {epoch}"
+        );
         while applied < k {
-            terms_at.apply(&ops[applied].0, ops[applied].1).expect("replayed op changes the index");
+            terms_at
+                .apply(&ops[applied].0, ops[applied].1)
+                .expect("replayed op changes the index");
             applied += 1;
         }
-        let want: Vec<String> = oracle(&terms_at, q, *limit).iter().map(|h| terms_at.list[h.0 as usize].text.clone()).collect();
-        assert_eq!(got, &want, "answer for {q:?} limit {limit} at generation {epoch} is not the oracle's answer for that snapshot");
+        let want: Vec<String> = oracle(&terms_at, q, *limit)
+            .iter()
+            .map(|h| terms_at.list[h.0 as usize].text.clone())
+            .collect();
+        assert_eq!(
+            got, &want,
+            "answer for {q:?} limit {limit} at generation {epoch} is not the oracle's answer for that snapshot"
+        );
         distinct_gens.insert(*epoch);
     }
-    check(&format!("every answer equals the oracle at the generation it reports ({} distinct snapshots observed)", distinct_gens.len()), distinct_gens.len() >= 5);
+    check(
+        &format!(
+            "every answer equals the oracle at the generation it reports ({} distinct snapshots observed)",
+            distinct_gens.len()
+        ),
+        distinct_gens.len() >= 5,
+    );
     let (h, mi) = (eng.stats.hits.load(SeqCst), eng.stats.misses.load(SeqCst));
-    println!("  cache during the run: {h} hits / {mi} misses, {} entries invalidated by the writer", eng.stats.invalidated.load(SeqCst));
+    println!(
+        "  cache during the run: {h} hits / {mi} misses, {} entries invalidated by the writer",
+        eng.stats.invalidated.load(SeqCst)
+    );
 
     println!("\nALL CHECKS PASSED");
 }

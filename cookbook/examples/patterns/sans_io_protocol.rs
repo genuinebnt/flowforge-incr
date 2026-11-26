@@ -104,7 +104,8 @@ impl Framer {
         match self.buf.iter().position(|&c| c == b'\n') {
             Some(i) => {
                 let line: Vec<u8> = self.buf.drain(..=i).collect();
-                let s = std::str::from_utf8(&line[..i]).map_err(|_| Error::Protocol("utf8".into()))?;
+                let s =
+                    std::str::from_utf8(&line[..i]).map_err(|_| Error::Protocol("utf8".into()))?;
                 Ok(Some(s.to_string()))
             }
             None if self.buf.len() > Self::MAX => Err(Error::LineTooLong),
@@ -144,7 +145,10 @@ impl Client {
     fn new(cfg: Config, now: Instant) -> Self {
         let mut c = Client {
             cfg,
-            state: CState::Hello { deadline: now + cfg.rto, tries: 0 },
+            state: CState::Hello {
+                deadline: now + cfg.rto,
+                tries: 0,
+            },
             framer: Framer::default(),
             out: VecDeque::new(),
             events: VecDeque::new(),
@@ -172,8 +176,16 @@ impl Client {
         Ok(seq)
     }
     fn send_req(&mut self, now: Instant, seq: u32, body: String) {
-        self.out.push_back(format!("REQ {seq} {body}\n").into_bytes());
-        self.inflight.insert(seq, Inflight { body, deadline: now + self.cfg.rto, tries: 0 });
+        self.out
+            .push_back(format!("REQ {seq} {body}\n").into_bytes());
+        self.inflight.insert(
+            seq,
+            Inflight {
+                body,
+                deadline: now + self.cfg.rto,
+                tries: 0,
+            },
+        );
         self.last_tx = now;
     }
     fn close(&mut self, r: Reason) {
@@ -201,7 +213,10 @@ impl Sans for Client {
                     let (seq, body) = rest.split_once(' ').unwrap_or((rest, ""));
                     let seq: u32 = seq.parse().map_err(|_| Error::Protocol(line.clone()))?;
                     if self.inflight.remove(&seq).is_some() {
-                        self.events.push_back(Event::Response { seq, body: body.to_string() });
+                        self.events.push_back(Event::Response {
+                            seq,
+                            body: body.to_string(),
+                        });
                     } // else: duplicate response, already delivered
                 }
                 "PONG" => {}
@@ -247,7 +262,8 @@ impl Sans for Client {
                     f.deadline = now + rto;
                     self.stats.retransmits += 1;
                     self.last_tx = now;
-                    self.out.push_back(format!("REQ {seq} {}\n", f.body).into_bytes());
+                    self.out
+                        .push_back(format!("REQ {seq} {}\n", f.body).into_bytes());
                 }
                 if exhausted {
                     return self.close(Reason::RetriesExhausted);
@@ -325,9 +341,13 @@ impl Sans for Server {
                     let (seq, body) = rest.split_once(' ').unwrap_or((rest, ""));
                     let seq: u32 = seq.parse().map_err(|_| Error::Protocol(line.clone()))?;
                     if self.seen.insert(seq) {
-                        self.events.push_back(Event::Request { seq, body: body.to_string() });
+                        self.events.push_back(Event::Request {
+                            seq,
+                            body: body.to_string(),
+                        });
                     }
-                    self.out.push_back(format!("RES {seq} {}\n", body.to_uppercase()).into_bytes());
+                    self.out
+                        .push_back(format!("RES {seq} {}\n", body.to_uppercase()).into_bytes());
                 }
                 "REQ" => {} // REQ overtook HELLO on the network: drop it, the client will retransmit
                 "PING" => self.out.push_back(b"PONG\n".to_vec()),
@@ -408,7 +428,12 @@ impl Sim {
         for _ in 0..copies {
             let jitter = Duration::from_millis(10 + self.rng.below(70)); // wide jitter => reordering
             self.next_id += 1;
-            self.flight.push(Pkt { at: self.now + jitter, id: self.next_id, to_server, data: data.clone() });
+            self.flight.push(Pkt {
+                at: self.now + jitter,
+                id: self.next_id,
+                to_server,
+                data: data.clone(),
+            });
         }
     }
     fn pump(&mut self) {
@@ -428,10 +453,14 @@ impl Sim {
     /// Advance to the next interesting instant (bounded by `limit`). Returns false when nothing is left before `limit`.
     fn step(&mut self, limit: Instant) -> bool {
         self.pump();
-        let mut next = [self.c.poll_timeout(), self.s.poll_timeout(), self.flight.iter().map(|p| p.at).min()]
-            .into_iter()
-            .flatten()
-            .min();
+        let mut next = [
+            self.c.poll_timeout(),
+            self.s.poll_timeout(),
+            self.flight.iter().map(|p| p.at).min(),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         next = next.map(|n| n.max(self.now));
         match next {
             Some(n) if n <= limit => self.now = n,
@@ -441,11 +470,17 @@ impl Sim {
             }
         }
         let now = self.now;
-        let (mut due, rest): (Vec<Pkt>, Vec<Pkt>) = std::mem::take(&mut self.flight).into_iter().partition(|p| p.at <= now);
+        let (mut due, rest): (Vec<Pkt>, Vec<Pkt>) = std::mem::take(&mut self.flight)
+            .into_iter()
+            .partition(|p| p.at <= now);
         self.flight = rest;
         due.sort_by_key(|p| (p.at, p.id));
         for p in due {
-            let r = if p.to_server { self.s.handle_input(now, &p.data) } else { self.c.handle_input(now, &p.data) };
+            let r = if p.to_server {
+                self.s.handle_input(now, &p.data)
+            } else {
+                self.c.handle_input(now, &p.data)
+            };
             r.expect("simulated network never corrupts bytes");
         }
         self.c.handle_timeout(now);
@@ -488,7 +523,10 @@ fn simulate(seed: u64, loss_pct: u64, n: usize) -> (Duration, u32, Vec<(u32, Str
         guard += 1;
         assert!(guard < 200_000);
     }
-    assert!(!sim.c.is_closed(), "seed {seed}: client gave up under {loss_pct}% loss");
+    assert!(
+        !sim.c.is_closed(),
+        "seed {seed}: client gave up under {loss_pct}% loss"
+    );
     (sim.now - t0, sim.c.stats.retransmits, sim.responses())
 }
 
@@ -520,7 +558,10 @@ fn test_simulated() {
     sim.loss_pct = 100;
     sim.run_until(Duration::from_secs(40));
     assert!(sim.c.is_closed() && sim.s.is_closed());
-    assert!(sim.cev.contains(&Event::Closed(Reason::Timeout)) && sim.sev.contains(&Event::Closed(Reason::Timeout)));
+    assert!(
+        sim.cev.contains(&Event::Closed(Reason::Timeout))
+            && sim.sev.contains(&Event::Closed(Reason::Timeout))
+    );
 
     // dead server: handshake retransmits then gives up, with no sockets and no sleeping
     let t0 = Instant::now();
@@ -530,7 +571,10 @@ fn test_simulated() {
         now = t;
         c.handle_timeout(now);
     }
-    assert_eq!(c.poll_event(), Some(Event::Closed(Reason::RetriesExhausted)));
+    assert_eq!(
+        c.poll_event(),
+        Some(Event::Closed(Reason::RetriesExhausted))
+    );
     assert_eq!(c.stats.retransmits, 20);
     assert!(now - t0 >= Duration::from_secs(4)); // 4+ virtual seconds, 0 real ones
 
@@ -540,7 +584,10 @@ fn test_simulated() {
     s.handle_input(t0, b"LO x\nREQ 1 hi\n").unwrap(); // a line split across reads, two lines in one read
     assert_eq!(s.poll_transmit().unwrap(), b"WELCOME\n");
     assert_eq!(s.poll_transmit().unwrap(), b"RES 1 HI\n");
-    assert!(matches!(s.handle_input(t0, b"BOGUS\n"), Err(Error::Protocol(_))));
+    assert!(matches!(
+        s.handle_input(t0, b"BOGUS\n"),
+        Err(Error::Protocol(_))
+    ));
     assert_eq!(s.handle_input(t0, &[b'x'; 2000]), Err(Error::LineTooLong));
     assert_eq!(c.request(t0, "a\nb"), Err(Error::BadPayload));
 }
@@ -570,12 +617,20 @@ fn drive_blocking<E: Sans>(
         if ep.is_closed() {
             return Ok(());
         }
-        let wait = ep.poll_timeout().map_or(Duration::from_millis(500), |t| t.saturating_duration_since(now));
+        let wait = ep.poll_timeout().map_or(Duration::from_millis(500), |t| {
+            t.saturating_duration_since(now)
+        });
         stream.set_read_timeout(Some(wait.min(deadline - now).max(Duration::from_millis(1))))?;
         match stream.read(&mut buf) {
             Ok(0) => return Ok(()), // peer closed
-            Ok(n) => ep.handle_input(Instant::now(), &buf[..n]).map_err(io::Error::other)?,
-            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {}
+            Ok(n) => ep
+                .handle_input(Instant::now(), &buf[..n])
+                .map_err(io::Error::other)?,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) => {}
             Err(e) => return Err(e),
         }
         ep.handle_timeout(Instant::now());
@@ -629,7 +684,9 @@ async fn drive_tokio<E: Sans>(
         if ep.is_closed() {
             return Ok(());
         }
-        let wait = ep.poll_timeout().map_or(Duration::from_millis(500), |t| t.saturating_duration_since(Instant::now()));
+        let wait = ep.poll_timeout().map_or(Duration::from_millis(500), |t| {
+            t.saturating_duration_since(Instant::now())
+        });
         tokio::select! {
             r = stream.read(&mut buf) => match r? {
                 0 => return Ok(()),
@@ -668,14 +725,19 @@ async fn test_tokio(n: usize) -> Vec<(u32, String)> {
         got.sort();
         got
     };
-    tokio::time::timeout(Duration::from_secs(5), work).await.expect("tokio session timed out")
+    tokio::time::timeout(Duration::from_secs(5), work)
+        .await
+        .expect("tokio session timed out")
 }
 
 fn main() {
     test_simulated();
     let blocking = test_blocking(5);
     println!("blocking TcpStream: {} responses", blocking.len());
-    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
     let tokio_res = rt.block_on(test_tokio(5));
     println!("tokio TcpStream:    {} responses", tokio_res.len());
     // identical logic => identical observable behaviour, whether simulated, blocking or async

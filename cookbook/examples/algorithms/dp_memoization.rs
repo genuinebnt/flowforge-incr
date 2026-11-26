@@ -54,21 +54,36 @@ fn greedy(mut amount: u32, coins: &[u32]) -> u32 {
 
 fn main() {
     let us = [1, 5, 10, 25];
-    println!("63 cents: top-down {:?}, bottom-up {:?}", min_coins_top_down(63, &us, &mut HashMap::new()), min_coins_bottom_up(63, &us));
+    println!(
+        "63 cents: top-down {:?}, bottom-up {:?}",
+        min_coins_top_down(63, &us, &mut HashMap::new()),
+        min_coins_bottom_up(63, &us)
+    );
 
     // both strategies agree everywhere (an invariant test)
     for a in 0..=300 {
-        assert_eq!(min_coins_top_down(a, &us, &mut HashMap::new()), min_coins_bottom_up(a, &us), "amount {a}");
+        assert_eq!(
+            min_coins_top_down(a, &us, &mut HashMap::new()),
+            min_coins_bottom_up(a, &us),
+            "amount {a}"
+        );
     }
     // greedy happens to be optimal for US coins...
     assert!((0..=300).all(|a| Some(greedy(a, &us)) == min_coins_bottom_up(a, &us)));
     // ...but not for [1,3,4]: amount 6 is 3+3 (2 coins) but greedy gives 4+1+1 (3 coins)
     let odd = [1, 3, 4];
-    println!("amount 6 with {odd:?}: dp={:?} greedy={}", min_coins_bottom_up(6, &odd), greedy(6, &odd));
+    println!(
+        "amount 6 with {odd:?}: dp={:?} greedy={}",
+        min_coins_bottom_up(6, &odd),
+        greedy(6, &odd)
+    );
     assert_eq!(min_coins_bottom_up(6, &odd), Some(2));
     assert_eq!(greedy(6, &odd), 3);
     println!("impossible amount: {:?}", min_coins_bottom_up(7, &[2, 4]));
 
     // recursion depth risk: top-down needs `amount` stack frames when coin 1 exists. Bottom-up never recurses.
-    println!("bottom-up amount 1,000,000: {:?}", min_coins_bottom_up(1_000_000, &us));
+    println!(
+        "bottom-up amount 1,000,000: {:?}",
+        min_coins_bottom_up(1_000_000, &us)
+    );
 }

@@ -38,7 +38,10 @@ impl Parcel {
             (Created, Ship(carrier)) => Ok(Shipped { carrier }),
             (Shipped { .. }, Deliver(signed_by)) => Ok(Delivered { signed_by }),
             (Shipped { .. }, Return(reason)) => Ok(Returned { reason }),
-            (state, ev) => Err(BadTransition { from: format!("{state:?}"), event: format!("{ev:?}") }),
+            (state, ev) => Err(BadTransition {
+                from: format!("{state:?}"),
+                event: format!("{ev:?}"),
+            }),
         }
     }
 }
@@ -53,10 +56,24 @@ fn main() {
     println!("{:?}", Parcel::Created.on(Event::Deliver("x".into())));
 
     // Test the whole transition table by brute force: terminal states must reject every event.
-    let events = || vec![Event::Ship("c".into()), Event::Deliver("s".into()), Event::Return("r".into())];
-    for terminal in [Parcel::Delivered { signed_by: "a".into() }, Parcel::Returned { reason: "b".into() }] {
+    let events = || {
+        vec![
+            Event::Ship("c".into()),
+            Event::Deliver("s".into()),
+            Event::Return("r".into()),
+        ]
+    };
+    for terminal in [
+        Parcel::Delivered {
+            signed_by: "a".into(),
+        },
+        Parcel::Returned { reason: "b".into() },
+    ] {
         for ev in events() {
-            assert!(terminal.clone().on(ev).is_err(), "terminal state {terminal:?} was left!");
+            assert!(
+                terminal.clone().on(ev).is_err(),
+                "terminal state {terminal:?} was left!"
+            );
         }
     }
     println!("invariant holds: terminal states cannot be left");

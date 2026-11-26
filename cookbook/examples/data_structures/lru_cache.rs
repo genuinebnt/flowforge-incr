@@ -32,13 +32,27 @@ struct Lru<K, V> {
 impl<K: Hash + Eq + Clone, V> Lru<K, V> {
     fn new(cap: usize) -> Self {
         assert!(cap > 0);
-        Lru { map: HashMap::with_capacity(cap), nodes: Vec::with_capacity(cap), head: NIL, tail: NIL, cap }
+        Lru {
+            map: HashMap::with_capacity(cap),
+            nodes: Vec::with_capacity(cap),
+            head: NIL,
+            tail: NIL,
+            cap,
+        }
     }
 
     fn detach(&mut self, i: usize) {
         let (p, n) = (self.nodes[i].prev, self.nodes[i].next);
-        if p != NIL { self.nodes[p].next = n } else { self.head = n }
-        if n != NIL { self.nodes[n].prev = p } else { self.tail = p }
+        if p != NIL {
+            self.nodes[p].next = n
+        } else {
+            self.head = n
+        }
+        if n != NIL {
+            self.nodes[n].prev = p
+        } else {
+            self.tail = p
+        }
     }
     fn push_front(&mut self, i: usize) {
         self.nodes[i].prev = NIL;
@@ -70,7 +84,12 @@ impl<K: Hash + Eq + Clone, V> Lru<K, V> {
         }
         if self.map.len() < self.cap {
             let i = self.nodes.len();
-            self.nodes.push(Node { key: k.clone(), val: v, prev: NIL, next: NIL });
+            self.nodes.push(Node {
+                key: k.clone(),
+                val: v,
+                prev: NIL,
+                next: NIL,
+            });
             self.map.insert(k, i);
             self.push_front(i);
             return None;
@@ -119,7 +138,11 @@ impl Model {
             self.items.insert(0, (k, v));
             return None;
         }
-        let evicted = if self.items.len() == self.cap { self.items.pop() } else { None };
+        let evicted = if self.items.len() == self.cap {
+            self.items.pop()
+        } else {
+            None
+        };
         self.items.insert(0, (k, v));
         evicted
     }
@@ -146,14 +169,28 @@ fn main() {
         for step in 0..5000 {
             let k = rnd(12);
             if rnd(3) == 0 {
-                assert_eq!(fast.get(&k).copied(), model.get(k), "get({k}) at step {step}, cap {cap}");
+                assert_eq!(
+                    fast.get(&k).copied(),
+                    model.get(k),
+                    "get({k}) at step {step}, cap {cap}"
+                );
             } else {
                 let v = rnd(1000);
-                assert_eq!(fast.put(k, v), model.put(k, v), "put({k}) at step {step}, cap {cap}");
+                assert_eq!(
+                    fast.put(k, v),
+                    model.put(k, v),
+                    "put({k}) at step {step}, cap {cap}"
+                );
             }
-            assert_eq!(fast.keys_mru(), model.items.iter().map(|e| e.0).collect::<Vec<_>>(), "order at step {step}, cap {cap}");
+            assert_eq!(
+                fast.keys_mru(),
+                model.items.iter().map(|e| e.0).collect::<Vec<_>>(),
+                "order at step {step}, cap {cap}"
+            );
             assert!(fast.len() <= cap);
         }
     }
-    println!("model test passed: 4 capacities x 5000 random operations agree with the O(n) reference");
+    println!(
+        "model test passed: 4 capacities x 5000 random operations agree with the O(n) reference"
+    );
 }

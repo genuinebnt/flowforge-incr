@@ -66,8 +66,11 @@ const EOF: char = '$';
 
 impl Grammar {
     fn parse(spec: &str) -> Grammar {
-        let lines: Vec<String> =
-            spec.split(';').map(|s| s.chars().filter(|c| !c.is_whitespace()).collect::<String>()).filter(|s| !s.is_empty()).collect();
+        let lines: Vec<String> = spec
+            .split(';')
+            .map(|s| s.chars().filter(|c| !c.is_whitespace()).collect::<String>())
+            .filter(|s| !s.is_empty())
+            .collect();
         let mut names: Vec<char> = vec![];
         for l in &lines {
             let c = l.chars().next().unwrap();
@@ -78,21 +81,51 @@ impl Grammar {
         let mut rules = vec![];
         for l in &lines {
             let (lhs, rhs) = l.split_once("->").expect("rule needs ->");
-            let li = names.iter().position(|&c| Some(c) == lhs.chars().next()).unwrap();
+            let li = names
+                .iter()
+                .position(|&c| Some(c) == lhs.chars().next())
+                .unwrap();
             for alt in rhs.split('|') {
                 let syms = alt
                     .chars()
                     .filter(|&c| c != '_')
-                    .map(|c| if c.is_ascii_uppercase() { Sym::N(names.iter().position(|&x| x == c).expect("undefined nonterminal")) } else { Sym::T(c) })
+                    .map(|c| {
+                        if c.is_ascii_uppercase() {
+                            Sym::N(
+                                names
+                                    .iter()
+                                    .position(|&x| x == c)
+                                    .expect("undefined nonterminal"),
+                            )
+                        } else {
+                            Sym::T(c)
+                        }
+                    })
                     .collect();
                 rules.push(Rule { lhs: li, rhs: syms });
             }
         }
-        Grammar { names, rules, start: 0 }
+        Grammar {
+            names,
+            rules,
+            start: 0,
+        }
     }
     fn rule_text(&self, r: usize) -> String {
-        let rhs: String = self.rules[r].rhs.iter().map(|s| self.sym_char(*s)).collect();
-        format!("{} -> {}", self.names[self.rules[r].lhs], if rhs.is_empty() { "ε".to_string() } else { rhs })
+        let rhs: String = self.rules[r]
+            .rhs
+            .iter()
+            .map(|s| self.sym_char(*s))
+            .collect();
+        format!(
+            "{} -> {}",
+            self.names[self.rules[r].lhs],
+            if rhs.is_empty() {
+                "ε".to_string()
+            } else {
+                rhs
+            }
+        )
     }
     fn sym_char(&self, s: Sym) -> char {
         match s {
@@ -101,7 +134,9 @@ impl Grammar {
         }
     }
     fn rules_of(&self, nt: usize) -> Vec<usize> {
-        (0..self.rules.len()).filter(|&r| self.rules[r].lhs == nt).collect()
+        (0..self.rules.len())
+            .filter(|&r| self.rules[r].lhs == nt)
+            .collect()
     }
     fn nullable(&self) -> Vec<bool> {
         let mut nu = vec![false; self.names.len()];
@@ -118,7 +153,12 @@ impl Grammar {
         nu
     }
     /// FIRST of a symbol string, plus whether the whole string can vanish.
-    fn first_seq(&self, syms: &[Sym], nullable: &[bool], first: &[BTreeSet<char>]) -> (BTreeSet<char>, bool) {
+    fn first_seq(
+        &self,
+        syms: &[Sym],
+        nullable: &[bool],
+        first: &[BTreeSet<char>],
+    ) -> (BTreeSet<char>, bool) {
         let mut out = BTreeSet::new();
         for s in syms {
             match s {
@@ -187,7 +227,11 @@ impl Tree {
             Tree::Leaf(c) => c.to_string(),
             Tree::Node(nt, ch) => {
                 let kids: Vec<String> = ch.iter().map(|c| c.show(g)).collect();
-                if kids.is_empty() { format!("({})", g.names[*nt]) } else { format!("({} {})", g.names[*nt], kids.join(" ")) }
+                if kids.is_empty() {
+                    format!("({})", g.names[*nt])
+                } else {
+                    format!("({} {})", g.names[*nt], kids.join(" "))
+                }
             }
         }
     }
@@ -259,7 +303,15 @@ struct Packrat<'a> {
 impl<'a> Packrat<'a> {
     fn new(g: &'a PegGrammar, input: &'a [char], memoize: bool) -> Self {
         let cells = g.rules.len() * (input.len() + 1);
-        Packrat { g, input, memo: vec![Cell::Unknown; cells], active: vec![false; cells], memoize, steps: 0, hits: 0 }
+        Packrat {
+            g,
+            input,
+            memo: vec![Cell::Unknown; cells],
+            active: vec![false; cells],
+            memoize,
+            steps: 0,
+            hits: 0,
+        }
     }
     /// Evaluates one rule at a position. The memo makes each (rule, position) pair cost its body once, ever.
     fn call(&mut self, r: usize, pos: usize) -> Result<Option<usize>, String> {
@@ -271,7 +323,10 @@ impl<'a> Packrat<'a> {
             }
         }
         if self.active[idx] {
-            return Err(format!("left recursion: rule `{}` re-entered at position {pos} without consuming input", self.g.names[r]));
+            return Err(format!(
+                "left recursion: rule `{}` re-entered at position {pos} without consuming input",
+                self.g.names[r]
+            ));
         }
         self.active[idx] = true;
         let res = self.eval(&self.g.rules[r], pos);
@@ -333,14 +388,24 @@ fn peg_run(g: &PegGrammar, input: &str, memoize: bool) -> PegRun {
     let chars: Vec<char> = input.chars().collect();
     let mut p = Packrat::new(g, &chars, memoize);
     let accepted = p.call(0, 0).map(|r| r == Some(chars.len()));
-    PegRun { accepted, steps: p.steps, hits: p.hits }
+    PegRun {
+        accepted,
+        steps: p.steps,
+        hits: p.hits,
+    }
 }
 
 fn peg_names(n: &[&str]) -> Vec<String> {
     n.iter().map(|s| s.to_string()).collect()
 }
 fn peg_parens() -> PegGrammar {
-    PegGrammar { names: peg_names(&["S"]), rules: vec![alt(vec![seq(vec![lit('('), rule(0), lit(')'), rule(0)]), Peg::Eps])] }
+    PegGrammar {
+        names: peg_names(&["S"]),
+        rules: vec![alt(vec![
+            seq(vec![lit('('), rule(0), lit(')'), rule(0)]),
+            Peg::Eps,
+        ])],
+    }
 }
 /// E <- T ('+' T)* ; T <- F ('*' F)* ; F <- '(' E ')' / 'n'   (repetition instead of left recursion)
 fn peg_arith() -> PegGrammar {
@@ -368,7 +433,13 @@ fn peg_arith_left_recursive() -> PegGrammar {
 fn peg_palindrome() -> PegGrammar {
     PegGrammar {
         names: peg_names(&["S"]),
-        rules: vec![alt(vec![seq(vec![lit('a'), rule(0), lit('a')]), seq(vec![lit('b'), rule(0), lit('b')]), lit('a'), lit('b'), Peg::Eps])],
+        rules: vec![alt(vec![
+            seq(vec![lit('a'), rule(0), lit('a')]),
+            seq(vec![lit('b'), rule(0), lit('b')]),
+            lit('a'),
+            lit('b'),
+            Peg::Eps,
+        ])],
     }
 }
 /// a^n b^n c^n via lookahead: S <- &(A 'c') a* B !.   A <- a A b / a b   B <- b B c / b c (n >= 1). Not context-free!
@@ -376,17 +447,38 @@ fn peg_anbncn() -> PegGrammar {
     PegGrammar {
         names: peg_names(&["S", "A", "B"]),
         rules: vec![
-            seq(vec![Peg::And(Box::new(seq(vec![rule(1), lit('c')]))), star(lit('a')), rule(2), Peg::End]),
-            alt(vec![seq(vec![lit('a'), rule(1), lit('b')]), seq(vec![lit('a'), lit('b')])]),
-            alt(vec![seq(vec![lit('b'), rule(2), lit('c')]), seq(vec![lit('b'), lit('c')])]),
+            seq(vec![
+                Peg::And(Box::new(seq(vec![rule(1), lit('c')]))),
+                star(lit('a')),
+                rule(2),
+                Peg::End,
+            ]),
+            alt(vec![
+                seq(vec![lit('a'), rule(1), lit('b')]),
+                seq(vec![lit('a'), lit('b')]),
+            ]),
+            alt(vec![
+                seq(vec![lit('b'), rule(2), lit('c')]),
+                seq(vec![lit('b'), lit('c')]),
+            ]),
         ],
     }
 }
 /// R_i <- R_{i+1} 'a' / R_{i+1} 'b' ; R_n <- 'z'. Input `z b^n`: naive parsing re-parses R_{i+1} twice per level = 2^n.
 fn peg_chain(n: usize) -> PegGrammar {
-    let mut rules: Vec<Peg> = (0..n).map(|i| alt(vec![seq(vec![rule(i + 1), lit('a')]), seq(vec![rule(i + 1), lit('b')])])).collect();
+    let mut rules: Vec<Peg> = (0..n)
+        .map(|i| {
+            alt(vec![
+                seq(vec![rule(i + 1), lit('a')]),
+                seq(vec![rule(i + 1), lit('b')]),
+            ])
+        })
+        .collect();
     rules.push(lit('z'));
-    PegGrammar { names: (0..=n).map(|i| format!("R{i}")).collect(), rules }
+    PegGrammar {
+        names: (0..=n).map(|i| format!("R{i}")).collect(),
+        rules,
+    }
 }
 
 // ---------------------------------------------------------------- (b) LR: items, SLR(1) tables, conflicts, driver
@@ -438,7 +530,11 @@ fn closure(g: &Grammar, items: &BTreeSet<Item>) -> BTreeSet<Item> {
 }
 
 fn goto_set(g: &Grammar, items: &BTreeSet<Item>, s: Sym) -> BTreeSet<Item> {
-    let moved: BTreeSet<Item> = items.iter().filter(|&&(r, d)| g.rules[r].rhs.get(d) == Some(&s)).map(|&(r, d)| (r, d + 1)).collect();
+    let moved: BTreeSet<Item> = items
+        .iter()
+        .filter(|&&(r, d)| g.rules[r].rhs.get(d) == Some(&s))
+        .map(|&(r, d)| (r, d + 1))
+        .collect();
     closure(g, &moved)
 }
 
@@ -450,7 +546,10 @@ fn build_states(g: &Grammar) -> (Vec<BTreeSet<Item>>, BTreeMap<(usize, Sym), usi
     let mut edges = BTreeMap::new();
     let mut i = 0;
     while i < states.len() {
-        let syms: BTreeSet<Sym> = states[i].iter().filter_map(|&(r, d)| g.rules[r].rhs.get(d).copied()).collect();
+        let syms: BTreeSet<Sym> = states[i]
+            .iter()
+            .filter_map(|&(r, d)| g.rules[r].rhs.get(d).copied())
+            .collect();
         for s in syms {
             let target = goto_set(g, &states[i], s);
             let next = states.len();
@@ -469,7 +568,10 @@ fn build_slr(user: &Grammar, prec: Option<&Prec>) -> Lr {
     let mut g = user.clone();
     let aug_nt = g.names.len();
     g.names.push('\'');
-    g.rules.push(Rule { lhs: aug_nt, rhs: vec![Sym::N(user.start)] });
+    g.rules.push(Rule {
+        lhs: aug_nt,
+        rhs: vec![Sym::N(user.start)],
+    });
     g.start = aug_nt;
     let aug = g.rules.len() - 1;
     let nullable = g.nullable();
@@ -490,7 +592,10 @@ fn build_slr(user: &Grammar, prec: Option<&Prec>) -> Lr {
         for &(r, d) in items {
             match g.rules[r].rhs.get(d) {
                 Some(Sym::T(c)) => {
-                    cells.entry(*c).or_default().insert(Act::Shift(edges[&(s, Sym::T(*c))]));
+                    cells
+                        .entry(*c)
+                        .or_default()
+                        .insert(Act::Shift(edges[&(s, Sym::T(*c))]));
                 }
                 Some(Sym::N(_)) => {}
                 None if r == aug => {
@@ -510,24 +615,49 @@ fn build_slr(user: &Grammar, prec: Option<&Prec>) -> Lr {
                 continue;
             }
             let shift = acts.iter().find(|a| matches!(a, Act::Shift(_))).copied();
-            let reduces: Vec<Act> = acts.iter().filter(|a| matches!(a, Act::Reduce(_))).copied().collect();
+            let reduces: Vec<Act> = acts
+                .iter()
+                .filter(|a| matches!(a, Act::Reduce(_)))
+                .copied()
+                .collect();
             // Yacc rule: a shift/reduce conflict is resolved by comparing the rule's precedence (its last terminal) with the token's.
             if let (Some(sh), [Act::Reduce(r)], Some(p)) = (shift, reduces.as_slice(), prec) {
-                let rule_tok = g.rules[*r].rhs.iter().rev().find_map(|s| if let Sym::T(c) = s { Some(*c) } else { None });
-                if let (Some((rp, ra)), Some((tp, _))) = (rule_tok.and_then(|c| p.0.get(&c)), p.0.get(&tok)) {
+                let rule_tok = g.rules[*r]
+                    .rhs
+                    .iter()
+                    .rev()
+                    .find_map(|s| if let Sym::T(c) = s { Some(*c) } else { None });
+                if let (Some((rp, ra)), Some((tp, _))) =
+                    (rule_tok.and_then(|c| p.0.get(&c)), p.0.get(&tok))
+                {
                     let reduce_wins = rp > tp || (rp == tp && *ra == Assoc::Left);
                     row.insert(tok, if reduce_wins { Act::Reduce(*r) } else { sh });
                     resolved += 1;
                     continue;
                 }
             }
-            let kind = if shift.is_some() { "shift/reduce" } else { "reduce/reduce" };
-            conflicts.push(Conflict { state: s, token: tok, kind, acts: acts.iter().copied().collect() });
+            let kind = if shift.is_some() {
+                "shift/reduce"
+            } else {
+                "reduce/reduce"
+            };
+            conflicts.push(Conflict {
+                state: s,
+                token: tok,
+                kind,
+                acts: acts.iter().copied().collect(),
+            });
             row.insert(tok, shift.unwrap_or(reduces[0])); // yacc defaults: prefer shift, else the earlier rule
         }
         action.push(row);
     }
-    Lr { g, action, goto, conflicts, resolved_by_precedence: resolved }
+    Lr {
+        g,
+        action,
+        goto,
+        conflicts,
+        resolved_by_precedence: resolved,
+    }
 }
 
 fn lr_parse(lr: &Lr, input: &str) -> Result<Tree, String> {
@@ -537,14 +667,23 @@ fn lr_parse(lr: &Lr, input: &str) -> Result<Tree, String> {
     loop {
         let state = stack.last().unwrap().0;
         match lr.action[state].get(&chars[pos]) {
-            None => return Err(format!("syntax error at position {pos} (unexpected `{}`)", chars[pos])),
+            None => {
+                return Err(format!(
+                    "syntax error at position {pos} (unexpected `{}`)",
+                    chars[pos]
+                ));
+            }
             Some(Act::Shift(t)) => {
                 stack.push((*t, Some(Tree::Leaf(chars[pos]))));
                 pos += 1;
             }
             Some(Act::Reduce(r)) => {
                 let rule = &lr.g.rules[*r];
-                let kids: Vec<Tree> = stack.split_off(stack.len() - rule.rhs.len()).into_iter().map(|(_, t)| t.unwrap()).collect();
+                let kids: Vec<Tree> = stack
+                    .split_off(stack.len() - rule.rhs.len())
+                    .into_iter()
+                    .map(|(_, t)| t.unwrap())
+                    .collect();
                 let top = stack.last().unwrap().0;
                 stack.push((lr.goto[top][&rule.lhs], Some(Tree::Node(rule.lhs, kids))));
             }
@@ -576,7 +715,13 @@ fn print_table(lr: &Lr) {
         }
         print!("  |       ");
         for n in &nts {
-            print!("{:>4}", lr.goto[s].get(n).map(|t| t.to_string()).unwrap_or(".".into()));
+            print!(
+                "{:>4}",
+                lr.goto[s]
+                    .get(n)
+                    .map(|t| t.to_string())
+                    .unwrap_or(".".into())
+            );
         }
         println!();
     }
@@ -610,7 +755,15 @@ fn earley(g: &Grammar, input: &[char]) -> Chart {
         }
     };
     for r in g.rules_of(g.start) {
-        add(&mut sets, 0, EItem { rule: r, dot: 0, origin: 0 });
+        add(
+            &mut sets,
+            0,
+            EItem {
+                rule: r,
+                dot: 0,
+                origin: 0,
+            },
+        );
     }
     for i in 0..=n {
         let mut k = 0;
@@ -619,7 +772,10 @@ fn earley(g: &Grammar, input: &[char]) -> Chart {
             k += 1;
             ops += 1;
             let rule = &g.rules[it.rule];
-            let adv = EItem { dot: it.dot + 1, ..it };
+            let adv = EItem {
+                dot: it.dot + 1,
+                ..it
+            };
             match rule.rhs.get(it.dot) {
                 None => {
                     // COMPLETER: everything that was waiting for this nonterminal at `origin` can advance.
@@ -629,14 +785,29 @@ fn earley(g: &Grammar, input: &[char]) -> Chart {
                         let w = sets[it.origin][j];
                         j += 1;
                         if g.rules[w.rule].rhs.get(w.dot) == Some(&Sym::N(rule.lhs)) {
-                            add(&mut sets, i, EItem { dot: w.dot + 1, ..w });
+                            add(
+                                &mut sets,
+                                i,
+                                EItem {
+                                    dot: w.dot + 1,
+                                    ..w
+                                },
+                            );
                         }
                     }
                 }
                 Some(Sym::N(nt)) => {
                     // PREDICTOR (with the nullable shortcut so empty derivations are not missed).
                     for r2 in g.rules_of(*nt) {
-                        add(&mut sets, i, EItem { rule: r2, dot: 0, origin: i });
+                        add(
+                            &mut sets,
+                            i,
+                            EItem {
+                                rule: r2,
+                                dot: 0,
+                                origin: i,
+                            },
+                        );
                     }
                     if nullable[*nt] {
                         add(&mut sets, i, adv);
@@ -660,7 +831,12 @@ fn earley(g: &Grammar, input: &[char]) -> Chart {
         }
     }
     let accepted = done.contains(&(g.start, 0, n));
-    Chart { sets, done, accepted, ops }
+    Chart {
+        sets,
+        done,
+        accepted,
+        ops,
+    }
 }
 
 /// Number of distinct parse trees of `nt` over input[i..j], by memoised search through the completed-span set.
@@ -680,7 +856,12 @@ impl Counter<'_> {
             return v;
         }
         self.memo_nt.insert((nt, i, j), 0); // cycle guard: assumes no cyclic derivations (A =>+ A)
-        let total = self.g.rules_of(nt).into_iter().map(|r| self.seq(r, 0, i, j)).sum();
+        let total = self
+            .g
+            .rules_of(nt)
+            .into_iter()
+            .map(|r| self.seq(r, 0, i, j))
+            .sum();
         self.memo_nt.insert((nt, i, j), total);
         total
     }
@@ -688,7 +869,9 @@ impl Counter<'_> {
         let g = self.g;
         match g.rules[r].rhs.get(d) {
             None => (i == j) as u128,
-            Some(Sym::T(c)) => (i < j && self.input[i] == *c) as u128 * self.seq(r, d + 1, i + 1, j),
+            Some(Sym::T(c)) => {
+                (i < j && self.input[i] == *c) as u128 * self.seq(r, d + 1, i + 1, j)
+            }
             Some(Sym::N(n)) => {
                 if let Some(&v) = self.memo_seq.get(&(r, d, i, j)) {
                     return v;
@@ -706,11 +889,24 @@ impl Counter<'_> {
     }
 }
 fn count_trees(g: &Grammar, input: &[char], chart: &Chart) -> u128 {
-    let mut c = Counter { g, input, done: &chart.done, memo_nt: HashMap::new(), memo_seq: HashMap::new() };
+    let mut c = Counter {
+        g,
+        input,
+        done: &chart.done,
+        memo_nt: HashMap::new(),
+        memo_seq: HashMap::new(),
+    };
     c.trees(g.start, 0, input.len())
 }
 
-fn all_trees(g: &Grammar, input: &[char], done: &HashSet<(usize, usize, usize)>, nt: usize, i: usize, j: usize) -> Vec<Tree> {
+fn all_trees(
+    g: &Grammar,
+    input: &[char],
+    done: &HashSet<(usize, usize, usize)>,
+    nt: usize,
+    i: usize,
+    j: usize,
+) -> Vec<Tree> {
     if !done.contains(&(nt, i, j)) {
         return vec![];
     }
@@ -722,12 +918,32 @@ fn all_trees(g: &Grammar, input: &[char], done: &HashSet<(usize, usize, usize)>,
     }
     out
 }
-fn seq_trees(g: &Grammar, input: &[char], done: &HashSet<(usize, usize, usize)>, r: usize, d: usize, i: usize, j: usize) -> Vec<Vec<Tree>> {
+fn seq_trees(
+    g: &Grammar,
+    input: &[char],
+    done: &HashSet<(usize, usize, usize)>,
+    r: usize,
+    d: usize,
+    i: usize,
+    j: usize,
+) -> Vec<Vec<Tree>> {
     match g.rules[r].rhs.get(d) {
-        None => if i == j { vec![vec![]] } else { vec![] },
+        None => {
+            if i == j {
+                vec![vec![]]
+            } else {
+                vec![]
+            }
+        }
         Some(Sym::T(c)) => {
             if i < j && input[i] == *c {
-                seq_trees(g, input, done, r, d + 1, i + 1, j).into_iter().map(|mut t| { t.insert(0, Tree::Leaf(*c)); t }).collect()
+                seq_trees(g, input, done, r, d + 1, i + 1, j)
+                    .into_iter()
+                    .map(|mut t| {
+                        t.insert(0, Tree::Leaf(*c));
+                        t
+                    })
+                    .collect()
             } else {
                 vec![]
             }
@@ -813,7 +1029,16 @@ fn derive(g: &Grammar, nt: usize, depth: usize, rng: &mut Rng, out: &mut String)
     let rules = g.rules_of(nt);
     let pick = if depth > 6 {
         // Out of budget: take the rule with the fewest nonterminals so the derivation ends.
-        *rules.iter().min_by_key(|&&r| g.rules[r].rhs.iter().filter(|s| matches!(s, Sym::N(_))).count()).unwrap()
+        *rules
+            .iter()
+            .min_by_key(|&&r| {
+                g.rules[r]
+                    .rhs
+                    .iter()
+                    .filter(|s| matches!(s, Sym::N(_)))
+                    .count()
+            })
+            .unwrap()
     } else {
         rules[rng.below(rules.len())]
     };
@@ -868,21 +1093,33 @@ fn main() {
     let dangling = Grammar::parse("S->iS|iSeS|a");
     let ambig_expr = Grammar::parse("E->E+E|E-E|E*E|E^E|(E)|n");
     let plain_expr = Grammar::parse("E->E+E|E*E|(E)|n");
-    let prec_full = Prec(HashMap::from([('+', (1, Assoc::Left)), ('-', (1, Assoc::Left)), ('*', (2, Assoc::Left)), ('^', (3, Assoc::Right))]));
+    let prec_full = Prec(HashMap::from([
+        ('+', (1, Assoc::Left)),
+        ('-', (1, Assoc::Left)),
+        ('*', (2, Assoc::Left)),
+        ('^', (3, Assoc::Right)),
+    ]));
 
     // --- FIRST / FOLLOW for the arithmetic grammar
     let nu = arith.nullable();
     let (fi, fo) = (arith.first(&nu), arith.follow(&nu, &arith.first(&nu)));
     println!("FIRST / FOLLOW for E->E+T|T; T->T*F|F; F->(E)|n");
     for n in 0..arith.names.len() {
-        println!("  {}: nullable={:<5} FIRST={:?} FOLLOW={:?}", arith.names[n], nu[n], fi[n], fo[n]);
+        println!(
+            "  {}: nullable={:<5} FIRST={:?} FOLLOW={:?}",
+            arith.names[n], nu[n], fi[n], fo[n]
+        );
     }
     assert_eq!(fi[0], BTreeSet::from(['(', 'n']));
     assert_eq!(fo[2], BTreeSet::from(['$', ')', '*', '+']));
 
     // --- (b) LR tables: print a small one, then the real ones
     let tiny = build_slr(&Grammar::parse("E->E+n|n"), None);
-    println!("\nSLR(1) table for E->E+n|n ({} states, {} conflicts); s=shift r=reduce(rule#):", tiny.action.len(), tiny.conflicts.len());
+    println!(
+        "\nSLR(1) table for E->E+n|n ({} states, {} conflicts); s=shift r=reduce(rule#):",
+        tiny.action.len(),
+        tiny.conflicts.len()
+    );
     for r in 0..tiny.g.rules.len() {
         println!("    rule {r}: {}", tiny.g.rule_text(r));
     }
@@ -892,7 +1129,11 @@ fn main() {
     let lr_arith = build_slr(&arith, None);
     let lr_parens = build_slr(&parens, None);
     assert!(lr_arith.conflicts.is_empty() && lr_parens.conflicts.is_empty());
-    println!("\nLR automaton sizes: arithmetic {} states, balanced parens {} states; both conflict-free (SLR(1))", lr_arith.action.len(), lr_parens.action.len());
+    println!(
+        "\nLR automaton sizes: arithmetic {} states, balanced parens {} states; both conflict-free (SLR(1))",
+        lr_arith.action.len(),
+        lr_parens.action.len()
+    );
     let t = lr_parse(&lr_arith, "n+n*n").unwrap();
     println!("parse tree of n+n*n: {}", t.show(&arith));
     assert_eq!(t.shape(), "(n + (n * n))");
@@ -900,7 +1141,12 @@ fn main() {
     // Precedence and associativity from an AMBIGUOUS grammar, resolved yacc-style.
     let raw = build_slr(&ambig_expr, None);
     let lr_prec = build_slr(&ambig_expr, Some(&prec_full));
-    println!("\nE->E+E|E-E|E*E|E^E|(E)|n: {} unresolved conflicts without precedence; with it: {} resolved, {} left", raw.conflicts.len(), lr_prec.resolved_by_precedence, lr_prec.conflicts.len());
+    println!(
+        "\nE->E+E|E-E|E*E|E^E|(E)|n: {} unresolved conflicts without precedence; with it: {} resolved, {} left",
+        raw.conflicts.len(),
+        lr_prec.resolved_by_precedence,
+        lr_prec.conflicts.len()
+    );
     assert!(raw.conflicts.iter().all(|c| c.kind == "shift/reduce") && !raw.conflicts.is_empty());
     assert!(lr_prec.conflicts.is_empty());
     for (s, want) in [
@@ -918,19 +1164,44 @@ fn main() {
 
     // Conflict reporting on grammars that are not SLR(1).
     let lr_dangling = build_slr(&dangling, None);
-    println!("\ndangling else S->iS|iSeS|a: {} conflict(s):", lr_dangling.conflicts.len());
+    println!(
+        "\ndangling else S->iS|iSeS|a: {} conflict(s):",
+        lr_dangling.conflicts.len()
+    );
     for c in &lr_dangling.conflicts {
-        println!("  state {} on `{}`: {} {:?}", c.state, c.token, c.kind, c.acts);
+        println!(
+            "  state {} on `{}`: {} {:?}",
+            c.state, c.token, c.kind, c.acts
+        );
     }
-    assert!(lr_dangling.conflicts.iter().any(|c| c.token == 'e' && c.kind == "shift/reduce"));
+    assert!(
+        lr_dangling
+            .conflicts
+            .iter()
+            .any(|c| c.token == 'e' && c.kind == "shift/reduce")
+    );
     // Default (shift) binds `else` to the nearest `if`.
     let t = lr_parse(&lr_dangling, "iiaea").unwrap();
     println!("  default-shift parse of iiaea: {}", t.show(&dangling));
     assert_eq!(t.show(&dangling), "(S i (S i (S a) e (S a)))");
     let lr_palin = build_slr(&palin, None);
     let lr_ambig = build_slr(&ambig, None);
-    println!("palindromes S->aSa|bSb|a|b|_ : {} conflicts (the middle is unknowable with 1 token of lookahead)", lr_palin.conflicts.len());
-    println!("ambiguous  S->SS|a           : {} conflicts ({})", lr_ambig.conflicts.len(), lr_ambig.conflicts.iter().map(|c| c.kind).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", "));
+    println!(
+        "palindromes S->aSa|bSb|a|b|_ : {} conflicts (the middle is unknowable with 1 token of lookahead)",
+        lr_palin.conflicts.len()
+    );
+    println!(
+        "ambiguous  S->SS|a           : {} conflicts ({})",
+        lr_ambig.conflicts.len(),
+        lr_ambig
+            .conflicts
+            .iter()
+            .map(|c| c.kind)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
     assert!(!lr_palin.conflicts.is_empty() && !lr_ambig.conflicts.is_empty());
 
     // --- (c) Earley: ambiguity counting
@@ -955,24 +1226,45 @@ fn main() {
     let chart = earley(&ambig, &input);
     let trees = all_trees(&ambig, &input, &chart.done, 0, 0, 4);
     assert_eq!(trees.len(), 5);
-    println!("  all 5 trees of aaaa: {}", trees.iter().map(|t| t.show(&ambig)).collect::<Vec<_>>().join("  "));
+    println!(
+        "  all 5 trees of aaaa: {}",
+        trees
+            .iter()
+            .map(|t| t.show(&ambig))
+            .collect::<Vec<_>>()
+            .join("  ")
+    );
     let input: Vec<char> = "iiaea".chars().collect();
     let chart = earley(&dangling, &input);
     let trees = all_trees(&dangling, &input, &chart.done, 0, 0, 5);
     assert_eq!(trees.len(), 2);
     println!("  dangling else, iiaea has {} parses:", trees.len());
-    trees.iter().for_each(|t| println!("    {}", t.show(&dangling)));
-    assert!(trees.iter().any(|t| t.show(&dangling) == "(S i (S i (S a) e (S a)))"), "the LR default-shift parse is one of them");
+    trees
+        .iter()
+        .for_each(|t| println!("    {}", t.show(&dangling)));
+    assert!(
+        trees
+            .iter()
+            .any(|t| t.show(&dangling) == "(S i (S i (S a) e (S a)))"),
+        "the LR default-shift parse is one of them"
+    );
 
     // Cubic growth for ambiguous grammars, near-linear for LR-friendly ones.
     println!("\nEarley work (chart items processed + completer steps):");
     let mut prev = 0u64;
     for n in [20usize, 40, 80, 160] {
         let ops = earley(&ambig, &vec!['a'; n]).ops;
-        let ratio = if prev > 0 { format!("x{:.1} per doubling", ops as f64 / prev as f64) } else { String::new() };
+        let ratio = if prev > 0 {
+            format!("x{:.1} per doubling", ops as f64 / prev as f64)
+        } else {
+            String::new()
+        };
         println!("  S->SS|a   n={n:<4} ops={ops:<10} {ratio}");
         if prev > 0 {
-            assert!(ops as f64 / prev as f64 > 5.0, "ambiguous grammar should be about cubic");
+            assert!(
+                ops as f64 / prev as f64 > 5.0,
+                "ambiguous grammar should be about cubic"
+            );
         }
         prev = ops;
     }
@@ -980,24 +1272,46 @@ fn main() {
     for reps in [10usize, 20, 40, 80] {
         let s: Vec<char> = format!("n{}", "+n*n".repeat(reps)).chars().collect();
         let ops = earley(&arith, &s).ops;
-        println!("  arith     len={:<4} ops={ops:<10} {}", s.len(), if prev > 0 { format!("x{:.1} per doubling", ops as f64 / prev as f64) } else { String::new() });
+        println!(
+            "  arith     len={:<4} ops={ops:<10} {}",
+            s.len(),
+            if prev > 0 {
+                format!("x{:.1} per doubling", ops as f64 / prev as f64)
+            } else {
+                String::new()
+            }
+        );
         if prev > 0 {
-            assert!((ops as f64 / prev as f64) < 3.0, "unambiguous LR-friendly input should be near linear");
+            assert!(
+                (ops as f64 / prev as f64) < 3.0,
+                "unambiguous LR-friendly input should be near linear"
+            );
         }
         prev = ops;
     }
 
     // --- (a) PEG: packrat linearity versus exponential backtracking
-    println!("\nPEG R_i <- R_(i+1) 'a' / R_(i+1) 'b' on input z b^n (adversarial for backtracking):");
-    println!("  {:>3} {:>12} {:>12} {:>10}", "n", "naive steps", "packrat", "memo hits");
+    println!(
+        "\nPEG R_i <- R_(i+1) 'a' / R_(i+1) 'b' on input z b^n (adversarial for backtracking):"
+    );
+    println!(
+        "  {:>3} {:>12} {:>12} {:>10}",
+        "n", "naive steps", "packrat", "memo hits"
+    );
     for n in [8usize, 12, 16, 20] {
         let g = peg_chain(n);
         let input = format!("z{}", "b".repeat(n));
         let (naive, memo) = (peg_run(&g, &input, false), peg_run(&g, &input, true));
-        println!("  {n:>3} {:>12} {:>12} {:>10}", naive.steps, memo.steps, memo.hits);
+        println!(
+            "  {n:>3} {:>12} {:>12} {:>10}",
+            naive.steps, memo.steps, memo.hits
+        );
         assert_eq!(naive.accepted, Ok(true));
         assert_eq!(memo.accepted, Ok(true));
-        assert!(naive.steps >= 1 << n, "naive backtracking is exponential: 2^{n}");
+        assert!(
+            naive.steps >= 1 << n,
+            "naive backtracking is exponential: 2^{n}"
+        );
         assert!(memo.steps <= 12 * n as u64 + 12, "packrat is linear");
         assert!(memo.hits as usize >= n);
     }
@@ -1008,7 +1322,12 @@ fn main() {
         let s = format!("n{}", "+n*(n+n)".repeat(reps));
         let r = peg_run(&pa, &s, true);
         assert_eq!(r.accepted, Ok(true));
-        println!("  len={:<7} steps={:<8} steps/char={:.2}", s.len(), r.steps, r.steps as f64 / s.len() as f64);
+        println!(
+            "  len={:<7} steps={:<8} steps/char={:.2}",
+            s.len(),
+            r.steps,
+            r.steps as f64 / s.len() as f64
+        );
         assert!(r.steps <= 12 * s.len() as u64);
         if prev > 0 {
             assert!((r.steps as f64 / prev as f64) < 11.0);
@@ -1016,42 +1335,79 @@ fn main() {
         prev = r.steps;
     }
     let lr_text = peg_run(&peg_arith_left_recursive(), "n+n", true).accepted;
-    println!("\nleft recursion E <- E '+' T / T:  {}", lr_text.as_ref().unwrap_err());
+    println!(
+        "\nleft recursion E <- E '+' T / T:  {}",
+        lr_text.as_ref().unwrap_err()
+    );
     assert!(lr_text.is_err());
-    assert_eq!(peg_run(&peg_arith(), "n+n", true).accepted, Ok(true), "the rewrite works");
+    assert_eq!(
+        peg_run(&peg_arith(), "n+n", true).accepted,
+        Ok(true),
+        "the rewrite works"
+    );
 
     // Lookahead gives PEG more than context-free power.
     let g = peg_anbncn();
     let mut checked = 0;
     for len in 0..=9u32 {
         for code in 0..3u32.pow(len) {
-            let s: String = (0..len).map(|i| ['a', 'b', 'c'][((code / 3u32.pow(i)) % 3) as usize]).collect();
-            assert_eq!(peg_run(&g, &s, true).accepted, Ok(oracle_anbncn(&s)), "a^n b^n c^n on {s:?}");
+            let s: String = (0..len)
+                .map(|i| ['a', 'b', 'c'][((code / 3u32.pow(i)) % 3) as usize])
+                .collect();
+            assert_eq!(
+                peg_run(&g, &s, true).accepted,
+                Ok(oracle_anbncn(&s)),
+                "a^n b^n c^n on {s:?}"
+            );
             checked += 1;
         }
     }
-    println!("PEG with &-lookahead recognises a^n b^n c^n: all {checked} strings over {{a,b,c}} up to length 9 agree with the oracle");
+    println!(
+        "PEG with &-lookahead recognises a^n b^n c^n: all {checked} strings over {{a,b,c}} up to length 9 agree with the oracle"
+    );
 
     // --- agreement of all engines on random strings
     let mut rng = Rng(0xDEC0DED_5EED);
     let engines = |g: &Grammar, lr: &Lr, pg: &PegGrammar, s: &str| -> (bool, Option<bool>, bool) {
         let chars: Vec<char> = s.chars().collect();
         let e = earley(g, &chars).accepted;
-        let l = if lr.conflicts.is_empty() { Some(lr_parse(lr, s).is_ok()) } else { None };
+        let l = if lr.conflicts.is_empty() {
+            Some(lr_parse(lr, s).is_ok())
+        } else {
+            None
+        };
         let p = peg_run(pg, s, true).accepted.unwrap();
         (e, l, p)
     };
     let mut total = 0;
     for (name, g, lr, pg, alphabet, oracle) in [
-        ("balanced parens", &parens, &lr_parens, &peg_parens(), vec!['(', ')'], oracle_parens as fn(&str) -> bool),
-        ("arithmetic", &arith, &lr_arith, &peg_arith(), vec!['n', '+', '*', '(', ')'], oracle_arith),
+        (
+            "balanced parens",
+            &parens,
+            &lr_parens,
+            &peg_parens(),
+            vec!['(', ')'],
+            oracle_parens as fn(&str) -> bool,
+        ),
+        (
+            "arithmetic",
+            &arith,
+            &lr_arith,
+            &peg_arith(),
+            vec!['n', '+', '*', '(', ')'],
+            oracle_arith,
+        ),
     ] {
         let strings = sample_strings(g, &alphabet, &mut rng, 1000);
         let (mut yes, mut tree_checks) = (0, 0);
         for s in &strings {
             let want = oracle(s);
             let (e, l, p) = engines(g, lr, pg, s);
-            assert_eq!((e, l, p), (want, Some(want), want), "{name}: engines disagree on {s:?}");
+            assert_eq!(
+                (e, l, p),
+                (want, Some(want), want),
+                "{name}: engines disagree on {s:?}"
+            );
             if want {
                 yes += 1;
                 if s.len() <= 24 {
@@ -1060,25 +1416,44 @@ fn main() {
                     let chart = earley(g, &chars);
                     let trees = all_trees(g, &chars, &chart.done, g.start, 0, chars.len());
                     assert_eq!(trees.len() as u128, count_trees(g, &chars, &chart));
-                    assert_eq!(trees, vec![lr_parse(lr, s).unwrap()], "{name}: LR and Earley trees differ on {s:?}");
+                    assert_eq!(
+                        trees,
+                        vec![lr_parse(lr, s).unwrap()],
+                        "{name}: LR and Earley trees differ on {s:?}"
+                    );
                     tree_checks += 1;
                 }
             }
         }
         total += strings.len();
-        println!("{name:<16}: PEG, SLR(1), Earley and the oracle agree on {} strings ({yes} members; {tree_checks} LR tree == Earley tree)", strings.len());
+        println!(
+            "{name:<16}: PEG, SLR(1), Earley and the oracle agree on {} strings ({yes} members; {tree_checks} LR tree == Earley tree)",
+            strings.len()
+        );
     }
     // Precedence-resolved ambiguous grammar parses to the same operator tree as the stratified grammar.
-    let lr_plain_prec = build_slr(&plain_expr, Some(&Prec(HashMap::from([('+', (1, Assoc::Left)), ('*', (2, Assoc::Left))]))));
+    let lr_plain_prec = build_slr(
+        &plain_expr,
+        Some(&Prec(HashMap::from([
+            ('+', (1, Assoc::Left)),
+            ('*', (2, Assoc::Left)),
+        ]))),
+    );
     assert!(lr_plain_prec.conflicts.is_empty());
     let mut same = 0;
     for s in sample_strings(&arith, &['n', '+', '*', '(', ')'], &mut rng, 600) {
         if oracle_arith(&s) {
-            assert_eq!(lr_parse(&lr_plain_prec, &s).unwrap().shape(), lr_parse(&lr_arith, &s).unwrap().shape(), "{s}");
+            assert_eq!(
+                lr_parse(&lr_plain_prec, &s).unwrap().shape(),
+                lr_parse(&lr_arith, &s).unwrap().shape(),
+                "{s}"
+            );
             same += 1;
         }
     }
-    println!("precedence-resolved E->E+E|E*E|... gives the same operator tree as the stratified grammar on {same} sentences");
+    println!(
+        "precedence-resolved E->E+E|E*E|... gives the same operator tree as the stratified grammar on {same} sentences"
+    );
     assert!(total >= 2000 && same > 50);
 
     // Palindromes: Earley matches the oracle; PEG is sound but incomplete; SLR(1) cannot even build a table.
@@ -1093,25 +1468,79 @@ fn main() {
         members += want as usize;
         peg_missed += (want && !p) as usize;
     }
-    assert!(peg_missed > 0, "ordered choice should miss some palindromes");
-    println!("palindromes     : Earley agrees with the oracle on {} strings ({members} members); PEG missed {peg_missed} of them (ordered choice commits to `a`); SLR(1) has {} conflicts", strings.len(), lr_palin.conflicts.len());
+    assert!(
+        peg_missed > 0,
+        "ordered choice should miss some palindromes"
+    );
+    println!(
+        "palindromes     : Earley agrees with the oracle on {} strings ({members} members); PEG missed {peg_missed} of them (ordered choice commits to `a`); SLR(1) has {} conflicts",
+        strings.len(),
+        lr_palin.conflicts.len()
+    );
     assert_eq!(peg_run(&peg_palindrome(), "abba", true).accepted, Ok(false));
     assert!(oracle_palindrome("abba"));
 
     // --- summary table, computed from the experiments above
     println!("\nWhich technique handles which grammar class (measured above):");
-    println!("  {:<34} {:<32} {:<32} {:<12}", "grammar", "PEG / packrat", "SLR(1) tables", "Earley");
+    println!(
+        "  {:<34} {:<32} {:<32} {:<12}",
+        "grammar", "PEG / packrat", "SLR(1) tables", "Earley"
+    );
     let rows: Vec<(&str, String, String, String)> = vec![
-        ("balanced parens", "ok".into(), format!("ok ({} states)", lr_parens.action.len()), "ok".into()),
-        ("arithmetic, left-recursive CFG", "loops; needs rewrite to (..)*".into(), format!("ok ({} states)", lr_arith.action.len()), "ok".into()),
-        ("ambiguous E->E+E|... + precedence", "n/a (use precedence climbing)".into(), format!("{} conflicts, {} resolved", raw.conflicts.len(), lr_prec.resolved_by_precedence), "all trees".into()),
-        ("ambiguous S->SS|a", "left recursive, not expressible".into(), format!("{} conflicts", lr_ambig.conflicts.len()), "Catalan counts".into()),
-        ("dangling else", "first match wins silently".into(), format!("{} S/R conflict (shift default)", lr_dangling.conflicts.len()), "both parses".into()),
-        ("palindromes", format!("subset only ({peg_missed} misses)"), format!("{} conflicts", lr_palin.conflicts.len()), "ok".into()),
-        ("a^n b^n c^n (not context-free)", "ok via lookahead".into(), "impossible".into(), "impossible".into()),
+        (
+            "balanced parens",
+            "ok".into(),
+            format!("ok ({} states)", lr_parens.action.len()),
+            "ok".into(),
+        ),
+        (
+            "arithmetic, left-recursive CFG",
+            "loops; needs rewrite to (..)*".into(),
+            format!("ok ({} states)", lr_arith.action.len()),
+            "ok".into(),
+        ),
+        (
+            "ambiguous E->E+E|... + precedence",
+            "n/a (use precedence climbing)".into(),
+            format!(
+                "{} conflicts, {} resolved",
+                raw.conflicts.len(),
+                lr_prec.resolved_by_precedence
+            ),
+            "all trees".into(),
+        ),
+        (
+            "ambiguous S->SS|a",
+            "left recursive, not expressible".into(),
+            format!("{} conflicts", lr_ambig.conflicts.len()),
+            "Catalan counts".into(),
+        ),
+        (
+            "dangling else",
+            "first match wins silently".into(),
+            format!(
+                "{} S/R conflict (shift default)",
+                lr_dangling.conflicts.len()
+            ),
+            "both parses".into(),
+        ),
+        (
+            "palindromes",
+            format!("subset only ({peg_missed} misses)"),
+            format!("{} conflicts", lr_palin.conflicts.len()),
+            "ok".into(),
+        ),
+        (
+            "a^n b^n c^n (not context-free)",
+            "ok via lookahead".into(),
+            "impossible".into(),
+            "impossible".into(),
+        ),
     ];
     for (g, p, l, e) in rows {
         println!("  {g:<34} {p:<26} {l:<22} {e:<12}");
     }
-    println!("all assertions passed ({total} random strings x 3 engines + exhaustive and structural checks)");
+    println!(
+        "all assertions passed ({total} random strings x 3 engines + exhaustive and structural checks)"
+    );
 }

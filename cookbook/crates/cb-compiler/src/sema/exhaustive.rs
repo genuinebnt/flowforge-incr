@@ -41,7 +41,14 @@ pub fn lower(p: &HirPat) -> Pat {
         HirPatKind::Lit(Lit::Unit) => Pat::Ctor(Ctor::Tuple(0), vec![]),
         HirPatKind::Tuple(ps) => Pat::Ctor(Ctor::Tuple(ps.len()), ps.iter().map(lower).collect()),
         HirPatKind::Struct(d, ps) => Pat::Ctor(Ctor::Struct(*d), ps.iter().map(lower).collect()),
-        HirPatKind::Variant { enum_def, variant, fields } => Pat::Ctor(Ctor::Variant(*enum_def, *variant), fields.iter().map(lower).collect()),
+        HirPatKind::Variant {
+            enum_def,
+            variant,
+            fields,
+        } => Pat::Ctor(
+            Ctor::Variant(*enum_def, *variant),
+            fields.iter().map(lower).collect(),
+        ),
         HirPatKind::Or(ps) => Pat::Or(ps.iter().map(lower).collect()),
     }
 }
@@ -49,14 +56,27 @@ pub fn lower(p: &HirPat) -> Pat {
 /// All constructors of a type with their field types; `None` for open types (`int`, `str`).
 fn ctors(prog: &Program, ty: &Ty) -> Option<Vec<(Ctor, Vec<Ty>)>> {
     match ty {
-        Ty::Bool => Some(vec![(Ctor::Bool(false), vec![]), (Ctor::Bool(true), vec![])]),
+        Ty::Bool => Some(vec![
+            (Ctor::Bool(false), vec![]),
+            (Ctor::Bool(true), vec![]),
+        ]),
         Ty::Unit => Some(vec![(Ctor::Tuple(0), vec![])]),
         Ty::Tuple(ts) => Some(vec![(Ctor::Tuple(ts.len()), ts.clone())]),
         Ty::Adt(def, _, args) => {
             if let Some(e) = prog.enum_info(*def) {
-                Some((0..e.variants.len()).map(|i| (Ctor::Variant(*def, i), prog.field_types(*def, Some(i), args))).collect())
+                Some(
+                    (0..e.variants.len())
+                        .map(|i| {
+                            (
+                                Ctor::Variant(*def, i),
+                                prog.field_types(*def, Some(i), args),
+                            )
+                        })
+                        .collect(),
+                )
             } else {
-                prog.struct_info(*def).map(|_| vec![(Ctor::Struct(*def), prog.field_types(*def, None, args))])
+                prog.struct_info(*def)
+                    .map(|_| vec![(Ctor::Struct(*def), prog.field_types(*def, None, args))])
             }
         }
         _ => None,
@@ -117,7 +137,10 @@ fn specialize(rows: &[Row], c: &Ctor, arity: usize) -> Vec<Row> {
 }
 
 fn default_rows(rows: &[Row]) -> Vec<Row> {
-    rows.iter().filter(|r| matches!(r[0], Pat::Wild)).map(|r| r[1..].to_vec()).collect()
+    rows.iter()
+        .filter(|r| matches!(r[0], Pat::Wild))
+        .map(|r| r[1..].to_vec())
+        .collect()
 }
 
 fn heads(rows: &[Row]) -> Vec<Ctor> {
@@ -154,13 +177,15 @@ pub fn is_useful(prog: &Program, rows: &[Row], q: &[Pat], tys: &[Ty]) -> bool {
         Pat::Wild => {
             let hs = heads(&rows);
             match ctors(prog, &tys[0]) {
-                Some(all) if all.iter().all(|(c, _)| hs.contains(c)) => all.iter().any(|(c, ftys)| {
-                    let mut q2 = vec![Pat::Wild; ftys.len()];
-                    q2.extend_from_slice(&q[1..]);
-                    let mut tys2 = ftys.clone();
-                    tys2.extend_from_slice(&tys[1..]);
-                    is_useful(prog, &specialize(&rows, c, ftys.len()), &q2, &tys2)
-                }),
+                Some(all) if all.iter().all(|(c, _)| hs.contains(c)) => {
+                    all.iter().any(|(c, ftys)| {
+                        let mut q2 = vec![Pat::Wild; ftys.len()];
+                        q2.extend_from_slice(&q[1..]);
+                        let mut tys2 = ftys.clone();
+                        tys2.extend_from_slice(&tys[1..]);
+                        is_useful(prog, &specialize(&rows, c, ftys.len()), &q2, &tys2)
+                    })
+                }
                 _ => is_useful(prog, &default_rows(&rows), &q[1..], &tys[1..]),
             }
         }
@@ -224,9 +249,18 @@ pub fn missing_patterns(prog: &Program, rows: &[Pat], ty: &Ty, max: usize) -> Ve
 pub fn show(prog: &Program, p: &Pat) -> String {
     match p {
         Pat::Wild => "_".into(),
-        Pat::Or(ps) => ps.iter().map(|q| show(prog, q)).collect::<Vec<_>>().join(" | "),
+        Pat::Or(ps) => ps
+            .iter()
+            .map(|q| show(prog, q))
+            .collect::<Vec<_>>()
+            .join(" | "),
         Pat::Ctor(c, args) => {
-            let list = |args: &[Pat]| args.iter().map(|a| show(prog, a)).collect::<Vec<_>>().join(", ");
+            let list = |args: &[Pat]| {
+                args.iter()
+                    .map(|a| show(prog, a))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
             match c {
                 Ctor::Bool(b) => b.to_string(),
                 Ctor::Int(i) => i.to_string(),
@@ -255,7 +289,10 @@ fn pat_has_error(p: &HirPat) -> bool {
     p.ty.has_error()
         || match &p.kind {
             HirPatKind::Error => true,
-            HirPatKind::Tuple(ps) | HirPatKind::Or(ps) | HirPatKind::Struct(_, ps) | HirPatKind::Variant { fields: ps, .. } => ps.iter().any(pat_has_error),
+            HirPatKind::Tuple(ps)
+            | HirPatKind::Or(ps)
+            | HirPatKind::Struct(_, ps)
+            | HirPatKind::Variant { fields: ps, .. } => ps.iter().any(pat_has_error),
             _ => false,
         }
 }
@@ -270,7 +307,9 @@ fn check_match(prog: &Program, diags: &mut Vec<Diagnostic>, scrut: &HirExpr, arm
         let lowered = lower(&arm.pat);
         // Check each top-level alternative separately so a dead `B` in `A | B` is reported.
         let alts: Vec<(Pat, crate::source::Span)> = match (&lowered, &arm.pat.kind) {
-            (Pat::Or(ps), HirPatKind::Or(hs)) => ps.iter().cloned().zip(hs.iter().map(|h| h.span)).collect(),
+            (Pat::Or(ps), HirPatKind::Or(hs)) => {
+                ps.iter().cloned().zip(hs.iter().map(|h| h.span)).collect()
+            }
             _ => vec![(lowered.clone(), arm.pat.span)],
         };
         let mut local_rows = rows.clone();
@@ -293,7 +332,11 @@ fn check_match(prog: &Program, diags: &mut Vec<Diagnostic>, scrut: &HirExpr, arm
     if missing.is_empty() {
         return;
     }
-    let shown: Vec<String> = missing.iter().take(3).map(|p| format!("`{}`", show(prog, p))).collect();
+    let shown: Vec<String> = missing
+        .iter()
+        .take(3)
+        .map(|p| format!("`{}`", show(prog, p)))
+        .collect();
     let more = if missing.len() > 3 { " and more" } else { "" };
     let list = match shown.len() {
         1 => shown[0].clone(),
@@ -301,10 +344,19 @@ fn check_match(prog: &Program, diags: &mut Vec<Diagnostic>, scrut: &HirExpr, arm
         _ => format!("{}, {}{} and {}", shown[0], shown[1], more, shown[2]),
     };
     diags.push(
-        Diagnostic::error("E0401", format!("non-exhaustive patterns: {list} not covered"))
-            .primary(scrut.span, format!("pattern{} {list} not covered", if shown.len() > 1 { "s" } else { "" }))
-            .note(format!("the matched value has type `{}`", scrut.ty))
-            .help("add the missing arms or a wildcard arm `_ => ...`"),
+        Diagnostic::error(
+            "E0401",
+            format!("non-exhaustive patterns: {list} not covered"),
+        )
+        .primary(
+            scrut.span,
+            format!(
+                "pattern{} {list} not covered",
+                if shown.len() > 1 { "s" } else { "" }
+            ),
+        )
+        .note(format!("the matched value has type `{}`", scrut.ty))
+        .help("add the missing arms or a wildcard arm `_ => ...`"),
     );
 }
 

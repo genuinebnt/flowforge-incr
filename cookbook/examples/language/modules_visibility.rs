@@ -25,7 +25,11 @@ mod engine {
 
         impl Percent {
             pub fn new(v: i32) -> Result<Percent, OutOfRange> {
-                if (0..=100).contains(&v) { Ok(Percent(v as u8)) } else { Err(OutOfRange(v)) }
+                if (0..=100).contains(&v) {
+                    Ok(Percent(v as u8))
+                } else {
+                    Err(OutOfRange(v))
+                }
             }
             pub fn get(&self) -> u8 {
                 self.0
@@ -61,7 +65,11 @@ fn main() {
     let p = Percent::new(80).unwrap();
     println!("{} {}", p.get(), graph::half(&p));
     println!("{:?}", Percent::new(101));
-    println!("{} {}", engine::parent_can_call(), engine::model::helper_for_crate_only());
+    println!(
+        "{} {}",
+        engine::parent_can_call(),
+        engine::model::helper_for_crate_only()
+    );
     // Percent(500);                         // error: tuple struct constructor is private
     // engine::model::private_detail();      // error: function is private
     // engine::model::helper_for_parent();   // error: only visible inside `engine`

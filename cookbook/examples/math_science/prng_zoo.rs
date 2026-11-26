@@ -73,7 +73,10 @@ struct Pcg32 {
 impl Pcg32 {
     const MUL: u64 = 6_364_136_223_846_793_005;
     fn new(seed: u64, stream: u64) -> Self {
-        let mut p = Pcg32 { state: 0, inc: stream << 1 | 1 };
+        let mut p = Pcg32 {
+            state: 0,
+            inc: stream << 1 | 1,
+        };
         p.next_u32();
         p.state = p.state.wrapping_add(seed);
         p.next_u32();
@@ -132,7 +135,11 @@ impl ChaCha8 {
         let mut state = [0u32; 16];
         state[..4].copy_from_slice(&[0x6170_7865, 0x3320_646e, 0x7962_2d32, 0x6b20_6574]); // "expand 32-byte k"
         state[4..12].fill_with(|| sm.next_u32());
-        ChaCha8 { state, buf: [0; 16], idx: 16 }
+        ChaCha8 {
+            state,
+            buf: [0; 16],
+            idx: 16,
+        }
     }
 }
 impl Rng32 for ChaCha8 {
@@ -192,7 +199,10 @@ fn naive_shuffle<T>(rng: &mut impl Rng32, v: &mut [T]) {
 
 // ---------- statistics ----------
 fn chi_square(observed: &[u64], expected: f64) -> f64 {
-    observed.iter().map(|&o| (o as f64 - expected).powi(2) / expected).sum()
+    observed
+        .iter()
+        .map(|&o| (o as f64 - expected).powi(2) / expected)
+        .sum()
 }
 
 struct Report {
@@ -205,7 +215,10 @@ impl Report {
     /// df=255 chi-square has mean 255, sd ~22.6: accepting 150..400 is about +-5 sd, so a good generator never trips it,
     /// and "too regular" (chi near 0, as a permutation-like LCG byte stream gives) fails too.
     fn passes(&self) -> bool {
-        self.monobit_z.abs() < 5.0 && self.runs_z.abs() < 5.0 && self.serial_r.abs() < 0.01 && (150.0..400.0).contains(&self.chi2)
+        self.monobit_z.abs() < 5.0
+            && self.runs_z.abs() < 5.0
+            && self.serial_r.abs() < 0.01
+            && (150.0..400.0).contains(&self.chi2)
     }
 }
 
@@ -227,32 +240,63 @@ fn analyze(rng: &mut impl Rng32, n: usize) -> Report {
     bytes.iter().for_each(|&b| hist[b as usize] += 1);
     let chi2 = chi_square(&hist, nf / 256.0);
     let m = bytes.iter().map(|&b| b as f64).sum::<f64>() / nf;
-    let cov: f64 = bytes.windows(2).map(|w| (w[0] as f64 - m) * (w[1] as f64 - m)).sum();
+    let cov: f64 = bytes
+        .windows(2)
+        .map(|w| (w[0] as f64 - m) * (w[1] as f64 - m))
+        .sum();
     let var_b: f64 = bytes.iter().map(|&b| (b as f64 - m).powi(2)).sum();
-    Report { monobit_z, chi2, serial_r: cov / var_b, runs_z }
+    Report {
+        monobit_z,
+        chi2,
+        serial_r: cov / var_b,
+        runs_z,
+    }
 }
 
 fn main() {
     // Reference vectors pin the implementations.
-    assert_eq!(quarter_round(0x1111_1111, 0x0102_0304, 0x9b8d_6f43, 0x0123_4567), (0xea2a_92f4, 0xcb1c_f8ce, 0x4581_472e, 0x5881_c4bb)); // RFC 7539 2.1.1
+    assert_eq!(
+        quarter_round(0x1111_1111, 0x0102_0304, 0x9b8d_6f43, 0x0123_4567),
+        (0xea2a_92f4, 0xcb1c_f8ce, 0x4581_472e, 0x5881_c4bb)
+    ); // RFC 7539 2.1.1
     let mut sm = SplitMix64(0);
-    assert_eq!([sm.next_u64(), sm.next_u64()], [0xE220_A839_7B1D_CDAF, 0x6E78_9E6A_A1B9_65F4]);
+    assert_eq!(
+        [sm.next_u64(), sm.next_u64()],
+        [0xE220_A839_7B1D_CDAF, 0x6E78_9E6A_A1B9_65F4]
+    );
     let mut pcg = Pcg32::new(42, 54); // the pcg-random.org demo seed
-    assert_eq!([0; 3].map(|_| pcg.next_u32()), [0xa15c_02b7, 0x7b47_f409, 0xba1d_3330]);
-    let key: Vec<u32> = (0..8u32).map(|i| (4 * i) | (4 * i + 1) << 8 | (4 * i + 2) << 16 | (4 * i + 3) << 24).collect();
+    assert_eq!(
+        [0; 3].map(|_| pcg.next_u32()),
+        [0xa15c_02b7, 0x7b47_f409, 0xba1d_3330]
+    );
+    let key: Vec<u32> = (0..8u32)
+        .map(|i| (4 * i) | (4 * i + 1) << 8 | (4 * i + 2) << 16 | (4 * i + 3) << 24)
+        .collect();
     let mut st = [0u32; 16];
     st[..4].copy_from_slice(&[0x6170_7865, 0x3320_646e, 0x7962_2d32, 0x6b20_6574]);
     st[4..12].copy_from_slice(&key);
     st[12..].copy_from_slice(&[1, 0x0900_0000, 0x4a00_0000, 0]);
     let blk = chacha_block(&st, 20); // RFC 7539 2.3.2 (the 20-round variant of the same function)
-    assert_eq!(&blk[..4], &[0xe4e7_f110, 0x1559_3bd1, 0x1fdd_0f50, 0xc471_20a3]);
+    assert_eq!(
+        &blk[..4],
+        &[0xe4e7_f110, 0x1559_3bd1, 0x1fdd_0f50, 0xc471_20a3]
+    );
 
     // LCG weakness: the low k bits repeat with period 2^k.
     let mut lcg = Lcg(1);
     let seq: Vec<u32> = (0..64).map(|_| lcg.next_u32()).collect();
-    assert!(seq.windows(2).all(|w| (w[0] ^ w[1]) & 1 == 1), "bit 0 strictly alternates");
-    assert!((0..48).all(|i| seq[i] & 0xF == seq[i + 16] & 0xF), "low 4 bits repeat every 16 draws");
-    println!("LCG low bit over 16 draws: {:?}", seq[..16].iter().map(|x| x & 1).collect::<Vec<_>>());
+    assert!(
+        seq.windows(2).all(|w| (w[0] ^ w[1]) & 1 == 1),
+        "bit 0 strictly alternates"
+    );
+    assert!(
+        (0..48).all(|i| seq[i] & 0xF == seq[i + 16] & 0xF),
+        "low 4 bits repeat every 16 draws"
+    );
+    println!(
+        "LCG low bit over 16 draws: {:?}",
+        seq[..16].iter().map(|x| x & 1).collect::<Vec<_>>()
+    );
 
     // Seeding: xorshift is stuck at the all-zero state; SplitMix is the standard way to expand a small seed.
     assert_eq!(XorShift64Star(0).next_u64(), 0);
@@ -262,16 +306,30 @@ fn main() {
 
     // Statistical sanity: who passes?
     const N: usize = 1_000_000;
-    println!("{:<14} {:>9} {:>8} {:>9} {:>8}  verdict", "generator", "monobit z", "chi2", "serial r", "runs z");
+    println!(
+        "{:<14} {:>9} {:>8} {:>9} {:>8}  verdict",
+        "generator", "monobit z", "chi2", "serial r", "runs z"
+    );
     let reports: Vec<(&str, Report, bool)> = vec![
         ("LCG (2^31)", analyze(&mut Lcg(12345), N), false),
-        ("xorshift64*", analyze(&mut XorShift64Star(seeder.next_u64()), N), true),
+        (
+            "xorshift64*",
+            analyze(&mut XorShift64Star(seeder.next_u64()), N),
+            true,
+        ),
         ("SplitMix64", analyze(&mut SplitMix64(7), N), true),
         ("PCG32", analyze(&mut Pcg32::new(7, 1), N), true),
         ("ChaCha8", analyze(&mut ChaCha8::from_seed(7), N), true),
     ];
     for (name, r, expect_pass) in &reports {
-        println!("{name:<14} {:>9.2} {:>8.1} {:>9.4} {:>8.1}  {}", r.monobit_z, r.chi2, r.serial_r, r.runs_z, if r.passes() { "pass" } else { "FAIL" });
+        println!(
+            "{name:<14} {:>9.2} {:>8.1} {:>9.4} {:>8.1}  {}",
+            r.monobit_z,
+            r.chi2,
+            r.serial_r,
+            r.runs_z,
+            if r.passes() { "pass" } else { "FAIL" }
+        );
         assert_eq!(r.passes(), *expect_pass, "{name}");
     }
 
@@ -283,7 +341,9 @@ fn main() {
         hl[lemire(8, 6, || src.next_u32() & 0xFF) as usize] += 1;
     }
     let (cb, cl) = (chi_square(&hb, 100_000.0), chi_square(&hl, 100_000.0));
-    println!("\nbounded [0,6) from 8-bit source: `%` chi2={cb:.1}  lemire chi2={cl:.1}  (df=5, 99.99% < 25.7)");
+    println!(
+        "\nbounded [0,6) from 8-bit source: `%` chi2={cb:.1}  lemire chi2={cl:.1}  (df=5, 99.99% < 25.7)"
+    );
     assert!(cb > 60.0 && cl < 40.0);
     let mut hist = [0u64; 10];
     let mut pcg = Pcg32::new(5, 5);
@@ -295,7 +355,12 @@ fn main() {
     let fs: Vec<f64> = (0..100_000).map(|_| unit_f64(&mut rng)).collect();
     assert!(fs.iter().all(|&f| (0.0..1.0).contains(&f)));
     assert!((fs.iter().sum::<f64>() / 1e5 - 0.5).abs() < 0.01);
-    let gs: Vec<f64> = (0..100_000).flat_map(|_| { let (a, b) = gaussian_pair(&mut rng); [a, b] }).collect();
+    let gs: Vec<f64> = (0..100_000)
+        .flat_map(|_| {
+            let (a, b) = gaussian_pair(&mut rng);
+            [a, b]
+        })
+        .collect();
     let mean = gs.iter().sum::<f64>() / gs.len() as f64;
     let var = gs.iter().map(|g| (g - mean).powi(2)).sum::<f64>() / gs.len() as f64;
     println!("gaussian: mean={mean:.4} var={var:.4} (want 0, 1)");

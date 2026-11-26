@@ -67,12 +67,20 @@ fn scan(bytes: &[u8]) -> (Vec<Vec<u8>>, u64, Tail) {
             return (records, pos as u64, Tail::Clean);
         }
         let Some(header) = bytes.get(pos..pos + 8) else {
-            return (records, pos as u64, Tail::TruncatedRecord { at: pos as u64 });
+            return (
+                records,
+                pos as u64,
+                Tail::TruncatedRecord { at: pos as u64 },
+            );
         };
         let len = u32::from_le_bytes(header[..4].try_into().unwrap()) as usize;
         let crc = u32::from_le_bytes(header[4..].try_into().unwrap());
         let Some(payload) = bytes.get(pos + 8..pos + 8 + len) else {
-            return (records, pos as u64, Tail::TruncatedRecord { at: pos as u64 });
+            return (
+                records,
+                pos as u64,
+                Tail::TruncatedRecord { at: pos as u64 },
+            );
         };
         if crc32(payload) != crc {
             return (records, pos as u64, Tail::BadChecksum { at: pos as u64 });
@@ -117,7 +125,11 @@ fn main() -> io::Result<()> {
     let full = fs::read(&path)?;
     fs::write(&path, &full[..full.len() - 3])?;
     let (recs, tail) = recover(&path)?;
-    println!("after torn write: {} valid records, tail {tail:?}, file now {} bytes", recs.len(), fs::metadata(&path)?.len());
+    println!(
+        "after torn write: {} valid records, tail {tail:?}, file now {} bytes",
+        recs.len(),
+        fs::metadata(&path)?.len()
+    );
     assert_eq!(recs.len(), 4);
     assert!(matches!(tail, Tail::TruncatedRecord { .. }));
 
@@ -135,7 +147,10 @@ fn main() -> io::Result<()> {
     bytes[second_payload] ^= 0x40;
     fs::write(&path, &bytes)?;
     let (recs, tail) = recover(&path)?;
-    println!("after bit flip: {} valid records, tail {tail:?}", recs.len());
+    println!(
+        "after bit flip: {} valid records, tail {tail:?}",
+        recs.len()
+    );
     assert_eq!(recs.len(), 1);
     assert!(matches!(tail, Tail::BadChecksum { .. }));
 
@@ -149,8 +164,14 @@ fn main() -> io::Result<()> {
     let all = fs::read(dir.join("prop.wal"))?;
     for cut in 0..=all.len() {
         let (recs, _, _) = scan(&all[..cut]);
-        assert!(recs.len() <= payloads.len() && recs == payloads[..recs.len()], "cut at {cut}");
+        assert!(
+            recs.len() <= payloads.len() && recs == payloads[..recs.len()],
+            "cut at {cut}"
+        );
     }
-    println!("all {} truncation points recover to a clean prefix of the log", all.len() + 1);
+    println!(
+        "all {} truncation points recover to a clean prefix of the log",
+        all.len() + 1
+    );
     fs::remove_dir_all(&dir)
 }

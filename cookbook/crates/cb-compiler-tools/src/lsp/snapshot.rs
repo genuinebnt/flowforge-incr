@@ -5,10 +5,10 @@
 //! snapshot per document and drops it on any edit, so "analysis cached by
 //! version" is just `Option<Rc<Snapshot>>` on the document.
 
-use crate::eol;
-use crate::highlight::NameTable;
 use crate::analysis::Analysis;
 use crate::analysis::source::{LineIndex, Span};
+use crate::eol;
+use crate::highlight::NameTable;
 use serde_json::{Value, json};
 
 pub struct Snapshot {
@@ -30,14 +30,24 @@ impl Snapshot {
         let an = crate::analysis::analyze(&src);
         let names = NameTable::new(&an);
         let lines = LineIndex::new(&src);
-        Snapshot { uri: uri.to_string(), version, text: text.to_string(), src, lines, an, names }
+        Snapshot {
+            uri: uri.to_string(),
+            version,
+            text: text.to_string(),
+            src,
+            lines,
+            an,
+            names,
+        }
     }
 
     /// LSP position (`line`, UTF-16 `character`) to a byte offset, clamped into the text.
     pub fn offset(&self, pos: &Value) -> usize {
         let line = pos.get("line").and_then(Value::as_u64).unwrap_or(0) as usize;
         let col = pos.get("character").and_then(Value::as_u64).unwrap_or(0) as usize;
-        self.lines.offset_from_utf16(&self.src, line, col).unwrap_or(self.src.len())
+        self.lines
+            .offset_from_utf16(&self.src, line, col)
+            .unwrap_or(self.src.len())
     }
 
     pub fn position(&self, offset: usize) -> Value {
@@ -67,7 +77,9 @@ impl Snapshot {
 /// Apply one `contentChanges` entry to `text` (a range edit counted in UTF-16 units,
 /// or a full replacement when `range` is absent).
 pub fn apply_change(text: &mut String, change: &Value) {
-    let Some(new) = change.get("text").and_then(Value::as_str) else { return };
+    let Some(new) = change.get("text").and_then(Value::as_str) else {
+        return;
+    };
     let Some(range) = change.get("range").filter(|r| r.is_object()) else {
         *text = new.to_string();
         return;
@@ -77,7 +89,9 @@ pub fn apply_change(text: &mut String, change: &Value) {
     let at = |p: &Value| {
         let line = p.get("line").and_then(Value::as_u64).unwrap_or(0) as usize;
         let col = p.get("character").and_then(Value::as_u64).unwrap_or(0) as usize;
-        lines.offset_from_utf16(&mapped, line, col).unwrap_or(text.len())
+        lines
+            .offset_from_utf16(&mapped, line, col)
+            .unwrap_or(text.len())
     };
     let (a, b) = (at(&range["start"]), at(&range["end"]));
     let (a, b) = (a.min(b), a.max(b));

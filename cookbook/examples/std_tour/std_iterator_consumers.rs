@@ -9,10 +9,12 @@
 //! Iterator::try_for_each, Iterator::unzip, Iterator::partition, Iterator::cmp, Iterator::partial_cmp, Iterator::eq, Iterator::ne,
 //! Iterator::lt, Iterator::le, Iterator::gt, Iterator::ge, Iterator::is_sorted, Iterator::is_sorted_by, Iterator::is_sorted_by_key,
 //! Iterator::size_hint, Iterator::rev, Iterator::rfold, Iterator::rfind, DoubleEndedIterator::next_back, DoubleEndedIterator::nth_back,
-//! ExactSizeIterator::len, FromIterator::from_iter, Extend::extend, std::iter::Sum, std::iter::Product, Iterator::by_ref, Iterator::cmp_by
+//! ExactSizeIterator::len, FromIterator::from_iter, Extend::extend, std::iter::Sum, std::iter::Product, Iterator::by_ref
+//! DEFINED IN: core: `Iterator`, `DoubleEndedIterator`, `ExactSizeIterator`, `FromIterator`, `Extend`, `Sum`, `Product` live in `core::iter` (std re-exports them).
+//!   The `collect` TARGET impls live with the type: `Vec`, `String`, `VecDeque`, `BTreeMap`, `Box<[T]>` in alloc; `HashMap`/`HashSet` in std.
 //! DOCS: https://doc.rust-lang.org/std/iter/trait.Iterator.html
 //! NOT COVERED (and why): Iterator::try_reduce, Iterator::try_collect, Iterator::collect_into, Iterator::partition_in_place,
-//! Iterator::is_partitioned, Iterator::array_chunks, Iterator::intersperse, Iterator::map_windows (all nightly in 1.98; probed with rustc);
+//! Iterator::is_partitioned, Iterator::array_chunks, Iterator::intersperse, Iterator::map_windows, Iterator::cmp_by (all unstable in 1.98; probed with rustc);
 //! adapters live in std_iterator_adapters_lazy.
 //!
 //! Cheat sheet (I want to ... -> use ...):
@@ -47,10 +49,53 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::ops::ControlFlow;
 
 const COVERED: &[&str] = &[
-    "collect", "sum", "count", "max", "min", "fold", "any", "all", "find", "position", "for_each", "last", "nth", "product",
-    "min_by_key", "max_by_key", "max_by", "min_by", "find_map", "rposition", "reduce", "try_fold", "try_for_each", "unzip",
-    "partition", "cmp", "partial_cmp", "eq", "ne", "lt", "le", "gt", "ge", "is_sorted", "is_sorted_by", "is_sorted_by_key",
-    "size_hint", "rev", "rfold", "rfind", "next_back", "nth_back", "len", "from_iter", "extend", "by_ref", "cmp_by_total_cmp",
+    "collect",
+    "sum",
+    "count",
+    "max",
+    "min",
+    "fold",
+    "any",
+    "all",
+    "find",
+    "position",
+    "for_each",
+    "last",
+    "nth",
+    "product",
+    "min_by_key",
+    "max_by_key",
+    "max_by",
+    "min_by",
+    "find_map",
+    "rposition",
+    "reduce",
+    "try_fold",
+    "try_for_each",
+    "unzip",
+    "partition",
+    "cmp",
+    "partial_cmp",
+    "eq",
+    "ne",
+    "lt",
+    "le",
+    "gt",
+    "ge",
+    "is_sorted",
+    "is_sorted_by",
+    "is_sorted_by_key",
+    "size_hint",
+    "rev",
+    "rfold",
+    "rfind",
+    "next_back",
+    "nth_back",
+    "len",
+    "from_iter",
+    "extend",
+    "by_ref",
+    "total_cmp_lexicographic",
 ];
 
 struct Rng(u64);
@@ -72,7 +117,9 @@ fn s01_everyday_core() {
     assert_eq!(prices.iter().copied().max(), Some(99));
     assert_eq!(prices.iter().copied().min(), Some(5));
     // fold: anything the dedicated consumers can't do, e.g. min and max in ONE pass
-    let (lo, hi) = prices.iter().fold((u32::MAX, u32::MIN), |(lo, hi), &p| (lo.min(p), hi.max(p)));
+    let (lo, hi) = prices
+        .iter()
+        .fold((u32::MAX, u32::MIN), |(lo, hi), &p| (lo.min(p), hi.max(p)));
     assert_eq!((lo, hi), (5, 99));
     assert!(prices.iter().any(|&p| p > 90)); // short-circuits at the first hit
     assert!(prices.iter().all(|&p| p > 0));
@@ -117,17 +164,32 @@ fn s02_product_last_nth() {
 /// Scenario: apply a ledger of deltas to a balance, aborting on the first overdraft.
 fn apply_ledger(start: i64, deltas: &[i64]) -> Result<i64, String> {
     deltas.iter().enumerate().try_fold(start, |bal, (i, d)| {
-        let nb = bal.checked_add(*d).ok_or_else(|| format!("overflow at {i}"))?;
-        if nb < 0 { Err(format!("overdraft at entry {i}: {nb}")) } else { Ok(nb) }
+        let nb = bal
+            .checked_add(*d)
+            .ok_or_else(|| format!("overflow at {i}"))?;
+        if nb < 0 {
+            Err(format!("overdraft at entry {i}: {nb}"))
+        } else {
+            Ok(nb)
+        }
     })
 }
 
 fn s03_try_and_reduce() {
     assert_eq!(apply_ledger(10, &[5, -3, -12]), Ok(0));
-    assert_eq!(apply_ledger(10, &[5, -20, 1000]), Err("overdraft at entry 1: -5".into()));
+    assert_eq!(
+        apply_ledger(10, &[5, -20, 1000]),
+        Err("overdraft at entry 1: -5".into())
+    );
     assert_eq!(apply_ledger(i64::MAX, &[1]), Err("overflow at 0".into()));
     // try_fold with ControlFlow: stop at a sentinel without using Result for non-errors
-    let r = [1, 2, 3, 99, 5].iter().try_fold(0, |acc, &x| if x == 99 { ControlFlow::Break(acc) } else { ControlFlow::Continue(acc + x) });
+    let r = [1, 2, 3, 99, 5].iter().try_fold(0, |acc, &x| {
+        if x == 99 {
+            ControlFlow::Break(acc)
+        } else {
+            ControlFlow::Continue(acc + x)
+        }
+    });
     assert_eq!(r, ControlFlow::Break(6));
     // try_for_each: side effects with early exit
     let mut out = Vec::new();
@@ -140,10 +202,14 @@ fn s03_try_and_reduce() {
     // reduce: fold without an identity element; None on empty
     assert_eq!((1..5).reduce(|a, b| a * b), Some(24));
     assert_eq!(std::iter::empty::<i32>().reduce(|a, b| a + b), None);
-    let longest = ["aa", "b", "cccc", "dd"].into_iter().reduce(|a, b| if b.len() > a.len() { b } else { a });
+    let longest = ["aa", "b", "cccc", "dd"]
+        .into_iter()
+        .reduce(|a, b| if b.len() > a.len() { b } else { a });
     assert_eq!(longest, Some("cccc"));
     // rfold folds from the back: handy for building right-associated structures
-    let s = ["a", "b", "c"].iter().rfold(String::new(), |acc, x| acc + x);
+    let s = ["a", "b", "c"]
+        .iter()
+        .rfold(String::new(), |acc, x| acc + x);
     assert_eq!(s, "cba");
     println!("3. try_fold/reduce ok");
 }
@@ -173,7 +239,10 @@ fn s04_extrema_by() {
     let hottest = temps.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap();
     assert_eq!(hottest.0, "y");
     // Reverse key for "smallest by descending"
-    let k = fleet.iter().min_by_key(|s| std::cmp::Reverse(s.load)).unwrap();
+    let k = fleet
+        .iter()
+        .min_by_key(|s| std::cmp::Reverse(s.load))
+        .unwrap();
     assert_eq!(k.name, "a"); // first minimum of the reversed key == first max
     println!("4. extrema ok");
 }
@@ -182,10 +251,15 @@ fn s04_extrema_by() {
 fn s05_search() {
     let lines = ["# comment", "", "port=8080", "host=x", "port=9"];
     // find_map: search and transform in one step (instead of find + map + unwrap)
-    let port = lines.iter().find_map(|l| l.strip_prefix("port=")?.parse::<u16>().ok());
+    let port = lines
+        .iter()
+        .find_map(|l| l.strip_prefix("port=")?.parse::<u16>().ok());
     assert_eq!(port, Some(8080)); // first match wins
     // rfind: last matching
-    assert_eq!(lines.iter().rfind(|l| l.starts_with("port=")), Some(&"port=9"));
+    assert_eq!(
+        lines.iter().rfind(|l| l.starts_with("port=")),
+        Some(&"port=9")
+    );
     assert_eq!(lines.iter().position(|l| l.is_empty()), Some(1));
     // `find` on `iter()` yields &&T; use `copied()` or patterns to clean up
     let nums = [3, 8, 12];
@@ -196,8 +270,13 @@ fn s05_search() {
 
 // ---------------------------------------------------------------- 6. collect targets
 fn parse_kv(l: &str) -> Result<(String, u32), String> {
-    let (k, v) = l.split_once('=').ok_or_else(|| format!("no '=' in {l:?}"))?;
-    Ok((k.trim().to_string(), v.trim().parse().map_err(|e| format!("{l:?}: {e}"))?))
+    let (k, v) = l
+        .split_once('=')
+        .ok_or_else(|| format!("no '=' in {l:?}"))?;
+    Ok((
+        k.trim().to_string(),
+        v.trim().parse().map_err(|e| format!("{l:?}: {e}"))?,
+    ))
 }
 
 fn s06_collect_targets() {
@@ -234,7 +313,10 @@ fn s06_collect_targets() {
     let unit: Result<(), String> = ["a=1"].iter().map(|l| parse_kv(l).map(|_| ())).collect();
     assert!(unit.is_ok());
     // collect::<Vec<Result>> then split, when you need ALL errors
-    let (goods, errs): (Vec<_>, Vec<_>) = ["a=1", "oops", "c=x"].iter().map(|l| parse_kv(l)).partition(Result::is_ok);
+    let (goods, errs): (Vec<_>, Vec<_>) = ["a=1", "oops", "c=x"]
+        .iter()
+        .map(|l| parse_kv(l))
+        .partition(Result::is_ok);
     assert_eq!((goods.len(), errs.len()), (1, 2));
     // extend reuses an existing collection
     let mut acc = vec![0];
@@ -284,7 +366,8 @@ fn s09_sum_of_fallibles() {
     assert_eq!(good, Some(6));
     let bad: Option<u32> = ["1", "x"].iter().map(|s| s.parse::<u32>().ok()).sum();
     assert_eq!(bad, None);
-    let r: Result<i32, std::num::ParseIntError> = ["4", "5"].iter().map(|s| s.parse::<i32>()).product();
+    let r: Result<i32, std::num::ParseIntError> =
+        ["4", "5"].iter().map(|s| s.parse::<i32>()).product();
     assert_eq!(r, Ok(20));
     let e: Result<i32, _> = ["4", "five"].iter().map(|s| s.parse::<i32>()).sum();
     assert!(e.is_err());
@@ -353,7 +436,13 @@ fn s11_less_known() {
     // Iterator::cmp on floats via a mapped key: total_cmp as a key-free comparator
     let a = [1.0f64, 2.0];
     let b = [1.0f64, 3.0];
-    assert_eq!(a.iter().zip(&b).map(|(x, y)| x.total_cmp(y)).find(|o| o.is_ne()), Some(std::cmp::Ordering::Less));
+    assert_eq!(
+        a.iter()
+            .zip(&b)
+            .map(|(x, y)| x.total_cmp(y))
+            .find(|o| o.is_ne()),
+        Some(std::cmp::Ordering::Less)
+    );
     // `for_each` vs `for`: for_each can't break/return; fine for a final side effect in a chain
     let mut total = 0;
     (1..=4).for_each(|x| total += x);
@@ -384,7 +473,10 @@ fn s12_production_tips() {
     assert!(found && visited == 4);
 
     // 5. `find_map` instead of `.filter_map(..).next()` (clippy::filter_map_next).
-    assert_eq!(["a", "7", "9"].iter().find_map(|s| s.parse::<i32>().ok()), Some(7));
+    assert_eq!(
+        ["a", "7", "9"].iter().find_map(|s| s.parse::<i32>().ok()),
+        Some(7)
+    );
 
     // 6. `min_by_key`/`max_by_key` with a borrowed key avoids sorting a whole Vec for one element (clippy::manual_min_max-like).
     let names = ["bob", "alexander", "eve"];
@@ -402,7 +494,13 @@ fn s12_production_tips() {
     // 9. Float max: `iter().cloned().fold(f64::MIN, f64::max)` ignores NaN; `max_by(total_cmp)` ORDERS it. Pick deliberately.
     let xs = [1.0, f64::NAN, 3.0];
     assert_eq!(xs.iter().copied().fold(f64::MIN, f64::max), 3.0);
-    assert!(xs.iter().copied().max_by(|a, b| a.total_cmp(b)).unwrap().is_nan()); // positive NaN sorts above everything
+    assert!(
+        xs.iter()
+            .copied()
+            .max_by(|a, b| a.total_cmp(b))
+            .unwrap()
+            .is_nan()
+    ); // positive NaN sorts above everything
 
     // 10. Don't `collect` into Vec just to iterate again; return `impl Iterator` (clippy::needless_collect).
     fn evens(v: &[u32]) -> impl Iterator<Item = u32> + '_ {
@@ -428,14 +526,20 @@ fn s12_production_tips() {
     // 14. Differential test habit: check an optimised pipeline against the obvious loop on seeded random input.
     let mut rng = Rng(0x9E3779B97F4A7C15);
     for _ in 0..200 {
-        let data: Vec<i64> = (0..(rng.next() % 40)).map(|_| (rng.next() % 100) as i64 - 50).collect();
+        let data: Vec<i64> = (0..(rng.next() % 40))
+            .map(|_| (rng.next() % 100) as i64 - 50)
+            .collect();
         let mut best = None;
         for (i, &x) in data.iter().enumerate() {
             if best.is_none_or(|(_, b)| x >= b) {
                 best = Some((i, x)); // `>=` mimics max_by_key's "last max wins"
             }
         }
-        let got = data.iter().enumerate().max_by_key(|(_, x)| **x).map(|(i, x)| (i, *x));
+        let got = data
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, x)| **x)
+            .map(|(i, x)| (i, *x));
         assert_eq!(got, best);
         assert_eq!(data.iter().sum::<i64>(), data.iter().fold(0, |a, x| a + x));
     }
@@ -460,7 +564,10 @@ fn main() {
     s10_ends_and_hints();
     s11_less_known();
     s12_production_tips();
-    println!("all consumer sections passed ({} methods listed)", COVERED.len());
+    println!(
+        "all consumer sections passed ({} methods listed)",
+        COVERED.len()
+    );
 }
 
 #[cfg(test)]

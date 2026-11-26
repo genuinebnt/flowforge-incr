@@ -44,7 +44,11 @@ impl<J: Send + 'static, R: Send + 'static> Pool<J, R> {
         let dispatcher = tokio::spawn(async move {
             let mut running = tokio::task::JoinSet::new();
             while let Some(job) = job_rx.recv().await {
-                let permit = permits.clone().acquire_owned().await.expect("semaphore never closed");
+                let permit = permits
+                    .clone()
+                    .acquire_owned()
+                    .await
+                    .expect("semaphore never closed");
                 let (f, res_tx) = (f.clone(), res_tx.clone());
                 running.spawn(async move {
                     let _permit = permit; // released when the job (or its panic) is finished
@@ -57,7 +61,11 @@ impl<J: Send + 'static, R: Send + 'static> Pool<J, R> {
             }
             while running.join_next().await.is_some() {} // drain: wait for everything in flight
         });
-        Pool { jobs, results, dispatcher }
+        Pool {
+            jobs,
+            results,
+            dispatcher,
+        }
     }
 
     /// waits if the queue is full; Err gives the job back if the pool is shut down
@@ -66,7 +74,11 @@ impl<J: Send + 'static, R: Send + 'static> Pool<J, R> {
     }
 
     async fn finish(self) -> Vec<Outcome<R>> {
-        let Pool { jobs, mut results, dispatcher } = self;
+        let Pool {
+            jobs,
+            mut results,
+            dispatcher,
+        } = self;
         drop(jobs); // closing the queue tells the dispatcher to stop after draining
         dispatcher.await.expect("dispatcher panicked");
         let mut out = vec![];
@@ -102,14 +114,37 @@ async fn main() {
     for id in 0..12 {
         pool.submit(id).await.expect("pool open"); // blocks when queue (2) and workers (3) are saturated
     }
-    println!("submitted 12 jobs in {:?} (backpressure slowed the producer)", start.elapsed());
+    println!(
+        "submitted 12 jobs in {:?} (backpressure slowed the producer)",
+        start.elapsed()
+    );
     let outcomes = pool.finish().await;
     let elapsed = start.elapsed();
 
-    let done = outcomes.iter().filter(|o| matches!(o, Outcome::Done(_))).count();
-    let panicked: Vec<_> = outcomes.iter().filter_map(|o| if let Outcome::Panicked(m) = o { Some(m.as_str()) } else { None }).collect();
-    println!("{} outcomes: {done} done, {} panicked {panicked:?}", outcomes.len(), panicked.len());
-    println!("max concurrent jobs = {} (limit 3), total {:?} (serial would be ~300ms)", max_seen.load(SeqCst), elapsed);
+    let done = outcomes
+        .iter()
+        .filter(|o| matches!(o, Outcome::Done(_)))
+        .count();
+    let panicked: Vec<_> = outcomes
+        .iter()
+        .filter_map(|o| {
+            if let Outcome::Panicked(m) = o {
+                Some(m.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+    println!(
+        "{} outcomes: {done} done, {} panicked {panicked:?}",
+        outcomes.len(),
+        panicked.len()
+    );
+    println!(
+        "max concurrent jobs = {} (limit 3), total {:?} (serial would be ~300ms)",
+        max_seen.load(SeqCst),
+        elapsed
+    );
     assert_eq!(outcomes.len(), 12);
     assert_eq!((done, panicked.len()), (11, 1));
     assert!(max_seen.load(SeqCst) <= 3);

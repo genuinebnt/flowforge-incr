@@ -21,14 +21,31 @@ fn enc_i32(x: i32) -> [u8; 4] {
 }
 fn enc_f64(x: f64) -> [u8; 8] {
     let bits = x.to_bits();
-    let key = if bits >> 63 == 1 { !bits } else { bits | (1 << 63) }; // negatives: invert all; positives: set sign bit
+    let key = if bits >> 63 == 1 {
+        !bits
+    } else {
+        bits | (1 << 63)
+    }; // negatives: invert all; positives: set sign bit
     key.to_be_bytes()
 }
 
 fn main() {
-    println!("this machine is {}-endian", if cfg!(target_endian = "little") { "little" } else { "big" });
+    println!(
+        "this machine is {}-endian",
+        if cfg!(target_endian = "little") {
+            "little"
+        } else {
+            "big"
+        }
+    );
     let n: u32 = 0x0A0B_0C0D;
-    println!("0x0A0B0C0D  le={:02x?}  be={:02x?}  swapped={:#x}  to_be()={:#x}", n.to_le_bytes(), n.to_be_bytes(), n.swap_bytes(), n.to_be());
+    println!(
+        "0x0A0B0C0D  le={:02x?}  be={:02x?}  swapped={:#x}  to_be()={:#x}",
+        n.to_le_bytes(),
+        n.to_be_bytes(),
+        n.swap_bytes(),
+        n.to_be()
+    );
 
     // 1. sortable keys
     let nums = [300u32, 5, 70_000, 1, 256, 65_535, 65_536];
@@ -36,8 +53,14 @@ fn main() {
     by_be.sort();
     let mut by_le: Vec<_> = nums.iter().map(|&x| (x.to_le_bytes(), x)).collect();
     by_le.sort();
-    println!("\nsorted by big-endian bytes:    {:?}", by_be.iter().map(|p| p.1).collect::<Vec<_>>());
-    println!("sorted by little-endian bytes: {:?}  <- not numeric order!", by_le.iter().map(|p| p.1).collect::<Vec<_>>());
+    println!(
+        "\nsorted by big-endian bytes:    {:?}",
+        by_be.iter().map(|p| p.1).collect::<Vec<_>>()
+    );
+    println!(
+        "sorted by little-endian bytes: {:?}  <- not numeric order!",
+        by_le.iter().map(|p| p.1).collect::<Vec<_>>()
+    );
     let mut expect = nums;
     expect.sort();
     assert_eq!(by_be.iter().map(|p| p.1).collect::<Vec<_>>(), expect);
@@ -69,9 +92,17 @@ fn main() {
     let buf: Vec<u8> = (0..16).collect();
     let safe = u32::from_le_bytes(buf[1..5].try_into().unwrap());
     let fast = unsafe { (buf.as_ptr().add(1) as *const u32).read_unaligned() }; // same result on little-endian
-    println!("\nunaligned u32 at offset 1: from_le_bytes={safe:#x} read_unaligned={fast:#x} equal={}", safe == fast);
+    println!(
+        "\nunaligned u32 at offset 1: from_le_bytes={safe:#x} read_unaligned={fast:#x} equal={}",
+        safe == fast
+    );
     let (pre, mid, post) = unsafe { buf[1..].align_to::<u32>() };
-    println!("align_to::<u32>: prefix {} bytes, {} aligned u32s, suffix {} bytes (alignment decides the split)", pre.len(), mid.len(), post.len());
+    println!(
+        "align_to::<u32>: prefix {} bytes, {} aligned u32s, suffix {} bytes (alignment decides the split)",
+        pre.len(),
+        mid.len(),
+        post.len()
+    );
 
     // 3. bulk byte swapping autovectorises
     let mut v: Vec<u32> = (0..32_000_000).collect();
@@ -86,6 +117,8 @@ fn main() {
     }
     let b = t.elapsed();
     black_box(&v);
-    println!("\nbulk swap of 32M u32: swap_bytes {a:.2?}, hand-written shifts {b:.2?} (both typically become one SIMD instruction per vector)");
+    println!(
+        "\nbulk swap of 32M u32: swap_bytes {a:.2?}, hand-written shifts {b:.2?} (both typically become one SIMD instruction per vector)"
+    );
     assert_eq!(v[1], 1, "swapped twice = original");
 }

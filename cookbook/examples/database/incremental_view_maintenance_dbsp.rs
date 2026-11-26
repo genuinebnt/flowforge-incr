@@ -124,11 +124,23 @@ impl<T: Ord + Clone> ZSet<T> {
         o
     }
     fn filter(&self, f: impl Fn(&T) -> bool) -> Self {
-        ZSet(self.0.iter().filter(|(t, _)| f(t)).map(|(t, &w)| (t.clone(), w)).collect())
+        ZSet(
+            self.0
+                .iter()
+                .filter(|(t, _)| f(t))
+                .map(|(t, &w)| (t.clone(), w))
+                .collect(),
+        )
     }
     /// Non-linear: every row with positive weight becomes weight 1.
     fn distinct(&self) -> Self {
-        ZSet(self.0.iter().filter(|(_, w)| **w > 0).map(|(t, _)| (t.clone(), 1)).collect())
+        ZSet(
+            self.0
+                .iter()
+                .filter(|(_, w)| **w > 0)
+                .map(|(t, _)| (t.clone(), 1))
+                .collect(),
+        )
     }
     fn from_pairs(v: impl IntoIterator<Item = (T, i64)>) -> Self {
         let mut z = ZSet::new();
@@ -215,9 +227,17 @@ struct IncJoin {
 }
 impl IncJoin {
     fn new() -> Self {
-        IncJoin { r: BTreeMap::new(), s: BTreeMap::new() }
+        IncJoin {
+            r: BTreeMap::new(),
+            s: BTreeMap::new(),
+        }
     }
-    fn step(&mut self, dr: &ZSet<(i64, i64)>, ds: &ZSet<(i64, i64)>, work: &mut u64) -> ZSet<(i64, i64, i64)> {
+    fn step(
+        &mut self,
+        dr: &ZSet<(i64, i64)>,
+        ds: &ZSet<(i64, i64)>,
+        work: &mut u64,
+    ) -> ZSet<(i64, i64, i64)> {
         let mut out = ZSet::new();
         // dR ⋈ S_old
         for (&(a, b), &w) in &dr.0 {
@@ -317,7 +337,11 @@ fn agg_full(ac: &ZSet<(i64, i64)>, work: &mut u64) -> ZSet<Group> {
         e.0 += w;
         e.1 += w * c;
     }
-    ZSet::from_pairs(g.into_iter().filter(|(_, (n, _))| *n > 0).map(|(a, (n, s))| ((a, n, s), 1)))
+    ZSet::from_pairs(
+        g.into_iter()
+            .filter(|(_, (n, _))| *n > 0)
+            .map(|(a, (n, s))| ((a, n, s), 1)),
+    )
 }
 
 // ---------------- top-k over the group view ----------------
@@ -331,7 +355,10 @@ impl IncTopK {
         for (&(a, n, s), &w) in &d.0 {
             *work += 1;
             if w < 0 {
-                assert!(self.all.remove(&(Reverse(s), a, n)), "retracting an unknown group");
+                assert!(
+                    self.all.remove(&(Reverse(s), a, n)),
+                    "retracting an unknown group"
+                );
             }
         }
         for (&(a, n, s), &w) in &d.0 {
@@ -339,7 +366,12 @@ impl IncTopK {
                 self.all.insert((Reverse(s), a, n));
             }
         }
-        let new_top: Vec<Group> = self.all.iter().take(K).map(|&(Reverse(s), a, n)| (a, n, s)).collect();
+        let new_top: Vec<Group> = self
+            .all
+            .iter()
+            .take(K)
+            .map(|&(Reverse(s), a, n)| (a, n, s))
+            .collect();
         let mut out = ZSet::new();
         for g in &self.top {
             out.add(*g, -1);
@@ -359,15 +391,23 @@ fn topk_full(groups: &ZSet<Group>) -> ZSet<Group> {
 
 // ---------------- transitive closure (semi-naive, nested time) ----------------
 struct IncTc {
-    e: BTreeMap<i64, BTreeMap<i64, i64>>,     // src -> dst -> weight (E_new)
+    e: BTreeMap<i64, BTreeMap<i64, i64>>, // src -> dst -> weight (E_new)
     p_dst: BTreeMap<i64, BTreeMap<i64, i64>>, // dst -> src -> path count (P_old)
 }
 impl IncTc {
     fn new() -> Self {
-        IncTc { e: BTreeMap::new(), p_dst: BTreeMap::new() }
+        IncTc {
+            e: BTreeMap::new(),
+            p_dst: BTreeMap::new(),
+        }
     }
     /// Returns ΔP (path-count delta). Err if the inner iteration does not terminate within `cap` rounds (cycle).
-    fn step(&mut self, de: &ZSet<(i64, i64)>, work: &mut u64, cap: usize) -> Result<ZSet<(i64, i64)>, String> {
+    fn step(
+        &mut self,
+        de: &ZSet<(i64, i64)>,
+        work: &mut u64,
+        cap: usize,
+    ) -> Result<ZSet<(i64, i64)>, String> {
         for (&(u, v), &w) in &de.0 {
             idx_apply(&mut self.e, u, v, w);
         }
@@ -442,7 +482,10 @@ impl Views {
         self.v4.plus(&d.v4);
     }
     fn well_formed(&self) -> bool {
-        self.v1.all_positive() && self.v2.all_positive() && self.v3.all_positive() && self.v4.all_positive()
+        self.v1.all_positive()
+            && self.v2.all_positive()
+            && self.v3.all_positive()
+            && self.v4.all_positive()
     }
 }
 fn keep(&(a, _, c): &(i64, i64, i64)) -> bool {
@@ -462,14 +505,24 @@ impl Engine {
         Engine {
             join: IncJoin::new(),
             d1: IncDistinct::new(),
-            agg: IncAgg { state: BTreeMap::new() },
-            topk: IncTopK { all: BTreeSet::new(), top: vec![] },
+            agg: IncAgg {
+                state: BTreeMap::new(),
+            },
+            topk: IncTopK {
+                all: BTreeSet::new(),
+                top: vec![],
+            },
             tc: IncTc::new(),
             d4: IncDistinct::new(),
             work: 0,
         }
     }
-    fn step(&mut self, dr: &ZSet<(i64, i64)>, ds: &ZSet<(i64, i64)>, de: &ZSet<(i64, i64)>) -> Result<Views, String> {
+    fn step(
+        &mut self,
+        dr: &ZSet<(i64, i64)>,
+        ds: &ZSet<(i64, i64)>,
+        de: &ZSet<(i64, i64)>,
+    ) -> Result<Views, String> {
         let w = &mut self.work;
         let dj = self.join.step(dr, ds, w).filter(keep); // linear: filter the delta
         let ac = dj.map(|&(a, _, c)| (a, c)); // linear: project the delta
@@ -482,7 +535,12 @@ impl Engine {
     }
 }
 /// Recompute everything from the integrated base tables with the same z-set operators.
-fn full_eval(r: &ZSet<(i64, i64)>, s: &ZSet<(i64, i64)>, e: &ZSet<(i64, i64)>, work: &mut u64) -> Views {
+fn full_eval(
+    r: &ZSet<(i64, i64)>,
+    s: &ZSet<(i64, i64)>,
+    e: &ZSet<(i64, i64)>,
+    work: &mut u64,
+) -> Views {
     let j = join_full(r, s, work).filter(keep);
     let ac = j.map(|&(a, _, c)| (a, c));
     *work += ac.len() as u64;
@@ -490,7 +548,12 @@ fn full_eval(r: &ZSet<(i64, i64)>, s: &ZSet<(i64, i64)>, e: &ZSet<(i64, i64)>, w
     let v3 = topk_full(&v2);
     let v4 = tc_full(e, work).distinct();
     *work += v4.len() as u64;
-    Views { v1: ac.distinct(), v2, v3, v4 }
+    Views {
+        v1: ac.distinct(),
+        v2,
+        v3,
+        v4,
+    }
 }
 
 // ---------------- update workloads and the independent oracle ----------------
@@ -521,10 +584,17 @@ fn gen_batch(rng: &mut Rng, m: &mut Model, dom: &Dom, ops: usize) -> [ZSet<(i64,
         match rng.below(3) {
             0 | 1 => {
                 let which = rng.below(2) as usize;
-                let (tbl, d1, d2) = if which == 0 { (dom.a, dom.b, 0) } else { (dom.b, dom.c, 1) };
+                let (tbl, d1, d2) = if which == 0 {
+                    (dom.a, dom.b, 0)
+                } else {
+                    (dom.b, dom.c, 1)
+                };
                 let model = if which == 0 { &mut m.r } else { &mut m.s };
                 if rng.chance(45) && !model.is_empty() {
-                    let k = *model.keys().nth(rng.below(model.len() as u64) as usize).unwrap();
+                    let k = *model
+                        .keys()
+                        .nth(rng.below(model.len() as u64) as usize)
+                        .unwrap();
                     bump(model, k, -1);
                     d[which].add(k, -1);
                 } else {
@@ -586,7 +656,11 @@ fn oracle(m: &Model) -> Views {
         e.0 += w;
         e.1 += w * c;
     }
-    let mut rows: Vec<Group> = g.iter().filter(|(_, v)| v.0 > 0).map(|(&a, &(n, s))| (a, n, s)).collect();
+    let mut rows: Vec<Group> = g
+        .iter()
+        .filter(|(_, v)| v.0 > 0)
+        .map(|(&a, &(n, s))| (a, n, s))
+        .collect();
     let v2 = ZSet::from_pairs(rows.iter().map(|&r| (r, 1)));
     rows.sort_by(|x, y| y.2.cmp(&x.2).then(x.0.cmp(&y.0)));
     let v3 = ZSet::from_pairs(rows.into_iter().take(K).map(|r| (r, 1)));
@@ -612,7 +686,14 @@ fn oracle(m: &Model) -> Views {
 // ---------------- checks ----------------
 fn random_stream(rng: &mut Rng, len: usize, dom: u64) -> Vec<ZSet<(i64, i64)>> {
     (0..len)
-        .map(|_| ZSet::from_pairs((0..rng.below(5)).map(|_| ((rng.below(dom) as i64, rng.below(dom) as i64), rng.below(5) as i64 - 2))))
+        .map(|_| {
+            ZSet::from_pairs((0..rng.below(5)).map(|_| {
+                (
+                    (rng.below(dom) as i64, rng.below(dom) as i64),
+                    rng.below(5) as i64 - 2,
+                )
+            }))
+        })
         .collect()
 }
 fn check_stream_laws() {
@@ -623,32 +704,66 @@ fn check_stream_laws() {
         assert_eq!(integrate(&differentiate(&s)), s, "I(D(s)) = s");
         let mut it = Integrator(Delay(ZSet::new()));
         let fb: Vec<_> = s.iter().map(|x| it.step(x)).collect();
-        assert_eq!(fb, integrate(&s), "feedback loop through z^-1 is the integral");
+        assert_eq!(
+            fb,
+            integrate(&s),
+            "feedback loop through z^-1 is the integral"
+        );
         // linear operators: Q^Δ = Q
         let f = |t: &(i64, i64)| (t.0 % 2, t.1);
         let g = |t: &(i64, i64)| (t.0 + t.1) % 2 == 0;
-        let inc: Vec<_> = s.iter().map(|x| x.map(f).filter(|t| t.0 >= 0 && g(&(t.0, t.1)))).collect();
-        let via_i: Vec<_> = differentiate(&integrate(&s).iter().map(|x| x.map(f).filter(|t| t.0 >= 0 && g(&(t.0, t.1)))).collect::<Vec<_>>());
+        let inc: Vec<_> = s
+            .iter()
+            .map(|x| x.map(f).filter(|t| t.0 >= 0 && g(&(t.0, t.1))))
+            .collect();
+        let via_i: Vec<_> = differentiate(
+            &integrate(&s)
+                .iter()
+                .map(|x| x.map(f).filter(|t| t.0 >= 0 && g(&(t.0, t.1))))
+                .collect::<Vec<_>>(),
+        );
         assert_eq!(inc, via_i, "linear ops commute with I/D");
         // distinct
         let mut d = IncDistinct::new();
         let mut w = 0;
         let got: Vec<_> = s.iter().map(|x| d.step(x, &mut w)).collect();
-        let want = differentiate(&integrate(&s).iter().map(|x| x.distinct()).collect::<Vec<_>>());
+        let want = differentiate(
+            &integrate(&s)
+                .iter()
+                .map(|x| x.distinct())
+                .collect::<Vec<_>>(),
+        );
         assert_eq!(got, want, "incremental distinct = D(distinct(I(s)))");
         // bilinear join rule against D(I(a) ⋈ I(b))
         let sb = random_stream(&mut rng, 8, 4);
         let mut j = IncJoin::new();
-        let got: Vec<_> = s.iter().zip(&sb).map(|(a, b)| j.step(a, b, &mut w)).collect();
+        let got: Vec<_> = s
+            .iter()
+            .zip(&sb)
+            .map(|(a, b)| j.step(a, b, &mut w))
+            .collect();
         let (ia, ib) = (integrate(&s), integrate(&sb));
-        let want = differentiate(&ia.iter().zip(&ib).map(|(a, b)| join_full(a, b, &mut w)).collect::<Vec<_>>());
+        let want = differentiate(
+            &ia.iter()
+                .zip(&ib)
+                .map(|(a, b)| join_full(a, b, &mut w))
+                .collect::<Vec<_>>(),
+        );
         assert_eq!(got, want, "ΔA⋈B + A⋈ΔB + ΔA⋈ΔB = D(I(A)⋈I(B))");
     }
-    println!("stream laws: D∘I = I∘D = id, z^-1 feedback = integral, linear ops pass through, bilinear join rule, incremental distinct");
+    println!(
+        "stream laws: D∘I = I∘D = id, z^-1 feedback = integral, linear ops pass through, bilinear join rule, incremental distinct"
+    );
 }
 
 fn check_random_sequences() {
-    let dom = Dom { a: 6, b: 5, c: 6, nodes: 9, forest: false };
+    let dom = Dom {
+        a: 6,
+        b: 5,
+        c: 6,
+        nodes: 9,
+        forest: false,
+    };
     let (mut steps, mut inc_work, mut full_work) = (0u64, 0u64, 0u64);
     let mut rng = Rng(0xD85B_0841);
     for seq in 0..500 {
@@ -660,40 +775,75 @@ fn check_random_sequences() {
             let [dr, ds, de] = gen_batch(&mut rng, &mut model, &dom, ops);
             let dv = eng.step(&dr, &ds, &de).expect("DAG input must converge");
             views.apply(&dv);
-            assert!(views.well_formed(), "negative or zero weight in a maintained view (seq {seq} step {step})");
+            assert!(
+                views.well_formed(),
+                "negative or zero weight in a maintained view (seq {seq} step {step})"
+            );
             let mut w = 0;
-            let scratch = full_eval(&zset_of(&model.r), &zset_of(&model.s), &eset_of(&model.e), &mut w);
-            assert_eq!(views, scratch, "incremental != from-scratch z-set evaluation (seq {seq} step {step})");
-            assert_eq!(views, oracle(&model), "incremental != nested-loop oracle (seq {seq} step {step})");
+            let scratch = full_eval(
+                &zset_of(&model.r),
+                &zset_of(&model.s),
+                &eset_of(&model.e),
+                &mut w,
+            );
+            assert_eq!(
+                views, scratch,
+                "incremental != from-scratch z-set evaluation (seq {seq} step {step})"
+            );
+            assert_eq!(
+                views,
+                oracle(&model),
+                "incremental != nested-loop oracle (seq {seq} step {step})"
+            );
             full_work += w;
             steps += 1;
         }
         inc_work += eng.work;
     }
-    println!("500 random update sequences x 30 steps = {steps} checkpoints: incremental == scratch == oracle at every step");
-    println!("  rows touched on these tiny tables: incremental {inc_work}, recompute {full_work} (tables are too small to show a big gap)");
+    println!(
+        "500 random update sequences x 30 steps = {steps} checkpoints: incremental == scratch == oracle at every step"
+    );
+    println!(
+        "  rows touched on these tiny tables: incremental {inc_work}, recompute {full_work} (tables are too small to show a big gap)"
+    );
 }
 
 fn check_pitfalls() {
     // 1. Counting pitfall: the row is inserted twice, deleted once. It must remain.
-    let (ins, del) = (ZSet::from_pairs([((1, 1), 1)]), ZSet::from_pairs([((1, 1), -1)]));
+    let (ins, del) = (
+        ZSet::from_pairs([((1, 1), 1)]),
+        ZSet::from_pairs([((1, 1), -1)]),
+    );
     let mut good = IncDistinct::new();
     let mut w = 0;
     let mut view = ZSet::new();
     for d in [&ins, &ins, &del] {
         view.plus(&good.step(d, &mut w));
     }
-    assert_eq!(view.0.get(&(1, 1)), Some(&1), "z-set distinct keeps the row after one of two copies is deleted");
+    assert_eq!(
+        view.0.get(&(1, 1)),
+        Some(&1),
+        "z-set distinct keeps the row after one of two copies is deleted"
+    );
     // naive: treat every delete as "remove from the set"
     let mut naive: BTreeSet<(i64, i64)> = BTreeSet::new();
     for (row, w) in [((1, 1), 1), ((1, 1), 1), ((1, 1), -1)] {
-        if w > 0 { naive.insert(row) } else { naive.remove(&row) };
+        if w > 0 {
+            naive.insert(row)
+        } else {
+            naive.remove(&row)
+        };
     }
     assert!(naive.is_empty(), "the naive set-delta wrongly lost the row");
-    println!("pitfall 1 (counting): naive set-based delete loses a row that still has one copy; z-set weights keep it");
+    println!(
+        "pitfall 1 (counting): naive set-based delete loses a row that still has one copy; z-set weights keep it"
+    );
 
     // 2. Top-K pitfall: keep only K rows and a delete cannot be repaired.
-    let mut full = IncTopK { all: BTreeSet::new(), top: vec![] };
+    let mut full = IncTopK {
+        all: BTreeSet::new(),
+        top: vec![],
+    };
     let mut naive_top: Vec<Group> = vec![];
     let groups = [(1, 1, 10), (2, 1, 9), (3, 1, 8), (4, 1, 7)];
     let mut view = ZSet::new();
@@ -706,13 +856,25 @@ fn check_pitfalls() {
     view.plus(&full.step(&ZSet::from_pairs([((1, 1, 10), -1)]), &mut w)); // delete the leader
     naive_top.retain(|&g| g != (1, 1, 10));
     let truth: BTreeSet<Group> = [(2, 1, 9), (3, 1, 8), (4, 1, 7)].into();
-    assert_eq!(view.0.keys().copied().collect::<BTreeSet<_>>(), truth, "full-state top-k promotes the (K+1)th row");
-    assert_eq!(naive_top.len(), K - 1, "K-row state cannot refill after a delete");
-    println!("pitfall 2 (top-k): after deleting the leader the K-row naive state has {} rows, the full-state view has {K}", naive_top.len());
+    assert_eq!(
+        view.0.keys().copied().collect::<BTreeSet<_>>(),
+        truth,
+        "full-state top-k promotes the (K+1)th row"
+    );
+    assert_eq!(
+        naive_top.len(),
+        K - 1,
+        "K-row state cannot refill after a delete"
+    );
+    println!(
+        "pitfall 2 (top-k): after deleting the leader the K-row naive state has {} rows, the full-state view has {K}",
+        naive_top.len()
+    );
 
     // 3. Recursion pitfall: a cycle never reaches a fixpoint.
     let mut tc = IncTc::new();
-    tc.step(&ZSet::from_pairs([((0, 1), 1), ((1, 2), 1)]), &mut w, 64).unwrap();
+    tc.step(&ZSet::from_pairs([((0, 1), 1), ((1, 2), 1)]), &mut w, 64)
+        .unwrap();
     let r = tc.step(&ZSet::from_pairs([((2, 0), 1)]), &mut w, 64);
     assert!(r.is_err(), "a back edge makes path counts infinite");
     println!("pitfall 3 (recursion): {}", r.unwrap_err());
@@ -720,12 +882,29 @@ fn check_pitfalls() {
 
 /// Run `steps` batches of `batch` changes on a warmed-up 3000-row workload; returns (incremental work, recompute work).
 fn run_workload(batch: usize, steps: usize, seed: u64) -> (u64, u64) {
-    let dom = Dom { a: 200, b: 100, c: 200, nodes: 300, forest: true };
+    let dom = Dom {
+        a: 200,
+        b: 100,
+        c: 200,
+        nodes: 300,
+        forest: true,
+    };
     let mut rng = Rng(seed);
     let mut model = Model::default();
     let mut eng = Engine::new();
     let mut views = Views::default();
-    let [dr, ds, de] = gen_batch(&mut rng, &mut model, &Dom { a: 200, b: 100, c: 200, nodes: 300, forest: true }, 0);
+    let [dr, ds, de] = gen_batch(
+        &mut rng,
+        &mut model,
+        &Dom {
+            a: 200,
+            b: 100,
+            c: 200,
+            nodes: 300,
+            forest: true,
+        },
+        0,
+    );
     let _ = (dr, ds, de);
     // warm-up: bulk load as one huge delta
     let (mut r0, mut s0, mut e0) = (ZSet::new(), ZSet::new(), ZSet::new());
@@ -749,8 +928,16 @@ fn run_workload(batch: usize, steps: usize, seed: u64) -> (u64, u64) {
         let [dr, ds, de] = gen_batch(&mut rng, &mut model, &dom, batch);
         views.apply(&eng.step(&dr, &ds, &de).unwrap());
         let mut w = 0;
-        let scratch = full_eval(&zset_of(&model.r), &zset_of(&model.s), &eset_of(&model.e), &mut w);
-        assert_eq!(views, scratch, "incremental diverged from recompute (batch {batch})");
+        let scratch = full_eval(
+            &zset_of(&model.r),
+            &zset_of(&model.s),
+            &eset_of(&model.e),
+            &mut w,
+        );
+        assert_eq!(
+            views, scratch,
+            "incremental diverged from recompute (batch {batch})"
+        );
         full_work += w;
     }
     assert_eq!(views, oracle(&model), "final state must match the oracle");
@@ -761,8 +948,13 @@ fn main() {
     check_stream_laws();
     check_random_sequences();
     check_pitfalls();
-    println!("\nwork (rows touched) on 3000-row R and S, 300-node forest E, 20 steps per row; ratio = recompute / incremental:");
-    println!("{:>12} {:>14} {:>14} {:>9}", "changes/step", "incremental", "recompute", "ratio");
+    println!(
+        "\nwork (rows touched) on 3000-row R and S, 300-node forest E, 20 steps per row; ratio = recompute / incremental:"
+    );
+    println!(
+        "{:>12} {:>14} {:>14} {:>9}",
+        "changes/step", "incremental", "recompute", "ratio"
+    );
     let mut small_ratio = 0.0;
     for batch in [1usize, 5, 25, 125, 600] {
         let (inc, full) = run_workload(batch, 20, 77 + batch as u64);
@@ -772,6 +964,9 @@ fn main() {
             small_ratio = ratio;
         }
     }
-    assert!(small_ratio > 20.0, "small deltas should be >20x cheaper than recomputation, got {small_ratio:.1}x");
+    assert!(
+        small_ratio > 20.0,
+        "small deltas should be >20x cheaper than recomputation, got {small_ratio:.1}x"
+    );
     println!("all checks passed");
 }

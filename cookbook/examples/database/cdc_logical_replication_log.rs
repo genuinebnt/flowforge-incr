@@ -87,10 +87,23 @@ enum Op {
 
 #[derive(Clone, Debug)]
 enum Rec {
-    Change { xid: u32, key: i64, op: Op, before: Option<Vec<i64>>, after: Option<Vec<i64>> },
-    Commit { xid: u32, ts: u64 },
-    Abort { xid: u32 },
-    Ddl { columns: Vec<String> },
+    Change {
+        xid: u32,
+        key: i64,
+        op: Op,
+        before: Option<Vec<i64>>,
+        after: Option<Vec<i64>>,
+    },
+    Commit {
+        xid: u32,
+        ts: u64,
+    },
+    Abort {
+        xid: u32,
+    },
+    Ddl {
+        columns: Vec<String>,
+    },
 }
 
 #[derive(Default)]
@@ -170,14 +183,22 @@ impl Primary {
             return false;
         }
         let before = self.visible(xid, key);
-        let fresh: Vec<i64> = (0..self.columns.len()).map(|_| rng.below(1000) as i64).collect();
+        let fresh: Vec<i64> = (0..self.columns.len())
+            .map(|_| rng.below(1000) as i64)
+            .collect();
         let (op, after) = match &before {
             None => (Op::Insert, Some(fresh)),
             Some(_) if rng.pm(300) => (Op::Delete, None),
             Some(_) => (Op::Update, Some(fresh)),
         };
         self.locks.insert(key, xid);
-        let lsn = self.append(Rec::Change { xid, key, op, before, after: after.clone() });
+        let lsn = self.append(Rec::Change {
+            xid,
+            key,
+            op,
+            before,
+            after: after.clone(),
+        });
         let t = self.txns.get_mut(&xid).unwrap();
         t.first_lsn.get_or_insert(lsn);
         t.staged.insert(key, after);
@@ -209,9 +230,14 @@ impl Primary {
         }
     }
     fn add_column(&mut self, name: &str) {
-        assert!(self.txns.is_empty(), "DDL needs an exclusive lock in this model");
+        assert!(
+            self.txns.is_empty(),
+            "DDL needs an exclusive lock in this model"
+        );
         self.columns.push(name.to_string());
-        let lsn = self.append(Rec::Ddl { columns: self.columns.clone() });
+        let lsn = self.append(Rec::Ddl {
+            columns: self.columns.clone(),
+        });
         self.last_pos = lsn;
     }
 
@@ -244,13 +270,19 @@ impl Primary {
     fn create_slot(&mut self) -> usize {
         let c = self.next_lsn - 1;
         let restart = self.restart_for(c);
-        self.slots.push(Slot { confirmed: c, restart });
+        self.slots.push(Slot {
+            confirmed: c,
+            restart,
+        });
         self.slots.len() - 1
     }
     fn confirm(&mut self, slot: usize, pos: Lsn) {
         if pos > self.slots[slot].confirmed {
             let r = self.restart_for(pos);
-            self.slots[slot] = Slot { confirmed: pos, restart: r };
+            self.slots[slot] = Slot {
+                confirmed: pos,
+                restart: r,
+            };
             self.truncate_wal();
         }
     }
@@ -280,7 +312,17 @@ impl Primary {
         }
         Value::Object(m)
     }
-    fn envelope(&self, lsn: Lsn, xid: u32, ts: u64, key: i64, op: Op, before: &Option<Vec<i64>>, after: &Option<Vec<i64>>, snap: bool) -> String {
+    fn envelope(
+        &self,
+        lsn: Lsn,
+        xid: u32,
+        ts: u64,
+        key: i64,
+        op: Op,
+        before: &Option<Vec<i64>>,
+        after: &Option<Vec<i64>>,
+        snap: bool,
+    ) -> String {
         let code = match (op, snap) {
             (_, true) => "r",
             (Op::Insert, _) => "c",
@@ -317,16 +359,30 @@ impl Primary {
                         let events = changes
                             .iter()
                             .map(|(l, r)| match r {
-                                Rec::Change { key, op, before, after, .. } => self.envelope(*l, *xid, *ts, *key, *op, before, after, false),
+                                Rec::Change {
+                                    key,
+                                    op,
+                                    before,
+                                    after,
+                                    ..
+                                } => self.envelope(*l, *xid, *ts, *key, *op, before, after, false),
                                 _ => unreachable!(),
                             })
                             .collect();
-                        out.push(Msg { pos: lsn, xid: Some(*xid), events });
+                        out.push(Msg {
+                            pos: lsn,
+                            xid: Some(*xid),
+                            events,
+                        });
                     }
                 }
                 Rec::Ddl { columns } => {
                     if lsn > s.confirmed {
-                        out.push(Msg { pos: lsn, xid: None, events: vec![self.schema_event(lsn, columns)] });
+                        out.push(Msg {
+                            pos: lsn,
+                            xid: None,
+                            events: vec![self.schema_event(lsn, columns)],
+                        });
                     }
                 }
             }
@@ -341,7 +397,11 @@ impl Primary {
             let r = Some(self.pad(r.clone()));
             events.push(self.envelope(*lsn, 0, self.clock, k, Op::Insert, &None, &r, true));
         }
-        Msg { pos: self.last_pos, xid: None, events }
+        Msg {
+            pos: self.last_pos,
+            xid: None,
+            events,
+        }
     }
 }
 
@@ -373,19 +433,32 @@ impl Sink {
         let m = o.as_object().unwrap();
         let key = m["id"].as_i64().unwrap();
         self.ensure_columns(m.keys().filter(|k| *k != "id").cloned());
-        let row = self.columns.iter().map(|c| (c.clone(), m.get(c).map_or(0, |v| v.as_i64().unwrap()))).collect();
+        let row = self
+            .columns
+            .iter()
+            .map(|c| (c.clone(), m.get(c).map_or(0, |v| v.as_i64().unwrap())))
+            .collect();
         (key, row)
     }
     fn apply_event(&mut self, raw: &str) {
         let v: Value = serde_json::from_str(raw).unwrap();
         let op = v["op"].as_str().unwrap();
         if op == "schema" {
-            let cols: Vec<String> = v["columns"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_string()).collect();
+            let cols: Vec<String> = v["columns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| c.as_str().unwrap().to_string())
+                .collect();
             self.ensure_columns(cols.into_iter());
             return;
         }
         let lsn = v["source"]["lsn"].as_u64().unwrap();
-        let probe = if v["after"].is_null() { &v["before"] } else { &v["after"] };
+        let probe = if v["after"].is_null() {
+            &v["before"]
+        } else {
+            &v["after"]
+        };
         let key = probe["id"].as_i64().unwrap();
         if self.fence.get(&key).is_some_and(|&f| lsn <= f) {
             self.replays_fenced += 1; // already applied (or older than what is applied): idempotent no-op
@@ -393,10 +466,17 @@ impl Sink {
         }
         if op == "u" || op == "d" {
             let (_, before) = self.obj_to_row(&v["before"]);
-            assert_eq!(self.rows.get(&key), Some(&before), "before-image of key {key} at lsn {lsn} diverges from the sink");
+            assert_eq!(
+                self.rows.get(&key),
+                Some(&before),
+                "before-image of key {key} at lsn {lsn} diverges from the sink"
+            );
         }
         if op == "c" {
-            assert!(!self.rows.contains_key(&key), "insert of an existing key {key}");
+            assert!(
+                !self.rows.contains_key(&key),
+                "insert of an existing key {key}"
+            );
         }
         if v["after"].is_null() {
             self.rows.remove(&key);
@@ -445,8 +525,14 @@ fn consumer_step(p: &mut Primary, c: &mut Consumer, rng: &mut Rng, chaos: bool) 
         c.pending = p.decode(c.slot).into();
     }
     for _ in 0..1 + rng.below(3) {
-        let Some(m) = c.pending.pop_front() else { return };
-        let crash_at = if chaos && rng.pm(70) { Some(rng.below(m.events.len() as u64 + 1) as usize) } else { None };
+        let Some(m) = c.pending.pop_front() else {
+            return;
+        };
+        let crash_at = if chaos && rng.pm(70) {
+            Some(rng.below(m.events.len() as u64 + 1) as usize)
+        } else {
+            None
+        };
         if !c.sink.apply_msg(&m, crash_at) {
             c.crash();
             return;
@@ -474,14 +560,20 @@ fn check_equal(p: &Primary, c: &Consumer, seed: u64, who: &str) {
         .iter()
         .map(|(&k, (r, _))| (k, p.columns.iter().cloned().zip(p.pad(r.clone())).collect()))
         .collect();
-    assert_eq!(c.sink.rows, want, "seed {seed}: replica {who} differs from the primary");
+    assert_eq!(
+        c.sink.rows, want,
+        "seed {seed}: replica {who} differs from the primary"
+    );
     let mut cols = c.sink.columns.clone();
     cols.sort();
     let mut pc = p.columns.clone();
     pc.sort();
     assert_eq!(cols, pc, "seed {seed}: replica {who} schema differs");
     for (k, l) in &c.sink.applied {
-        assert!(l.windows(2).all(|w| w[0] < w[1]), "seed {seed}: key {k} applied out of order: {l:?}");
+        assert!(
+            l.windows(2).all(|w| w[0] < w[1]),
+            "seed {seed}: key {k} applied out of order: {l:?}"
+        );
     }
 }
 
@@ -499,7 +591,13 @@ fn scenario(seed: u64, t: &mut Totals) {
     let mut rng = Rng::new(seed);
     let mut p = Primary::new();
     let a_slot = p.create_slot(); // replica A follows from the very beginning
-    let mut a = Consumer { slot: a_slot, sink: Sink::default(), pending: VecDeque::new(), bootstrapped: true, crashes: 0 };
+    let mut a = Consumer {
+        slot: a_slot,
+        sink: Sink::default(),
+        pending: VecDeque::new(),
+        bootstrapped: true,
+        crashes: 0,
+    };
     let steps = 150 + rng.below(150);
     let b_create = 10 + rng.below(80);
     let b_snap = b_create + rng.below(40);
@@ -509,7 +607,13 @@ fn scenario(seed: u64, t: &mut Totals) {
         if step == b_create {
             // (1) slot first ...
             let slot = p.create_slot();
-            b = Some(Consumer { slot, sink: Sink::default(), pending: VecDeque::new(), bootstrapped: false, crashes: 0 });
+            b = Some(Consumer {
+                slot,
+                sink: Sink::default(),
+                pending: VecDeque::new(),
+                bootstrapped: false,
+                crashes: 0,
+            });
         }
         if step == b_snap {
             // (2) ... snapshot later, writes continued in between; (3) load; (4) stream resumes with the LSN cut
@@ -576,10 +680,20 @@ fn scenario(seed: u64, t: &mut Totals) {
     check_equal(&p, &b, seed, "B (bootstrapped mid-stream)");
     // both slots confirmed the final commit; WAL below the oldest restart_lsn is gone (a transaction that was in flight at the
     // confirmed position and aborted later can legitimately pin a few records: restart_lsn only moves on the next confirm)
-    assert!(p.slots.iter().all(|s| s.confirmed == p.last_pos), "seed {seed}: slot did not reach the last position");
+    assert!(
+        p.slots.iter().all(|s| s.confirmed == p.last_pos),
+        "seed {seed}: slot did not reach the last position"
+    );
     let min_restart = p.slots.iter().map(|s| s.restart).min().unwrap();
-    assert!(p.wal.keys().next().is_none_or(|&f| f >= min_restart), "seed {seed}: WAL below restart_lsn was kept");
-    assert!(p.wal.len() < 40, "seed {seed}: WAL not reclaimed ({} records)", p.wal.len());
+    assert!(
+        p.wal.keys().next().is_none_or(|&f| f >= min_restart),
+        "seed {seed}: WAL below restart_lsn was kept"
+    );
+    assert!(
+        p.wal.len() < 40,
+        "seed {seed}: WAL not reclaimed ({} records)",
+        p.wal.len()
+    );
     t.msgs_skipped += b.sink.msgs_skipped_by_snapshot;
     t.replays_fenced += a.sink.replays_fenced + b.sink.replays_fenced;
     t.crashes += (a.crashes + b.crashes) as u64;
@@ -603,7 +717,10 @@ fn demo_decoding() {
     let order: Vec<u32> = msgs.iter().map(|m| m.xid.unwrap()).collect();
     assert_eq!(order, vec![t2, t1], "commit order, aborted T3 dropped");
     assert_eq!(msgs[1].events.len(), 2);
-    println!("decoded in commit order: T{} then T{} (T{} aborted, never emitted)", t2, t1, t3);
+    println!(
+        "decoded in commit order: T{} then T{} (T{} aborted, never emitted)",
+        t2, t1, t3
+    );
     println!("sample Debezium-style envelope: {}", msgs[0].events[0]);
     for m in &msgs {
         for e in &m.events {
@@ -625,11 +742,21 @@ fn demo_decoding() {
     p.commit(t5);
     let c5 = p.last_pos;
     p.confirm(slot, c5);
-    assert_eq!(p.slots[slot].restart, first, "T4 was in flight at the confirmed position: its first change must be retained");
+    assert_eq!(
+        p.slots[slot].restart, first,
+        "T4 was in flight at the confirmed position: its first change must be retained"
+    );
     p.commit(t4);
     let after = p.decode(slot);
-    assert_eq!(after.len(), 1, "only T4 is new, and it is delivered whole although its change precedes the confirmed LSN");
-    println!("restart_lsn={} (< confirmed={}) keeps the in-flight transaction decodable", first, c5);
+    assert_eq!(
+        after.len(),
+        1,
+        "only T4 is new, and it is delivered whole although its change precedes the confirmed LSN"
+    );
+    println!(
+        "restart_lsn={} (< confirmed={}) keeps the in-flight transaction decodable",
+        first, c5
+    );
 }
 
 /// A slot nobody confirms pins the WAL; a confirmed one lets it go.

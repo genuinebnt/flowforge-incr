@@ -57,7 +57,12 @@ struct Table {
 
 fn gen_table(n: usize) -> Table {
     let mut r = Rng(0x9E37_79B9_7F4A_7C15);
-    let mut t = Table { id: Vec::with_capacity(n), cat: Vec::with_capacity(n), price: Vec::with_capacity(n), qty: Vec::with_capacity(n) };
+    let mut t = Table {
+        id: Vec::with_capacity(n),
+        cat: Vec::with_capacity(n),
+        price: Vec::with_capacity(n),
+        qty: Vec::with_capacity(n),
+    };
     for i in 0..n {
         let x = r.next();
         t.id.push(i as u32);
@@ -115,7 +120,12 @@ impl Operator for Scan<'_> {
         let i = self.pos;
         self.pos += 1;
         self.scanned.set(self.scanned.get() + 1);
-        Some(Row { cat: self.t.cat[i], price: self.t.price[i], qty: self.t.qty[i], rev: 0.0 })
+        Some(Row {
+            cat: self.t.cat[i],
+            price: self.t.price[i],
+            qty: self.t.qty[i],
+            rev: 0.0,
+        })
     }
 }
 
@@ -177,7 +187,15 @@ impl<C: Operator> Operator for HashAggregate<C> {
                 e.0 += r.rev;
                 e.1 += 1;
             }
-            self.out = groups.into_iter().map(|(cat, (s, c))| Row { cat, price: 0.0, qty: c, rev: s }).collect();
+            self.out = groups
+                .into_iter()
+                .map(|(cat, (s, c))| Row {
+                    cat,
+                    price: 0.0,
+                    qty: c,
+                    rev: s,
+                })
+                .collect();
             self.built = true;
         }
         self.out.pop()
@@ -221,14 +239,26 @@ fn run_volcano_boxed(t: &Table, scanned: &Cell<usize>) -> Res {
     let scan: Box<dyn Operator + '_> = Box::new(Scan { t, pos: 0, scanned });
     let filter: Box<dyn Operator + '_> = Box::new(Filter { child: scan });
     let project: Box<dyn Operator + '_> = Box::new(Project { child: filter });
-    let agg: Box<dyn Operator + '_> = Box::new(HashAggregate { child: project, out: vec![], built: false });
+    let agg: Box<dyn Operator + '_> = Box::new(HashAggregate {
+        child: project,
+        out: vec![],
+        built: false,
+    });
     drain_agg(agg)
 }
 
 /// Same plan, composed with generics: the compiler sees the concrete type
 /// `HashAggregate<Project<Filter<Scan>>>` and can inline `next()` through the chain.
 fn run_volcano_generic(t: &Table, scanned: &Cell<usize>) -> Res {
-    let plan = HashAggregate { child: Project { child: Filter { child: Scan { t, pos: 0, scanned } } }, out: vec![], built: false };
+    let plan = HashAggregate {
+        child: Project {
+            child: Filter {
+                child: Scan { t, pos: 0, scanned },
+            },
+        },
+        out: vec![],
+        built: false,
+    };
     drain_agg(plan)
 }
 
@@ -244,7 +274,14 @@ struct Batch {
 }
 impl Batch {
     fn new() -> Self {
-        Batch { cat: vec![0; BATCH], price: vec![0.0; BATCH], qty: vec![0; BATCH], rev: vec![0.0; BATCH], sel: vec![0; BATCH], len: 0 }
+        Batch {
+            cat: vec![0; BATCH],
+            price: vec![0.0; BATCH],
+            qty: vec![0; BATCH],
+            rev: vec![0.0; BATCH],
+            sel: vec![0; BATCH],
+            len: 0,
+        }
     }
 }
 
@@ -324,14 +361,24 @@ struct Tuple {
 
 /// Each stage takes its consumer and returns a closure; `FnMut(..) -> bool` where `false` means "stop, I am satisfied".
 fn filter_stage(mut next: impl FnMut(Tuple) -> bool) -> impl FnMut(Tuple) -> bool {
-    move |t| if t.price > PRICE_MIN && t.qty < QTY_MAX { next(t) } else { true }
+    move |t| {
+        if t.price > PRICE_MIN && t.qty < QTY_MAX {
+            next(t)
+        } else {
+            true
+        }
+    }
 }
 fn project_stage(mut next: impl FnMut(u8, f64) -> bool) -> impl FnMut(Tuple) -> bool {
     move |t| next(t.cat, t.price * t.qty as f64)
 }
 fn scan_push(t: &Table, mut sink: impl FnMut(Tuple) -> bool) {
     for i in 0..t.id.len() {
-        if !sink(Tuple { cat: t.cat[i], price: t.price[i], qty: t.qty[i] }) {
+        if !sink(Tuple {
+            cat: t.cat[i],
+            price: t.price[i],
+            qty: t.qty[i],
+        }) {
             return; // cancellation: the producer must check, otherwise upstream work cannot be stopped
         }
     }
@@ -389,12 +436,20 @@ fn main() {
     let (r_fused, s_fused) = median_time(|| run_fused(&t));
 
     // All five agree exactly (sums of multiples of 0.25 below 2^53 are exact in f64, so order does not matter).
-    for (name, r) in [("volcano boxed", &r_boxed), ("volcano generic", &r_gen), ("vectorized", &r_vec), ("push", &r_push)] {
+    for (name, r) in [
+        ("volcano boxed", &r_boxed),
+        ("volcano generic", &r_gen),
+        ("vectorized", &r_vec),
+        ("push", &r_push),
+    ] {
         assert!(*r == r_fused, "{name} differs from the fused baseline");
     }
     let total: u64 = r_fused.iter().map(|g| g.1).sum();
     assert!(total > 0 && total < N as u64);
-    println!("query matched {total} of {N} rows; group 0: sum={:.2} count={}\n", r_fused[0].0, r_fused[0].1);
+    println!(
+        "query matched {total} of {N} rows; group 0: sum={:.2} count={}\n",
+        r_fused[0].0, r_fused[0].1
+    );
 
     println!("{:<34}{:>10}{:>16}", "model", "median", "rows/second");
     for (name, s) in [
@@ -404,7 +459,11 @@ fn main() {
         ("3  push closures (data-centric)", s_push),
         ("4  hand-written fused loop", s_fused),
     ] {
-        println!("{name:<34}{:>8.1}ms{:>13.1}M/s", s * 1e3, N as f64 / s / 1e6);
+        println!(
+            "{name:<34}{:>8.1}ms{:>13.1}M/s",
+            s * 1e3,
+            N as f64 / s / 1e6
+        );
     }
     println!(
         "\nspeedup vs boxed volcano: generic {:.1}x, vectorized {:.1}x, push {:.1}x, fused {:.1}x",
@@ -413,11 +472,22 @@ fn main() {
         s_boxed / s_push,
         s_boxed / s_fused
     );
-    println!("(boxed pays ~4 indirect calls/tuple; generic inlines them; vectorized amortises over 1024 rows and is branch-free;\n the fused loop mispredicts its data-dependent `if`, so it can lose to vectorization)");
+    println!(
+        "(boxed pays ~4 indirect calls/tuple; generic inlines them; vectorized amortises over 1024 rows and is branch-free;\n the fused loop mispredicts its data-dependent `if`, so it can lose to vectorization)"
+    );
 
     // ---- lifecycle + LIMIT early exit: pull model stops upstream work for free
     scanned.set(0);
-    let mut plan = Limit { child: Filter { child: Scan { t: &t, pos: 0, scanned: &scanned } }, left: 10 };
+    let mut plan = Limit {
+        child: Filter {
+            child: Scan {
+                t: &t,
+                pos: 0,
+                scanned: &scanned,
+            },
+        },
+        left: 10,
+    };
     plan.open(); //  open() recurses down the tree: allocate buffers, reset cursors
     let mut got = 0;
     while let Some(_r) = plan.next() {
@@ -427,7 +497,10 @@ fn main() {
     let pulled = scanned.get();
     println!("\nVolcano LIMIT 10: {got} rows returned, scan touched only {pulled} of {N} rows");
     assert_eq!(got, 10);
-    assert!(pulled < 200, "pull model should stop scanning right after the 10th match");
+    assert!(
+        pulled < 200,
+        "pull model should stop scanning right after the 10th match"
+    );
 
     // ---- push model: LIMIT needs cancellation plumbing (the `false` return value)
     let mut seen = 0usize;
@@ -439,9 +512,14 @@ fn main() {
         }
         seen < 10 // false = cancel the producer; without this check the scan would run to the end
     });
-    println!("Push LIMIT 10 with cancellation flag: scanned {pushed} rows (same work, but every stage must forward the signal)");
+    println!(
+        "Push LIMIT 10 with cancellation flag: scanned {pushed} rows (same work, but every stage must forward the signal)"
+    );
     assert_eq!(seen, 10);
-    assert_eq!(pushed, pulled, "both models scan exactly up to the 10th match");
+    assert_eq!(
+        pushed, pulled,
+        "both models scan exactly up to the 10th match"
+    );
 
     let small = gen_table(10_000);
     let c = Cell::new(0);

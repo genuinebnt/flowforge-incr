@@ -70,7 +70,11 @@ fn main() {
             }
             best = best.min(t.elapsed());
         }
-        println!("  stride {stride:>2}: {best:>9.2?} for {:>8} accesses = {:>5.2} ns/access", a.len() / stride, best.as_secs_f64() * 1e9 / (a.len() / stride) as f64);
+        println!(
+            "  stride {stride:>2}: {best:>9.2?} for {:>8} accesses = {:>5.2} ns/access",
+            a.len() / stride,
+            best.as_secs_f64() * 1e9 / (a.len() / stride) as f64
+        );
     }
     black_box(&a);
 
@@ -129,5 +133,7 @@ fn main() {
         }
     });
     assert_eq!(naive, tiled);
-    println!("\nlesson: same results, very different speed. Memory layout and access ORDER are algorithmic choices too.");
+    println!(
+        "\nlesson: same results, very different speed. Memory layout and access ORDER are algorithmic choices too."
+    );
 }

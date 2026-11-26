@@ -34,12 +34,15 @@ use axum::{
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 // ---------------------------------------------------------------- loopback server + transcript helpers
-use bytes::Bytes;
 use axum::http::{HeaderMap, StatusCode};
+use bytes::Bytes;
 use reqwest::{Client, RequestBuilder};
 use std::{net::SocketAddr, time::Duration};
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
@@ -64,7 +67,11 @@ impl Server {
                 .await
                 .unwrap();
         });
-        Server { addr, stop: Some(tx), task }
+        Server {
+            addr,
+            stop: Some(tx),
+            task,
+        }
     }
     fn url(&self, path: &str) -> String {
         format!("http://{}{}", self.addr, path)
@@ -90,7 +97,12 @@ struct Exch {
 impl Exch {
     /// All values of a header joined with ", " ("" when absent).
     fn h(&self, name: &str) -> String {
-        self.headers.get_all(name).iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(", ")
+        self.headers
+            .get_all(name)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .collect::<Vec<_>>()
+            .join(", ")
     }
     fn text(&self) -> String {
         String::from_utf8_lossy(&self.body).into_owned()
@@ -106,7 +118,13 @@ fn mask(name: &str, value: &str) -> String {
             format!("{scheme} <redacted>")
         }
         "cookie" | "set-cookie" | "x-csrf-token" => redact_tokens(value),
-        _ => value.replace(&format!("127.0.0.1:{}", PORT.load(std::sync::atomic::Ordering::Relaxed)), "127.0.0.1:PORT"),
+        _ => value.replace(
+            &format!(
+                "127.0.0.1:{}",
+                PORT.load(std::sync::atomic::Ordering::Relaxed)
+            ),
+            "127.0.0.1:PORT",
+        ),
     }
 }
 
@@ -116,7 +134,11 @@ fn redact_tokens(v: &str) -> String {
     let mut out = String::new();
     let mut run = String::new();
     let flush = |run: &mut String, out: &mut String| {
-        out.push_str(&if run.len() >= 24 { "<TOKEN>".to_string() } else { run.clone() });
+        out.push_str(&if run.len() >= 24 {
+            "<TOKEN>".to_string()
+        } else {
+            run.clone()
+        });
         run.clear();
     };
     for ch in v.chars() {
@@ -139,9 +161,21 @@ fn preview(b: &[u8]) -> String {
     match std::str::from_utf8(b) {
         Ok(s) => {
             let one = s.replace('\r', "\\r").replace('\n', "\\n");
-            if one.chars().count() > 110 { format!("{}... ({} bytes)", one.chars().take(110).collect::<String>(), b.len()) } else { one }
+            if one.chars().count() > 110 {
+                format!(
+                    "{}... ({} bytes)",
+                    one.chars().take(110).collect::<String>(),
+                    b.len()
+                )
+            } else {
+                one
+            }
         }
-        Err(_) => format!("<{} binary bytes, starts {:02x?}>", b.len(), &b[..b.len().min(4)]),
+        Err(_) => format!(
+            "<{} binary bytes, starts {:02x?}>",
+            b.len(),
+            &b[..b.len().min(4)]
+        ),
     }
 }
 
@@ -151,7 +185,10 @@ async fn try_send(c: &Client, rb: RequestBuilder) -> Result<Exch, reqwest::Error
 }
 
 async fn try_send_req(c: &Client, req: reqwest::Request) -> Result<Exch, reqwest::Error> {
-    PORT.store(req.url().port().unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+    PORT.store(
+        req.url().port().unwrap_or(0),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let pq = match req.url().query() {
         Some(q) => format!("{}?{}", req.url().path(), q),
         None => req.url().path().to_string(),
@@ -159,12 +196,23 @@ async fn try_send_req(c: &Client, req: reqwest::Request) -> Result<Exch, reqwest
     println!("> {} {} HTTP/1.1", req.method(), pq);
     println!("> host: 127.0.0.1:PORT");
     for (k, v) in req.headers() {
-        println!("> {}: {}", k, mask(k.as_str(), v.to_str().unwrap_or("<bin>")));
+        println!(
+            "> {}: {}",
+            k,
+            mask(k.as_str(), v.to_str().unwrap_or("<bin>"))
+        );
     }
     if let Some(b) = req.body().and_then(|b| b.as_bytes()) {
         println!(">");
         let p = preview(b);
-        println!("> {}", if REDACT_BODY.load(std::sync::atomic::Ordering::Relaxed) { redact_tokens(&p) } else { p });
+        println!(
+            "> {}",
+            if REDACT_BODY.load(std::sync::atomic::Ordering::Relaxed) {
+                redact_tokens(&p)
+            } else {
+                p
+            }
+        );
     }
     let resp = c.execute(req).await?;
     let status = resp.status();
@@ -173,16 +221,31 @@ async fn try_send_req(c: &Client, req: reqwest::Request) -> Result<Exch, reqwest
     let mut names: Vec<_> = headers.iter().collect();
     names.sort_by_key(|(k, _)| k.as_str().to_string());
     for (k, v) in names {
-        println!("< {}: {}", k, mask(k.as_str(), v.to_str().unwrap_or("<bin>")));
+        println!(
+            "< {}: {}",
+            k,
+            mask(k.as_str(), v.to_str().unwrap_or("<bin>"))
+        );
     }
     let body = resp.bytes().await?;
     if !body.is_empty() {
         println!("<");
         let p = preview(&body);
-        println!("< {}", if REDACT_BODY.load(std::sync::atomic::Ordering::Relaxed) { redact_tokens(&p) } else { p });
+        println!(
+            "< {}",
+            if REDACT_BODY.load(std::sync::atomic::Ordering::Relaxed) {
+                redact_tokens(&p)
+            } else {
+                p
+            }
+        );
     }
     println!();
-    Ok(Exch { status, headers, body })
+    Ok(Exch {
+        status,
+        headers,
+        body,
+    })
 }
 
 async fn send(c: &Client, rb: RequestBuilder) -> Exch {
@@ -190,7 +253,11 @@ async fn send(c: &Client, rb: RequestBuilder) -> Exch {
 }
 
 fn client() -> Client {
-    Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap()
+    Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap()
 }
 
 fn title(s: &str) {
@@ -210,7 +277,10 @@ const K: [u32; 64] = [
 ];
 
 fn sha256(data: &[u8]) -> [u8; 32] {
-    let mut st: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    let mut st: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
     let mut msg = data.to_vec();
     msg.push(0x80);
     while msg.len() % 64 != 56 {
@@ -225,7 +295,10 @@ fn sha256(data: &[u8]) -> [u8; 32] {
             } else {
                 let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
                 let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-                w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1)
+                w[i - 16]
+                    .wrapping_add(s0)
+                    .wrapping_add(w[i - 7])
+                    .wrapping_add(s1)
             };
         }
         let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = st;
@@ -235,7 +308,8 @@ fn sha256(data: &[u8]) -> [u8; 32] {
                 .wrapping_add((e & f) ^ (!e & g))
                 .wrapping_add(K[i])
                 .wrapping_add(w[i]);
-            let t2 = (a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22)).wrapping_add((a & b) ^ (a & c) ^ (b & c));
+            let t2 = (a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22))
+                .wrapping_add((a & b) ^ (a & c) ^ (b & c));
             (h, g, f, e, d, c, b, a) = (g, f, e, d.wrapping_add(t1), c, b, a, t1.wrapping_add(t2));
         }
         for (s, v) in st.iter_mut().zip([a, b, c, d, e, f, g, h]) {
@@ -282,7 +356,9 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 fn b64u_encode(data: &[u8]) -> String {
     let mut out = String::new();
     for ch in data.chunks(3) {
-        let n = (ch[0] as u32) << 16 | (*ch.get(1).unwrap_or(&0) as u32) << 8 | *ch.get(2).unwrap_or(&0) as u32;
+        let n = (ch[0] as u32) << 16
+            | (*ch.get(1).unwrap_or(&0) as u32) << 8
+            | *ch.get(2).unwrap_or(&0) as u32;
         for i in 0..=ch.len() {
             out.push(B64[((n >> (18 - 6 * i)) & 63) as usize] as char);
         }
@@ -310,13 +386,22 @@ fn b64u_decode(s: &str) -> Option<Vec<u8>> {
 fn random_bytes(n: usize) -> Vec<u8> {
     use std::io::Read;
     let mut v = vec![0u8; n];
-    std::fs::File::open("/dev/urandom").unwrap().read_exact(&mut v).unwrap();
+    std::fs::File::open("/dev/urandom")
+        .unwrap()
+        .read_exact(&mut v)
+        .unwrap();
     v
 }
 
-
 fn b64_std_encode(d: &[u8]) -> String {
-    let mut s: String = b64u_encode(d).chars().map(|c| match c { '-' => '+', '_' => '/', c => c }).collect();
+    let mut s: String = b64u_encode(d)
+        .chars()
+        .map(|c| match c {
+            '-' => '+',
+            '_' => '/',
+            c => c,
+        })
+        .collect();
     while s.len() % 4 != 0 {
         s.push('=');
     }
@@ -324,7 +409,16 @@ fn b64_std_encode(d: &[u8]) -> String {
 }
 
 fn b64_std_decode(s: &str) -> Option<Vec<u8>> {
-    b64u_decode(&s.trim_end_matches('=').chars().map(|c| match c { '+' => '-', '/' => '_', c => c }).collect::<String>())
+    b64u_decode(
+        &s.trim_end_matches('=')
+            .chars()
+            .map(|c| match c {
+                '+' => '-',
+                '/' => '_',
+                c => c,
+            })
+            .collect::<String>(),
+    )
 }
 
 // ---------------------------------------------------------------- JWT (HS256)
@@ -354,15 +448,25 @@ struct Validation {
 
 fn jwt_encode(kid: &str, key: &[u8], claims: &Value) -> String {
     let header = json!({ "alg": "HS256", "typ": "JWT", "kid": kid });
-    let signing_input = format!("{}.{}", b64u_encode(header.to_string().as_bytes()), b64u_encode(claims.to_string().as_bytes()));
-    format!("{signing_input}.{}", b64u_encode(&hmac_sha256(key, signing_input.as_bytes())))
+    let signing_input = format!(
+        "{}.{}",
+        b64u_encode(header.to_string().as_bytes()),
+        b64u_encode(claims.to_string().as_bytes())
+    );
+    format!(
+        "{signing_input}.{}",
+        b64u_encode(&hmac_sha256(key, signing_input.as_bytes()))
+    )
 }
 
 /// Decode without verifying (debugging ONLY: never make decisions from this).
 fn jwt_peek(token: &str) -> Option<(Value, Value)> {
     let mut it = token.split('.');
     let (h, p) = (it.next()?, it.next()?);
-    Some((serde_json::from_slice(&b64u_decode(h)?).ok()?, serde_json::from_slice(&b64u_decode(p)?).ok()?))
+    Some((
+        serde_json::from_slice(&b64u_decode(h)?).ok()?,
+        serde_json::from_slice(&b64u_decode(p)?).ok()?,
+    ))
 }
 
 /// Verify in the safe order: shape -> algorithm allow-list -> key by kid -> signature -> claims.
@@ -371,21 +475,34 @@ fn jwt_decode(token: &str, ring: &Keyring, v: &Validation, now: u64) -> Result<V
         return Err(JwtError::Malformed);
     }
     let parts: Vec<&str> = token.split('.').collect();
-    let [h, p, sig] = parts[..] else { return Err(JwtError::Malformed) };
-    let header: Value = b64u_decode(h).and_then(|b| serde_json::from_slice(&b).ok()).ok_or(JwtError::Malformed)?;
+    let [h, p, sig] = parts[..] else {
+        return Err(JwtError::Malformed);
+    };
+    let header: Value = b64u_decode(h)
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .ok_or(JwtError::Malformed)?;
     // The verifier decides the algorithm. `none`, `RS256`, `hs256` (case games) ... all rejected here.
     match header["alg"].as_str() {
         Some("HS256") => {}
-        other => return Err(JwtError::UnsupportedAlg(other.unwrap_or("<missing>").to_string())),
+        other => {
+            return Err(JwtError::UnsupportedAlg(
+                other.unwrap_or("<missing>").to_string(),
+            ));
+        }
     }
     // `kid` is attacker-controlled input: only ever a lookup key into our own map, never a path or query.
-    let key = header["kid"].as_str().and_then(|k| ring.keys.get(k)).ok_or(JwtError::UnknownKid)?;
+    let key = header["kid"]
+        .as_str()
+        .and_then(|k| ring.keys.get(k))
+        .ok_or(JwtError::UnknownKid)?;
     let given = b64u_decode(sig).ok_or(JwtError::Malformed)?;
     if !ct_eq(&given, &hmac_sha256(key, format!("{h}.{p}").as_bytes())) {
         return Err(JwtError::BadSignature);
     }
     // Only now is the payload trustworthy as "issued by us"; still validate it.
-    let c: Value = b64u_decode(p).and_then(|b| serde_json::from_slice(&b).ok()).ok_or(JwtError::Malformed)?;
+    let c: Value = b64u_decode(p)
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .ok_or(JwtError::Malformed)?;
     let num = |n: &'static str| c[n].as_u64().ok_or(JwtError::MissingClaim(n));
     let (exp, nbf, iat) = (num("exp")?, num("nbf")?, num("iat")?);
     if now > exp + v.leeway {
@@ -415,10 +532,17 @@ fn vulnerable_decode(token: &str, public_key: &[u8]) -> Option<Value> {
     let header: Value = serde_json::from_slice(&b64u_decode(parts.first()?)?).ok()?;
     let ok = match header["alg"].as_str()? {
         "none" => true,
-        "HS256" => ct_eq(&b64u_decode(parts.get(2)?)?, &hmac_sha256(public_key, format!("{}.{}", parts[0], parts[1]).as_bytes())),
+        "HS256" => ct_eq(
+            &b64u_decode(parts.get(2)?)?,
+            &hmac_sha256(public_key, format!("{}.{}", parts[0], parts[1]).as_bytes()),
+        ),
         _ => false,
     };
-    if ok { serde_json::from_slice(&b64u_decode(parts.get(1)?)?).ok() } else { None }
+    if ok {
+        serde_json::from_slice(&b64u_decode(parts.get(1)?)?).ok()
+    } else {
+        None
+    }
 }
 
 /// What a naive `==` leaks: how many leading bytes matched before the early exit.
@@ -433,8 +557,8 @@ struct App {
     val: Validation,
     users: HashMap<&'static str, (&'static str, String)>, // user -> (salt, sha256(salt:pw) hex)
     api_keys: HashMap<String, (&'static str, Vec<&'static str>)>, // sha256(key) -> (owner, scopes)
-    opaque: HashMap<String, &'static str>,                        // sha256(token) -> user
-    refresh: Mutex<HashMap<String, (String, u32, bool)>>,         // sha256(rt) -> (user, family, consumed)
+    opaque: HashMap<String, &'static str>,                // sha256(token) -> user
+    refresh: Mutex<HashMap<String, (String, u32, bool)>>, // sha256(rt) -> (user, family, consumed)
     revoked_families: Mutex<Vec<u32>>,
     log: Mutex<Vec<String>>,
 }
@@ -461,7 +585,12 @@ impl App {
 type St = State<Arc<App>>;
 
 fn challenge(scheme: &str, extra: &str) -> Response {
-    (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, format!("{scheme} {extra}"))], "unauthorized").into_response()
+    (
+        StatusCode::UNAUTHORIZED,
+        [(header::WWW_AUTHENTICATE, format!("{scheme} {extra}"))],
+        "unauthorized",
+    )
+        .into_response()
 }
 
 fn auth_header(parts_headers: &axum::http::HeaderMap) -> Option<(String, String)> {
@@ -484,8 +613,17 @@ impl FromRequestParts<Arc<App>> for Claims {
             Ok(c) => Ok(Claims(c)),
             Err(e) => {
                 app.log.lock().unwrap().push(format!("jwt rejected: {e:?}")); // precise reason: server side only
-                let desc = if e == JwtError::Expired { "token expired" } else { "invalid token" };
-                Err(challenge("Bearer", &format!("realm=\"api\", error=\"invalid_token\", error_description=\"{desc}\"")))
+                let desc = if e == JwtError::Expired {
+                    "token expired"
+                } else {
+                    "invalid token"
+                };
+                Err(challenge(
+                    "Bearer",
+                    &format!(
+                        "realm=\"api\", error=\"invalid_token\", error_description=\"{desc}\""
+                    ),
+                ))
             }
         }
     }
@@ -496,10 +634,19 @@ async fn basic(State(app): St, h: axum::http::HeaderMap) -> Response {
         .filter(|(s, _)| s == "basic")
         .and_then(|(_, c)| b64_std_decode(&c))
         .and_then(|b| String::from_utf8(b).ok())
-        .and_then(|s| s.split_once(':').map(|(u, p)| (u.to_string(), p.to_string()))); // first colon splits; password may contain ':'
-    let Some((user, pw)) = creds else { return challenge("Basic", "realm=\"cookbook\", charset=\"UTF-8\"") };
+        .and_then(|s| {
+            s.split_once(':')
+                .map(|(u, p)| (u.to_string(), p.to_string()))
+        }); // first colon splits; password may contain ':'
+    let Some((user, pw)) = creds else {
+        return challenge("Basic", "realm=\"cookbook\", charset=\"UTF-8\"");
+    };
     // Always hash, even for unknown users, so response time does not reveal which usernames exist.
-    let (salt, want) = app.users.get(user.as_str()).map(|(s, w)| (*s, w.as_str())).unwrap_or(("x", "00"));
+    let (salt, want) = app
+        .users
+        .get(user.as_str())
+        .map(|(s, w)| (*s, w.as_str()))
+        .unwrap_or(("x", "00"));
     if ct_eq(pw_hash(salt, &pw).as_bytes(), want.as_bytes()) {
         format!("hello {user}").into_response()
     } else {
@@ -508,11 +655,23 @@ async fn basic(State(app): St, h: axum::http::HeaderMap) -> Response {
 }
 
 async fn api_key(State(app): St, h: axum::http::HeaderMap, method: axum::http::Method) -> Response {
-    let Some(k) = h.get("x-api-key").and_then(|v| v.to_str().ok()) else { return challenge("ApiKey", "header=\"X-API-Key\"") };
-    let Some((owner, scopes)) = app.api_keys.get(&hex(&sha256(k.as_bytes()))) else { return challenge("ApiKey", "header=\"X-API-Key\"") };
-    let need = if method == axum::http::Method::GET { "read" } else { "write" };
+    let Some(k) = h.get("x-api-key").and_then(|v| v.to_str().ok()) else {
+        return challenge("ApiKey", "header=\"X-API-Key\"");
+    };
+    let Some((owner, scopes)) = app.api_keys.get(&hex(&sha256(k.as_bytes()))) else {
+        return challenge("ApiKey", "header=\"X-API-Key\"");
+    };
+    let need = if method == axum::http::Method::GET {
+        "read"
+    } else {
+        "write"
+    };
     if !scopes.contains(&need) {
-        return (StatusCode::FORBIDDEN, format!("key of {owner} lacks scope {need}")).into_response(); // known caller, not allowed
+        return (
+            StatusCode::FORBIDDEN,
+            format!("key of {owner} lacks scope {need}"),
+        )
+            .into_response(); // known caller, not allowed
     }
     format!("{owner} may {need}").into_response()
 }
@@ -532,16 +691,30 @@ async fn jwt_me(Claims(c): Claims) -> Json<Value> {
 }
 
 async fn jwt_admin(Claims(c): Claims) -> Response {
-    if c["scope"].as_str().is_some_and(|s| s.split(' ').any(|x| x == "admin")) {
+    if c["scope"]
+        .as_str()
+        .is_some_and(|s| s.split(' ').any(|x| x == "admin"))
+    {
         "welcome, admin".into_response()
     } else {
-        (StatusCode::FORBIDDEN, [(header::WWW_AUTHENTICATE, "Bearer error=\"insufficient_scope\", scope=\"admin\"")], "forbidden").into_response()
+        (
+            StatusCode::FORBIDDEN,
+            [(
+                header::WWW_AUTHENTICATE,
+                "Bearer error=\"insufficient_scope\", scope=\"admin\"",
+            )],
+            "forbidden",
+        )
+            .into_response()
     }
 }
 
 fn new_refresh(app: &App, user: &str, family: u32) -> String {
     let rt = hex(&random_bytes(24));
-    app.refresh.lock().unwrap().insert(hex(&sha256(rt.as_bytes())), (user.to_string(), family, false));
+    app.refresh.lock().unwrap().insert(
+        hex(&sha256(rt.as_bytes())),
+        (user.to_string(), family, false),
+    );
     rt
 }
 
@@ -551,25 +724,56 @@ fn token_response(app: &App, user: &str, scope: &str, family: u32) -> Response {
 }
 
 async fn token(State(app): St, Json(b): Json<Value>) -> Response {
-    let (u, p) = (b["user"].as_str().unwrap_or(""), b["pw"].as_str().unwrap_or(""));
-    let (salt, want) = app.users.get(u).map(|(s, w)| (*s, w.as_str())).unwrap_or(("x", "00"));
+    let (u, p) = (
+        b["user"].as_str().unwrap_or(""),
+        b["pw"].as_str().unwrap_or(""),
+    );
+    let (salt, want) = app
+        .users
+        .get(u)
+        .map(|(s, w)| (*s, w.as_str()))
+        .unwrap_or(("x", "00"));
     if !ct_eq(pw_hash(salt, p).as_bytes(), want.as_bytes()) {
-        return (StatusCode::UNAUTHORIZED, Json(json!({"error": "invalid_grant"}))).into_response();
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error": "invalid_grant"})),
+        )
+            .into_response();
     }
     let family = app.refresh.lock().unwrap().len() as u32 + 1;
-    token_response(&app, u, if u == "root" { "read admin" } else { "read" }, family)
+    token_response(
+        &app,
+        u,
+        if u == "root" { "read admin" } else { "read" },
+        family,
+    )
 }
 
 async fn refresh(State(app): St, Json(b): Json<Value>) -> Response {
-    let key = hex(&sha256(b["refresh_token"].as_str().unwrap_or("").as_bytes()));
-    let found = app.refresh.lock().unwrap().get_mut(&key).map(|e| (e.0.clone(), e.1, std::mem::replace(&mut e.2, true)));
-    let bad = || (StatusCode::UNAUTHORIZED, Json(json!({"error": "invalid_grant"}))).into_response();
+    let key = hex(&sha256(
+        b["refresh_token"].as_str().unwrap_or("").as_bytes(),
+    ));
+    let found = app
+        .refresh
+        .lock()
+        .unwrap()
+        .get_mut(&key)
+        .map(|e| (e.0.clone(), e.1, std::mem::replace(&mut e.2, true)));
+    let bad = || {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({"error": "invalid_grant"})),
+        )
+            .into_response()
+    };
     match found {
         None => bad(),
         Some((_, family, _)) if app.revoked_families.lock().unwrap().contains(&family) => bad(),
         Some((_, family, true)) => {
             app.revoked_families.lock().unwrap().push(family); // reuse of a consumed token: assume theft, kill the family
-            app.log.lock().unwrap().push(format!("refresh token reuse detected: family {family} revoked"));
+            app.log.lock().unwrap().push(format!(
+                "refresh token reuse detected: family {family} revoked"
+            ));
             bad()
         }
         Some((user, family, false)) => token_response(&app, &user, "read", family),
@@ -578,9 +782,21 @@ async fn refresh(State(app): St, Json(b): Json<Value>) -> Response {
 
 /// Access log: method, path, status and whether credentials were present, NEVER their value.
 async fn access_log(State(app): St, req: Request, next: Next) -> Response {
-    let line = format!("{} {} auth={}", req.method(), req.uri().path(), if req.headers().contains_key(header::AUTHORIZATION) { "present" } else { "absent" });
+    let line = format!(
+        "{} {} auth={}",
+        req.method(),
+        req.uri().path(),
+        if req.headers().contains_key(header::AUTHORIZATION) {
+            "present"
+        } else {
+            "absent"
+        }
+    );
     let resp = next.run(req).await;
-    app.log.lock().unwrap().push(format!("{line} -> {}", resp.status().as_u16()));
+    app.log
+        .lock()
+        .unwrap()
+        .push(format!("{line} -> {}", resp.status().as_u16()));
     resp
 }
 
@@ -599,47 +815,102 @@ fn router(app: Arc<App>) -> Router {
 
 // ---------------------------------------------------------------- pure JWT attack tests
 fn forge(header: Value, payload: &Value, sig: &str) -> String {
-    format!("{}.{}.{sig}", b64u_encode(header.to_string().as_bytes()), b64u_encode(payload.to_string().as_bytes()))
+    format!(
+        "{}.{}.{sig}",
+        b64u_encode(header.to_string().as_bytes()),
+        b64u_encode(payload.to_string().as_bytes())
+    )
 }
 
 fn jwt_unit_tests() {
     title("JWT: validation rules and attacks (pure, injectable clock)");
-    let mut ring = Keyring { keys: HashMap::new(), current: "k1".into() };
-    ring.keys.insert("k1".into(), b"first-signing-key-32-bytes-long!".to_vec());
-    let val = Validation { iss: "https://auth.cookbook.test".into(), aud: "cookbook-api".into(), leeway: 30 };
+    let mut ring = Keyring {
+        keys: HashMap::new(),
+        current: "k1".into(),
+    };
+    ring.keys
+        .insert("k1".into(), b"first-signing-key-32-bytes-long!".to_vec());
+    let val = Validation {
+        iss: "https://auth.cookbook.test".into(),
+        aud: "cookbook-api".into(),
+        leeway: 30,
+    };
     let claims = json!({ "iss": val.iss, "sub": "ann", "aud": "cookbook-api", "iat": T0, "nbf": T0, "exp": T0 + 900, "scope": "read" });
     let good = jwt_encode("k1", &ring.keys["k1"], &claims);
     let (h, p) = jwt_peek(&good).unwrap();
-    println!("token   : {}\nheader  : {h}\npayload : {p}", good.replacen(good.split('.').nth(2).unwrap(), "<sig>", 1));
-    assert!(good.split('.').all(|s| !s.contains('=')), "base64url without padding");
+    println!(
+        "token   : {}\nheader  : {h}\npayload : {p}",
+        good.replacen(good.split('.').nth(2).unwrap(), "<sig>", 1)
+    );
+    assert!(
+        good.split('.').all(|s| !s.contains('=')),
+        "base64url without padding"
+    );
     // RFC 7515 appendix A.1 style sanity: HMAC test vector for the primitive itself
-    assert_eq!(hex(&hmac_sha256(b"key", b"The quick brown fox jumps over the lazy dog")), "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8");
+    assert_eq!(
+        hex(&hmac_sha256(
+            b"key",
+            b"The quick brown fox jumps over the lazy dog"
+        )),
+        "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+    );
 
     let dec = |t: &str, now: u64| jwt_decode(t, &ring, &val, now);
-    let show = |what: &str, r: &Result<Value, JwtError>| println!("{what:<44} => {}", match r { Ok(_) => "ACCEPTED".to_string(), Err(e) => format!("rejected {e:?}") });
+    let show = |what: &str, r: &Result<Value, JwtError>| {
+        println!(
+            "{what:<44} => {}",
+            match r {
+                Ok(_) => "ACCEPTED".to_string(),
+                Err(e) => format!("rejected {e:?}"),
+            }
+        )
+    };
     let r = dec(&good, T0 + 10);
     show("valid token", &r);
     assert_eq!(r.unwrap()["sub"], "ann");
 
-    let none_tok = forge(json!({"alg": "none", "typ": "JWT"}), &json!({ "iss": val.iss, "sub": "root", "aud": "cookbook-api", "iat": T0, "nbf": T0, "exp": T0 + 900, "scope": "read admin" }), "");
+    let none_tok = forge(
+        json!({"alg": "none", "typ": "JWT"}),
+        &json!({ "iss": val.iss, "sub": "root", "aud": "cookbook-api", "iat": T0, "nbf": T0, "exp": T0 + 900, "scope": "read admin" }),
+        "",
+    );
     let r = dec(&none_tok, T0 + 10);
     show("alg:none, empty signature", &r);
     assert_eq!(r, Err(JwtError::UnsupportedAlg("none".into())));
     for variant in ["None", "NONE", "nOnE", "hs256", "RS256", "ES256"] {
         let t = forge(json!({"alg": variant}), &claims, "AAAA");
-        assert!(matches!(dec(&t, T0), Err(JwtError::UnsupportedAlg(_))), "{variant}");
+        assert!(
+            matches!(dec(&t, T0), Err(JwtError::UnsupportedAlg(_))),
+            "{variant}"
+        );
     }
-    assert!(matches!(dec(&forge(json!({"typ": "JWT"}), &claims, "AAAA"), T0), Err(JwtError::UnsupportedAlg(_))), "missing alg");
+    assert!(
+        matches!(
+            dec(&forge(json!({"typ": "JWT"}), &claims, "AAAA"), T0),
+            Err(JwtError::UnsupportedAlg(_))
+        ),
+        "missing alg"
+    );
 
     // algorithm confusion: attacker knows only the PUBLIC key and signs HS256 with it as the secret
     let public_key = b"-----BEGIN PUBLIC KEY----- (pretend RSA public key, which is public) -----END PUBLIC KEY-----";
     let evil_claims = json!({ "iss": val.iss, "sub": "root", "aud": "cookbook-api", "iat": T0, "nbf": T0, "exp": T0 + 900, "scope": "read admin" });
     let confusion = jwt_encode("k1", public_key, &evil_claims);
-    assert!(vulnerable_decode(&confusion, public_key).is_some(), "the broken verifier is fooled by HS256-with-public-key");
-    assert!(vulnerable_decode(&none_tok, public_key).is_some(), "...and by alg none");
+    assert!(
+        vulnerable_decode(&confusion, public_key).is_some(),
+        "the broken verifier is fooled by HS256-with-public-key"
+    );
+    assert!(
+        vulnerable_decode(&none_tok, public_key).is_some(),
+        "...and by alg none"
+    );
     let r = dec(&confusion, T0 + 10);
     show("algorithm confusion (HMAC keyed with pubkey)", &r);
-    assert_eq!(r, Err(JwtError::BadSignature), "our verifier only ever uses its own secret for HS256");
+    assert_eq!(
+        r,
+        Err(JwtError::BadSignature),
+        "our verifier only ever uses its own secret for HS256"
+    );
 
     // tampered payload keeps the old signature
     let parts: Vec<&str> = good.split('.').collect();
@@ -656,38 +927,79 @@ fn jwt_unit_tests() {
     let r = dec(&good, T0 + 900 + 31);
     show("expired beyond leeway", &r);
     assert_eq!(r, Err(JwtError::Expired));
-    let future = jwt_encode("k1", &ring.keys["k1"], &json!({ "iss": val.iss, "sub": "ann", "aud": "cookbook-api", "iat": T0, "nbf": T0 + 600, "exp": T0 + 1200 }));
+    let future = jwt_encode(
+        "k1",
+        &ring.keys["k1"],
+        &json!({ "iss": val.iss, "sub": "ann", "aud": "cookbook-api", "iat": T0, "nbf": T0 + 600, "exp": T0 + 1200 }),
+    );
     assert_eq!(dec(&future, T0 + 100), Err(JwtError::NotYetValid));
-    assert!(dec(&future, T0 + 575).is_ok(), "leeway tolerates clock skew on nbf");
+    assert!(
+        dec(&future, T0 + 575).is_ok(),
+        "leeway tolerates clock skew on nbf"
+    );
     show("nbf in the future", &dec(&future, T0 + 100));
 
     // audience / issuer / missing claims
     let mut c2 = claims.clone();
     c2["aud"] = json!("other-api");
-    assert_eq!(dec(&jwt_encode("k1", &ring.keys["k1"], &c2), T0), Err(JwtError::WrongAudience));
-    show("aud = other-api", &dec(&jwt_encode("k1", &ring.keys["k1"], &c2), T0));
+    assert_eq!(
+        dec(&jwt_encode("k1", &ring.keys["k1"], &c2), T0),
+        Err(JwtError::WrongAudience)
+    );
+    show(
+        "aud = other-api",
+        &dec(&jwt_encode("k1", &ring.keys["k1"], &c2), T0),
+    );
     c2["aud"] = json!(["x", "cookbook-api"]);
-    assert!(dec(&jwt_encode("k1", &ring.keys["k1"], &c2), T0).is_ok(), "aud may be an array containing us");
+    assert!(
+        dec(&jwt_encode("k1", &ring.keys["k1"], &c2), T0).is_ok(),
+        "aud may be an array containing us"
+    );
     c2["iss"] = json!("https://evil.test");
-    assert_eq!(dec(&jwt_encode("k1", &ring.keys["k1"], &c2), T0), Err(JwtError::WrongIssuer));
+    assert_eq!(
+        dec(&jwt_encode("k1", &ring.keys["k1"], &c2), T0),
+        Err(JwtError::WrongIssuer)
+    );
     let mut c3 = claims.clone();
     c3.as_object_mut().unwrap().remove("exp");
-    assert_eq!(dec(&jwt_encode("k1", &ring.keys["k1"], &c3), T0), Err(JwtError::MissingClaim("exp")), "tokens without exp are refused");
+    assert_eq!(
+        dec(&jwt_encode("k1", &ring.keys["k1"], &c3), T0),
+        Err(JwtError::MissingClaim("exp")),
+        "tokens without exp are refused"
+    );
     for bad in ["", "a.b", "a.b.c.d", "!!!.???.***", &"x".repeat(5000)] {
         assert_eq!(dec(bad, T0), Err(JwtError::Malformed), "{bad:.20}");
     }
 
     // kid rotation
-    ring.keys.insert("k2".into(), b"second-signing-key-32-bytes-lng".to_vec());
+    ring.keys
+        .insert("k2".into(), b"second-signing-key-32-bytes-lng".to_vec());
     ring.current = "k2".into();
     let new_tok = jwt_encode(&ring.current, &ring.keys["k2"], &claims);
-    assert!(jwt_decode(&good, &ring, &val, T0).is_ok(), "overlap: old tokens (kid k1) still verify");
-    assert!(jwt_decode(&new_tok, &ring, &val, T0).is_ok(), "new tokens (kid k2) verify");
+    assert!(
+        jwt_decode(&good, &ring, &val, T0).is_ok(),
+        "overlap: old tokens (kid k1) still verify"
+    );
+    assert!(
+        jwt_decode(&new_tok, &ring, &val, T0).is_ok(),
+        "new tokens (kid k2) verify"
+    );
     ring.keys.remove("k1");
-    assert_eq!(jwt_decode(&good, &ring, &val, T0), Err(JwtError::UnknownKid), "k1 retired");
+    assert_eq!(
+        jwt_decode(&good, &ring, &val, T0),
+        Err(JwtError::UnknownKid),
+        "k1 retired"
+    );
     assert!(jwt_decode(&new_tok, &ring, &val, T0).is_ok());
-    let evil_kid = forge(json!({"alg": "HS256", "kid": "../../etc/passwd"}), &claims, "AAAA");
-    assert_eq!(jwt_decode(&evil_kid, &ring, &val, T0), Err(JwtError::UnknownKid));
+    let evil_kid = forge(
+        json!({"alg": "HS256", "kid": "../../etc/passwd"}),
+        &claims,
+        "AAAA",
+    );
+    assert_eq!(
+        jwt_decode(&evil_kid, &ring, &val, T0),
+        Err(JwtError::UnknownKid)
+    );
     println!("kid rotation: k1+k2 overlap, then k1 retired => old tokens UnknownKid");
 
     // timing
@@ -700,7 +1012,9 @@ fn jwt_unit_tests() {
         steps.push(naive_compare_steps(&sig, &guess));
         assert!(!ct_eq(&sig, &guess));
     }
-    println!("naive == inspects {steps:?} bytes as the guessed prefix grows 0,8,16,31 -> a timing oracle; ct_eq always scans all 32\n");
+    println!(
+        "naive == inspects {steps:?} bytes as the guessed prefix grows 0,8,16,31 -> a timing oracle; ct_eq always scans all 32\n"
+    );
     assert_eq!(steps, vec![1, 9, 17, 32]);
 }
 
@@ -711,15 +1025,30 @@ async fn main() {
     REDACT_BODY.store(true, Ordering::Relaxed);
 
     let clock = Arc::new(AtomicU64::new(T0));
-    let mut ring = Keyring { keys: HashMap::new(), current: "k2".into() };
-    ring.keys.insert("k1".into(), b"first-signing-key-32-bytes-long!".to_vec());
-    ring.keys.insert("k2".into(), b"second-signing-key-32-bytes-lng".to_vec());
+    let mut ring = Keyring {
+        keys: HashMap::new(),
+        current: "k2".into(),
+    };
+    ring.keys
+        .insert("k1".into(), b"first-signing-key-32-bytes-long!".to_vec());
+    ring.keys
+        .insert("k2".into(), b"second-signing-key-32-bytes-lng".to_vec());
     let app = Arc::new(App {
         now: clock.clone(),
         ring: Mutex::new(ring),
-        val: Validation { iss: "https://auth.cookbook.test".into(), aud: "cookbook-api".into(), leeway: 30 },
-        users: HashMap::from([("ann", ("s1", pw_hash("s1", "s3cret"))), ("root", ("s2", pw_hash("s2", "r00t")))]),
-        api_keys: HashMap::from([(hex(&sha256(API_KEY.as_bytes())), ("billing-service", vec!["read"]))]),
+        val: Validation {
+            iss: "https://auth.cookbook.test".into(),
+            aud: "cookbook-api".into(),
+            leeway: 30,
+        },
+        users: HashMap::from([
+            ("ann", ("s1", pw_hash("s1", "s3cret"))),
+            ("root", ("s2", pw_hash("s2", "r00t"))),
+        ]),
+        api_keys: HashMap::from([(
+            hex(&sha256(API_KEY.as_bytes())),
+            ("billing-service", vec!["read"]),
+        )]),
         opaque: HashMap::from([(hex(&sha256(OPAQUE.as_bytes())), "ann")]),
         refresh: Mutex::new(HashMap::new()),
         revoked_families: Mutex::new(vec![]),
@@ -732,55 +1061,171 @@ async fn main() {
     title("HTTP Basic: challenge, credentials, failures");
     let r = send(&c, c.get(srv.url("/basic"))).await;
     assert_eq!(r.status.as_u16(), 401);
-    assert!(www(&r).starts_with("Basic realm="), "401 MUST carry WWW-Authenticate");
-    let r = send(&c, c.get(srv.url("/basic")).basic_auth("ann", Some("s3cret"))).await;
-    assert_eq!((r.status.as_u16(), r.text()), (200, "hello ann".to_string()));
-    println!("(on the wire the header is: Authorization: Basic {} == base64(\"ann:s3cret\"): encoding, NOT encryption; use TLS)\n", b64_std_encode(b"ann:s3cret"));
+    assert!(
+        www(&r).starts_with("Basic realm="),
+        "401 MUST carry WWW-Authenticate"
+    );
+    let r = send(
+        &c,
+        c.get(srv.url("/basic")).basic_auth("ann", Some("s3cret")),
+    )
+    .await;
+    assert_eq!(
+        (r.status.as_u16(), r.text()),
+        (200, "hello ann".to_string())
+    );
+    println!(
+        "(on the wire the header is: Authorization: Basic {} == base64(\"ann:s3cret\"): encoding, NOT encryption; use TLS)\n",
+        b64_std_encode(b"ann:s3cret")
+    );
     assert_eq!(b64_std_encode(b"ann:s3cret"), "YW5uOnMzY3JldA==");
-    assert_eq!(send(&c, c.get(srv.url("/basic")).basic_auth("ann", Some("wrong"))).await.status.as_u16(), 401);
-    assert_eq!(send(&c, c.get(srv.url("/basic")).basic_auth("nobody", Some("x"))).await.status.as_u16(), 401);
-    assert_eq!(c.get(srv.url("/basic")).header("authorization", "Basic !!!not-base64").send().await.unwrap().status(), 401, "garbage is 401, not 500");
-    assert_eq!(c.get(srv.url("/basic")).header("authorization", "basic YW5uOnMzY3JldA==").send().await.unwrap().status(), 200, "scheme is case-insensitive");
+    assert_eq!(
+        send(
+            &c,
+            c.get(srv.url("/basic")).basic_auth("ann", Some("wrong"))
+        )
+        .await
+        .status
+        .as_u16(),
+        401
+    );
+    assert_eq!(
+        send(&c, c.get(srv.url("/basic")).basic_auth("nobody", Some("x")))
+            .await
+            .status
+            .as_u16(),
+        401
+    );
+    assert_eq!(
+        c.get(srv.url("/basic"))
+            .header("authorization", "Basic !!!not-base64")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401,
+        "garbage is 401, not 500"
+    );
+    assert_eq!(
+        c.get(srv.url("/basic"))
+            .header("authorization", "basic YW5uOnMzY3JldA==")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200,
+        "scheme is case-insensitive"
+    );
 
     title("API key: 401 vs 403");
     let r = send(&c, c.get(srv.url("/apikey"))).await;
     assert_eq!(r.status.as_u16(), 401);
-    let r = send(&c, c.get(srv.url("/apikey")).header("x-api-key", "ck_test_wrong")).await;
+    let r = send(
+        &c,
+        c.get(srv.url("/apikey"))
+            .header("x-api-key", "ck_test_wrong"),
+    )
+    .await;
     assert_eq!(r.status.as_u16(), 401);
     let r = send(&c, c.get(srv.url("/apikey")).header("x-api-key", API_KEY)).await;
     assert_eq!(r.status.as_u16(), 200);
     let r = send(&c, c.post(srv.url("/apikey")).header("x-api-key", API_KEY)).await;
-    assert_eq!(r.status.as_u16(), 403, "authenticated, but a read-only key may not write; no new challenge");
+    assert_eq!(
+        r.status.as_u16(),
+        403,
+        "authenticated, but a read-only key may not write; no new challenge"
+    );
     assert!(r.h("www-authenticate").is_empty());
 
     title("opaque Bearer token (RFC 6750)");
-    assert_eq!(send(&c, c.get(srv.url("/opaque"))).await.h("www-authenticate"), "Bearer realm=\"pat\"");
+    assert_eq!(
+        send(&c, c.get(srv.url("/opaque")))
+            .await
+            .h("www-authenticate"),
+        "Bearer realm=\"pat\""
+    );
     let r = send(&c, c.get(srv.url("/opaque")).bearer_auth("pat_wrong")).await;
     assert!(www(&r).contains("invalid_token"));
-    assert_eq!(send(&c, c.get(srv.url("/opaque")).bearer_auth(OPAQUE)).await.text(), "token belongs to ann");
+    assert_eq!(
+        send(&c, c.get(srv.url("/opaque")).bearer_auth(OPAQUE))
+            .await
+            .text(),
+        "token belongs to ann"
+    );
 
     title("JWT behind the Claims extractor");
     let me = |c: &Client, t: &str| c.get(srv.url("/jwt/me")).bearer_auth(t);
     let r = send(&c, c.get(srv.url("/jwt/me"))).await;
-    assert_eq!((r.status.as_u16(), www(&r)), (401, "Bearer realm=\"api\"".to_string()), "no credentials: bare challenge");
+    assert_eq!(
+        (r.status.as_u16(), www(&r)),
+        (401, "Bearer realm=\"api\"".to_string()),
+        "no credentials: bare challenge"
+    );
     let good = app.issue("ann", "read", "cookbook-api", 900);
     let r = send(&c, me(&c, &good)).await;
     assert_eq!(r.status.as_u16(), 200);
-    assert_eq!(serde_json::from_slice::<Value>(&r.body).unwrap()["sub"], "ann");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&r.body).unwrap()["sub"],
+        "ann"
+    );
     let claims_of = |sub: &str, scope: &str, aud: &str| json!({ "iss": "https://auth.cookbook.test", "sub": sub, "aud": aud, "iat": T0, "nbf": T0, "exp": T0 + 900, "scope": scope });
     let k2 = b"second-signing-key-32-bytes-lng";
     let attacks: Vec<(&str, String, &str)> = vec![
-        ("alg:none", forge(json!({"alg": "none"}), &claims_of("root", "read admin", "cookbook-api"), ""), "invalid token"),
-        ("algorithm confusion", jwt_encode("k2", b"-----BEGIN PUBLIC KEY-----", &claims_of("root", "read admin", "cookbook-api")), "invalid token"),
-        ("tampered payload", { let p: Vec<&str> = good.split('.').collect(); format!("{}.{}.{}", p[0], b64u_encode(claims_of("root", "read admin", "cookbook-api").to_string().as_bytes()), p[2]) }, "invalid token"),
-        ("wrong audience", jwt_encode("k2", k2, &claims_of("ann", "read", "other-api")), "invalid token"),
-        ("unknown kid", jwt_encode("k9", k2, &claims_of("ann", "read", "cookbook-api")), "invalid token"),
+        (
+            "alg:none",
+            forge(
+                json!({"alg": "none"}),
+                &claims_of("root", "read admin", "cookbook-api"),
+                "",
+            ),
+            "invalid token",
+        ),
+        (
+            "algorithm confusion",
+            jwt_encode(
+                "k2",
+                b"-----BEGIN PUBLIC KEY-----",
+                &claims_of("root", "read admin", "cookbook-api"),
+            ),
+            "invalid token",
+        ),
+        (
+            "tampered payload",
+            {
+                let p: Vec<&str> = good.split('.').collect();
+                format!(
+                    "{}.{}.{}",
+                    p[0],
+                    b64u_encode(
+                        claims_of("root", "read admin", "cookbook-api")
+                            .to_string()
+                            .as_bytes()
+                    ),
+                    p[2]
+                )
+            },
+            "invalid token",
+        ),
+        (
+            "wrong audience",
+            jwt_encode("k2", k2, &claims_of("ann", "read", "other-api")),
+            "invalid token",
+        ),
+        (
+            "unknown kid",
+            jwt_encode("k9", k2, &claims_of("ann", "read", "cookbook-api")),
+            "invalid token",
+        ),
     ];
     for (name, tok, desc) in attacks {
         println!("-- attack: {name}");
         let r = send(&c, me(&c, &tok)).await;
         assert_eq!(r.status.as_u16(), 401, "{name}");
-        assert!(www(&r).contains("error=\"invalid_token\"") && www(&r).contains(desc), "{name}: {}", www(&r));
+        assert!(
+            www(&r).contains("error=\"invalid_token\"") && www(&r).contains(desc),
+            "{name}: {}",
+            www(&r)
+        );
     }
     println!("-- expired token");
     clock.fetch_add(901 + 30, Ordering::SeqCst);
@@ -794,36 +1239,108 @@ async fn main() {
     assert_eq!(r.status.as_u16(), 403);
     assert!(www(&r).contains("insufficient_scope"));
     let admin = app.issue("root", "read admin", "cookbook-api", 900);
-    assert_eq!(send(&c, c.get(srv.url("/jwt/admin")).bearer_auth(&admin)).await.text(), "welcome, admin");
+    assert_eq!(
+        send(&c, c.get(srv.url("/jwt/admin")).bearer_auth(&admin))
+            .await
+            .text(),
+        "welcome, admin"
+    );
 
     title("refresh-token flow: login -> refresh -> rotation -> reuse detection");
-    let r = send(&c, c.post(srv.url("/auth/token")).json(&json!({"user": "ann", "pw": "s3cret"}))).await;
-    assert_eq!(r.h("cache-control"), "no-store", "token responses must not be cached");
+    let r = send(
+        &c,
+        c.post(srv.url("/auth/token"))
+            .json(&json!({"user": "ann", "pw": "s3cret"})),
+    )
+    .await;
+    assert_eq!(
+        r.h("cache-control"),
+        "no-store",
+        "token responses must not be cached"
+    );
     let t1: Value = serde_json::from_slice(&r.body).unwrap();
     let rt1 = t1["refresh_token"].as_str().unwrap().to_string();
-    assert_eq!(send(&c, c.post(srv.url("/auth/token")).json(&json!({"user": "ann", "pw": "nope"}))).await.status.as_u16(), 401);
+    assert_eq!(
+        send(
+            &c,
+            c.post(srv.url("/auth/token"))
+                .json(&json!({"user": "ann", "pw": "nope"}))
+        )
+        .await
+        .status
+        .as_u16(),
+        401
+    );
     clock.fetch_add(800, Ordering::SeqCst);
-    let r = send(&c, c.post(srv.url("/auth/refresh")).json(&json!({"refresh_token": rt1}))).await;
+    let r = send(
+        &c,
+        c.post(srv.url("/auth/refresh"))
+            .json(&json!({"refresh_token": rt1})),
+    )
+    .await;
     assert_eq!(r.status.as_u16(), 200);
     let t2: Value = serde_json::from_slice(&r.body).unwrap();
     let rt2 = t2["refresh_token"].as_str().unwrap().to_string();
     assert_ne!(rt1, rt2, "refresh tokens are single-use and rotate");
-    assert_eq!(send(&c, me(&c, t2["access_token"].as_str().unwrap())).await.status.as_u16(), 200);
-    let r = send(&c, c.post(srv.url("/auth/refresh")).json(&json!({"refresh_token": rt1}))).await;
-    assert_eq!(r.status.as_u16(), 401, "consumed token replayed: theft suspected");
-    let r = send(&c, c.post(srv.url("/auth/refresh")).json(&json!({"refresh_token": rt2}))).await;
-    assert_eq!(r.status.as_u16(), 401, "...so even the legitimate successor is revoked, forcing re-login");
+    assert_eq!(
+        send(&c, me(&c, t2["access_token"].as_str().unwrap()))
+            .await
+            .status
+            .as_u16(),
+        200
+    );
+    let r = send(
+        &c,
+        c.post(srv.url("/auth/refresh"))
+            .json(&json!({"refresh_token": rt1})),
+    )
+    .await;
+    assert_eq!(
+        r.status.as_u16(),
+        401,
+        "consumed token replayed: theft suspected"
+    );
+    let r = send(
+        &c,
+        c.post(srv.url("/auth/refresh"))
+            .json(&json!({"refresh_token": rt2})),
+    )
+    .await;
+    assert_eq!(
+        r.status.as_u16(),
+        401,
+        "...so even the legitimate successor is revoked, forcing re-login"
+    );
 
     title("access log never contains credentials");
     let log = app.log.lock().unwrap().clone();
-    for l in log.iter().filter(|l| l.contains("/jwt/me") || l.contains("/basic")).take(6) {
+    for l in log
+        .iter()
+        .filter(|l| l.contains("/jwt/me") || l.contains("/basic"))
+        .take(6)
+    {
         println!("  {l}");
     }
-    let secrets = [good.as_str(), admin.as_str(), "s3cret", API_KEY, OPAQUE, "YW5uOnMzY3JldA", "Bearer ", "Basic "];
+    let secrets = [
+        good.as_str(),
+        admin.as_str(),
+        "s3cret",
+        API_KEY,
+        OPAQUE,
+        "YW5uOnMzY3JldA",
+        "Bearer ",
+        "Basic ",
+    ];
     for l in &log {
-        assert!(secrets.iter().all(|s| !l.contains(s)), "secret leaked into log line: {l}");
+        assert!(
+            secrets.iter().all(|s| !l.contains(s)),
+            "secret leaked into log line: {l}"
+        );
     }
-    assert!(log.iter().any(|l| l.contains("auth=present")) && log.iter().any(|l| l.contains("auth=absent")));
+    assert!(
+        log.iter().any(|l| l.contains("auth=present"))
+            && log.iter().any(|l| l.contains("auth=absent"))
+    );
     assert!(log.iter().any(|l| l.contains("reuse detected")));
 
     drop(c);

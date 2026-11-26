@@ -9,8 +9,10 @@
 //! METHODS: Result::inspect, Result::inspect_err, Result::iter, Result::into_iter, Result::unwrap_err, Result::expect_err, Result::sum, Result::product,
 //! METHODS: Iterator::try_fold, Iterator::try_for_each, Iterator::partition, Iterator::collect, std::process::ExitCode, std::process::Termination,
 //! METHODS: std::error::Error, Box<dyn Error>::downcast_ref, From::from
+//! METHODS: Result::flatten, Result::map_or_default, Result::as_deref_mut, Result::iter_mut
 //! DOCS: https://doc.rust-lang.org/std/result/enum.Result.html
-//! NOT COVERED (and why): unwrap_unchecked/unwrap_err_unchecked (unsafe), flatten/map_or_default/into_ok/into_err (nightly), Result::report (nightly).
+//! DEFINED IN: `Result` core (`core::result`); `Error` trait core (`core::error`, in core since 1.81); `Box` alloc; `ExitCode`/`Termination` std (`std::process`).
+//! NOT COVERED (and why): unwrap_unchecked/unwrap_err_unchecked (unsafe), into_ok/into_err (unstable in 1.98.1).
 #![allow(dead_code)]
 //!
 //! CHEAT SHEET (I want to ... -> use ...)
@@ -37,9 +39,42 @@ use std::num::ParseIntError;
 use std::process::{ExitCode, Termination};
 
 const COVERED: &[&str] = &[
-    "map", "map_err", "and_then", "unwrap_or", "unwrap_or_else", "ok", "is_ok", "is_err", "expect", "unwrap_or_default", "or_else",
-    "is_ok_and", "is_err_and", "err", "as_ref", "as_mut", "as_deref", "copied", "cloned", "map_or", "map_or_else", "and", "or",
-    "transpose", "inspect", "inspect_err", "iter", "into_iter", "unwrap_err", "expect_err", "sum", "product",
+    "map",
+    "map_err",
+    "and_then",
+    "unwrap_or",
+    "unwrap_or_else",
+    "ok",
+    "is_ok",
+    "is_err",
+    "expect",
+    "unwrap_or_default",
+    "or_else",
+    "is_ok_and",
+    "is_err_and",
+    "err",
+    "as_ref",
+    "as_mut",
+    "as_deref",
+    "copied",
+    "cloned",
+    "map_or",
+    "map_or_else",
+    "and",
+    "or",
+    "transpose",
+    "flatten",
+    "map_or_default",
+    "as_deref_mut",
+    "iter_mut",
+    "inspect",
+    "inspect_err",
+    "iter",
+    "into_iter",
+    "unwrap_err",
+    "expect_err",
+    "sum",
+    "product",
 ];
 
 #[derive(Debug, PartialEq)]
@@ -78,20 +113,40 @@ fn parse_pos(s: &str) -> Result<i64, AppError> {
         return Err(AppError::Empty);
     }
     let n: i64 = s.parse()?; // ParseIntError -> AppError via From
-    if n < 0 { Err(AppError::Negative(n)) } else { Ok(n) }
+    if n < 0 {
+        Err(AppError::Negative(n))
+    } else {
+        Ok(n)
+    }
 }
 
 // ---- 0. Everyday core ----------------------------------------------------------------------------------------
 fn section_everyday() {
     assert_eq!("12".parse::<i32>().map(|n| n * 2), Ok(24));
     // map_err: attach context / convert type. Prefer `?` + From when the conversion is mechanical.
-    let e = "x".parse::<i32>().map_err(|e| format!("bad port: {e}")).unwrap_err();
+    let e = "x"
+        .parse::<i32>()
+        .map_err(|e| format!("bad port: {e}"))
+        .unwrap_err();
     assert!(e.starts_with("bad port: invalid digit"));
-    assert_eq!(parse_pos("5").and_then(|n| if n > 3 { Ok(n) } else { Err(AppError::Negative(n)) }), Ok(5));
+    assert_eq!(
+        parse_pos("5").and_then(|n| if n > 3 {
+            Ok(n)
+        } else {
+            Err(AppError::Negative(n))
+        }),
+        Ok(5)
+    );
     assert_eq!(parse_pos("zz").unwrap_or(-1), -1);
-    assert_eq!(parse_pos("zz").unwrap_or_else(|e| e.to_string().len() as i64) > 0, true);
+    assert_eq!(
+        parse_pos("zz").unwrap_or_else(|e| e.to_string().len() as i64) > 0,
+        true
+    );
     assert_eq!("7".parse::<u8>().ok(), Some(7));
-    assert_eq!("700".parse::<u8>().err().map(|e| e.to_string()), Some("number too large to fit in target type".into()));
+    assert_eq!(
+        "700".parse::<u8>().err().map(|e| e.to_string()),
+        Some("number too large to fit in target type".into())
+    );
     assert!(parse_pos("1").is_ok() && parse_pos("-1").is_err());
     assert_eq!("".parse::<i32>().unwrap_or_default(), 0);
     println!("0. everyday core ok");
@@ -100,7 +155,10 @@ fn section_everyday() {
 // ---- 1. Recover, predicates, borrowing views -----------------------------------------------------------------
 fn section_recovery_and_views() {
     // or_else: try a fallback that may fail too (parse hex if decimal fails).
-    let any_radix = |s: &str| s.parse::<i64>().or_else(|_| i64::from_str_radix(s.trim_start_matches("0x"), 16));
+    let any_radix = |s: &str| {
+        s.parse::<i64>()
+            .or_else(|_| i64::from_str_radix(s.trim_start_matches("0x"), 16))
+    };
     assert_eq!(any_radix("10"), Ok(10));
     assert_eq!(any_radix("0xff"), Ok(255));
     assert!(any_radix("zz").is_err());
@@ -112,7 +170,10 @@ fn section_recovery_and_views() {
     assert_eq!(Err::<i32, &str>("a").or(Ok::<i32, &str>(2)), Ok(2));
     // map_or / map_or_else collapse to a plain value.
     assert_eq!(parse_pos("4").map_or(0, |n| n + 1), 5);
-    assert_eq!(parse_pos("x").map_or_else(|e| e.to_string().len(), |n| n as usize) > 5, true);
+    assert_eq!(
+        parse_pos("x").map_or_else(|e| e.to_string().len(), |n| n as usize) > 5,
+        true
+    );
     // as_ref / as_mut: inspect a Result you still need; as_deref: Result<String,E> -> Result<&str,&E>.
     let r: Result<String, AppError> = Ok("hi".into());
     assert_eq!(r.as_ref().map(|s| s.len()), Ok(2));
@@ -125,10 +186,16 @@ fn section_recovery_and_views() {
     // copied / cloned: Result<&T,E> -> Result<T,E>.
     let n = 5;
     assert_eq!(Ok::<&i32, ()>(&n).copied(), Ok(5));
-    assert_eq!(Ok::<&String, ()>(&"s".to_string()).cloned(), Ok("s".to_string()));
+    assert_eq!(
+        Ok::<&String, ()>(&"s".to_string()).cloned(),
+        Ok("s".to_string())
+    );
     // inspect / inspect_err (1.76): logging in the middle of a chain.
     let mut log = vec![];
-    let _ = "x".parse::<i32>().inspect(|v| log.push(format!("ok {v}"))).inspect_err(|e| log.push(format!("err {e}")));
+    let _ = "x"
+        .parse::<i32>()
+        .inspect(|v| log.push(format!("ok {v}")))
+        .inspect_err(|e| log.push(format!("err {e}")));
     assert_eq!(log.len(), 1);
     // expect_err / unwrap_err: for tests that require failure.
     assert_eq!(parse_pos("").expect_err("must fail"), AppError::Empty);
@@ -149,23 +216,61 @@ fn section_transpose() {
     assert!(Some("z").map(str::parse::<i32>).transpose().is_err());
     // and back: Result<Option<T>,E> -> Option<Result<T,E>> (useful in iterator adaptors with filter_map).
     assert_eq!(Ok::<Option<i32>, ()>(None).transpose(), None);
-    println!("2. transpose ok");
+    // flatten (since 1.89): Result<Result<T, E>, E> -> Result<T, E>. Both layers must share the error type E.
+    let nested: Result<Result<u8, &str>, &str> = Ok(Err("inner"));
+    assert_eq!(nested.flatten(), Err("inner"));
+    assert_eq!(Ok::<Result<u8, &str>, &str>(Ok(1)).flatten(), Ok(1));
+    assert_eq!(
+        Err::<Result<u8, &str>, &str>("outer").flatten(),
+        Err("outer")
+    );
+    // map_or_default (since 1.98): map Ok, or T::default() on Err (the error is dropped).
+    assert_eq!(Ok::<&str, ()>("abc").map_or_default(str::len), 3);
+    assert_eq!(Err::<&str, ()>(()).map_or_default(str::len), 0);
+    // iter_mut / as_deref_mut: edit the Ok value in place without moving the Result.
+    let mut r: Result<String, ()> = Ok("ab".into());
+    if let Some(s) = r.as_deref_mut().ok() {
+        s.make_ascii_uppercase();
+    }
+    for s in r.iter_mut() {
+        s.push('!');
+    }
+    assert_eq!(r.as_deref(), Ok("AB!"));
+    println!("2. transpose/flatten ok");
 }
 
 // ---- 3. Collect / Sum / Product via FromIterator --------------------------------------------------------------
 fn section_collect_sum() {
     let good = ["1", "2", "3"];
     let bad = ["1", "x", "y"];
-    let parse = |v: &[&str]| v.iter().map(|s| s.parse::<i32>()).collect::<Result<Vec<_>, _>>();
+    let parse = |v: &[&str]| {
+        v.iter()
+            .map(|s| s.parse::<i32>())
+            .collect::<Result<Vec<_>, _>>()
+    };
     assert_eq!(parse(&good), Ok(vec![1, 2, 3]));
     // collect stops at the FIRST Err; later items are never parsed (short circuit).
     let mut seen = 0;
-    let r: Result<Vec<i32>, _> = bad.iter().inspect(|_| seen += 1).map(|s| s.parse::<i32>()).collect();
+    let r: Result<Vec<i32>, _> = bad
+        .iter()
+        .inspect(|_| seen += 1)
+        .map(|s| s.parse::<i32>())
+        .collect();
     assert!(r.is_err());
     assert_eq!(seen, 2, "iteration stopped at 'x'");
     // sum / product of Results.
-    assert_eq!(good.iter().map(|s| s.parse::<i32>()).sum::<Result<i32, _>>(), Ok(6));
-    assert_eq!(good.iter().map(|s| s.parse::<i32>()).product::<Result<i32, _>>(), Ok(6));
+    assert_eq!(
+        good.iter()
+            .map(|s| s.parse::<i32>())
+            .sum::<Result<i32, _>>(),
+        Ok(6)
+    );
+    assert_eq!(
+        good.iter()
+            .map(|s| s.parse::<i32>())
+            .product::<Result<i32, _>>(),
+        Ok(6)
+    );
     // collect into other containers: Result<String,_>, Result<HashMap,_>, Result<(),_>.
     let s: Result<String, ()> = [Ok('a'), Ok('b')].into_iter().collect();
     assert_eq!(s, Ok("ab".to_string()));
@@ -185,15 +290,20 @@ fn section_accumulate_and_early_exit() {
     assert_eq!(errs.len(), 3);
     assert_eq!(errs[2], AppError::Empty);
     // try_fold: running total that aborts on overflow (checked_add returns Option; Result works too).
-    let total = [1u8, 100, 200].iter().try_fold(0u8, |acc, &x| acc.checked_add(x));
+    let total = [1u8, 100, 200]
+        .iter()
+        .try_fold(0u8, |acc, &x| acc.checked_add(x));
     assert_eq!(total, None);
-    let total: Result<u32, String> =
-        ["1", "2", "3"].iter().try_fold(0u32, |acc, s| s.parse::<u32>().map(|n| acc + n).map_err(|e| e.to_string()));
+    let total: Result<u32, String> = ["1", "2", "3"].iter().try_fold(0u32, |acc, s| {
+        s.parse::<u32>().map(|n| acc + n).map_err(|e| e.to_string())
+    });
     assert_eq!(total, Ok(6));
     // try_for_each: side effects with early exit.
     let mut sent = vec![];
     let r: Result<(), String> = (1..10).try_for_each(|i| {
-        if i == 4 { return Err(format!("failed at {i}")); }
+        if i == 4 {
+            return Err(format!("failed at {i}"));
+        }
         sent.push(i);
         Ok(())
     });
@@ -216,7 +326,10 @@ fn app_boundary(line: &str) -> Result<i64, Box<dyn Error + Send + Sync>> {
 fn section_question_mark_and_boxed() {
     assert_eq!(sum_line("1,2,3"), Ok(6));
     assert!(matches!(sum_line("1,a"), Err(AppError::Parse(_))));
-    assert_eq!(app_boundary("50,60").unwrap_err().to_string(), "sum too large");
+    assert_eq!(
+        app_boundary("50,60").unwrap_err().to_string(),
+        "sum too large"
+    );
     let e = app_boundary("1,-2").unwrap_err();
     // downcast_ref recovers the concrete type; use sparingly (matching on a real enum is better).
     assert_eq!(e.downcast_ref::<AppError>(), Some(&AppError::Negative(-2)));
@@ -245,9 +358,18 @@ fn run(input: &str) -> Outcome {
 
 fn section_exit_codes() {
     // ExitCode has no PartialEq (it is opaque); compare Debug output, or keep an enum and map at the edge.
-    assert_eq!(format!("{:?}", run("1,2").report()), format!("{:?}", ExitCode::SUCCESS));
-    assert_eq!(format!("{:?}", run(",").report()), format!("{:?}", ExitCode::from(2)));
-    assert_eq!(format!("{:?}", run("a").report()), format!("{:?}", ExitCode::FAILURE));
+    assert_eq!(
+        format!("{:?}", run("1,2").report()),
+        format!("{:?}", ExitCode::SUCCESS)
+    );
+    assert_eq!(
+        format!("{:?}", run(",").report()),
+        format!("{:?}", ExitCode::from(2))
+    );
+    assert_eq!(
+        format!("{:?}", run("a").report()),
+        format!("{:?}", ExitCode::FAILURE)
+    );
     // Real mains: fn main() -> ExitCode { run(&arg).report() }  (see std_env_args_vars for the testable shape)
     println!("6. Termination/ExitCode ok");
 }
@@ -266,14 +388,20 @@ fn section_production_tips() {
     // 7. Result<(), E> with try_for_each beats a for loop with early return only when the body is already a closure.
     // 8. match-on-Result that only forwards is `?` (clippy::question_mark).
     fn f(s: &str) -> Result<i32, ParseIntError> {
-        match s.parse::<i32>() { Ok(v) => Ok(v), Err(e) => Err(e) } // <- clippy::question_mark / needless_match: write `s.parse()`
+        match s.parse::<i32>() {
+            Ok(v) => Ok(v),
+            Err(e) => Err(e),
+        } // <- clippy::question_mark / needless_match: write `s.parse()`
     }
     assert_eq!(f("3"), Ok(3));
     // 9. Don't format errors into Strings at each layer; keep `source()` so the top level can print the chain.
     let e: Box<dyn Error> = Box::new(AppError::Parse("x".parse::<i32>().unwrap_err()));
     let mut depth = 0;
     let mut cur: Option<&dyn Error> = Some(e.as_ref());
-    while let Some(c) = cur { depth += 1; cur = c.source(); }
+    while let Some(c) = cur {
+        depth += 1;
+        cur = c.source();
+    }
     assert_eq!(depth, 2);
     // 10. unwrap_or_else(|e| ..) for "log and use default" at the edge; `unwrap_or_default` when the default is natural.
     let port: u16 = "bad".parse().unwrap_or_default();
@@ -287,7 +415,10 @@ fn section_production_tips() {
 
 fn main() {
     let mut seen = std::collections::HashSet::new();
-    assert!(COVERED.iter().all(|m| seen.insert(*m)), "COVERED has duplicates");
+    assert!(
+        COVERED.iter().all(|m| seen.insert(*m)),
+        "COVERED has duplicates"
+    );
     section_everyday();
     section_recovery_and_views();
     section_transpose();

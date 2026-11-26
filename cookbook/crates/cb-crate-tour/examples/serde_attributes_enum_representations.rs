@@ -18,7 +18,7 @@
 //!   validate while deserialising         -> #[serde(try_from = "Raw")]
 //!   tagged union, readable               -> #[serde(tag = "type")] (internal) ; adjacent = tag + content ; untagged = try each in order
 //!   custom string<->type                 -> #[serde(with = "module")] or serialize_with/deserialize_with
-//!   avoid allocating                     -> #[serde(borrow)] on &str/Cow<str> fields + from_str (not from_reader)
+//!   avoid allocating                     -> &str fields, or #[serde(borrow)] on Cow<str>, + from_str/from_slice (from_reader requires an owned type)
 //!   pass through unparsed JSON           -> Box<RawValue>
 //!   process a stream of JSON docs        -> Deserializer::from_str(s).into_iter::<T>()
 //!   explore unknown JSON                 -> serde_json::Value + .pointer("/a/0/b")
@@ -75,15 +75,22 @@ fn everyday_core() {
     assert_eq!(s.port, 8080);
     assert!(!s.verbose);
     assert_eq!(s.max_conns, Some(5)); // alias worked
-    assert_eq!(serde_json::to_string(&s).unwrap(), r#"{"hostName":"a","port":8080,"verbose":false,"maxConns":5,"type":"web"}"#);
+    assert_eq!(
+        serde_json::to_string(&s).unwrap(),
+        r#"{"hostName":"a","port":8080,"verbose":false,"maxConns":5,"type":"web"}"#
+    );
     // Option vs default vs missing: three different questions.
     //   Option<T> w/o default: missing => None, null => None.
     //   T with #[serde(default)]: missing => T::default(), null => ERROR for non-Option T.
-    let err = serde_json::from_str::<Settings>(r#"{"hostName":"a","port":null,"type":"x"}"#).unwrap_err();
+    let err =
+        serde_json::from_str::<Settings>(r#"{"hostName":"a","port":null,"type":"x"}"#).unwrap_err();
     assert!(err.is_data(), "{err}");
     // Missing required field names the field.
     let err = serde_json::from_str::<Settings>(r#"{"port":1,"type":"x"}"#).unwrap_err();
-    assert!(err.to_string().contains("missing field `hostName`"), "{err}");
+    assert!(
+        err.to_string().contains("missing field `hostName`"),
+        "{err}"
+    );
     // Unknown fields are ignored by default (forward compatible).
     assert!(serde_json::from_str::<Settings>(r#"{"hostName":"a","type":"x","future":1}"#).is_ok());
 }
@@ -109,7 +116,11 @@ struct RawPercent(i64);
 impl TryFrom<RawPercent> for Percent {
     type Error = String;
     fn try_from(r: RawPercent) -> Result<Self, String> {
-        u8::try_from(r.0).ok().filter(|v| *v <= 100).map(Percent).ok_or_else(|| format!("{} is not a percentage", r.0))
+        u8::try_from(r.0)
+            .ok()
+            .filter(|v| *v <= 100)
+            .map(Percent)
+            .ok_or_else(|| format!("{} is not a percentage", r.0))
     }
 }
 
@@ -118,7 +129,12 @@ impl TryFrom<RawPercent> for Percent {
 struct Tags(Vec<String>); // wire form: "a,b,c"
 impl From<String> for Tags {
     fn from(s: String) -> Self {
-        Tags(s.split(',').filter(|p| !p.is_empty()).map(str::to_owned).collect())
+        Tags(
+            s.split(',')
+                .filter(|p| !p.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        )
     }
 }
 impl From<Tags> for String {
@@ -129,7 +145,10 @@ impl From<Tags> for String {
 
 fn container_attributes() {
     let e = serde_json::from_str::<Strict>(r#"{"a":1,"b":2}"#).unwrap_err();
-    assert!(e.to_string().contains("unknown field `b`, expected `a`"), "{e}");
+    assert!(
+        e.to_string().contains("unknown field `b`, expected `a`"),
+        "{e}"
+    );
     assert_eq!(serde_json::to_string(&UserId(7)).unwrap(), "7");
     assert_eq!(serde_json::from_str::<UserId>("7").unwrap(), UserId(7));
     assert_eq!(serde_json::from_str::<Percent>("42").unwrap(), Percent(42));
@@ -158,10 +177,20 @@ struct ListRequest {
 }
 
 fn flatten_demo() {
-    let r: ListRequest = serde_json::from_value(json!({"q":"x","page":2,"per_page":50,"utm":"mail","n":1})).unwrap();
-    assert_eq!(r.paging, Pagination { page: 2, per_page: 50 });
+    let r: ListRequest =
+        serde_json::from_value(json!({"q":"x","page":2,"per_page":50,"utm":"mail","n":1})).unwrap();
+    assert_eq!(
+        r.paging,
+        Pagination {
+            page: 2,
+            per_page: 50
+        }
+    );
     assert_eq!(r.extra.len(), 2);
-    assert_eq!(serde_json::to_value(&r).unwrap(), json!({"q":"x","page":2,"per_page":50,"utm":"mail","n":1}));
+    assert_eq!(
+        serde_json::to_value(&r).unwrap(),
+        json!({"q":"x","page":2,"per_page":50,"utm":"mail","n":1})
+    );
     // PITFALLS: flatten buffers into an intermediate map (slower), and numbers lose their u64/i64 identity when buffered in some formats;
     // and it cannot be combined with deny_unknown_fields.
 }
@@ -215,25 +244,49 @@ fn enum_representations() {
     // externally tagged (default)
     assert_eq!(j(&External::Unit), r#""Unit""#);
     assert_eq!(j(&External::Circle(1.5)), r#"{"Circle":1.5}"#);
-    assert_eq!(j(&External::Rect { w: 1, h: 2 }), r#"{"Rect":{"w":1,"h":2}}"#);
+    assert_eq!(
+        j(&External::Rect { w: 1, h: 2 }),
+        r#"{"Rect":{"w":1,"h":2}}"#
+    );
     assert_eq!(j(&External::Pair(1, 2)), r#"{"Pair":[1,2]}"#);
     // internally tagged
     assert_eq!(j(&Internal::Unit), r#"{"type":"Unit"}"#);
-    assert_eq!(j(&Internal::Rect { w: 1, h: 2 }), r#"{"type":"Rect","w":1,"h":2}"#);
-    assert_eq!(j(&Internal::Wrapped(Pagination { page: 1, per_page: 2 })), r#"{"type":"Wrapped","page":1,"per_page":2}"#);
+    assert_eq!(
+        j(&Internal::Rect { w: 1, h: 2 }),
+        r#"{"type":"Rect","w":1,"h":2}"#
+    );
+    assert_eq!(
+        j(&Internal::Wrapped(Pagination {
+            page: 1,
+            per_page: 2
+        })),
+        r#"{"type":"Wrapped","page":1,"per_page":2}"#
+    );
     // adjacently tagged
     assert_eq!(j(&Adjacent::Unit), r#"{"t":"Unit"}"#);
     assert_eq!(j(&Adjacent::Circle(1.5)), r#"{"t":"Circle","c":1.5}"#);
     assert_eq!(j(&Adjacent::Pair(1, 2)), r#"{"t":"Pair","c":[1,2]}"#);
-    assert_eq!(j(&Adjacent::Rect { w: 1, h: 2 }), r#"{"t":"Rect","c":{"w":1,"h":2}}"#);
+    assert_eq!(
+        j(&Adjacent::Rect { w: 1, h: 2 }),
+        r#"{"t":"Rect","c":{"w":1,"h":2}}"#
+    );
     // untagged: no tag at all
     assert_eq!(j(&Untagged::Num(3)), "3");
     assert_eq!(j(&Untagged::Text("a".into())), r#""a""#);
     assert_eq!(j(&Untagged::Rect { w: 1, h: 2 }), r#"{"w":1,"h":2}"#);
     // round trips
-    assert_eq!(serde_json::from_str::<Internal>(r#"{"w":1,"type":"Rect","h":2}"#).unwrap(), Internal::Rect { w: 1, h: 2 });
-    assert_eq!(serde_json::from_str::<Untagged>("[1,2]").unwrap(), Untagged::List(vec![1, 2]));
-    assert_eq!(serde_json::from_str::<Untagged>(r#""x""#).unwrap(), Untagged::Text("x".into()));
+    assert_eq!(
+        serde_json::from_str::<Internal>(r#"{"w":1,"type":"Rect","h":2}"#).unwrap(),
+        Internal::Rect { w: 1, h: 2 }
+    );
+    assert_eq!(
+        serde_json::from_str::<Untagged>("[1,2]").unwrap(),
+        Untagged::List(vec![1, 2])
+    );
+    assert_eq!(
+        serde_json::from_str::<Untagged>(r#""x""#).unwrap(),
+        Untagged::Text("x".into())
+    );
     // PITFALL: untagged errors are useless ("data did not match any variant") and the FIRST matching variant wins.
     let e = serde_json::from_str::<Untagged>("true").unwrap_err();
     assert!(e.to_string().contains("did not match any variant"), "{e}");
@@ -245,9 +298,18 @@ fn enum_representations() {
     }
     assert!(serde_json::to_string(&Bad::N(1)).is_err());
     // Unit-variant enums as strings with rename, alias, other.
-    assert_eq!(serde_json::from_str::<Level>(r#""warning""#).unwrap(), Level::Warn);
-    assert_eq!(serde_json::from_str::<Level>(r#""ERR""#).unwrap(), Level::Error);
-    assert_eq!(serde_json::from_str::<Level>(r#""fatal""#).unwrap(), Level::Unknown);
+    assert_eq!(
+        serde_json::from_str::<Level>(r#""warning""#).unwrap(),
+        Level::Warn
+    );
+    assert_eq!(
+        serde_json::from_str::<Level>(r#""ERR""#).unwrap(),
+        Level::Error
+    );
+    assert_eq!(
+        serde_json::from_str::<Level>(r#""fatal""#).unwrap(),
+        Level::Unknown
+    );
 }
 
 /// Tiny erasure helper so the assertions above can take any Serialize with one closure.
@@ -281,11 +343,16 @@ mod duration_ms_or_str {
                 Ok(Duration::from_millis(v))
             }
             fn visit_i64<E: de::Error>(self, v: i64) -> Result<Duration, E> {
-                u64::try_from(v).map(Duration::from_millis).map_err(|_| E::custom("negative duration"))
+                u64::try_from(v)
+                    .map(Duration::from_millis)
+                    .map_err(|_| E::custom("negative duration"))
             }
             fn visit_str<E: de::Error>(self, v: &str) -> Result<Duration, E> {
                 if let Some(ms) = v.strip_suffix("ms") {
-                    ms.trim().parse().map(Duration::from_millis).map_err(E::custom)
+                    ms.trim()
+                        .parse()
+                        .map(Duration::from_millis)
+                        .map_err(E::custom)
                 } else if let Some(s) = v.strip_suffix('s') {
                     s.trim().parse().map(Duration::from_secs).map_err(E::custom)
                 } else {
@@ -306,7 +373,10 @@ mod hex_bytes {
         if s.len() % 2 != 0 {
             return Err(de::Error::custom("odd hex length"));
         }
-        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(de::Error::custom)).collect()
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(de::Error::custom))
+            .collect()
     }
 }
 fn upper<S: Serializer>(v: &String, s: S) -> Result<S::Ok, S::Error> {
@@ -319,18 +389,37 @@ struct Job {
     timeout: Duration,
     #[serde(with = "hex_bytes")]
     digest: Vec<u8>,
-    #[serde(serialize_with = "upper")]
+    #[serde(serialize_with = "upper", deserialize_with = "trimmed")]
+    // each direction can be customised on its own
     region: String,
+}
+fn trimmed<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    Ok(String::deserialize(d)?.trim().to_owned())
 }
 
 fn with_modules() {
-    let j: Job = serde_json::from_str(r#"{"timeout":"1500ms","digest":"00ff10","region":"eu"}"#).unwrap();
+    let j: Job =
+        serde_json::from_str(r#"{"timeout":"1500ms","digest":"00ff10","region":"  eu "}"#).unwrap();
     assert_eq!(j.timeout, Duration::from_millis(1500));
     assert_eq!(j.digest, vec![0, 255, 16]);
-    assert_eq!(serde_json::to_string(&j).unwrap(), r#"{"timeout":1500,"digest":"00ff10","region":"EU"}"#);
-    assert_eq!(serde_json::from_str::<Job>(r#"{"timeout":2,"digest":"","region":""}"#).unwrap().timeout, Duration::from_millis(2));
-    assert_eq!(serde_json::from_str::<Job>(r#"{"timeout":"2s","digest":"","region":""}"#).unwrap().timeout, Duration::from_secs(2));
-    let e = serde_json::from_str::<Job>(r#"{"timeout":"soon","digest":"","region":""}"#).unwrap_err();
+    assert_eq!(
+        serde_json::to_string(&j).unwrap(),
+        r#"{"timeout":1500,"digest":"00ff10","region":"EU"}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<Job>(r#"{"timeout":2,"digest":"","region":""}"#)
+            .unwrap()
+            .timeout,
+        Duration::from_millis(2)
+    );
+    assert_eq!(
+        serde_json::from_str::<Job>(r#"{"timeout":"2s","digest":"","region":""}"#)
+            .unwrap()
+            .timeout,
+        Duration::from_secs(2)
+    );
+    let e =
+        serde_json::from_str::<Job>(r#"{"timeout":"soon","digest":"","region":""}"#).unwrap_err();
     assert!(e.to_string().contains("expected milliseconds"), "{e}");
     assert!(serde_json::from_str::<Job>(r#"{"timeout":1,"digest":"abc","region":""}"#).is_err());
 }
@@ -356,14 +445,56 @@ fn zero_copy() {
     let src = String::from(r#"{"name":"plain","title":"also plain"}"#);
     let b: Borrowed = serde_json::from_str(&src).unwrap();
     let range = src.as_ptr() as usize..src.as_ptr() as usize + src.len();
-    assert!(range.contains(&(b.name.as_ptr() as usize)), "name points into the input");
+    assert!(
+        range.contains(&(b.name.as_ptr() as usize)),
+        "name points into the input"
+    );
     assert!(matches!(b.title, Cow::Borrowed(_)));
     let esc = r#"{"name":"x","title":"has \"escape\""}"#;
     let b2: Borrowed = serde_json::from_str(esc).unwrap();
-    assert!(matches!(b2.title, Cow::Owned(_)), "escapes force an owned copy");
-    // PITFALL: borrowing `&str` with an escape is an error, and `from_reader` can never borrow.
+    assert!(
+        matches!(b2.title, Cow::Owned(_)),
+        "escapes force an owned copy"
+    );
+    // PITFALL: borrowing `&str` with an escape is an error.
     assert!(serde_json::from_str::<Borrowed>(r#"{"name":"a\nb","title":"t"}"#).is_err());
-    assert!(serde_json::from_reader::<_, Borrowed>(std::io::Cursor::new(src.as_bytes())).is_err());
+    // PITFALL: a reader has no long-lived input buffer to point into. `serde_json::from_reader` demands
+    // `T: DeserializeOwned` (= `for<'de> Deserialize<'de>`), so this does not even COMPILE:
+    //     serde_json::from_reader::<_, Borrowed>(reader)  // error: implementation of `Deserialize` is not general enough
+    // The low-level `Deserializer::from_reader` lets the same type through the type checker, and then the data decides:
+    let mut de = serde_json::Deserializer::from_reader(src.as_bytes());
+    let e = Borrowed::deserialize(&mut de).unwrap_err(); // `&str` can only borrow, so even escape-free input fails
+    assert!(
+        e.is_data() && e.to_string().contains("expected a borrowed string"),
+        "{e}"
+    );
+    #[derive(Deserialize)]
+    struct CowOnly<'a> {
+        #[serde(borrow)]
+        title: Cow<'a, str>,
+    }
+    let mut de = serde_json::Deserializer::from_reader(src.as_bytes());
+    let c = CowOnly::deserialize(&mut de).unwrap(); // `Cow` can fall back to owning
+    assert!(
+        matches!(c.title, Cow::Owned(_)),
+        "same input that from_str borrowed from is copied when read from a reader"
+    );
+    // The usual fix when the bytes come from a reader: either deserialize into an owned type,
+    // or read everything into a buffer YOU own and borrow from that buffer.
+    #[derive(Deserialize)]
+    struct Owned {
+        name: String,
+    }
+    assert_eq!(
+        serde_json::from_reader::<_, Owned>(src.as_bytes())
+            .unwrap()
+            .name,
+        "plain"
+    );
+    let mut buf = Vec::new();
+    std::io::Read::read_to_end(&mut src.as_bytes(), &mut buf).unwrap();
+    let from_buf: Borrowed = serde_json::from_slice(&buf).unwrap();
+    assert!(buf.as_ptr_range().contains(&from_buf.name.as_ptr()));
     let w: Wrapper<Vec<u8>> = serde_json::from_str("{}").unwrap();
     assert!(w.inner.is_empty());
 }
@@ -381,7 +512,10 @@ struct Envelope<'a> {
 fn value_raw_stream_errors() {
     // Value: explore and edit unknown documents.
     let mut v = json!({"users":[{"name":"ann","tags":["a","b"]},{"name":"bob"}],"n":3});
-    assert_eq!(v.pointer("/users/0/tags/1").and_then(Value::as_str), Some("b"));
+    assert_eq!(
+        v.pointer("/users/0/tags/1").and_then(Value::as_str),
+        Some("b")
+    );
     assert_eq!(v["users"][1]["tags"], Value::Null); // indexing a missing key yields Null, no panic
     assert!(v.get("missing").is_none());
     v["users"][1]["tags"] = json!(["z"]);
@@ -403,7 +537,10 @@ fn value_raw_stream_errors() {
     struct Order {
         id: u32,
     }
-    assert_eq!(serde_json::from_str::<Order>(env.payload.get()).unwrap().id, 7);
+    assert_eq!(
+        serde_json::from_str::<Order>(env.payload.get()).unwrap().id,
+        7
+    );
 
     // Streaming: NDJSON / concatenated values, no need to buffer a Vec.
     let nd = "{\"a\":1}\n{\"a\":2}\n{\"a\":3}";
@@ -411,22 +548,35 @@ fn value_raw_stream_errors() {
     struct A {
         a: u32,
     }
-    let all: Vec<u32> = serde_json::Deserializer::from_str(nd).into_iter::<A>().map(|r| r.unwrap().a).collect();
+    let all: Vec<u32> = serde_json::Deserializer::from_str(nd)
+        .into_iter::<A>()
+        .map(|r| r.unwrap().a)
+        .collect();
     assert_eq!(all, [1, 2, 3]);
     // A bad record in the middle: the iterator yields Err and you decide whether to stop (it will keep failing).
     let mut it = serde_json::Deserializer::from_str("{\"a\":1} {\"a\":x}").into_iter::<A>();
     assert!(it.next().unwrap().is_ok());
     assert!(it.next().unwrap().is_err());
     // Line-oriented alternative that survives bad lines: parse each `lines()` item independently.
-    let ok_lines = "{\"a\":1}\nnot json\n{\"a\":3}".lines().filter_map(|l| serde_json::from_str::<A>(l).ok()).count();
+    let ok_lines = "{\"a\":1}\nnot json\n{\"a\":3}"
+        .lines()
+        .filter_map(|l| serde_json::from_str::<A>(l).ok())
+        .count();
     assert_eq!(ok_lines, 2);
 
     // Error locations and classification.
     let e = serde_json::from_str::<A>("{\n  \"a\": \"nope\"\n}").unwrap_err();
-    assert_eq!((e.line(), e.column()), (2, 15));
+    // Both are 1-based. For a type error the column is the last byte consumed: here the closing quote of "nope".
+    assert_eq!((e.line(), e.column()), (2, 13));
     assert_eq!(e.classify(), serde_json::error::Category::Data);
-    assert_eq!(serde_json::from_str::<A>("{\"a\":").unwrap_err().classify(), serde_json::error::Category::Eof);
-    assert_eq!(serde_json::from_str::<A>("{a:1}").unwrap_err().classify(), serde_json::error::Category::Syntax);
+    assert_eq!(
+        serde_json::from_str::<A>("{\"a\":").unwrap_err().classify(),
+        serde_json::error::Category::Eof
+    );
+    assert_eq!(
+        serde_json::from_str::<A>("{a:1}").unwrap_err().classify(),
+        serde_json::error::Category::Syntax
+    );
     // Trailing characters are an error with from_str (use the streaming API to allow them).
     assert!(serde_json::from_str::<A>("{\"a\":1} garbage").is_err());
 }
@@ -452,7 +602,10 @@ impl From<Versioned> for Person {
         match v {
             Versioned::V1 { name } => {
                 let (f, l) = name.split_once(' ').unwrap_or((&name, ""));
-                Person { first: f.into(), last: l.into() }
+                Person {
+                    first: f.into(),
+                    last: l.into(),
+                }
             }
             Versioned::V2 { first, last } => Person { first, last },
         }
@@ -461,7 +614,8 @@ impl From<Versioned> for Person {
 
 fn schema_evolution() {
     let old: Versioned = serde_json::from_str(r#"{"v":"1","name":"Ada Lovelace"}"#).unwrap();
-    let new: Versioned = serde_json::from_str(r#"{"v":"2","first":"Ada","last":"Lovelace"}"#).unwrap();
+    let new: Versioned =
+        serde_json::from_str(r#"{"v":"2","first":"Ada","last":"Lovelace"}"#).unwrap();
     assert_eq!(Person::from(old), Person::from(new));
     // Unknown future version => a clean error, not silent data loss.
     assert!(serde_json::from_str::<Versioned>(r#"{"v":"3"}"#).is_err());
@@ -479,7 +633,10 @@ fn production_tips() {
     assert!(e.to_string().contains("recursion limit"), "{e}");
     let limit = 1 << 20;
     let body = vec![b'x'; 10];
-    assert!(body.len() <= limit, "check body.len() against a limit first (axum: DefaultBodyLimit)");
+    assert!(
+        body.len() <= limit,
+        "check body.len() against a limit first (axum: DefaultBodyLimit)"
+    );
     // 3. Never use f64 for money or u64 ids in JSON consumed by JavaScript: encode as strings.
     #[derive(Serialize, Deserialize, Debug, PartialEq)]
     struct Big {
@@ -496,9 +653,19 @@ fn production_tips() {
         }
     }
     let b = Big { id: u64::MAX };
-    assert_eq!(serde_json::to_string(&b).unwrap(), r#"{"id":"18446744073709551615"}"#);
-    assert_eq!(serde_json::from_str::<Big>(&serde_json::to_string(&b).unwrap()).unwrap(), b);
-    assert_ne!(u64::MAX as f64 as u64, u64::MAX - 1, "JS Number cannot hold 2^64 exactly");
+    assert_eq!(
+        serde_json::to_string(&b).unwrap(),
+        r#"{"id":"18446744073709551615"}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<Big>(&serde_json::to_string(&b).unwrap()).unwrap(),
+        b
+    );
+    assert_ne!(
+        u64::MAX as f64 as u64,
+        u64::MAX - 1,
+        "JS Number cannot hold 2^64 exactly"
+    );
     // 4. Newtype IDs with #[serde(transparent)] keep the type system and the wire format both simple (see section 2).
     // 5. Use `to_writer`/`to_writer_pretty` into a BufWriter for big outputs instead of building a String (clippy: `format_collect` is unrelated; the cost is memory).
     let mut buf = Vec::new();
@@ -522,7 +689,14 @@ fn production_tips() {
         #[serde(skip_serializing)]
         password: &'static str,
     }
-    assert_eq!(serde_json::to_string(&Account { user: "u", password: "p" }).unwrap(), r#"{"user":"u"}"#);
+    assert_eq!(
+        serde_json::to_string(&Account {
+            user: "u",
+            password: "p"
+        })
+        .unwrap(),
+        r#"{"user":"u"}"#
+    );
     // 10. Test wire compatibility with golden strings (like these asserts): derive output is a public contract once shipped.
     // 11. serde_json::Value is for exploring, not for domain models: typed structs give validation, speed and refactoring safety.
     // 12. Map keys must be strings in JSON: BTreeMap<u32, _> works (serde stringifies integer keys) but a tuple key fails at runtime.

@@ -118,7 +118,11 @@ fn matrix_chain_oracle(dims: &[u64], i: usize, j: usize) -> u64 {
         return 0;
     }
     (i..j)
-        .map(|k| matrix_chain_oracle(dims, i, k) + matrix_chain_oracle(dims, k + 1, j) + dims[i] * dims[k + 1] * dims[j + 1])
+        .map(|k| {
+            matrix_chain_oracle(dims, i, k)
+                + matrix_chain_oracle(dims, k + 1, j)
+                + dims[i] * dims[k + 1] * dims[j + 1]
+        })
         .min()
         .unwrap()
 }
@@ -201,8 +205,15 @@ fn weighted_intervals(jobs: &[Job]) -> u64 {
 fn intervals_oracle(jobs: &[Job]) -> u64 {
     let mut best = 0;
     for mask in 0u32..(1 << jobs.len()) {
-        let pick: Vec<&Job> = (0..jobs.len()).filter(|&i| mask >> i & 1 == 1).map(|i| &jobs[i]).collect();
-        let ok = pick.iter().enumerate().all(|(a, x)| pick[a + 1..].iter().all(|y| x.end <= y.start || y.end <= x.start));
+        let pick: Vec<&Job> = (0..jobs.len())
+            .filter(|&i| mask >> i & 1 == 1)
+            .map(|i| &jobs[i])
+            .collect();
+        let ok = pick.iter().enumerate().all(|(a, x)| {
+            pick[a + 1..]
+                .iter()
+                .all(|y| x.end <= y.start || y.end <= x.start)
+        });
         if ok {
             best = best.max(pick.iter().map(|j| j.weight).sum());
         }
@@ -216,7 +227,8 @@ fn intervals_oracle(jobs: &[Job]) -> u64 {
 /// so we record a DFS preorder with an explicit stack and sweep it in reverse: no recursion, no stack overflow.
 fn tree_mis(weights: &[u64], adj: &[Vec<usize>]) -> u64 {
     let n = weights.len();
-    let (mut order, mut parent, mut stack) = (Vec::with_capacity(n), vec![usize::MAX; n], vec![0usize]);
+    let (mut order, mut parent, mut stack) =
+        (Vec::with_capacity(n), vec![usize::MAX; n], vec![0usize]);
     while let Some(v) = stack.pop() {
         order.push(v);
         for &c in &adj[v] {
@@ -241,8 +253,16 @@ fn tree_mis(weights: &[u64], adj: &[Vec<usize>]) -> u64 {
 fn tree_mis_oracle(weights: &[u64], edges: &[(usize, usize)]) -> u64 {
     let mut best = 0;
     for mask in 0u32..(1 << weights.len()) {
-        if edges.iter().all(|&(a, b)| !(mask >> a & 1 == 1 && mask >> b & 1 == 1)) {
-            best = best.max((0..weights.len()).filter(|&i| mask >> i & 1 == 1).map(|i| weights[i]).sum());
+        if edges
+            .iter()
+            .all(|&(a, b)| !(mask >> a & 1 == 1 && mask >> b & 1 == 1))
+        {
+            best = best.max(
+                (0..weights.len())
+                    .filter(|&i| mask >> i & 1 == 1)
+                    .map(|i| weights[i])
+                    .sum(),
+            );
         }
     }
     best
@@ -257,7 +277,9 @@ struct Bits {
 
 impl Bits {
     fn new(nbits: usize) -> Bits {
-        let mut b = Bits { words: vec![0; nbits / 64 + 1] };
+        let mut b = Bits {
+            words: vec![0; nbits / 64 + 1],
+        };
         b.words[0] = 1; // sum 0 is reachable with the empty subset
         b
     }
@@ -329,7 +351,16 @@ fn count_digit_sum_div(n: u64, k: usize) -> u64 {
 }
 
 fn digit_oracle(n: u64, k: usize) -> u64 {
-    (0..=n).filter(|x| x.to_string().bytes().map(|b| (b - b'0') as usize).sum::<usize>() % k == 0).count() as u64
+    (0..=n)
+        .filter(|x| {
+            x.to_string()
+                .bytes()
+                .map(|b| (b - b'0') as usize)
+                .sum::<usize>()
+                % k
+                == 0
+        })
+        .count() as u64
 }
 
 fn main() {
@@ -338,12 +369,18 @@ fn main() {
     // LIS
     let demo = [10, 9, 2, 5, 3, 7, 101, 18, 4, 20];
     let w = lis(&demo);
-    println!("LIS of {demo:?} = {:?}", w.iter().map(|&i| demo[i]).collect::<Vec<_>>());
+    println!(
+        "LIS of {demo:?} = {:?}",
+        w.iter().map(|&i| demo[i]).collect::<Vec<_>>()
+    );
     for _ in 0..500 {
         let a: Vec<i64> = (0..rng.below(40)).map(|_| rng.below(20) as i64).collect();
         let w = lis(&a);
         assert_eq!(w.len(), lis_oracle(&a));
-        assert!(w.windows(2).all(|p| p[0] < p[1] && a[p[0]] < a[p[1]]), "witness must be strictly increasing");
+        assert!(
+            w.windows(2).all(|p| p[0] < p[1] && a[p[0]] < a[p[1]]),
+            "witness must be strictly increasing"
+        );
     }
     let big: Vec<i64> = (0..200_000).map(|_| rng.below(1_000_000) as i64).collect();
     println!("LIS of 200k random numbers: {}", lis(&big).len());
@@ -361,10 +398,22 @@ fn main() {
     // TSP
     for _ in 0..100 {
         let n = 1 + rng.below(8) as usize;
-        let d: Vec<Vec<u64>> = (0..n).map(|i| (0..n).map(|j| if i == j { 0 } else { 1 + rng.below(50) }).collect()).collect();
+        let d: Vec<Vec<u64>> = (0..n)
+            .map(|i| {
+                (0..n)
+                    .map(|j| if i == j { 0 } else { 1 + rng.below(50) })
+                    .collect()
+            })
+            .collect();
         assert_eq!(held_karp(&d), tsp_oracle(&d));
     }
-    let d12: Vec<Vec<u64>> = (0..12).map(|i| (0..12).map(|j| if i == j { 0 } else { 1 + rng.below(100) }).collect()).collect();
+    let d12: Vec<Vec<u64>> = (0..12)
+        .map(|i| {
+            (0..12)
+                .map(|j| if i == j { 0 } else { 1 + rng.below(100) })
+                .collect()
+        })
+        .collect();
     println!("Held-Karp on 12 random nodes: tour {}", held_karp(&d12));
 
     // weighted intervals
@@ -372,7 +421,11 @@ fn main() {
         let jobs: Vec<Job> = (0..rng.below(11))
             .map(|_| {
                 let s = rng.below(30) as u32;
-                Job { start: s, end: s + 1 + rng.below(8) as u32, weight: 1 + rng.below(20) }
+                Job {
+                    start: s,
+                    end: s + 1 + rng.below(8) as u32,
+                    weight: 1 + rng.below(20),
+                }
             })
             .collect();
         assert_eq!(weighted_intervals(&jobs), intervals_oracle(&jobs));
@@ -404,22 +457,40 @@ fn main() {
 
     // bitset subset sum / partition
     for _ in 0..300 {
-        let items: Vec<usize> = (0..rng.below(15)).map(|_| 1 + rng.below(90) as usize).collect();
+        let items: Vec<usize> = (0..rng.below(15))
+            .map(|_| 1 + rng.below(90) as usize)
+            .collect();
         let limit = 400;
-        let (bits, ok) = (reachable_sums(&items, limit), subset_sum_oracle(&items, limit));
-        assert!((0..=limit).all(|s| bits.get(s) == ok[s]), "bitset must agree with the bool table");
+        let (bits, ok) = (
+            reachable_sums(&items, limit),
+            subset_sum_oracle(&items, limit),
+        );
+        assert!(
+            (0..=limit).all(|s| bits.get(s) == ok[s]),
+            "bitset must agree with the bool table"
+        );
         let total: usize = items.iter().sum();
         let o = subset_sum_oracle(&items, total);
-        let want = (0..=total / 2).rev().find(|&s| o[s]).map(|s| total - 2 * s).unwrap();
+        let want = (0..=total / 2)
+            .rev()
+            .find(|&s| o[s])
+            .map(|s| total - 2 * s)
+            .unwrap();
         assert_eq!(min_partition_diff(&items), want);
     }
-    println!("partition [3,1,4,2,2,1] min diff = {}", min_partition_diff(&[3, 1, 4, 2, 2, 1]));
+    println!(
+        "partition [3,1,4,2,2,1] min diff = {}",
+        min_partition_diff(&[3, 1, 4, 2, 2, 1])
+    );
 
     // digit DP
     for _ in 0..200 {
         let (n, k) = (rng.below(6000), 1 + rng.below(12) as usize);
         assert_eq!(count_digit_sum_div(n, k), digit_oracle(n, k), "n={n} k={k}");
     }
-    println!("numbers <= 10^18 with digit sum % 7 == 0: {}", count_digit_sum_div(1_000_000_000_000_000_000, 7));
+    println!(
+        "numbers <= 10^18 with digit sum % 7 == 0: {}",
+        count_digit_sum_div(1_000_000_000_000_000_000, 7)
+    );
     println!("all DP zoo checks passed");
 }

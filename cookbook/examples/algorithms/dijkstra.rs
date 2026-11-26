@@ -51,7 +51,17 @@ fn path(prev: &[Option<usize>], mut to: usize) -> Vec<usize> {
 
 fn main() {
     let names = ["home", "bakery", "park", "school", "work", "gym", "island"];
-    let roads = [(0, 1, 7), (0, 2, 9), (0, 5, 14), (1, 2, 10), (1, 3, 15), (2, 3, 11), (2, 5, 2), (3, 4, 6), (5, 4, 9)];
+    let roads = [
+        (0, 1, 7),
+        (0, 2, 9),
+        (0, 5, 14),
+        (1, 2, 10),
+        (1, 3, 15),
+        (2, 3, 11),
+        (2, 5, 2),
+        (3, 4, 6),
+        (5, 4, 9),
+    ];
     let mut adj = vec![vec![]; names.len()];
     for (a, b, w) in roads {
         adj[a].push((b, w));
@@ -60,7 +70,15 @@ fn main() {
     let s = dijkstra(&adj, 0);
     for (i, d) in s.dist.iter().enumerate() {
         match d {
-            Some(d) => println!("{:>7}: {d:>2} via {}", names[i], path(&s.prev, i).iter().map(|&x| names[x]).collect::<Vec<_>>().join(" > ")),
+            Some(d) => println!(
+                "{:>7}: {d:>2} via {}",
+                names[i],
+                path(&s.prev, i)
+                    .iter()
+                    .map(|&x| names[x])
+                    .collect::<Vec<_>>()
+                    .join(" > ")
+            ),
             None => println!("{:>7}: unreachable", names[i]),
         }
     }

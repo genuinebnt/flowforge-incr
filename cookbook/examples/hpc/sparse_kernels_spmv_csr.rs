@@ -64,7 +64,9 @@ impl Rng {
 type Dense = Vec<Vec<i64>>;
 
 fn dense_mv(a: &Dense, x: &[i64]) -> Vec<i64> {
-    a.iter().map(|row| row.iter().zip(x).map(|(p, q)| p * q).sum()).collect()
+    a.iter()
+        .map(|row| row.iter().zip(x).map(|(p, q)| p * q).sum())
+        .collect()
 }
 
 fn dense_mm(a: &Dense, b: &Dense) -> Dense {
@@ -92,7 +94,9 @@ struct Coo {
 impl Coo {
     fn random(rng: &mut Rng, nrows: usize, ncols: usize, max_nnz: usize) -> Coo {
         let nnz = rng.below(max_nnz + 1);
-        let ent = (0..nnz).map(|_| (rng.below(nrows), rng.below(ncols), rng.val())).collect();
+        let ent = (0..nnz)
+            .map(|_| (rng.below(nrows), rng.below(ncols), rng.val()))
+            .collect();
         Coo { nrows, ncols, ent }
     }
 
@@ -176,7 +180,11 @@ impl Csr {
 
     fn row_dot(&self, i: usize, x: &[i64]) -> i64 {
         let (lo, hi) = (self.indptr[i], self.indptr[i + 1]);
-        self.indices[lo..hi].iter().zip(&self.data[lo..hi]).map(|(&c, &v)| v * x[c]).sum()
+        self.indices[lo..hi]
+            .iter()
+            .zip(&self.data[lo..hi])
+            .map(|(&c, &v)| v * x[c])
+            .sum()
     }
 
     fn spmv(&self, x: &[i64]) -> Vec<i64> {
@@ -204,7 +212,13 @@ impl Csr {
                 dat[p] = self.data[k];
             }
         }
-        Csr { nrows: self.ncols, ncols: self.nrows, indptr: ptr, indices: idx, data: dat }
+        Csr {
+            nrows: self.ncols,
+            ncols: self.nrows,
+            indptr: ptr,
+            indices: idx,
+            data: dat,
+        }
     }
 
     /// Half-bandwidth: max |row - col| over stored entries. Small bandwidth = x gathers stay near the diagonal = cache hits.
@@ -226,7 +240,11 @@ impl Csr {
                 ent.push((p[i], p[self.indices[k]], self.data[k]));
             }
         }
-        Csr::from_coo(&Coo { nrows: self.nrows, ncols: self.ncols, ent })
+        Csr::from_coo(&Coo {
+            nrows: self.nrows,
+            ncols: self.ncols,
+            ent,
+        })
     }
 }
 
@@ -244,7 +262,13 @@ impl Csc {
     fn from_csr(a: &Csr) -> Csc {
         // CSC of A is literally CSR of A^T with the field names changed
         let t = a.transpose();
-        Csc { nrows: a.nrows, ncols: a.ncols, colptr: t.indptr, rowidx: t.indices, data: t.data }
+        Csc {
+            nrows: a.nrows,
+            ncols: a.ncols,
+            colptr: t.indptr,
+            rowidx: t.indices,
+            data: t.data,
+        }
     }
     /// Column oriented: each x[c] is read once and reused for the whole column (good for x), y is scattered.
     fn spmv(&self, x: &[i64]) -> Vec<i64> {
@@ -279,7 +303,12 @@ impl Ell {
                 vals[i * width + k] = a.data[p];
             }
         }
-        Ell { nrows: a.nrows, width, cols, vals }
+        Ell {
+            nrows: a.nrows,
+            width,
+            cols,
+            vals,
+        }
     }
     fn spmv(&self, x: &[i64]) -> Vec<i64> {
         let mut y = vec![0i64; self.nrows];
@@ -309,7 +338,9 @@ impl Sell {
     fn from_csr(a: &Csr, c: usize, sigma: usize) -> Sell {
         let n = a.nrows;
         let padded = n.div_ceil(c) * c;
-        let mut perm: Vec<usize> = (0..padded).map(|i| if i < n { i } else { usize::MAX }).collect();
+        let mut perm: Vec<usize> = (0..padded)
+            .map(|i| if i < n { i } else { usize::MAX })
+            .collect();
         // sort by descending length inside each window of sigma rows: neighbours get similar lengths,
         // but rows never move more than sigma places, which keeps the permutation of y cache-friendly
         for w in perm.chunks_mut(sigma.max(c)) {
@@ -320,7 +351,11 @@ impl Sell {
         let (mut cols, mut vals) = (Vec::new(), Vec::new());
         for ch in 0..padded / c {
             let rows = &perm[ch * c..(ch + 1) * c];
-            let w = rows.iter().map(|&r| if r == usize::MAX { 0 } else { a.row_len(r) }).max().unwrap();
+            let w = rows
+                .iter()
+                .map(|&r| if r == usize::MAX { 0 } else { a.row_len(r) })
+                .max()
+                .unwrap();
             for k in 0..w {
                 for &r in rows {
                     // column-major inside the chunk: element k of all C rows is contiguous (one SIMD load)
@@ -336,7 +371,15 @@ impl Sell {
             chunk_w.push(w);
             chunk_ptr.push(vals.len());
         }
-        Sell { nrows: n, c, perm, chunk_ptr, chunk_w, cols, vals }
+        Sell {
+            nrows: n,
+            c,
+            perm,
+            chunk_ptr,
+            chunk_w,
+            cols,
+            vals,
+        }
     }
 
     fn stored(&self) -> usize {
@@ -407,8 +450,9 @@ fn merge_path_search(indptr: &[usize], nrows: usize, nnz: usize, d: usize) -> (u
 /// is the same arithmetic and keeps this version short.)
 fn spmv_merge(a: &Csr, x: &[i64], t: usize) -> Vec<i64> {
     let total = a.nrows + a.nnz();
-    let coords: Vec<(usize, usize)> =
-        (0..=t).map(|k| merge_path_search(&a.indptr, a.nrows, a.nnz(), k * total / t)).collect();
+    let coords: Vec<(usize, usize)> = (0..=t)
+        .map(|k| merge_path_search(&a.indptr, a.nrows, a.nnz(), k * total / t))
+        .collect();
     let parts: Vec<Vec<(usize, i64)>> = thread::scope(|s| {
         let handles: Vec<_> = (0..t)
             .map(|k| {
@@ -490,7 +534,13 @@ fn spgemm(a: &Csr, b: &Csr) -> Csr {
         }
         indptr.push(indices.len());
     }
-    Csr { nrows: a.nrows, ncols: b.ncols, indptr, indices, data }
+    Csr {
+        nrows: a.nrows,
+        ncols: b.ncols,
+        indptr,
+        indices,
+        data,
+    }
 }
 
 // ---------------------------------------------------------------- SpTRSV with level scheduling
@@ -506,7 +556,11 @@ fn random_unit_lower(rng: &mut Rng, n: usize, per_row: usize) -> Csr {
             }
         }
     }
-    Csr::from_coo(&Coo { nrows: n, ncols: n, ent })
+    Csr::from_coo(&Coo {
+        nrows: n,
+        ncols: n,
+        ent,
+    })
 }
 
 fn solve_row(l: &Csr, b: &[i64], x: &[i64], i: usize) -> i64 {
@@ -532,7 +586,11 @@ fn level_sets(l: &Csr) -> Vec<Vec<usize>> {
     let mut levels: Vec<Vec<usize>> = Vec::new();
     for i in 0..l.nrows {
         let hi = l.indptr[i + 1] - 1;
-        level[i] = l.indices[l.indptr[i]..hi].iter().map(|&j| level[j] + 1).max().unwrap_or(0);
+        level[i] = l.indices[l.indptr[i]..hi]
+            .iter()
+            .map(|&j| level[j] + 1)
+            .max()
+            .unwrap_or(0);
         if level[i] == levels.len() {
             levels.push(Vec::new());
         }
@@ -550,7 +608,14 @@ fn sptrsv_levels(l: &Csr, b: &[i64], levels: &[Vec<usize>], t: usize) -> Vec<i64
             let results: Vec<Vec<(usize, i64)>> = thread::scope(|s| {
                 let hs: Vec<_> = rows
                     .chunks(per)
-                    .map(|chunk| s.spawn(move || chunk.iter().map(|&i| (i, solve_row(l, b, xr, i))).collect::<Vec<_>>()))
+                    .map(|chunk| {
+                        s.spawn(move || {
+                            chunk
+                                .iter()
+                                .map(|&i| (i, solve_row(l, b, xr, i)))
+                                .collect::<Vec<_>>()
+                        })
+                    })
                     .collect();
                 hs.into_iter().map(|h| h.join().unwrap()).collect()
             });
@@ -569,7 +634,9 @@ fn sptrsv_levels(l: &Csr, b: &[i64], levels: &[Vec<usize>], t: usize) -> Vec<i64
 fn lower_mul_wrapping(l: &Csr, x: &[i64]) -> Vec<i64> {
     (0..l.nrows)
         .map(|i| {
-            (l.indptr[i]..l.indptr[i + 1]).fold(0i64, |s, k| s.wrapping_add(l.data[k].wrapping_mul(x[l.indices[k]])))
+            (l.indptr[i]..l.indptr[i + 1]).fold(0i64, |s, k| {
+                s.wrapping_add(l.data[k].wrapping_mul(x[l.indices[k]]))
+            })
         })
         .collect()
 }
@@ -647,7 +714,11 @@ fn banded(rng: &mut Rng, n: usize, b: usize) -> Csr {
             }
         }
     }
-    Csr::from_coo(&Coo { nrows: n, ncols: n, ent })
+    Csr::from_coo(&Coo {
+        nrows: n,
+        ncols: n,
+        ent,
+    })
 }
 
 // ---------------------------------------------------------------- tests
@@ -667,8 +738,16 @@ fn test_formats_against_dense(rng: &mut Rng) {
         let want = dense_mv(&dense, &x);
 
         let csr = Csr::from_coo(&coo);
-        assert_eq!(csr.to_dense(), dense, "CSR round trip (duplicates must be summed)");
-        assert_eq!(csr.transpose().transpose(), csr, "transpose is an involution");
+        assert_eq!(
+            csr.to_dense(),
+            dense,
+            "CSR round trip (duplicates must be summed)"
+        );
+        assert_eq!(
+            csr.transpose().transpose(),
+            csr,
+            "transpose is an involution"
+        );
         seen_empty_row |= (0..nr).any(|i| csr.row_len(i) == 0);
         seen_dup |= csr.nnz() < coo.ent.len();
 
@@ -677,7 +756,11 @@ fn test_formats_against_dense(rng: &mut Rng) {
         assert_eq!(Csc::from_csr(&csr).spmv(&x), want, "CSC");
         assert_eq!(Ell::from_csr(&csr).spmv(&x), want, "ELL");
         for (c, sigma) in [(1, 1), (2, 1), (4, 8), (3, 7), (8, 64)] {
-            assert_eq!(Sell::from_csr(&csr, c, sigma).spmv(&x), want, "SELL C={c} sigma={sigma}");
+            assert_eq!(
+                Sell::from_csr(&csr, c, sigma).spmv(&x),
+                want,
+                "SELL C={c} sigma={sigma}"
+            );
         }
         for t in 1..=5 {
             assert_eq!(spmv_row_parallel(&csr, &x, t), want, "row-parallel T={t}");
@@ -687,10 +770,19 @@ fn test_formats_against_dense(rng: &mut Rng) {
         let m = 1 + rng.below(12);
         let b_coo = Coo::random(rng, nc, m, 40);
         let b = Csr::from_coo(&b_coo);
-        assert_eq!(spgemm(&csr, &b).to_dense(), dense_mm(&dense, &b_coo.to_dense()), "SpGEMM");
+        assert_eq!(
+            spgemm(&csr, &b).to_dense(),
+            dense_mm(&dense, &b_coo.to_dense()),
+            "SpGEMM"
+        );
     }
-    assert!(seen_empty_row && seen_dup, "the generator must exercise empty rows and COO duplicates");
-    println!("1000 random matrices: COO/CSR/CSC/ELL/SELL/row-parallel/merge-path/SpGEMM all equal the dense oracle");
+    assert!(
+        seen_empty_row && seen_dup,
+        "the generator must exercise empty rows and COO duplicates"
+    );
+    println!(
+        "1000 random matrices: COO/CSR/CSC/ELL/SELL/row-parallel/merge-path/SpGEMM all equal the dense oracle"
+    );
 }
 
 fn test_merge_path_partition(rng: &mut Rng) {
@@ -725,7 +817,11 @@ fn test_sptrsv(rng: &mut Rng) {
         assert_eq!(lower_mul_wrapping(&l, &x), b, "L x == b");
         let levels = level_sets(&l);
         assert_eq!(levels.iter().map(|v| v.len()).sum::<usize>(), n);
-        assert_eq!(sptrsv_levels(&l, &b, &levels, 4), x, "level scheduled == serial");
+        assert_eq!(
+            sptrsv_levels(&l, &b, &levels, 4),
+            x,
+            "level scheduled == serial"
+        );
     }
     // big enough to take the threaded path (levels with >= 256 rows)
     let n = 20_000;
@@ -746,7 +842,10 @@ fn test_sptrsv(rng: &mut Rng) {
         levels.len(),
         n as f64 / levels.len() as f64
     );
-    assert!(levels.len() < n / 10, "random DAGs are shallow: that is why level scheduling pays");
+    assert!(
+        levels.len() < n / 10,
+        "random DAGs are shallow: that is why level scheduling pays"
+    );
 }
 
 fn test_rcm(rng: &mut Rng) {
@@ -783,8 +882,13 @@ fn test_rcm(rng: &mut Rng) {
             assert_eq!(yr[q[i]], y[i]);
         }
     }
-    println!("RCM on 100 scrambled banded matrices: total bandwidth original {sum_orig}, scrambled {sum_scr}, after RCM {sum_rcm}");
-    assert!(sum_rcm * 3 < sum_scr, "RCM must remove most of the scrambling");
+    println!(
+        "RCM on 100 scrambled banded matrices: total bandwidth original {sum_orig}, scrambled {sum_scr}, after RCM {sum_rcm}"
+    );
+    assert!(
+        sum_rcm * 3 < sum_scr,
+        "RCM must remove most of the scrambling"
+    );
 }
 
 fn banded_path(n: usize) -> Csr {
@@ -796,7 +900,11 @@ fn banded_path(n: usize) -> Csr {
             ent.push((i + 1, i, 1));
         }
     }
-    Csr::from_coo(&Coo { nrows: n, ncols: n, ent })
+    Csr::from_coo(&Coo {
+        nrows: n,
+        ncols: n,
+        ent,
+    })
 }
 
 // ---------------------------------------------------------------- demos
@@ -813,22 +921,53 @@ fn time_spmv(label: &str, nnz: usize, reps: usize, mut f: impl FnMut() -> Vec<i6
     }
     let s = t0.elapsed().as_secs_f64();
     assert_eq!(last, want);
-    println!("  {label:<22} {:>8.2} ms/spmv  {:>6.2} GFLOP/s", s * 1e3 / reps as f64, gflops(nnz, reps, s));
+    println!(
+        "  {label:<22} {:>8.2} ms/spmv  {:>6.2} GFLOP/s",
+        s * 1e3 / reps as f64,
+        gflops(nnz, reps, s)
+    );
 }
 
 fn demo_uniform(rng: &mut Rng) {
     let n = 200_000;
-    let ent: Vec<_> = (0..n * 10).map(|_| (rng.below(n), rng.below(n), rng.val())).collect();
-    let a = Csr::from_coo(&Coo { nrows: n, ncols: n, ent });
+    let ent: Vec<_> = (0..n * 10)
+        .map(|_| (rng.below(n), rng.below(n), rng.val()))
+        .collect();
+    let a = Csr::from_coo(&Coo {
+        nrows: n,
+        ncols: n,
+        ent,
+    });
     let x = random_x(rng, n);
     let want = a.spmv(&x);
-    println!("\nuniform random matrix: {n} rows, {} nnz (~{:.0} MB of CSR)", a.nnz(), (a.nnz() * 16) as f64 / 1e6);
+    println!(
+        "\nuniform random matrix: {n} rows, {} nnz (~{:.0} MB of CSR)",
+        a.nnz(),
+        (a.nnz() * 16) as f64 / 1e6
+    );
     let sell = Sell::from_csr(&a, 8, 256);
     time_spmv("CSR serial", a.nnz(), 10, || a.spmv(&x), &want);
-    time_spmv("CSR row-parallel T=4", a.nnz(), 10, || spmv_row_parallel(&a, &x, 4), &want);
-    time_spmv("merge-path T=4", a.nnz(), 10, || spmv_merge(&a, &x, 4), &want);
+    time_spmv(
+        "CSR row-parallel T=4",
+        a.nnz(),
+        10,
+        || spmv_row_parallel(&a, &x, 4),
+        &want,
+    );
+    time_spmv(
+        "merge-path T=4",
+        a.nnz(),
+        10,
+        || spmv_merge(&a, &x, 4),
+        &want,
+    );
     time_spmv("SELL-8-256 serial", a.nnz(), 10, || sell.spmv(&x), &want);
-    println!("  SELL padding overhead: stored {} vs nnz {} ({:.2}x)", sell.stored(), a.nnz(), sell.stored() as f64 / a.nnz() as f64);
+    println!(
+        "  SELL padding overhead: stored {} vs nnz {} ({:.2}x)",
+        sell.stored(),
+        a.nnz(),
+        sell.stored() as f64 / a.nnz() as f64
+    );
 }
 
 fn demo_skewed(rng: &mut Rng) {
@@ -839,7 +978,11 @@ fn demo_skewed(rng: &mut Rng) {
         ent.push((r, rng.below(n), rng.val()));
         ent.push((r, rng.below(n), rng.val()));
     }
-    let a = Csr::from_coo(&Coo { nrows: n, ncols: n, ent });
+    let a = Csr::from_coo(&Coo {
+        nrows: n,
+        ncols: n,
+        ent,
+    });
     let x = random_x(rng, n);
     let want = a.spmv(&x);
     let t = 4;
@@ -853,10 +996,21 @@ fn demo_skewed(rng: &mut Rng) {
         .max()
         .unwrap();
     let row_max = row_split_max_work(&a, t);
-    println!("\nskewed matrix (one dense row): T={t}, ideal per-thread work {} items", total / t);
-    println!("  equal-rows split: busiest thread {row_max} items; merge-path: busiest {merge_max} items");
-    assert!(merge_max <= total.div_ceil(t), "merge path is perfectly balanced by construction");
-    assert!(row_max * 2 > merge_max * 3, "row split should be at least 1.5x worse on this matrix");
+    println!(
+        "\nskewed matrix (one dense row): T={t}, ideal per-thread work {} items",
+        total / t
+    );
+    println!(
+        "  equal-rows split: busiest thread {row_max} items; merge-path: busiest {merge_max} items"
+    );
+    assert!(
+        merge_max <= total.div_ceil(t),
+        "merge path is perfectly balanced by construction"
+    );
+    assert!(
+        row_max * 2 > merge_max * 3,
+        "row split should be at least 1.5x worse on this matrix"
+    );
     assert_eq!(spmv_merge(&a, &x, t), want);
     assert_eq!(spmv_row_parallel(&a, &x, t), want);
 
@@ -864,8 +1018,15 @@ fn demo_skewed(rng: &mut Rng) {
     let ell_stored = n * maxw; // do not materialise: it would be 2.5e9 entries
     let sell = Sell::from_csr(&a, 8, 4096);
     assert_eq!(sell.spmv(&x), want);
-    println!("  storage: nnz {} | ELL would store {ell_stored} | SELL-8-4096 stores {}", a.nnz(), sell.stored());
-    assert!(sell.stored() * 100 < ell_stored, "chunk-local padding avoids the global-maximum blow-up");
+    println!(
+        "  storage: nnz {} | ELL would store {ell_stored} | SELL-8-4096 stores {}",
+        a.nnz(),
+        sell.stored()
+    );
+    assert!(
+        sell.stored() * 100 < ell_stored,
+        "chunk-local padding avoids the global-maximum blow-up"
+    );
 }
 
 fn main() {

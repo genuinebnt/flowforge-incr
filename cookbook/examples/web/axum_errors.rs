@@ -40,15 +40,23 @@ impl IntoResponse for AppError {
             }
         };
         let message = self.to_string();
-        (status, Json(json!({ "error": { "code": code, "message": message, "details": details } }))).into_response()
+        (
+            status,
+            Json(json!({ "error": { "code": code, "message": message, "details": details } })),
+        )
+            .into_response()
     }
 }
 
 async fn show(Path(id): Path<String>) -> Result<Json<serde_json::Value>, AppError> {
     match id.as_str() {
         "video" => Ok(Json(json!({ "id": "video" }))),
-        "bad" => Err(AppError::Invalid(vec!["task `b` depends on unknown `ghost`".into()])),
-        "boom" => Err(AppError::Internal(std::io::Error::other("disk exploded at /secret/path"))),
+        "bad" => Err(AppError::Invalid(vec![
+            "task `b` depends on unknown `ghost`".into(),
+        ])),
+        "boom" => Err(AppError::Internal(std::io::Error::other(
+            "disk exploded at /secret/path",
+        ))),
         other => Err(AppError::NotFound(other.to_string())),
     }
 }
@@ -57,12 +65,26 @@ async fn show(Path(id): Path<String>) -> Result<Json<serde_json::Value>, AppErro
 async fn main() {
     let app = Router::new().route("/v1/workflows/{id}", get(show));
     for (id, want) in [("video", 200), ("nope", 404), ("bad", 422), ("boom", 500)] {
-        let req = Request::builder().uri(format!("/v1/workflows/{id}")).body(Body::empty()).unwrap();
+        let req = Request::builder()
+            .uri(format!("/v1/workflows/{id}"))
+            .body(Body::empty())
+            .unwrap();
         let resp = app.clone().oneshot(req).await.unwrap();
         let status = resp.status();
-        let body = String::from_utf8(resp.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+        let body = String::from_utf8(
+            resp.into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap();
         println!("{id:>6} -> {status} {body}");
         assert_eq!(status.as_u16(), want);
-        assert!(!body.contains("/secret/path"), "internal details must not leak");
+        assert!(
+            !body.contains("/secret/path"),
+            "internal details must not leak"
+        );
     }
 }

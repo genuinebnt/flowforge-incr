@@ -20,7 +20,11 @@ where
     I: IntoIterator<Item = T>,
     T: Display,
 {
-    items.into_iter().map(|t| t.to_string()).collect::<Vec<_>>().join(", ")
+    items
+        .into_iter()
+        .map(|t| t.to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 // `impl Trait` in argument position = anonymous generic; in return position = "some iterator, I won't name it"
@@ -87,7 +91,11 @@ fn main() {
     println!("{}", show_all(vec![1, 2, 3]));
     println!("{}", total(evens_up_to(10)));
     let by_name = ByName(HashMap::from([("a".to_string(), "alpha".to_string())]));
-    println!("{:?} {:?}", lookup(&by_name, "a".to_string()), lookup(&ByIndex(vec!["x".into()]), 0));
+    println!(
+        "{:?} {:?}",
+        lookup(&by_name, "a".to_string()),
+        lookup(&ByIndex(vec!["x".into()]), 0)
+    );
     let mut s = Stack(vec![]);
     s.push(1.5);
     s.push(2.5);

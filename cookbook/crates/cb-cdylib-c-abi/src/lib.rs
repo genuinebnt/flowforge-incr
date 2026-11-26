@@ -27,28 +27,41 @@ fn set_error(code: c_int, msg: &str) -> c_int {
 /// Run `f`, converting a panic into CB_ERR_PANIC.
 fn guard(f: impl FnOnce() -> c_int) -> c_int {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|p| {
-        let m = p.downcast_ref::<&str>().map(|s| s.to_string())
-            .or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "panic".into());
+        let m = p
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| p.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "panic".into());
         set_error(CB_ERR_PANIC, &format!("panic: {m}"))
     })
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cb_abi_version() -> u32 { CB_ABI_VERSION }
+pub extern "C" fn cb_abi_version() -> u32 {
+    CB_ABI_VERSION
+}
 
 /// Opaque to C: C only ever sees `struct cb_counter *`.
-pub struct Counter { value: i64, history: Vec<i64> }
+pub struct Counter {
+    value: i64,
+    history: Vec<i64>,
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn cb_counter_new(start: i64) -> *mut Counter {
-    Box::into_raw(Box::new(Counter { value: start, history: vec![start] }))
+    Box::into_raw(Box::new(Counter {
+        value: start,
+        history: vec![start],
+    }))
 }
 
 /// # Safety
 /// `c` must be NULL or a pointer from `cb_counter_new` not yet freed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn cb_counter_free(c: *mut Counter) {
-    if !c.is_null() { drop(unsafe { Box::from_raw(c) }); }
+    if !c.is_null() {
+        drop(unsafe { Box::from_raw(c) });
+    }
 }
 
 /// # Safety
@@ -56,9 +69,15 @@ pub unsafe extern "C" fn cb_counter_free(c: *mut Counter) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn cb_counter_add(c: *mut Counter, delta: i64) -> c_int {
     guard(|| {
-        let Some(c) = (unsafe { c.as_mut() }) else { return set_error(CB_ERR_NULL, "counter is NULL") };
+        let Some(c) = (unsafe { c.as_mut() }) else {
+            return set_error(CB_ERR_NULL, "counter is NULL");
+        };
         match c.value.checked_add(delta) {
-            Some(v) => { c.value = v; c.history.push(v); CB_OK }
+            Some(v) => {
+                c.value = v;
+                c.history.push(v);
+                CB_OK
+            }
             None => set_error(CB_ERR_OVERFLOW, "counter overflow"),
         }
     })
@@ -69,7 +88,10 @@ pub unsafe extern "C" fn cb_counter_add(c: *mut Counter, delta: i64) -> c_int {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn cb_counter_get(c: *const Counter, out: *mut i64) -> c_int {
     guard(|| match (unsafe { c.as_ref() }, unsafe { out.as_mut() }) {
-        (Some(c), Some(out)) => { *out = c.value; CB_OK }
+        (Some(c), Some(out)) => {
+            *out = c.value;
+            CB_OK
+        }
         _ => set_error(CB_ERR_NULL, "NULL argument"),
     })
 }
@@ -79,10 +101,18 @@ pub type VisitFn = extern "C" fn(i64, *mut c_void);
 /// # Safety
 /// `c` valid; `f` a valid function; `user_data` whatever `f` expects.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn cb_counter_history_each(c: *const Counter, f: Option<VisitFn>, user_data: *mut c_void) -> c_int {
+pub unsafe extern "C" fn cb_counter_history_each(
+    c: *const Counter,
+    f: Option<VisitFn>,
+    user_data: *mut c_void,
+) -> c_int {
     guard(|| {
-        let (Some(c), Some(f)) = (unsafe { c.as_ref() }, f) else { return set_error(CB_ERR_NULL, "NULL argument") };
-        for &v in &c.history { f(v, user_data); }
+        let (Some(c), Some(f)) = (unsafe { c.as_ref() }, f) else {
+            return set_error(CB_ERR_NULL, "NULL argument");
+        };
+        for &v in &c.history {
+            f(v, user_data);
+        }
         CB_OK
     })
 }
@@ -93,9 +123,14 @@ pub unsafe extern "C" fn cb_counter_history_each(c: *const Counter, f: Option<Vi
 pub unsafe extern "C" fn cb_greet(name: *const c_char) -> *mut c_char {
     let mut out: *mut c_char = std::ptr::null_mut();
     guard(|| {
-        if name.is_null() { return set_error(CB_ERR_NULL, "name is NULL"); }
+        if name.is_null() {
+            return set_error(CB_ERR_NULL, "name is NULL");
+        }
         match unsafe { CStr::from_ptr(name) }.to_str() {
-            Ok(n) => { out = CString::new(format!("Hello, {n}!")).unwrap().into_raw(); CB_OK }
+            Ok(n) => {
+                out = CString::new(format!("Hello, {n}!")).unwrap().into_raw();
+                CB_OK
+            }
             Err(_) => set_error(CB_ERR_INVALID_UTF8, "name is not UTF-8"),
         }
     });
@@ -106,7 +141,9 @@ pub unsafe extern "C" fn cb_greet(name: *const c_char) -> *mut c_char {
 /// `s` NULL or a pointer returned by this library, freed at most once.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn cb_string_free(s: *mut c_char) {
-    if !s.is_null() { drop(unsafe { CString::from_raw(s) }); }
+    if !s.is_null() {
+        drop(unsafe { CString::from_raw(s) });
+    }
 }
 
 /// # Safety
@@ -115,10 +152,16 @@ pub unsafe extern "C" fn cb_string_free(s: *mut c_char) {
 pub unsafe extern "C" fn cb_fill_buffer(buf: *mut u8, cap: usize, written: *mut usize) -> c_int {
     guard(|| {
         const DATA: &[u8] = b"rust-owned-data";
-        let Some(w) = (unsafe { written.as_mut() }) else { return set_error(CB_ERR_NULL, "written is NULL") };
+        let Some(w) = (unsafe { written.as_mut() }) else {
+            return set_error(CB_ERR_NULL, "written is NULL");
+        };
         *w = DATA.len();
-        if cap < DATA.len() { return set_error(CB_ERR_BUFFER_TOO_SMALL, "buffer too small"); }
-        if buf.is_null() { return set_error(CB_ERR_NULL, "buf is NULL"); }
+        if cap < DATA.len() {
+            return set_error(CB_ERR_BUFFER_TOO_SMALL, "buffer too small");
+        }
+        if buf.is_null() {
+            return set_error(CB_ERR_NULL, "buf is NULL");
+        }
         unsafe { std::ptr::copy_nonoverlapping(DATA.as_ptr(), buf, DATA.len()) };
         CB_OK
     })
@@ -135,7 +178,11 @@ pub extern "C" fn cb_test_panic() -> c_int {
 }
 
 #[repr(C)]
-pub struct Point { pub struct_size: u32, pub x: i32, pub y: i32 }
+pub struct Point {
+    pub struct_size: u32,
+    pub x: i32,
+    pub y: i32,
+}
 // Layout is part of the ABI: fail the BUILD if it ever changes by accident.
 const _: () = assert!(size_of::<Point>() == 12 && align_of::<Point>() == 4);
 
@@ -144,7 +191,14 @@ const _: () = assert!(size_of::<Point>() == 12 && align_of::<Point>() == 4);
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn cb_point_init(p: *mut Point, x: i32, y: i32) -> c_int {
     guard(|| match unsafe { p.as_mut() } {
-        Some(p) => { *p = Point { struct_size: size_of::<Point>() as u32, x, y }; CB_OK }
+        Some(p) => {
+            *p = Point {
+                struct_size: size_of::<Point>() as u32,
+                x,
+                y,
+            };
+            CB_OK
+        }
         None => set_error(CB_ERR_NULL, "p is NULL"),
     })
 }

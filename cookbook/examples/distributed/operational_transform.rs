@@ -58,16 +58,52 @@ fn apply(s: &str, op: Op) -> String {
 fn transform(a: Op, b: Op) -> (Op, Op) {
     match (a, b) {
         (Nop, _) | (_, Nop) => (a, b),
-        (Ins { pos: pa, ch: ca, site: sa }, Ins { pos: pb, ch: cb, site: sb }) => {
+        (
+            Ins {
+                pos: pa,
+                ch: ca,
+                site: sa,
+            },
+            Ins {
+                pos: pb,
+                ch: cb,
+                site: sb,
+            },
+        ) => {
             // equal index: the lower site keeps its index and the other shifts right, identical on both sides
             if pa < pb || (pa == pb && (sa, ca) < (sb, cb)) {
-                (a, Ins { pos: pb + 1, ch: cb, site: sb })
+                (
+                    a,
+                    Ins {
+                        pos: pb + 1,
+                        ch: cb,
+                        site: sb,
+                    },
+                )
             } else {
-                (Ins { pos: pa + 1, ch: ca, site: sa }, b)
+                (
+                    Ins {
+                        pos: pa + 1,
+                        ch: ca,
+                        site: sa,
+                    },
+                    b,
+                )
             }
         }
         (Ins { pos: pa, ch, site }, Del { pos: pb }) => {
-            if pa <= pb { (a, Del { pos: pb + 1 }) } else { (Ins { pos: pa - 1, ch, site }, b) }
+            if pa <= pb {
+                (a, Del { pos: pb + 1 })
+            } else {
+                (
+                    Ins {
+                        pos: pa - 1,
+                        ch,
+                        site,
+                    },
+                    b,
+                )
+            }
         }
         (Del { .. }, Ins { .. }) => {
             let (b2, a2) = transform(b, a);
@@ -84,9 +120,15 @@ fn transform(a: Op, b: Op) -> (Op, Op) {
 fn random_op(rng: &mut Rng, s: &str, site: u32) -> Op {
     let len = s.chars().count();
     if len == 0 || rng.below(10) < 6 {
-        Ins { pos: rng.below(len + 1), ch: (b'a' + rng.below(26) as u8) as char, site }
+        Ins {
+            pos: rng.below(len + 1),
+            ch: (b'a' + rng.below(26) as u8) as char,
+            site,
+        }
     } else {
-        Del { pos: rng.below(len) }
+        Del {
+            pos: rng.below(len),
+        }
     }
 }
 
@@ -115,7 +157,10 @@ impl Server {
         }
         self.doc = apply(&self.doc, op);
         self.history.push(op);
-        FromServer { author: m.client, op }
+        FromServer {
+            author: m.client,
+            op,
+        }
     }
 }
 
@@ -129,13 +174,21 @@ impl Client {
     fn local(&mut self, op: Op) -> Option<ToServer> {
         self.doc = apply(&self.doc, op);
         self.pending.push_back(op);
-        (self.pending.len() == 1).then_some(ToServer { client: self.id, base_rev: self.rev, op })
+        (self.pending.len() == 1).then_some(ToServer {
+            client: self.id,
+            base_rev: self.rev,
+            op,
+        })
     }
     fn on_server(&mut self, m: FromServer) -> Option<ToServer> {
         self.rev += 1;
         if m.author == self.id {
             self.pending.pop_front(); // ack; its transformed form was already applied locally
-            return self.pending.front().map(|&op| ToServer { client: self.id, base_rev: self.rev, op });
+            return self.pending.front().map(|&op| ToServer {
+                client: self.id,
+                base_rev: self.rev,
+                op,
+            });
         }
         let mut incoming = m.op;
         for p in self.pending.iter_mut() {
@@ -150,8 +203,18 @@ impl Client {
 
 fn simulate(seed: u64, n: usize, steps: usize) -> (String, Vec<String>) {
     let mut rng = Rng(seed * 2654435761 + 7);
-    let mut server = Server { doc: String::new(), history: vec![] };
-    let mut clients: Vec<Client> = (0..n).map(|id| Client { id, doc: String::new(), rev: 0, pending: VecDeque::new() }).collect();
+    let mut server = Server {
+        doc: String::new(),
+        history: vec![],
+    };
+    let mut clients: Vec<Client> = (0..n)
+        .map(|id| Client {
+            id,
+            doc: String::new(),
+            rev: 0,
+            pending: VecDeque::new(),
+        })
+        .collect();
     let mut up: Vec<VecDeque<ToServer>> = vec![VecDeque::new(); n]; // per-client FIFO channels
     let mut down: Vec<VecDeque<FromServer>> = vec![VecDeque::new(); n];
     for step in 0..steps + 4000 {
@@ -179,15 +242,24 @@ fn simulate(seed: u64, n: usize, steps: usize) -> (String, Vec<String>) {
             }
         }
     }
-    assert!(clients.iter().all(|c| c.pending.is_empty()), "every op must be acknowledged");
+    assert!(
+        clients.iter().all(|c| c.pending.is_empty()),
+        "every op must be acknowledged"
+    );
     (server.doc, clients.into_iter().map(|c| c.doc).collect())
 }
 
 /// TP2 asks: transforming c over (a then b') equals c over (b then a'). Search random triples for a violation.
 fn find_tp2_violation(rng: &mut Rng) -> Option<(String, [Op; 3])> {
     for _ in 0..200_000 {
-        let s: String = (0..rng.below(4)).map(|i| (b'a' + i as u8) as char).collect();
-        let (a, b, c) = (random_op(rng, &s, 1), random_op(rng, &s, 2), random_op(rng, &s, 3));
+        let s: String = (0..rng.below(4))
+            .map(|i| (b'a' + i as u8) as char)
+            .collect();
+        let (a, b, c) = (
+            random_op(rng, &s, 1),
+            random_op(rng, &s, 2),
+            random_op(rng, &s, 3),
+        );
         let (a2, b2) = transform(a, b);
         let via_a = transform(transform(c, a).0, b2).0;
         let via_b = transform(transform(c, b).0, a2).0;
@@ -202,26 +274,52 @@ fn main() {
     // TP1 on thousands of random concurrent pairs from distinct sites.
     let mut rng = Rng(0xABCDEF12345);
     for _ in 0..50_000 {
-        let s: String = (0..rng.below(8)).map(|i| (b'a' + i as u8) as char).collect();
+        let s: String = (0..rng.below(8))
+            .map(|i| (b'a' + i as u8) as char)
+            .collect();
         let (a, b) = (random_op(&mut rng, &s, 1), random_op(&mut rng, &s, 2));
         let (a2, b2) = transform(a, b);
-        assert_eq!(apply(&apply(&s, a), b2), apply(&apply(&s, b), a2), "TP1 failed for {a:?} {b:?} on {s:?}");
+        assert_eq!(
+            apply(&apply(&s, a), b2),
+            apply(&apply(&s, b), a2),
+            "TP1 failed for {a:?} {b:?} on {s:?}"
+        );
     }
     println!("TP1 holds on 50000 random concurrent pairs");
 
     let s = "ab";
-    let (a, b) = (Ins { pos: 1, ch: 'X', site: 1 }, Ins { pos: 1, ch: 'Y', site: 2 });
+    let (a, b) = (
+        Ins {
+            pos: 1,
+            ch: 'X',
+            site: 1,
+        },
+        Ins {
+            pos: 1,
+            ch: 'Y',
+            site: 2,
+        },
+    );
     let (a2, b2) = transform(a, b);
-    println!("same-position inserts: {:?} == {:?}", apply(&apply(s, a), b2), apply(&apply(s, b), a2));
+    println!(
+        "same-position inserts: {:?} == {:?}",
+        apply(&apply(s, a), b2),
+        apply(&apply(s, b), a2)
+    );
     assert_eq!(apply(&apply(s, a), b2), "aXYb");
 
     for seed in 1..=60 {
         let (server, clients) = simulate(seed, 3, 120);
-        assert!(clients.iter().all(|c| *c == server), "seed {seed} diverged: server={server:?} clients={clients:?}");
+        assert!(
+            clients.iter().all(|c| *c == server),
+            "seed {seed} diverged: server={server:?} clients={clients:?}"
+        );
     }
     let (server, _) = simulate(7, 3, 120);
     println!("60 seeded runs: 3 clients + server converged (seed 7 final text = {server:?})");
 
     let (s, ops) = find_tp2_violation(&mut rng).expect("simple transform violates TP2");
-    println!("TP2 does NOT hold for this simple transform, e.g. on {s:?}: {ops:?} (why decentralised OT is hard)");
+    println!(
+        "TP2 does NOT hold for this simple transform, e.g. on {s:?}: {ops:?} (why decentralised OT is hard)"
+    );
 }

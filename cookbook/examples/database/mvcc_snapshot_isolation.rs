@@ -88,7 +88,12 @@ struct Db {
 
 impl Db {
     fn new(mode: Mode) -> Db {
-        Db { mode, chains: BTreeMap::new(), last_commit: 0, txns: Vec::new() }
+        Db {
+            mode,
+            chains: BTreeMap::new(),
+            last_commit: 0,
+            txns: Vec::new(),
+        }
     }
 
     /// a database preloaded by one committed transaction (commit ts 1)
@@ -107,13 +112,21 @@ impl Db {
     }
 
     fn begin(&mut self) -> TxId {
-        self.txns.push(Txn { start: self.last_commit, status: Status::Active, writes: BTreeMap::new(), reads: vec![] });
+        self.txns.push(Txn {
+            start: self.last_commit,
+            status: Status::Active,
+            writes: BTreeMap::new(),
+            reads: vec![],
+        });
         self.txns.len()
     }
 
     /// the version of `key` visible at `ts`: begin <= ts < end
     fn visible(&self, key: Key, ts: Ts) -> (Option<i64>, TxId) {
-        let found = self.chains.get(&key).and_then(|c| c.iter().rev().find(|v| v.begin <= ts && ts < v.end));
+        let found = self
+            .chains
+            .get(&key)
+            .and_then(|c| c.iter().rev().find(|v| v.begin <= ts && ts < v.end));
         found.map_or((None, 0), |v| (v.value, v.writer))
     }
 
@@ -122,7 +135,11 @@ impl Db {
             return *v; // read-your-writes
         }
         // READ COMMITTED re-takes its snapshot at every statement; SI keeps the one from `begin`
-        let ts = if self.mode == Mode::ReadCommitted { self.last_commit } else { self.tx(t).start };
+        let ts = if self.mode == Mode::ReadCommitted {
+            self.last_commit
+        } else {
+            self.tx(t).start
+        };
         let (value, writer) = self.visible(key, ts);
         self.txns[t - 1].reads.push((key, writer));
         value
@@ -130,7 +147,9 @@ impl Db {
 
     /// range scan over the integer key domain; reads every key (absent keys too) so inserts into the range are tracked
     fn scan(&mut self, t: TxId, lo: Key, hi: Key) -> Vec<(Key, i64)> {
-        (lo..hi).filter_map(|k| self.read(t, k).map(|v| (k, v))).collect()
+        (lo..hi)
+            .filter_map(|k| self.read(t, k).map(|v| (k, v)))
+            .collect()
     }
 
     fn write(&mut self, t: TxId, key: Key, value: Option<i64>) {
@@ -152,7 +171,12 @@ impl Db {
         assert_eq!(self.tx(t).status, Status::Active);
         if self.mode != Mode::ReadCommitted {
             let start = self.tx(t).start;
-            let lost = self.tx(t).writes.keys().find(|k| self.chains.get(k).and_then(|c| c.last()).is_some_and(|v| v.begin > start));
+            let lost = self.tx(t).writes.keys().find(|k| {
+                self.chains
+                    .get(k)
+                    .and_then(|c| c.last())
+                    .is_some_and(|v| v.begin > start)
+            });
             if let Some(&k) = lost {
                 return self.fail(t, Abort::WriteConflict(k));
             }
@@ -167,7 +191,12 @@ impl Db {
             if let Some(prev) = chain.last_mut() {
                 prev.end = c; // the old version stops being current at exactly our commit ts
             }
-            chain.push(Version { begin: c, end: INF, value: v, writer: t });
+            chain.push(Version {
+                begin: c,
+                end: INF,
+                value: v,
+                writer: t,
+            });
         }
         self.txns[t - 1].status = Status::Committed(c);
         Ok(c)
@@ -190,7 +219,10 @@ impl Db {
 
     /// rw-antidependency `r -> w`: r read a key that w writes (so r's snapshot cannot contain w's version)
     fn rw(&self, r: TxId, w: TxId) -> bool {
-        self.tx(r).reads.iter().any(|(k, _)| self.tx(w).writes.contains_key(k))
+        self.tx(r)
+            .reads
+            .iter()
+            .any(|(k, _)| self.tx(w).writes.contains_key(k))
     }
 
     fn committed_at(&self, u: TxId) -> Option<Ts> {
@@ -202,9 +234,14 @@ impl Db {
 
     /// would committing `t` complete a dangerous structure `A -rw-> P -rw-> B` where B committed first?
     fn is_dangerous(&self, t: TxId) -> bool {
-        let live: Vec<TxId> =
-            (1..=self.txns.len()).filter(|&u| u != t && self.tx(u).status != Status::Aborted && self.concurrent(t, u)).collect();
-        let out_committed: Vec<TxId> = live.iter().copied().filter(|&u| self.committed_at(u).is_some() && self.rw(t, u)).collect();
+        let live: Vec<TxId> = (1..=self.txns.len())
+            .filter(|&u| u != t && self.tx(u).status != Status::Aborted && self.concurrent(t, u))
+            .collect();
+        let out_committed: Vec<TxId> = live
+            .iter()
+            .copied()
+            .filter(|&u| self.committed_at(u).is_some() && self.rw(t, u))
+            .collect();
         let has_in = live.iter().any(|&u| self.rw(u, t));
         if !out_committed.is_empty() && has_in {
             return true; // t is the pivot
@@ -212,13 +249,22 @@ impl Db {
         // t is the "A": it adds the incoming edge to an already committed pivot P that has an earlier-committed out target B
         out_committed.iter().any(|&p| {
             let pc = self.committed_at(p).unwrap();
-            (1..=self.txns.len()).any(|b| b != p && self.committed_at(b).is_some_and(|bc| bc < pc) && self.concurrent(p, b) && self.rw(p, b))
+            (1..=self.txns.len()).any(|b| {
+                b != p
+                    && self.committed_at(b).is_some_and(|bc| bc < pc)
+                    && self.concurrent(p, b)
+                    && self.rw(p, b)
+            })
         })
     }
 
     // ---- GC and inspection -------------------------------------------------------------------------------------------
     fn horizon(&self) -> Ts {
-        let snaps = self.txns.iter().filter(|t| t.status == Status::Active && self.mode != Mode::ReadCommitted).map(|t| t.start);
+        let snaps = self
+            .txns
+            .iter()
+            .filter(|t| t.status == Status::Active && self.mode != Mode::ReadCommitted)
+            .map(|t| t.start);
         snaps.min().unwrap_or(self.last_commit)
     }
 
@@ -242,9 +288,26 @@ impl Db {
     }
 
     fn dump(&self, key: Key) -> String {
-        let fmt_ts = |t: Ts| if t == INF { "inf".to_string() } else { t.to_string() };
-        let parts: Vec<String> = self.chains.get(&key).into_iter().flatten()
-            .map(|v| format!("[{},{})={}", v.begin, fmt_ts(v.end), v.value.map_or("del".to_string(), |x| x.to_string())))
+        let fmt_ts = |t: Ts| {
+            if t == INF {
+                "inf".to_string()
+            } else {
+                t.to_string()
+            }
+        };
+        let parts: Vec<String> = self
+            .chains
+            .get(&key)
+            .into_iter()
+            .flatten()
+            .map(|v| {
+                format!(
+                    "[{},{})={}",
+                    v.begin,
+                    fmt_ts(v.end),
+                    v.value.map_or("del".to_string(), |x| x.to_string())
+                )
+            })
             .collect();
         format!("k{key}: {}", parts.join(" "))
     }
@@ -253,7 +316,12 @@ impl Db {
         let mut h = vec![];
         for (i, t) in self.txns.iter().enumerate() {
             if let Status::Committed(c) = t.status {
-                h.push(Hist { id: i + 1, commit: c, reads: t.reads.clone(), writes: t.writes.keys().copied().collect() });
+                h.push(Hist {
+                    id: i + 1,
+                    commit: c,
+                    reads: t.reads.clone(),
+                    writes: t.writes.keys().copied().collect(),
+                });
             }
         }
         h
@@ -294,7 +362,13 @@ fn dependency_graph(h: &[Hist]) -> BTreeMap<TxId, BTreeSet<TxId>> {
         for &(k, w) in &t.reads {
             edge(w, t.id); // wr
             let vers = order.get(&k).map(Vec::as_slice).unwrap_or(&[]);
-            let next = if w == 0 { vers.first() } else { vers.iter().position(|x| x.1 == w).and_then(|p| vers.get(p + 1)) };
+            let next = if w == 0 {
+                vers.first()
+            } else {
+                vers.iter()
+                    .position(|x| x.1 == w)
+                    .and_then(|p| vers.get(p + 1))
+            };
             if let Some(&(_, n)) = next {
                 edge(t.id, n); // rw: t read the version just before n's
             }
@@ -304,7 +378,12 @@ fn dependency_graph(h: &[Hist]) -> BTreeMap<TxId, BTreeSet<TxId>> {
 }
 
 fn find_cycle(g: &BTreeMap<TxId, BTreeSet<TxId>>) -> Option<Vec<TxId>> {
-    fn dfs(g: &BTreeMap<TxId, BTreeSet<TxId>>, u: TxId, color: &mut HashMap<TxId, u8>, path: &mut Vec<TxId>) -> Option<Vec<TxId>> {
+    fn dfs(
+        g: &BTreeMap<TxId, BTreeSet<TxId>>,
+        u: TxId,
+        color: &mut HashMap<TxId, u8>,
+        path: &mut Vec<TxId>,
+    ) -> Option<Vec<TxId>> {
         color.insert(u, 1);
         path.push(u);
         for &v in &g[&u] {
@@ -323,7 +402,13 @@ fn find_cycle(g: &BTreeMap<TxId, BTreeSet<TxId>>) -> Option<Vec<TxId>> {
         None
     }
     let mut color = HashMap::new();
-    g.keys().find_map(|&u| if color.contains_key(&u) { None } else { dfs(g, u, &mut color, &mut vec![]) })
+    g.keys().find_map(|&u| {
+        if color.contains_key(&u) {
+            None
+        } else {
+            dfs(g, u, &mut color, &mut vec![])
+        }
+    })
 }
 
 // ---- anomaly scenarios (scripted interleavings) --------------------------------------------------------------------
@@ -362,7 +447,10 @@ fn lost_update(mode: Mode) -> bool {
     let r2 = db.commit(t2);
     assert!(r1.is_ok());
     if mode != Mode::ReadCommitted {
-        assert!(matches!(r2, Err(Abort::WriteConflict(1))), "first committer wins");
+        assert!(
+            matches!(r2, Err(Abort::WriteConflict(1))),
+            "first committer wins"
+        );
     }
     let t3 = db.begin();
     // an update is LOST only if both commits succeeded yet the sum of increments is missing (an abort is a visible retry)
@@ -442,7 +530,15 @@ struct RunStats {
 fn run_history(mode: Mode, seed: u64) -> RunStats {
     let mut plan = Rng(seed * 2 + 1);
     let mut sched = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-    let mut slots: Vec<Slot> = (0..N_TXNS).map(|_| Slot { ops: gen_script(&mut plan), pc: 0, id: None, own: BTreeMap::new(), done: false }).collect();
+    let mut slots: Vec<Slot> = (0..N_TXNS)
+        .map(|_| Slot {
+            ops: gen_script(&mut plan),
+            pc: 0,
+            id: None,
+            own: BTreeMap::new(),
+            done: false,
+        })
+        .collect();
     let mut db = Db::new(mode);
     let mut states: Vec<BTreeMap<Key, i64>> = vec![BTreeMap::new()]; // states[c] = database after commit ts c (the oracle)
     let (mut committed, mut aborted) = (0, 0);
@@ -480,13 +576,18 @@ fn run_history(mode: Mode, seed: u64) -> RunStats {
             Op::Read(k) => {
                 let got = db.read(t, k);
                 if check && !s.own.contains_key(&k) {
-                    assert_eq!(got, states[snap].get(&k).copied(), "snapshot read must match the model at ts {snap}");
+                    assert_eq!(
+                        got,
+                        states[snap].get(&k).copied(),
+                        "snapshot read must match the model at ts {snap}"
+                    );
                 }
             }
             Op::Scan(lo, hi) => {
                 let got = db.scan(t, lo, hi);
                 if check && !s.own.keys().any(|k| (lo..hi).contains(k)) {
-                    let want: Vec<(Key, i64)> = states[snap].range(lo..hi).map(|(&k, &v)| (k, v)).collect();
+                    let want: Vec<(Key, i64)> =
+                        states[snap].range(lo..hi).map(|(&k, &v)| (k, v)).collect();
                     assert_eq!(got, want);
                 }
             }
@@ -505,7 +606,12 @@ fn run_history(mode: Mode, seed: u64) -> RunStats {
     assert_eq!(db.total_versions(), finals.len());
     let g = dependency_graph(&db.history());
     let cycle = find_cycle(&g).unwrap_or_default();
-    RunStats { committed, aborted, serializable: cycle.is_empty(), cycle }
+    RunStats {
+        committed,
+        aborted,
+        serializable: cycle.is_empty(),
+        cycle,
+    }
 }
 
 // ---- demos -------------------------------------------------------------------------------------------------------------
@@ -519,14 +625,25 @@ fn demo_versions_and_gc() {
         db.write(w, 1, Some(v));
         assert_eq!(db.read(w, 1), Some(v), "read-your-writes before commit");
         let other = db.begin();
-        assert_ne!(db.read(other, 1), Some(v), "uncommitted write is invisible to others");
+        assert_ne!(
+            db.read(other, 1),
+            Some(v),
+            "uncommitted write is invisible to others"
+        );
         db.commit(w).unwrap();
     }
     println!("   {}", db.dump(1));
     assert_eq!(db.total_versions(), 4);
     let freed = db.gc();
-    println!("   gc with a snapshot at ts 1 still open freed {freed}: {}", db.dump(1));
-    assert_eq!(db.read(old_reader, 1), Some(10), "the old snapshot still sees its version");
+    println!(
+        "   gc with a snapshot at ts 1 still open freed {freed}: {}",
+        db.dump(1)
+    );
+    assert_eq!(
+        db.read(old_reader, 1),
+        Some(10),
+        "the old snapshot still sees its version"
+    );
     db.abort(old_reader);
     for t in 1..=db.txns.len() {
         if db.tx(t).status == Status::Active {
@@ -546,47 +663,107 @@ fn demo_versions_and_gc() {
 }
 
 fn anomaly_table() {
-    println!("-- anomalies by isolation level (yes = the anomaly HAPPENED in the scripted interleaving)");
+    println!(
+        "-- anomalies by isolation level (yes = the anomaly HAPPENED in the scripted interleaving)"
+    );
     let modes = [Mode::ReadCommitted, Mode::Snapshot, Mode::Serializable];
     let rows: [(&str, fn(Mode) -> bool, [bool; 3]); 4] = [
         ("dirty read", dirty_read, [false, false, false]),
-        ("non-repeatable read", non_repeatable_read, [true, false, false]),
+        (
+            "non-repeatable read",
+            non_repeatable_read,
+            [true, false, false],
+        ),
         ("phantom (scan)", phantom, [true, false, false]),
         ("lost update", lost_update, [true, false, false]),
     ];
-    println!("   {:<22}{:>6}{:>6}{:>6}{:>10}", "anomaly", "RC", "SI", "SSI", "strict2PL");
+    println!(
+        "   {:<22}{:>6}{:>6}{:>6}{:>10}",
+        "anomaly", "RC", "SI", "SSI", "strict2PL"
+    );
     let yn = |b: bool| if b { "yes" } else { "no" };
     for (name, f, want) in rows {
         let got: Vec<bool> = modes.iter().map(|&m| f(m)).collect();
-        println!("   {:<22}{:>6}{:>6}{:>6}{:>10}", name, yn(got[0]), yn(got[1]), yn(got[2]), "no");
+        println!(
+            "   {:<22}{:>6}{:>6}{:>6}{:>10}",
+            name,
+            yn(got[0]),
+            yn(got[1]),
+            yn(got[2]),
+            "no"
+        );
         assert_eq!(got, want, "{name}");
     }
     let skew: Vec<i64> = modes.iter().map(|&m| write_skew(m).1).collect();
-    println!("   {:<22}{:>6}{:>6}{:>6}{:>10}", "write skew", yn(skew[0] == 0), yn(skew[1] == 0), yn(skew[2] == 0), "no");
-    assert_eq!(skew, vec![0, 0, 1], "RC and SI end with nobody on duty; SSI keeps one doctor");
-    println!("   (strict 2PL column is the textbook result: reads take locks, so it blocks instead of allowing these.)");
-    println!("   {:<24}{:<26}{:<30}{}", "", "RC", "SI / SSI", "strict 2PL");
-    println!("   {:<24}{:<26}{:<30}{}", "readers block writers?", "no", "no", "yes (S locks held to the end)");
-    println!("   {:<24}{:<26}{:<30}{}", "writers block readers?", "no", "no", "yes");
-    println!("   {:<24}{:<26}{:<30}{}", "failure mode", "silent anomalies", "abort on conflict / pivot", "deadlock (wait-for cycle)");
-    println!("   {:<24}{:<26}{:<30}{}", "extra storage", "versions", "versions + SIREAD info", "lock table");
+    println!(
+        "   {:<22}{:>6}{:>6}{:>6}{:>10}",
+        "write skew",
+        yn(skew[0] == 0),
+        yn(skew[1] == 0),
+        yn(skew[2] == 0),
+        "no"
+    );
+    assert_eq!(
+        skew,
+        vec![0, 0, 1],
+        "RC and SI end with nobody on duty; SSI keeps one doctor"
+    );
+    println!(
+        "   (strict 2PL column is the textbook result: reads take locks, so it blocks instead of allowing these.)"
+    );
+    println!(
+        "   {:<24}{:<26}{:<30}{}",
+        "", "RC", "SI / SSI", "strict 2PL"
+    );
+    println!(
+        "   {:<24}{:<26}{:<30}{}",
+        "readers block writers?", "no", "no", "yes (S locks held to the end)"
+    );
+    println!(
+        "   {:<24}{:<26}{:<30}{}",
+        "writers block readers?", "no", "no", "yes"
+    );
+    println!(
+        "   {:<24}{:<26}{:<30}{}",
+        "failure mode",
+        "silent anomalies",
+        "abort on conflict / pivot",
+        "deadlock (wait-for cycle)"
+    );
+    println!(
+        "   {:<24}{:<26}{:<30}{}",
+        "extra storage", "versions", "versions + SIREAD info", "lock table"
+    );
 }
 
 fn doctors_trace() {
-    println!("-- write skew trace: Alice(k1) and Bob(k2) are both on call; each leaves if the other is on duty");
+    println!(
+        "-- write skew trace: Alice(k1) and Bob(k2) are both on call; each leaves if the other is on duty"
+    );
     for mode in [Mode::Snapshot, Mode::Serializable] {
         let (r, left) = write_skew(mode);
-        println!("   {:?}: T1 commit = {:?}, T2 commit = {:?}, doctors left on duty = {left}", mode, r[0], r[1]);
+        println!(
+            "   {:?}: T1 commit = {:?}, T2 commit = {:?}, doctors left on duty = {left}",
+            mode, r[0], r[1]
+        );
         assert!(r[0].is_ok());
         match mode {
-            Mode::Snapshot => assert!(r[1].is_ok() && left == 0, "SI lets both commit: invariant broken"),
-            _ => assert!(r[1] == Err(Abort::Pivot) && left == 1, "SSI aborts the pivot"),
+            Mode::Snapshot => assert!(
+                r[1].is_ok() && left == 0,
+                "SI lets both commit: invariant broken"
+            ),
+            _ => assert!(
+                r[1] == Err(Abort::Pivot) && left == 1,
+                "SSI aborts the pivot"
+            ),
         }
     }
 }
 
 fn random_histories() {
-    println!("-- 2000 random interleavings ({N_TXNS} txns, {N_KEYS} keys, reads/scans/writes/deletes) checked with the dependency-graph cycle test");
+    println!(
+        "-- 2000 random interleavings ({N_TXNS} txns, {N_KEYS} keys, reads/scans/writes/deletes) checked with the dependency-graph cycle test"
+    );
     let mut shown = false;
     for mode in [Mode::ReadCommitted, Mode::Snapshot, Mode::Serializable] {
         let start = Instant::now();
@@ -603,7 +780,12 @@ fn random_histories() {
                 }
             }
         }
-        println!("   {:<14} non-serializable histories: {:>4}/2000   commits {commits:>5}  aborts {aborts:>5}   ({:?})", format!("{mode:?}"), nonser, start.elapsed());
+        println!(
+            "   {:<14} non-serializable histories: {:>4}/2000   commits {commits:>5}  aborts {aborts:>5}   ({:?})",
+            format!("{mode:?}"),
+            nonser,
+            start.elapsed()
+        );
         match mode {
             Mode::Serializable => assert_eq!(nonser, 0, "SSI must never produce a cycle"),
             Mode::Snapshot => assert!(nonser > 0, "SI should admit write-skew style cycles"),

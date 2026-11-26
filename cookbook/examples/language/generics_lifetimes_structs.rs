@@ -24,7 +24,10 @@ struct Parsed<'a, T> {
 }
 impl<'a, T: FromStr> Parsed<'a, T> {
     fn new(s: &'a str) -> Self {
-        Parsed { parts: s.split(','), _marker: PhantomData }
+        Parsed {
+            parts: s.split(','),
+            _marker: PhantomData,
+        }
     }
 }
 impl<'a, T: FromStr> Iterator for Parsed<'a, T> {
@@ -94,7 +97,11 @@ where
 }
 impl<K: Hash + Eq + Clone, V: Clone, F: Fn(&K) -> V> Memo<K, V, F> {
     fn new(compute: F) -> Self {
-        Memo { compute, cache: HashMap::new(), computed: 0 }
+        Memo {
+            compute,
+            cache: HashMap::new(),
+            computed: 0,
+        }
     }
     fn get(&mut self, k: K) -> V {
         if let Some(v) = self.cache.get(&k) {
@@ -142,7 +149,11 @@ fn main() {
         let view = View::new(&data);
         first = view.first_two(); // the borrow is of `data`, so `first` outlives `view`...
         // (...but `data` here is dropped at the end of this block, so we only print inside)
-        println!("{first:?} {:?} {:?}", view.pairs().map(|(a, b)| b - a).collect::<Vec<_>>(), view.best_by(|x| (*x as i32 - 25).abs()));
+        println!(
+            "{first:?} {:?} {:?}",
+            view.pairs().map(|(a, b)| b - a).collect::<Vec<_>>(),
+            view.best_by(|x| (*x as i32 - 25).abs())
+        );
         let (l, r) = view.split_at(1);
         println!("{:?} {:?}", l.data, r.data);
     }
@@ -151,7 +162,10 @@ fn main() {
     let changes;
     {
         let new_text = String::from("brand new");
-        changes = vec![Change { before: &old_text, after: &new_text }];
+        changes = vec![Change {
+            before: &old_text,
+            after: &new_text,
+        }];
         println!("{:?}", longest_before(&changes)); // result borrows only from old_text
         println!("{}", changes[0].after);
     }
@@ -164,10 +178,18 @@ fn main() {
         std::thread::sleep(std::time::Duration::from_millis(1));
         n * n
     });
-    println!("{} {} {} computed {} times", slow_square.get(7), slow_square.get(7), slow_square.get(8), slow_square.computed);
+    println!(
+        "{} {} {} computed {} times",
+        slow_square.get(7),
+        slow_square.get(7),
+        slow_square.get(8),
+        slow_square.computed
+    );
     assert_eq!(slow_square.computed, 2);
 
-    let bag = Bag { items: vec![3, 9, 1, 7] };
+    let bag = Bag {
+        items: vec![3, 9, 1, 7],
+    };
     let mut total = 0;
     for x in &bag {
         total += x;
@@ -175,7 +197,9 @@ fn main() {
     println!("{total} {:?}", bag.above(&2).collect::<Vec<_>>());
 
     let prefix = String::from(">> "); // borrowed (not moved) by the handler below
-    let h = Handler { run: Box::new(|s| format!("{prefix}{s}")) };
+    let h = Handler {
+        run: Box::new(|s| format!("{prefix}{s}")),
+    };
     println!("{}", (h.run)("hi"));
     // Self-referential structs (a struct holding a reference to its OWN field) are rejected by the borrow checker.
     // Use indices/ranges into the owned data instead, or crates like `ouroboros`/Pin for the rare case that needs it.

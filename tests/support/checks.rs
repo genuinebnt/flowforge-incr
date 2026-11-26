@@ -8,8 +8,16 @@ pub fn assert_valid_order(wf: &WorkflowSpec, order: &[String]) {
         wf.tasks.len(),
         "order must list every task exactly once, got {order:?}"
     );
-    let pos: HashMap<&str, usize> = order.iter().enumerate().map(|(i, s)| (s.as_str(), i)).collect();
-    assert_eq!(pos.len(), order.len(), "order contains a task twice: {order:?}");
+    let pos: HashMap<&str, usize> = order
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.as_str(), i))
+        .collect();
+    assert_eq!(
+        pos.len(),
+        order.len(),
+        "order contains a task twice: {order:?}"
+    );
     for t in &wf.tasks {
         let p = *pos
             .get(t.id.as_str())

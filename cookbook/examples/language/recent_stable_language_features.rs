@@ -58,7 +58,16 @@ fn let_chains() {
 // Replaces: a nested `match`/`if let` inside the arm followed by duplicated fallthrough code.
 fn classify(input: &str) -> &'static str {
     match input.split_once('=') {
-        Some((k, v)) if let Ok(n) = v.parse::<i64>() && n < 0 => if k.is_empty() { "neg-anon" } else { "negative" },
+        Some((k, v))
+            if let Ok(n) = v.parse::<i64>()
+                && n < 0 =>
+        {
+            if k.is_empty() {
+                "neg-anon"
+            } else {
+                "negative"
+            }
+        }
         Some((_, v)) if let Ok(_) = v.parse::<i64>() => "number",
         Some(_) => "text",
         None => "bare",
@@ -104,14 +113,21 @@ fn async_closures() {
     let r = block_on(retry(
         async |n| {
             calls.push(n); // captures `calls` by mutable reference across awaits
-            if n < 3 { Err(format!("fail {n}")) } else { Ok(n * 10) }
+            if n < 3 {
+                Err(format!("fail {n}"))
+            } else {
+                Ok(n * 10)
+            }
         },
         5,
     ));
     assert_eq!(r, Ok(30));
     assert_eq!(calls, [1, 2, 3]);
     let prefix = String::from("x");
-    assert_eq!(block_on(apply_to_name(async |s: &str| s.len() + prefix.len())), 5 + 1 + 2 + 1);
+    assert_eq!(
+        block_on(apply_to_name(async |s: &str| s.len() + prefix.len())),
+        5 + 1 + 2 + 1
+    );
 }
 
 // ---------- 3. trait object upcasting (recent) ----------
@@ -208,7 +224,10 @@ fn bucket(n: u32) -> &'static str {
     }
 }
 fn range_patterns() {
-    assert_eq!([bucket(63), bucket(64), bucket(1023), bucket(1024)], ["small", "medium", "medium", "large"]);
+    assert_eq!(
+        [bucket(63), bucket(64), bucket(1023), bucket(1024)],
+        ["small", "medium", "medium", "large"]
+    );
 }
 
 // ---------- 10. let ... else combos ----------
@@ -220,13 +239,19 @@ fn parse_header(line: &str) -> Result<(String, u32), String> {
     let Ok(n) = val.trim().parse::<u32>() else {
         return Err(format!("`{}` is not a number", val.trim()));
     };
-    let [first, ..] = key.as_bytes() else { return Err("empty key".into()) }; // slice pattern + else
+    let [first, ..] = key.as_bytes() else {
+        return Err("empty key".into());
+    }; // slice pattern + else
     assert!(first.is_ascii() || !key.is_empty());
     Ok((key.to_string(), n))
 }
 fn let_else() {
     assert_eq!(parse_header("len: 42"), Ok(("len".into(), 42)));
-    assert!(parse_header("len 42").is_err() && parse_header("len: x").is_err() && parse_header(": 4").is_err());
+    assert!(
+        parse_header("len 42").is_err()
+            && parse_header("len: x").is_err()
+            && parse_header(": 4").is_err()
+    );
 }
 
 // ---------- 11. labeled block break-with-value (recent) ----------

@@ -137,14 +137,26 @@ fn main() {
     };
     for _ in 0..500 {
         let rows: Vec<Vec<String>> = (0..1 + rnd(4))
-            .map(|_| (0..1 + rnd(4)).map(|_| (0..rnd(6)).map(|_| alphabet[rnd(alphabet.len())]).collect::<String>()).collect())
+            .map(|_| {
+                (0..1 + rnd(4))
+                    .map(|_| {
+                        (0..rnd(6))
+                            .map(|_| alphabet[rnd(alphabet.len())])
+                            .collect::<String>()
+                    })
+                    .collect()
+            })
             .collect();
         // an empty single field row is written as an empty line, which is ambiguous in CSV: skip that known edge case
         if rows.iter().any(|r| r.len() == 1 && r[0].is_empty()) {
             continue;
         }
         let text = write(&rows);
-        assert_eq!(parse(&text).as_ref(), Ok(&rows), "round trip failed for {rows:?} via {text:?}");
+        assert_eq!(
+            parse(&text).as_ref(),
+            Ok(&rows),
+            "round trip failed for {rows:?} via {text:?}"
+        );
     }
     println!("500 random round trips OK");
 }

@@ -49,7 +49,9 @@ impl Rng {
 /// Clustered data: real embeddings are not uniform noise, they sit in dense regions. ANN structures only
 /// help when such structure exists, so we draw `clusters` centres and add noise around a random centre.
 fn make_data(n: usize, dim: usize, clusters: usize, rng: &mut Rng) -> Vec<Vec<f32>> {
-    let centres: Vec<Vec<f32>> = (0..clusters).map(|_| (0..dim).map(|_| rng.gauss() * 2.0).collect()).collect();
+    let centres: Vec<Vec<f32>> = (0..clusters)
+        .map(|_| (0..dim).map(|_| rng.gauss() * 2.0).collect())
+        .collect();
     (0..n)
         .map(|_| {
             let c = &centres[rng.below(clusters)];
@@ -72,7 +74,11 @@ fn cosine_dist(a: &[f32], b: &[f32]) -> f32 {
 
 /// ORACLE: exact top-k by scanning everything. Every approximate answer is judged against this.
 fn exact_topk(q: &[f32], data: &[Vec<f32>], k: usize) -> Vec<usize> {
-    let mut all: Vec<(f32, usize)> = data.iter().enumerate().map(|(i, v)| (l2(q, v), i)).collect();
+    let mut all: Vec<(f32, usize)> = data
+        .iter()
+        .enumerate()
+        .map(|(i, v)| (l2(q, v), i))
+        .collect();
     all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     all.into_iter().take(k).map(|(_, i)| i).collect()
 }
@@ -104,8 +110,12 @@ fn dist(a: &[f32], b: &[f32]) -> f32 {
 impl<'a> Vamana<'a> {
     fn medoid_of(data: &[Vec<f32>]) -> usize {
         let dim = data[0].len();
-        let mean: Vec<f32> = (0..dim).map(|d| data.iter().map(|v| v[d]).sum::<f32>() / data.len() as f32).collect();
-        (0..data.len()).min_by(|&a, &b| l2(&data[a], &mean).total_cmp(&l2(&data[b], &mean))).unwrap()
+        let mean: Vec<f32> = (0..dim)
+            .map(|d| data.iter().map(|v| v[d]).sum::<f32>() / data.len() as f32)
+            .collect();
+        (0..data.len())
+            .min_by(|&a, &b| l2(&data[a], &mean).total_cmp(&l2(&data[b], &mean)))
+            .unwrap()
     }
 
     /// Random graph with out-degree R: the starting point that Vamana then sculpts.
@@ -125,13 +135,19 @@ impl<'a> Vamana<'a> {
                 v
             })
             .collect();
-        Vamana { data, graph, medoid: Self::medoid_of(data), r }
+        Vamana {
+            data,
+            graph,
+            medoid: Self::medoid_of(data),
+            r,
+        }
     }
 
     /// GreedySearch(start, q, L): keep a list of the L closest nodes seen; repeatedly expand the closest unexpanded one.
     fn greedy_search(&self, q: &[f32], l: usize, dist_calls: &mut usize) -> Searched {
         let mut seen: HashSet<usize> = HashSet::from([self.medoid]);
-        let mut list: Vec<(f32, usize, bool)> = vec![(dist(q, &self.data[self.medoid]), self.medoid, false)];
+        let mut list: Vec<(f32, usize, bool)> =
+            vec![(dist(q, &self.data[self.medoid]), self.medoid, false)];
         *dist_calls += 1;
         let mut visited = Vec::new();
         while let Some(pos) = list.iter().position(|e| !e.2) {
@@ -151,7 +167,10 @@ impl<'a> Vamana<'a> {
                 }
             }
         }
-        Searched { best: list.into_iter().map(|e| (e.0, e.1)).collect(), visited }
+        Searched {
+            best: list.into_iter().map(|e| (e.0, e.1)).collect(),
+            visited,
+        }
     }
 
     /// RobustPrune(p, V, alpha, R).
@@ -160,7 +179,10 @@ impl<'a> Vamana<'a> {
         cand.retain(|&c| c != p);
         cand.sort_unstable();
         cand.dedup();
-        let mut cand: Vec<(f32, usize)> = cand.into_iter().map(|c| (dist(&self.data[p], &self.data[c]), c)).collect();
+        let mut cand: Vec<(f32, usize)> = cand
+            .into_iter()
+            .map(|c| (dist(&self.data[p], &self.data[c]), c))
+            .collect();
         cand.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut out = Vec::with_capacity(self.r);
         while !cand.is_empty() && out.len() < self.r {
@@ -196,7 +218,14 @@ impl<'a> Vamana<'a> {
         }
     }
 
-    fn build(data: &'a [Vec<f32>], r: usize, l: usize, alpha: f32, passes: &[f32], rng: &mut Rng) -> Self {
+    fn build(
+        data: &'a [Vec<f32>],
+        r: usize,
+        l: usize,
+        alpha: f32,
+        passes: &[f32],
+        rng: &mut Rng,
+    ) -> Self {
         let mut v = Self::random_graph(data, r, rng);
         for &a in passes {
             v.pass(a.min(alpha), l, rng);
@@ -208,12 +237,25 @@ impl<'a> Vamana<'a> {
     fn search(&self, q: &[f32], k: usize, l: usize) -> (Vec<usize>, usize, usize) {
         let mut calls = 0;
         let s = self.greedy_search(q, l.max(k), &mut calls);
-        (s.best.into_iter().take(k).map(|e| e.1).collect(), s.visited.len(), calls)
+        (
+            s.best.into_iter().take(k).map(|e| e.1).collect(),
+            s.visited.len(),
+            calls,
+        )
     }
 }
 
-fn evaluate(v: &Vamana, queries: &[Vec<f32>], truth: &[Vec<usize>], k: usize, ls: &[usize]) -> Vec<(usize, f64, f64)> {
-    println!("{:>6} {:>10} {:>12} {:>12}", "L", "recall@10", "node reads/q", "dist calls/q");
+fn evaluate(
+    v: &Vamana,
+    queries: &[Vec<f32>],
+    truth: &[Vec<usize>],
+    k: usize,
+    ls: &[usize],
+) -> Vec<(usize, f64, f64)> {
+    println!(
+        "{:>6} {:>10} {:>12} {:>12}",
+        "L", "recall@10", "node reads/q", "dist calls/q"
+    );
     let mut rows = Vec::new();
     for &l in ls {
         let (mut rec, mut reads, mut calls) = (0.0, 0usize, 0usize);
@@ -224,7 +266,12 @@ fn evaluate(v: &Vamana, queries: &[Vec<f32>], truth: &[Vec<usize>], k: usize, ls
             calls += c;
         }
         let nq = queries.len() as f64;
-        println!("{l:>6} {:>10.3} {:>12.1} {:>12.0}", rec / nq, reads as f64 / nq, calls as f64 / nq);
+        println!(
+            "{l:>6} {:>10.3} {:>12.1} {:>12.0}",
+            rec / nq,
+            reads as f64 / nq,
+            calls as f64 / nq
+        );
         rows.push((l, rec / nq, reads as f64 / nq));
     }
     rows
@@ -241,21 +288,45 @@ fn main() {
 
     let t = std::time::Instant::now();
     let v = Vamana::build(&data, r, l_build, alpha, &[1.0, alpha], &mut rng);
-    println!("built R={r} L={l_build} alpha={alpha} in {:.1}s, medoid={}", t.elapsed().as_secs_f64(), v.medoid);
-    assert!(v.graph.iter().all(|g| g.len() <= r), "degree is bounded by R");
+    println!(
+        "built R={r} L={l_build} alpha={alpha} in {:.1}s, medoid={}",
+        t.elapsed().as_secs_f64(),
+        v.medoid
+    );
+    assert!(
+        v.graph.iter().all(|g| g.len() <= r),
+        "degree is bounded by R"
+    );
     assert!(v.graph.iter().all(|g| !g.is_empty()), "no isolated nodes");
 
     let rows = evaluate(&v, &queries, &truth, k, &[10, 20, 40, 80, 160]);
-    assert!(rows.windows(2).all(|w| w[1].1 + 0.01 >= w[0].1), "more L must not meaningfully lower recall");
-    assert!(rows.windows(2).all(|w| w[1].2 >= w[0].2), "more L costs more node reads");
-    assert!(rows.last().unwrap().1 >= 0.95, "recall@10 at L=160 was {}", rows.last().unwrap().1);
+    assert!(
+        rows.windows(2).all(|w| w[1].1 + 0.01 >= w[0].1),
+        "more L must not meaningfully lower recall"
+    );
+    assert!(
+        rows.windows(2).all(|w| w[1].2 >= w[0].2),
+        "more L costs more node reads"
+    );
+    assert!(
+        rows.last().unwrap().1 >= 0.95,
+        "recall@10 at L=160 was {}",
+        rows.last().unwrap().1
+    );
     let reads = rows.last().unwrap().2;
-    assert!(reads < n as f64 / 20.0, "disk-style cost: {reads} node reads vs {n} for a full scan");
+    assert!(
+        reads < n as f64 / 20.0,
+        "disk-style cost: {reads} node reads vs {n} for a full scan"
+    );
 
     // Ablation: a random graph that was never sculpted (0 passes) is far worse at the same effort.
     let raw = Vamana::build(&data, r, l_build, alpha, &[], &mut Rng(7));
     println!("ablation: random graph, no passes");
     let raw_rows = evaluate(&raw, &queries, &truth, k, &[40]);
     let tuned_40 = rows.iter().find(|x| x.0 == 40).unwrap().1;
-    assert!(tuned_40 > raw_rows[0].1 + 0.2, "Vamana passes must improve recall: {tuned_40} vs {}", raw_rows[0].1);
+    assert!(
+        tuned_40 > raw_rows[0].1 + 0.2,
+        "Vamana passes must improve recall: {tuned_40} vs {}",
+        raw_rows[0].1
+    );
 }

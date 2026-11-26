@@ -45,14 +45,27 @@ struct Page {
 
 #[derive(Clone, Debug)]
 enum Kind {
-    Update { page: usize, slot: usize, before: i64, after: i64 },
+    Update {
+        page: usize,
+        slot: usize,
+        before: i64,
+        after: i64,
+    },
     /// compensation log record: redo-only; `after` is the restored value, `undo_next` the next record of this txn to undo
-    Clr { page: usize, slot: usize, after: i64, undo_next: Lsn },
+    Clr {
+        page: usize,
+        slot: usize,
+        after: i64,
+        undo_next: Lsn,
+    },
     Abort,
     Commit,
     End,
     BeginCkpt,
-    EndCkpt { att: Vec<(TxId, Lsn, bool)>, dpt: Vec<(usize, Lsn)> },
+    EndCkpt {
+        att: Vec<(TxId, Lsn, bool)>,
+        dpt: Vec<(usize, Lsn)>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -88,10 +101,16 @@ struct Tick {
 }
 impl Tick {
     fn none() -> Tick {
-        Tick { budget: None, used: 0 }
+        Tick {
+            budget: None,
+            used: 0,
+        }
     }
     fn after(n: usize) -> Tick {
-        Tick { budget: Some(n), used: 0 }
+        Tick {
+            budget: Some(n),
+            used: 0,
+        }
     }
     fn tick(&mut self) -> Result<(), Crashed> {
         if self.budget == Some(self.used) {
@@ -141,8 +160,24 @@ struct Engine {
 
 impl Engine {
     fn new(seed: u64) -> Engine {
-        let disk = vec![Page { lsn: 0, data: [0; SLOTS] }; PAGES];
-        Engine { disk, master: 0, log: vec![], flushed: 0, pool: BTreeMap::new(), att: BTreeMap::new(), dpt: BTreeMap::new(), rng: Rng(seed | 1), images: None }
+        let disk = vec![
+            Page {
+                lsn: 0,
+                data: [0; SLOTS]
+            };
+            PAGES
+        ];
+        Engine {
+            disk,
+            master: 0,
+            log: vec![],
+            flushed: 0,
+            pool: BTreeMap::new(),
+            att: BTreeMap::new(),
+            dpt: BTreeMap::new(),
+            rng: Rng(seed | 1),
+            images: None,
+        }
     }
 
     /// the system as restarted after a crash: disk and the durable log prefix only
@@ -157,7 +192,12 @@ impl Engine {
 
     fn snap(&mut self) {
         if self.images.is_some() {
-            let img = Image { disk: self.disk.clone(), master: self.master, log: self.log.clone(), flushed: self.flushed };
+            let img = Image {
+                disk: self.disk.clone(),
+                master: self.master,
+                log: self.log.clone(),
+                flushed: self.flushed,
+            };
             self.images.as_mut().unwrap().push(img);
         }
     }
@@ -173,7 +213,12 @@ impl Engine {
     // ---- log ----
     fn append(&mut self, txn: TxId, prev: Lsn, kind: Kind) -> Lsn {
         let lsn = self.log.len() as Lsn + 1;
-        self.log.push(Rec { lsn, txn, prev, kind });
+        self.log.push(Rec {
+            lsn,
+            txn,
+            prev,
+            kind,
+        });
         self.snap();
         lsn
     }
@@ -238,9 +283,24 @@ impl Engine {
         self.fetch(p);
         let before = self.pool[&p].data[slot];
         let prev = self.att.get(&t).map_or(0, |a| a.last_lsn);
-        let lsn = self.append(t, prev, Kind::Update { page: p, slot, before, after: val });
+        let lsn = self.append(
+            t,
+            prev,
+            Kind::Update {
+                page: p,
+                slot,
+                before,
+                after: val,
+            },
+        );
         self.apply(p, slot, val, lsn);
-        self.att.insert(t, AttEntry { last_lsn: lsn, committed: false });
+        self.att.insert(
+            t,
+            AttEntry {
+                last_lsn: lsn,
+                committed: false,
+            },
+        );
     }
 
     /// NO-FORCE commit: force only the log. The data pages stay in the pool.
@@ -265,7 +325,11 @@ impl Engine {
 
     /// the tables are copied NOW, while updates may have happened since BeginCheckpoint: that is what makes it fuzzy
     fn end_checkpoint(&mut self, begin: Lsn) {
-        let att = self.att.iter().map(|(&t, a)| (t, a.last_lsn, a.committed)).collect();
+        let att = self
+            .att
+            .iter()
+            .map(|(&t, a)| (t, a.last_lsn, a.committed))
+            .collect();
         let dpt = self.dpt.iter().map(|(&p, &l)| (p, l)).collect();
         let e = self.append(0, 0, Kind::EndCkpt { att, dpt });
         self.flush_log(e);
@@ -281,10 +345,21 @@ impl Engine {
             to_undo.remove(&lsn);
             let rec = self.log[lsn as usize - 1].clone();
             let next = match rec.kind {
-                Kind::Update { page, slot, before, .. } => {
+                Kind::Update {
+                    page, slot, before, ..
+                } => {
                     tick.tick()?;
                     let prev = self.att[&rec.txn].last_lsn;
-                    let clr = self.append(rec.txn, prev, Kind::Clr { page, slot, after: before, undo_next: rec.prev });
+                    let clr = self.append(
+                        rec.txn,
+                        prev,
+                        Kind::Clr {
+                            page,
+                            slot,
+                            after: before,
+                            undo_next: rec.prev,
+                        },
+                    );
                     self.apply(page, slot, before, clr);
                     self.att.get_mut(&rec.txn).unwrap().last_lsn = clr;
                     clrs += 1;
@@ -312,14 +387,32 @@ impl Engine {
         for rec in self.log[start as usize - 1..].iter() {
             match &rec.kind {
                 Kind::Update { page, .. } | Kind::Clr { page, .. } => {
-                    att.insert(rec.txn, AttEntry { last_lsn: rec.lsn, committed: false });
+                    att.insert(
+                        rec.txn,
+                        AttEntry {
+                            last_lsn: rec.lsn,
+                            committed: false,
+                        },
+                    );
                     dpt.entry(*page).or_insert(rec.lsn);
                 }
                 Kind::Abort => {
-                    att.insert(rec.txn, AttEntry { last_lsn: rec.lsn, committed: false });
+                    att.insert(
+                        rec.txn,
+                        AttEntry {
+                            last_lsn: rec.lsn,
+                            committed: false,
+                        },
+                    );
                 }
                 Kind::Commit => {
-                    att.insert(rec.txn, AttEntry { last_lsn: rec.lsn, committed: true });
+                    att.insert(
+                        rec.txn,
+                        AttEntry {
+                            last_lsn: rec.lsn,
+                            committed: true,
+                        },
+                    );
                 }
                 Kind::End => {
                     att.remove(&rec.txn);
@@ -327,7 +420,10 @@ impl Engine {
                 Kind::BeginCkpt => {}
                 Kind::EndCkpt { att: a, dpt: d } => {
                     for &(t, last, committed) in a {
-                        let e = att.entry(t).or_insert(AttEntry { last_lsn: last, committed });
+                        let e = att.entry(t).or_insert(AttEntry {
+                            last_lsn: last,
+                            committed,
+                        });
                         e.last_lsn = e.last_lsn.max(last);
                         e.committed |= committed;
                     }
@@ -339,7 +435,11 @@ impl Engine {
             }
         }
         // committed but no End record yet: just finish them, they are winners
-        let done: Vec<TxId> = att.iter().filter(|(_, a)| a.committed).map(|(&t, _)| t).collect();
+        let done: Vec<TxId> = att
+            .iter()
+            .filter(|(_, a)| a.committed)
+            .map(|(&t, _)| t)
+            .collect();
         self.att = att;
         for t in done {
             let last = self.att[&t].last_lsn;
@@ -361,7 +461,12 @@ impl Engine {
             for i in from as usize - 1..end {
                 let rec = self.log[i].clone();
                 let (page, slot, after) = match rec.kind {
-                    Kind::Update { page, slot, after, .. } | Kind::Clr { page, slot, after, .. } => (page, slot, after),
+                    Kind::Update {
+                        page, slot, after, ..
+                    }
+                    | Kind::Clr {
+                        page, slot, after, ..
+                    } => (page, slot, after),
                     _ => continue,
                 };
                 if redo_dpt.get(&page).is_none_or(|&rl| rec.lsn < rl) {
@@ -388,16 +493,25 @@ impl Engine {
     }
 
     fn state(&self) -> Vec<i64> {
-        (0..PAGES).flat_map(|p| self.pool.get(&p).unwrap_or(&self.disk[p]).data).collect()
+        (0..PAGES)
+            .flat_map(|p| self.pool.get(&p).unwrap_or(&self.disk[p]).data)
+            .collect()
     }
 }
 
 /// the truth: apply exactly the committed transactions' updates, in log order
 fn oracle(log: &[Rec]) -> Vec<i64> {
-    let winners: HashSet<TxId> = log.iter().filter(|r| matches!(r.kind, Kind::Commit)).map(|r| r.txn).collect();
+    let winners: HashSet<TxId> = log
+        .iter()
+        .filter(|r| matches!(r.kind, Kind::Commit))
+        .map(|r| r.txn)
+        .collect();
     let mut st = vec![0; PAGES * SLOTS];
     for r in log {
-        if let Kind::Update { page, slot, after, .. } = r.kind {
+        if let Kind::Update {
+            page, slot, after, ..
+        } = r.kind
+        {
             if winners.contains(&r.txn) {
                 st[page * SLOTS + slot] = after;
             }
@@ -430,7 +544,11 @@ fn run_workload(seed: u64) -> Engine {
                 }
             }
             50..=62 => {
-                let started: Vec<TxId> = active.iter().copied().filter(|t| e.att.contains_key(t)).collect();
+                let started: Vec<TxId> = active
+                    .iter()
+                    .copied()
+                    .filter(|t| e.att.contains_key(t))
+                    .collect();
                 if !started.is_empty() {
                     let t = started[r.below(started.len())];
                     e.commit(t);
@@ -439,7 +557,11 @@ fn run_workload(seed: u64) -> Engine {
                 }
             }
             63..=69 => {
-                let started: Vec<TxId> = active.iter().copied().filter(|t| e.att.contains_key(t)).collect();
+                let started: Vec<TxId> = active
+                    .iter()
+                    .copied()
+                    .filter(|t| e.att.contains_key(t))
+                    .collect();
                 if !started.is_empty() {
                     let t = started[r.below(started.len())];
                     e.rollback(t);
@@ -484,21 +606,41 @@ struct Totals {
 
 fn check_image(img: &Image, seed: u64, t: &mut Totals) {
     // the WAL rule, observed from outside: no page on disk is newer than the durable log
-    assert!(img.disk.iter().all(|p| p.lsn as usize <= img.flushed), "WAL rule: a page on disk is ahead of the durable log");
+    assert!(
+        img.disk.iter().all(|p| p.lsn as usize <= img.flushed),
+        "WAL rule: a page on disk is ahead of the durable log"
+    );
     for durable in [img.flushed, img.log.len()] {
         let want = oracle(&img.log[..durable]);
         t.images += 1;
         // 1. plain recovery, then again after another crash: same answer, and the second one has no undo work
         let mut e = Engine::from_image(img, durable, seed);
-        let st = e.recover(&mut Tick::none()).ok().expect("no crash injected");
-        assert_eq!(e.state(), want, "seed {seed}: recovered state differs from the committed-only oracle");
+        let st = e
+            .recover(&mut Tick::none())
+            .ok()
+            .expect("no crash injected");
+        assert_eq!(
+            e.state(),
+            want,
+            "seed {seed}: recovered state differs from the committed-only oracle"
+        );
         let (state1, log_len) = (e.state(), e.log.len());
         e.crash();
         let st2 = e.recover(&mut Tick::none()).ok().unwrap();
         assert_eq!(e.state(), state1, "recovery must be idempotent");
-        assert_eq!((st2.clrs, st2.losers, e.log.len()), (0, 0, log_len), "second recovery has nothing to undo or log");
+        assert_eq!(
+            (st2.clrs, st2.losers, e.log.len()),
+            (0, 0, log_len),
+            "second recovery has nothing to undo or log"
+        );
         t.full_recoveries += 2;
-        (t.redone, t.skipped, t.clrs, t.losers, t.max_events) = (t.redone + st.redone, t.skipped + st.skipped, t.clrs + st.clrs, t.losers + st.losers, t.max_events.max(st.events));
+        (t.redone, t.skipped, t.clrs, t.losers, t.max_events) = (
+            t.redone + st.redone,
+            t.skipped + st.skipped,
+            t.clrs + st.clrs,
+            t.losers + st.losers,
+            t.max_events.max(st.events),
+        );
         // 2. crash at every event of recovery (redo applications and CLR writes); then crash AGAIN during the retry
         for b in 0..st.events {
             let mut e = Engine::from_image(img, durable, seed);
@@ -512,7 +654,11 @@ fn check_image(img: &Image, seed: u64, t: &mut Totals) {
                 }
             }
             e.recover(&mut Tick::none()).ok().unwrap();
-            assert_eq!(e.state(), want, "seed {seed}: crash during recovery (event {b}) broke the final state");
+            assert_eq!(
+                e.state(),
+                want,
+                "seed {seed}: crash during recovery (event {b}) broke the final state"
+            );
         }
     }
 }
@@ -520,20 +666,40 @@ fn check_image(img: &Image, seed: u64, t: &mut Totals) {
 // ---- demo --------------------------------------------------------------------------------------------------------------------
 fn fmt_rec(r: &Rec) -> String {
     let body = match &r.kind {
-        Kind::Update { page, slot, before, after } => format!("UPDATE p{page}.{slot}: {before} -> {after}"),
-        Kind::Clr { page, slot, after, undo_next } => format!("CLR    p{page}.{slot} := {after}   undoNext={undo_next}"),
+        Kind::Update {
+            page,
+            slot,
+            before,
+            after,
+        } => format!("UPDATE p{page}.{slot}: {before} -> {after}"),
+        Kind::Clr {
+            page,
+            slot,
+            after,
+            undo_next,
+        } => format!("CLR    p{page}.{slot} := {after}   undoNext={undo_next}"),
         Kind::Abort => "ABORT".into(),
         Kind::Commit => "COMMIT".into(),
         Kind::End => "END".into(),
         Kind::BeginCkpt => "BEGIN_CHECKPOINT".into(),
-        Kind::EndCkpt { att, dpt } => format!("END_CHECKPOINT att={:?} dpt={:?}", att.iter().map(|a| (a.0, a.1)).collect::<Vec<_>>(), dpt),
+        Kind::EndCkpt { att, dpt } => format!(
+            "END_CHECKPOINT att={:?} dpt={:?}",
+            att.iter().map(|a| (a.0, a.1)).collect::<Vec<_>>(),
+            dpt
+        ),
     };
-    let who = if r.txn == 0 { "  ".to_string() } else { format!("T{}", r.txn) };
+    let who = if r.txn == 0 {
+        "  ".to_string()
+    } else {
+        format!("T{}", r.txn)
+    };
     format!("{:>3} {who} prev={:<3} {body}", r.lsn, r.prev)
 }
 
 fn demo() {
-    println!("-- a hand-built crash: steal of uncommitted data, a fuzzy checkpoint, a committed txn whose pages never reached disk");
+    println!(
+        "-- a hand-built crash: steal of uncommitted data, a fuzzy checkpoint, a committed txn whose pages never reached disk"
+    );
     let mut e = Engine::new(1);
     e.update(1, 0, 0, 10); //  T1 will be a loser
     e.update(2, 1, 0, 20); //  T2 will commit
@@ -550,12 +716,24 @@ fn demo() {
     for r in &e.log {
         println!("   {}", fmt_rec(r));
     }
-    println!("   on disk: page0 lsn={} {:?}; page1 lsn={} {:?}  (page1 is stale: committed but never written)", e.disk[0].lsn, e.disk[0].data, e.disk[1].lsn, e.disk[1].data);
-    assert_eq!(e.disk[0].data[0], 10, "uncommitted data reached disk (steal)");
-    assert_eq!(e.disk[1].data[0], 0, "committed data did not reach disk (no-force)");
+    println!(
+        "   on disk: page0 lsn={} {:?}; page1 lsn={} {:?}  (page1 is stale: committed but never written)",
+        e.disk[0].lsn, e.disk[0].data, e.disk[1].lsn, e.disk[1].data
+    );
+    assert_eq!(
+        e.disk[0].data[0], 10,
+        "uncommitted data reached disk (steal)"
+    );
+    assert_eq!(
+        e.disk[1].data[0], 0,
+        "committed data did not reach disk (no-force)"
+    );
     let want = oracle(&e.log);
     let st = e.recover(&mut Tick::none()).ok().unwrap();
-    println!("   analysis: losers={} (T1, T3); redo from LSN {}; redone {} skipped {} (pageLSN already covers it); undo wrote {} CLRs", st.losers, st.redo_from, st.redone, st.skipped, st.clrs);
+    println!(
+        "   analysis: losers={} (T1, T3); redo from LSN {}; redone {} skipped {} (pageLSN already covers it); undo wrote {} CLRs",
+        st.losers, st.redo_from, st.redone, st.skipped, st.clrs
+    );
     for r in &e.log[e.log.len() - st.clrs - 3..] {
         println!("   {}", fmt_rec(r));
     }
@@ -563,18 +741,42 @@ fn demo() {
     assert_eq!((st.losers, st.clrs), (2, 4));
     assert!(st.skipped > 0 && st.redone > 0);
     let s = e.state();
-    println!("   recovered slots (page.slot): p1.0={} p1.1={} (T2 winner), p0.0={} p0.1={} p2.0={} p3.0={} (losers undone)", s[SLOTS], s[SLOTS + 1], s[0], s[1], s[2 * SLOTS], s[3 * SLOTS]);
-    assert_eq!((s[SLOTS], s[SLOTS + 1], s[0], s[1], s[2 * SLOTS], s[3 * SLOTS]), (20, 21, 0, 0, 0, 0));
+    println!(
+        "   recovered slots (page.slot): p1.0={} p1.1={} (T2 winner), p0.0={} p0.1={} p2.0={} p3.0={} (losers undone)",
+        s[SLOTS],
+        s[SLOTS + 1],
+        s[0],
+        s[1],
+        s[2 * SLOTS],
+        s[3 * SLOTS]
+    );
+    assert_eq!(
+        (
+            s[SLOTS],
+            s[SLOTS + 1],
+            s[0],
+            s[1],
+            s[2 * SLOTS],
+            s[3 * SLOTS]
+        ),
+        (20, 21, 0, 0, 0, 0)
+    );
 }
 
 fn demo_wal_rule() {
     println!("-- the WAL rule: a page must not reach disk before its log record");
     let mut e = Engine::new(2);
     e.update(1, 0, 0, 5);
-    assert!(e.write_page_checked(0).is_err(), "log not durable yet: the write is refused");
+    assert!(
+        e.write_page_checked(0).is_err(),
+        "log not durable yet: the write is refused"
+    );
     e.flush_page(0); // forces the log first
     assert!(e.flushed >= 1 && e.disk[0].data[0] == 5);
-    println!("   page write before its log was durable was refused; after forcing the log the page write succeeded (disk page lsn {})", e.disk[0].lsn);
+    println!(
+        "   page write before its log was durable was refused; after forcing the log the page write succeeded (disk page lsn {})",
+        e.disk[0].lsn
+    );
 }
 
 fn main() {
@@ -590,8 +792,19 @@ fn main() {
         }
         t.workloads += 1;
     }
-    println!("   workloads {}, crash images {}, recoveries to completion {}, recoveries crashed midway {} ({} crashed twice)", t.workloads, t.images, t.full_recoveries, t.crashed_recoveries, t.double_crashes);
-    println!("   redo applied {} / skipped by pageLSN or DPT {}, CLRs written {}, losers rolled back {}, longest recovery {} events ({:?})", t.redone, t.skipped, t.clrs, t.losers, t.max_events, start.elapsed());
+    println!(
+        "   workloads {}, crash images {}, recoveries to completion {}, recoveries crashed midway {} ({} crashed twice)",
+        t.workloads, t.images, t.full_recoveries, t.crashed_recoveries, t.double_crashes
+    );
+    println!(
+        "   redo applied {} / skipped by pageLSN or DPT {}, CLRs written {}, losers rolled back {}, longest recovery {} events ({:?})",
+        t.redone,
+        t.skipped,
+        t.clrs,
+        t.losers,
+        t.max_events,
+        start.elapsed()
+    );
     assert!(t.skipped > 0 && t.redone > 0 && t.clrs > 0 && t.double_crashes > 0);
     println!("all ARIES checks passed");
 }

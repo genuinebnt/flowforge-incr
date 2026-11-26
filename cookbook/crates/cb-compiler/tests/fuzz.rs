@@ -8,7 +8,74 @@ use pebble::sema::CheckOptions;
 use std::time::{Duration, Instant};
 
 const VOCAB: &[&str] = &[
-    "fn", "struct", "enum", "const", "let", "mut", "if", "else", "match", "while", "loop", "break", "continue", "return", "as", "true", "false", "(", ")", "{", "}", "[", "]", ",", ";", ":", "::", ".", "..", "->", "=>", "=", "==", "!=", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "+=", "&&", "||", "!", "|", "_", "x", "y", "main", "Point", "Option", "Some", "0", "1", "42", "\"s\"", "\"unterminated", "#", "/*", "*/", "//", "99999999999999999999", "12ab", "é", "\n",
+    "fn",
+    "struct",
+    "enum",
+    "const",
+    "let",
+    "mut",
+    "if",
+    "else",
+    "match",
+    "while",
+    "loop",
+    "break",
+    "continue",
+    "return",
+    "as",
+    "true",
+    "false",
+    "(",
+    ")",
+    "{",
+    "}",
+    "[",
+    "]",
+    ",",
+    ";",
+    ":",
+    "::",
+    ".",
+    "..",
+    "->",
+    "=>",
+    "=",
+    "==",
+    "!=",
+    "<",
+    "<=",
+    ">",
+    ">=",
+    "+",
+    "-",
+    "*",
+    "/",
+    "%",
+    "+=",
+    "&&",
+    "||",
+    "!",
+    "|",
+    "_",
+    "x",
+    "y",
+    "main",
+    "Point",
+    "Option",
+    "Some",
+    "0",
+    "1",
+    "42",
+    "\"s\"",
+    "\"unterminated",
+    "#",
+    "/*",
+    "*/",
+    "//",
+    "99999999999999999999",
+    "12ab",
+    "é",
+    "\n",
 ];
 
 fn parse_checked(src: &str) {
@@ -18,7 +85,10 @@ fn parse_checked(src: &str) {
     if let Err(e) = check_ast_invariants(&r.ast, src.len()) {
         panic!("invariant violated: {e}\nsource: {src:?}");
     }
-    assert!(t.elapsed() < Duration::from_secs(2), "parse too slow on {src:?}");
+    assert!(
+        t.elapsed() < Duration::from_secs(2),
+        "parse too slow on {src:?}"
+    );
 }
 
 #[test]
@@ -39,12 +109,25 @@ fn random_bytes_and_deep_nesting() {
         let mut rng = Rng::new(2);
         for _ in 0..3_000 {
             let n = rng.below(80);
-            let s: String = (0..n).map(|_| char::from_u32(rng.below(0x3000) as u32 + 1).unwrap_or('?')).collect();
+            let s: String = (0..n)
+                .map(|_| char::from_u32(rng.below(0x3000) as u32 + 1).unwrap_or('?'))
+                .collect();
             parse_checked(&s);
         }
         for depth in [10, 99, 100, 101, 500, 5_000] {
-            for (open, close) in [("(", ")"), ("[", "]"), ("{", "}"), ("if x {", "}"), ("-", ""), ("f(", ")")] {
-                let src = format!("fn main() {{ let a = {}1{}; }}", open.repeat(depth), close.repeat(depth));
+            for (open, close) in [
+                ("(", ")"),
+                ("[", "]"),
+                ("{", "}"),
+                ("if x {", "}"),
+                ("-", ""),
+                ("f(", ")"),
+            ] {
+                let src = format!(
+                    "fn main() {{ let a = {}1{}; }}",
+                    open.repeat(depth),
+                    close.repeat(depth)
+                );
                 parse_checked(&src);
             }
         }
@@ -117,7 +200,10 @@ fn mutated_programs_never_panic_parser_or_checker() {
             parse_checked(&src);
             let t = Instant::now();
             let an = pebble::analyze(&src, &CheckOptions { warn_shadow: true });
-            assert!(t.elapsed() < Duration::from_secs(3), "analysis too slow on {src:?}");
+            assert!(
+                t.elapsed() < Duration::from_secs(3),
+                "analysis too slow on {src:?}"
+            );
             // Rendering must also be total.
             let file = pebble::source::SourceFile::new("m.peb", src);
             let _ = pebble::diag::render_all(&an.diagnostics, &file, &Default::default());

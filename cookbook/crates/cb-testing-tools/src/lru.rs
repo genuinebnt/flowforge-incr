@@ -13,7 +13,11 @@ pub struct LruMap<K, V> {
 impl<K: Hash + Eq + Clone, V> LruMap<K, V> {
     pub fn new(cap: usize) -> Self {
         assert!(cap > 0, "capacity must be positive");
-        LruMap { cap, tick: 0, map: HashMap::new() }
+        LruMap {
+            cap,
+            tick: 0,
+            map: HashMap::new(),
+        }
     }
     fn touch(&mut self) -> u64 {
         self.tick += 1;
@@ -38,7 +42,11 @@ impl<K: Hash + Eq + Clone, V> LruMap<K, V> {
         let t = self.touch();
         let mut evicted = None;
         if !self.map.contains_key(&k) && self.map.len() == self.cap {
-            let oldest = self.map.iter().min_by_key(|(_, (_, s))| *s).map(|(k, _)| k.clone());
+            let oldest = self
+                .map
+                .iter()
+                .min_by_key(|(_, (_, s))| *s)
+                .map(|(k, _)| k.clone());
             if let Some(ok) = oldest {
                 evicted = self.map.remove(&ok).map(|(v, _)| (ok, v));
             }

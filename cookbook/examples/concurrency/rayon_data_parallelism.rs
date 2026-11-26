@@ -55,9 +55,15 @@ fn par_quicksort(v: &mut [u64]) {
     let mut i = 0;
     let mut j = v.len() - 1;
     loop {
-        while v[i] < pivot { i += 1 }
-        while v[j] > pivot { j -= 1 }
-        if i >= j { break }
+        while v[i] < pivot {
+            i += 1
+        }
+        while v[j] > pivot {
+            j -= 1
+        }
+        if i >= j {
+            break;
+        }
         v.swap(i, j);
         i += 1;
         j -= 1;
@@ -81,11 +87,25 @@ fn par_mergesort(v: &mut [u64], buf: &mut [u64]) {
     }
     let (mut i, mut j, mut k) = (0, mid, 0);
     while i < mid && j < n {
-        if v[i] <= v[j] { buf[k] = v[i]; i += 1 } else { buf[k] = v[j]; j += 1 }
+        if v[i] <= v[j] {
+            buf[k] = v[i];
+            i += 1
+        } else {
+            buf[k] = v[j];
+            j += 1
+        }
         k += 1;
     }
-    while i < mid { buf[k] = v[i]; i += 1; k += 1 }
-    while j < n { buf[k] = v[j]; j += 1; k += 1 }
+    while i < mid {
+        buf[k] = v[i];
+        i += 1;
+        k += 1
+    }
+    while j < n {
+        buf[k] = v[j];
+        j += 1;
+        k += 1
+    }
     v.copy_from_slice(&buf[..n]);
 }
 
@@ -94,26 +114,35 @@ struct Padded(AtomicU64);
 
 fn false_sharing_demo() {
     const ITERS: u64 = 5_000_000;
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(4)
+        .build()
+        .unwrap();
     let packed: Vec<AtomicU64> = (0..4).map(|_| AtomicU64::new(0)).collect(); // 4 counters share one cache line
     let padded: Vec<Padded> = (0..4).map(|_| Padded(AtomicU64::new(0))).collect(); // one line each
     let (_, t_packed) = time(|| {
         pool.install(|| {
             (0..4usize).into_par_iter().for_each(|t| {
-                for _ in 0..ITERS { packed[t].fetch_add(1, Ordering::Relaxed); }
+                for _ in 0..ITERS {
+                    packed[t].fetch_add(1, Ordering::Relaxed);
+                }
             })
         })
     });
     let (_, t_padded) = time(|| {
         pool.install(|| {
             (0..4usize).into_par_iter().for_each(|t| {
-                for _ in 0..ITERS { padded[t].0.fetch_add(1, Ordering::Relaxed); }
+                for _ in 0..ITERS {
+                    padded[t].0.fetch_add(1, Ordering::Relaxed);
+                }
             })
         })
     });
     assert!(packed.iter().all(|c| c.load(Ordering::Relaxed) == ITERS));
     assert!(padded.iter().all(|c| c.0.load(Ordering::Relaxed) == ITERS));
-    println!("false sharing: packed counters {t_packed:?} vs cache-line padded {t_padded:?} (same work, timing only)");
+    println!(
+        "false sharing: packed counters {t_packed:?} vs cache-line padded {t_padded:?} (same work, timing only)"
+    );
 }
 
 fn main() {
@@ -124,7 +153,10 @@ fn main() {
     let seq: u64 = data.iter().map(|x| x * 3 + 1).sum();
     let par: u64 = data.par_iter().map(|x| x * 3 + 1).sum();
     assert_eq!(seq, par);
-    let chunk_sums: Vec<u64> = data.par_chunks(100_000).map(|c| c.iter().sum::<u64>()).collect();
+    let chunk_sums: Vec<u64> = data
+        .par_chunks(100_000)
+        .map(|c| c.iter().sum::<u64>())
+        .collect();
     assert_eq!(chunk_sums.len(), 20);
     assert_eq!(chunk_sums.iter().sum::<u64>(), data.iter().sum::<u64>());
     let first_chunk: u64 = data[..100_000].iter().sum();
@@ -145,36 +177,61 @@ fn main() {
     assert_eq!(a, expect);
     assert_eq!(b, expect);
     assert_eq!(c, expect);
-    println!("sort 1M: std {t_seq:?}, par_sort_unstable {t_ps:?}, join-quicksort {t_qs:?}, join-mergesort {t_ms:?}");
+    println!(
+        "sort 1M: std {t_seq:?}, par_sort_unstable {t_ps:?}, join-quicksort {t_qs:?}, join-mergesort {t_ms:?}"
+    );
 
     // 3. fold/reduce: associative op is deterministic; non-associative op is not
     let n = 1_000_000u64;
-    let par_sum = (1..=n).into_par_iter().fold(|| 0u64, |acc, x| acc + x).reduce(|| 0, |a, b| a + b);
+    let par_sum = (1..=n)
+        .into_par_iter()
+        .fold(|| 0u64, |acc, x| acc + x)
+        .reduce(|| 0, |a, b| a + b);
     assert_eq!(par_sum, n * (n + 1) / 2);
     let (mn, mx) = data
         .par_iter()
         .fold(|| (u64::MAX, 0u64), |(lo, hi), &x| (lo.min(x), hi.max(x)))
         .reduce(|| (u64::MAX, 0), |a, b| (a.0.min(b.0), a.1.max(b.1)));
-    assert_eq!((mn, mx), (*data.iter().min().unwrap(), *data.iter().max().unwrap()));
+    assert_eq!(
+        (mn, mx),
+        (*data.iter().min().unwrap(), *data.iter().max().unwrap())
+    );
     // subtraction is NOT associative: the result depends on how the range was split, which depends on the thread count
     let mut seen = Vec::new();
     for threads in [1usize, 2, 3, 4, 8] {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-        let r = pool.install(|| (1..100_001u32).into_par_iter().map(i64::from).with_min_len(1000).reduce(|| 0, |a, b| a - b));
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap();
+        let r = pool.install(|| {
+            (1..100_001u32)
+                .into_par_iter()
+                .map(i64::from)
+                .with_min_len(1000)
+                .reduce(|| 0, |a, b| a - b)
+        });
         seen.push((threads, r));
     }
     let distinct: std::collections::BTreeSet<i64> = seen.iter().map(|x| x.1).collect();
-    println!("non-associative reduce(a-b) by thread count: {seen:?} -> {} distinct result(s); never rely on it", distinct.len());
+    println!(
+        "non-associative reduce(a-b) by thread count: {seen:?} -> {} distinct result(s); never rely on it",
+        distinct.len()
+    );
     // float addition: close but not bit-identical in general (printed only)
     let fs: Vec<f64> = data.iter().map(|&x| x as f64 * 0.1).collect();
     let (s1, s2) = (fs.iter().sum::<f64>(), fs.par_iter().sum::<f64>());
     assert!((s1 - s2).abs() / s1 < 1e-9);
-    println!("float sum seq {s1} vs par {s2} (relative diff {:.2e})", (s1 - s2).abs() / s1);
+    println!(
+        "float sum seq {s1} vs par {s2} (relative diff {:.2e})",
+        (s1 - s2).abs() / s1
+    );
 
     // 4. parallel word count: per-thread HashMap via fold, merge via reduce
     let vocab: Vec<String> = (0..500).map(|i| format!("w{i}")).collect();
     let mut seed = 99u64;
-    let text: Vec<&str> = (0..400_000).map(|_| vocab[(xorshift(&mut seed) % 500) as usize % 300].as_str()).collect();
+    let text: Vec<&str> = (0..400_000)
+        .map(|_| vocab[(xorshift(&mut seed) % 500) as usize % 300].as_str())
+        .collect();
     let mut seq_counts: HashMap<&str, usize> = HashMap::new();
     for w in &text {
         *seq_counts.entry(w).or_default() += 1;
@@ -192,7 +249,10 @@ fn main() {
             a
         });
     assert_eq!(seq_counts, par_counts);
-    println!("word count: {} distinct words, parallel == sequential", par_counts.len());
+    println!(
+        "word count: {} distinct words, parallel == sequential",
+        par_counts.len()
+    );
 
     // 5. scope: spawn borrowed-data tasks that write disjoint output chunks
     let mut out = vec![0u64; 1_000_000];
@@ -211,39 +271,77 @@ fn main() {
 
     // 6. custom pool sizes
     for threads in [1usize, 2, 4] {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap();
         let (s, el) = pool.install(|| {
             assert_eq!(rayon::current_num_threads(), threads);
-            time(|| data.par_iter().map(|x| (x ^ 0x55).wrapping_mul(31)).sum::<u64>())
+            time(|| {
+                data.par_iter()
+                    .map(|x| (x ^ 0x55).wrapping_mul(31))
+                    .sum::<u64>()
+            })
         });
-        assert_eq!(s, data.iter().map(|x| (x ^ 0x55).wrapping_mul(31)).sum::<u64>());
+        assert_eq!(
+            s,
+            data.iter()
+                .map(|x| (x ^ 0x55).wrapping_mul(31))
+                .sum::<u64>()
+        );
         println!("pool of {threads} thread(s): {el:?}");
     }
 
     // 7. HashMap / BTreeMap parallel iteration, try_for_each early exit
     let hm: HashMap<u64, u64> = (0..100_000).map(|i| (i, i * 2)).collect();
     let bm: BTreeMap<u64, u64> = hm.iter().map(|(k, v)| (*k, *v)).collect();
-    assert_eq!(hm.par_iter().map(|(_, v)| *v).sum::<u64>(), bm.par_iter().map(|(_, v)| *v).sum::<u64>());
+    assert_eq!(
+        hm.par_iter().map(|(_, v)| *v).sum::<u64>(),
+        bm.par_iter().map(|(_, v)| *v).sum::<u64>()
+    );
     let visited = AtomicUsize::new(0);
     let r: Result<(), u64> = (0..10_000_000u64).into_par_iter().try_for_each(|x| {
         visited.fetch_add(1, Ordering::Relaxed);
         if x == 3_000_000 { Err(x) } else { Ok(()) }
     });
     assert_eq!(r, Err(3_000_000));
-    assert!(visited.load(Ordering::Relaxed) < 10_000_000, "early exit stopped most of the work");
-    println!("try_for_each: stopped after {} of 10M items", visited.load(Ordering::Relaxed));
+    assert!(
+        visited.load(Ordering::Relaxed) < 10_000_000,
+        "early exit stopped most of the work"
+    );
+    println!(
+        "try_for_each: stopped after {} of 10M items",
+        visited.load(Ordering::Relaxed)
+    );
 
     // 8. when parallel is NOT worth it: speedup table (timing only)
-    println!("{:>10} {:>12} {:>12} {:>9}", "n", "seq/iter", "par/iter", "speedup");
+    println!(
+        "{:>10} {:>12} {:>12} {:>9}",
+        "n", "seq/iter", "par/iter", "speedup"
+    );
     for n in [1_000usize, 10_000, 100_000, 1_000_000, 10_000_000] {
         let v: Vec<u64> = (0..n as u64).collect();
         let reps = (20_000_000 / n).clamp(1, 2000);
         let f = |x: &u64| (x.wrapping_mul(2654435761) >> 7) % 1000;
-        let (_, ts) = time(|| for _ in 0..reps { black_box(v.iter().map(f).sum::<u64>()); });
-        let (_, tp) = time(|| for _ in 0..reps { black_box(v.par_iter().map(f).sum::<u64>()); });
-        assert_eq!(v.iter().map(f).sum::<u64>(), v.par_iter().map(f).sum::<u64>());
+        let (_, ts) = time(|| {
+            for _ in 0..reps {
+                black_box(v.iter().map(f).sum::<u64>());
+            }
+        });
+        let (_, tp) = time(|| {
+            for _ in 0..reps {
+                black_box(v.par_iter().map(f).sum::<u64>());
+            }
+        });
+        assert_eq!(
+            v.iter().map(f).sum::<u64>(),
+            v.par_iter().map(f).sum::<u64>()
+        );
         let (ts, tp) = (ts / reps as u32, tp / reps as u32);
-        println!("{n:>10} {ts:>12.2?} {tp:>12.2?} {:>8.2}x", ts.as_secs_f64() / tp.as_secs_f64());
+        println!(
+            "{n:>10} {ts:>12.2?} {tp:>12.2?} {:>8.2}x",
+            ts.as_secs_f64() / tp.as_secs_f64()
+        );
     }
 
     false_sharing_demo();

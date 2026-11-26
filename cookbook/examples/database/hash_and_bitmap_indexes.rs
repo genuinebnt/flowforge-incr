@@ -101,7 +101,10 @@ impl Extendible {
             cap,
             gd: 0,
             dir: vec![0],
-            buckets: vec![ExtBucket { ld: 0, items: vec![] }],
+            buckets: vec![ExtBucket {
+                ld: 0,
+                items: vec![],
+            }],
             free: vec![],
             len: 0,
             splits: 0,
@@ -126,7 +129,10 @@ impl Extendible {
         let nb = match self.free.pop() {
             Some(id) => id,
             None => {
-                self.buckets.push(ExtBucket { ld: 0, items: vec![] });
+                self.buckets.push(ExtBucket {
+                    ld: 0,
+                    items: vec![],
+                });
                 self.buckets.len() - 1
             }
         };
@@ -154,13 +160,19 @@ impl Extendible {
                 break;
             }
             let buddy = self.dir[s ^ (1 << (ld - 1))];
-            if buddy == bi || self.buckets[buddy].ld != ld || self.buckets[bi].items.len() + self.buckets[buddy].items.len() > self.cap {
+            if buddy == bi
+                || self.buckets[buddy].ld != ld
+                || self.buckets[bi].items.len() + self.buckets[buddy].items.len() > self.cap
+            {
                 break;
             }
             let moved = std::mem::take(&mut self.buckets[buddy].items);
             self.buckets[bi].items.extend(moved);
             self.buckets[bi].ld -= 1;
-            self.dir.iter_mut().filter(|b| **b == buddy).for_each(|b| *b = bi);
+            self.dir
+                .iter_mut()
+                .filter(|b| **b == buddy)
+                .for_each(|b| *b = bi);
             self.free.push(buddy);
             self.merges += 1;
         }
@@ -217,20 +229,36 @@ impl DynHash for Extendible {
             assert!(bk.ld <= self.gd);
             // Every entry hashes to a slot that agrees with this directory position on the bucket's low `ld` bits.
             let mask = (1u64 << bk.ld) - 1;
-            assert!(bk.items.iter().all(|it| mix(it.0) & mask == i as u64 & mask), "entry in the wrong bucket");
+            assert!(
+                bk.items
+                    .iter()
+                    .all(|it| mix(it.0) & mask == i as u64 & mask),
+                "entry in the wrong bucket"
+            );
             assert!(bk.items.len() <= self.cap);
         }
         for (&b, &n) in &refs {
-            assert_eq!(n, 1 << (self.gd - self.buckets[b].ld), "bucket shared by 2^(g-l) slots");
+            assert_eq!(
+                n,
+                1 << (self.gd - self.buckets[b].ld),
+                "bucket shared by 2^(g-l) slots"
+            );
         }
         assert_eq!(self.live_buckets(), refs.len());
-        assert_eq!(self.len, refs.keys().map(|&b| self.buckets[b].items.len()).sum::<usize>());
+        assert_eq!(
+            self.len,
+            refs.keys()
+                .map(|&b| self.buckets[b].items.len())
+                .sum::<usize>()
+        );
     }
     fn items(&self) -> Vec<Item> {
         let mut seen: Vec<usize> = self.dir.clone();
         seen.sort_unstable();
         seen.dedup();
-        seen.iter().flat_map(|&b| self.buckets[b].items.iter().copied()).collect()
+        seen.iter()
+            .flat_map(|&b| self.buckets[b].items.iter().copied())
+            .collect()
     }
 }
 
@@ -250,13 +278,28 @@ struct Linear {
 impl Linear {
     fn new(cap: usize) -> Self {
         let n0 = 4;
-        Linear { cap, n0, level: 0, next: 0, buckets: vec![vec![]; n0], len: 0, max_load: 0.8, min_load: 0.35, splits: 0, merges: 0 }
+        Linear {
+            cap,
+            n0,
+            level: 0,
+            next: 0,
+            buckets: vec![vec![]; n0],
+            len: 0,
+            max_load: 0.8,
+            min_load: 0.35,
+            splits: 0,
+            merges: 0,
+        }
     }
     fn addr(&self, h: u64) -> usize {
         let m = (self.n0 << self.level) as u64;
         let a = (h % m) as usize;
         // Buckets before the split pointer were already split this round: they use one more hash bit.
-        if a < self.next { (h % (2 * m)) as usize } else { a }
+        if a < self.next {
+            (h % (2 * m)) as usize
+        } else {
+            a
+        }
     }
     fn load(&self) -> f64 {
         self.len as f64 / (self.buckets.len() * self.cap) as f64
@@ -287,7 +330,10 @@ impl Linear {
         self.merges += 1;
     }
     fn pages(&self) -> usize {
-        self.buckets.iter().map(|b| b.len().div_ceil(self.cap).max(1)).sum()
+        self.buckets
+            .iter()
+            .map(|b| b.len().div_ceil(self.cap).max(1))
+            .sum()
     }
     fn overflow_pages(&self) -> usize {
         self.pages() - self.buckets.len()
@@ -301,7 +347,10 @@ impl Linear {
 }
 impl DynHash for Linear {
     fn get(&self, k: u64) -> Option<u64> {
-        self.buckets[self.addr(mix(k))].iter().find(|it| it.0 == k).map(|it| it.1)
+        self.buckets[self.addr(mix(k))]
+            .iter()
+            .find(|it| it.0 == k)
+            .map(|it| it.1)
     }
     fn insert(&mut self, k: u64, v: u64) -> Option<u64> {
         let a = self.addr(mix(k));
@@ -331,7 +380,10 @@ impl DynHash for Linear {
     fn check(&self) {
         assert_eq!(self.buckets.len(), (self.n0 << self.level) + self.next);
         for (i, b) in self.buckets.iter().enumerate() {
-            assert!(b.iter().all(|it| self.addr(mix(it.0)) == i), "entry in the wrong bucket");
+            assert!(
+                b.iter().all(|it| self.addr(mix(it.0)) == i),
+                "entry in the wrong bucket"
+            );
         }
         assert_eq!(self.len, self.buckets.iter().map(Vec::len).sum::<usize>());
     }
@@ -382,7 +434,10 @@ fn differential_hash<H: DynHash>(name: &str, h: &mut H, rng: &mut Rng) {
     let mut want: Vec<Item> = model.into_iter().collect();
     want.sort_unstable();
     assert_eq!(got, want, "final contents");
-    println!("{name}: 30000 ops ({ins} inserts, {del} deletes, {hits} lookup hits) match HashMap, then drained 95%; final size {}", want.len());
+    println!(
+        "{name}: 30000 ops ({ins} inserts, {del} deletes, {hits} lookup hits) match HashMap, then drained 95%; final size {}",
+        want.len()
+    );
 }
 
 fn growth_stats(rng: &mut Rng) {
@@ -401,21 +456,43 @@ fn growth_stats(rng: &mut Rng) {
     let lin_util = lin.len as f64 / (lin.pages() * lin.cap) as f64;
     println!(
         "  extendible: {} buckets, directory {} slots (global depth {}), {} splits, {} doublings, utilisation {:.1}%",
-        ext.live_buckets(), ext.dir.len(), ext.gd, ext.splits, ext.doublings, 100.0 * ext_util
+        ext.live_buckets(),
+        ext.dir.len(),
+        ext.gd,
+        ext.splits,
+        ext.doublings,
+        100.0 * ext_util
     );
     let sample: Vec<u64> = (0..2000).map(|_| rng.next()).collect(); // mostly misses: the worst case, scans whole chains
     let keys: Vec<u64> = ext.items().iter().step_by(25).map(|it| it.0).collect();
-    let avg = |ks: &[u64]| ks.iter().map(|&k| lin.lookup_pages(k)).sum::<usize>() as f64 / ks.len() as f64;
+    let avg = |ks: &[u64]| {
+        ks.iter().map(|&k| lin.lookup_pages(k)).sum::<usize>() as f64 / ks.len() as f64
+    };
     println!(
         "  linear:     {} buckets + {} overflow pages, {} splits, utilisation {:.1}%, avg page reads: hit {:.3}, miss {:.3}",
-        lin.buckets.len(), lin.overflow_pages(), lin.splits, 100.0 * lin_util, avg(&keys), avg(&sample)
+        lin.buckets.len(),
+        lin.overflow_pages(),
+        lin.splits,
+        100.0 * lin_util,
+        avg(&keys),
+        avg(&sample)
     );
     let btree_height = (N as f64).log(100.0).ceil();
-    println!("  page reads per point lookup: extendible 1 (directory in RAM), linear ~{:.2}, B+tree with fanout 100 ~{btree_height} (root cached: {})", avg(&keys), btree_height - 1.0);
+    println!(
+        "  page reads per point lookup: extendible 1 (directory in RAM), linear ~{:.2}, B+tree with fanout 100 ~{btree_height} (root cached: {})",
+        avg(&keys),
+        btree_height - 1.0
+    );
     // Classic result: both settle near ln 2 = 69% (extendible) and the configured load factor (linear).
-    assert!((0.55..0.85).contains(&ext_util), "extendible utilisation ~ ln2");
+    assert!(
+        (0.55..0.85).contains(&ext_util),
+        "extendible utilisation ~ ln2"
+    );
     assert!((0.55..0.85).contains(&lin_util));
-    assert!(avg(&keys) < 1.2, "linear hashing keeps chains short on hits");
+    assert!(
+        avg(&keys) < 1.2,
+        "linear hashing keeps chains short on hits"
+    );
 }
 
 // ---------- WAH-style compressed bitmaps ----------
@@ -467,12 +544,20 @@ struct Cursor<'a> {
 }
 impl<'a> Cursor<'a> {
     fn new(w: &'a Wah) -> Self {
-        Cursor { words: &w.words, i: 0, rem: 0 }
+        Cursor {
+            words: &w.words,
+            i: 0,
+            rem: 0,
+        }
     }
     fn run(&self) -> Option<(u64, u64, bool)> {
         let w = *self.words.get(self.i)?;
         Some(if w & FILL != 0 {
-            (if w & ONE != 0 { MASK } else { 0 }, if self.rem > 0 { self.rem } else { w & LEN }, true)
+            (
+                if w & ONE != 0 { MASK } else { 0 },
+                if self.rem > 0 { self.rem } else { w & LEN },
+                true,
+            )
         } else {
             (w, 1, false)
         })
@@ -521,7 +606,10 @@ impl Wah {
             flush(&mut b, c, &mut next_group);
         }
         b.push_fill(false, Self::groups(nbits) - next_group);
-        Wah { words: b.words, nbits }
+        Wah {
+            words: b.words,
+            nbits,
+        }
     }
     fn ones(nbits: usize) -> Wah {
         let mut b = Builder::default();
@@ -529,7 +617,10 @@ impl Wah {
         if nbits as u64 % GROUP > 0 {
             b.push_group((1 << (nbits as u64 % GROUP)) - 1); // the padding bits of the last group stay 0
         }
-        Wah { words: b.words, nbits }
+        Wah {
+            words: b.words,
+            nbits,
+        }
     }
     fn bytes(&self) -> usize {
         self.words.len() * 8
@@ -549,7 +640,10 @@ impl Wah {
             a.skip(n);
             b.skip(n);
         }
-        Wah { words: out.words, nbits: self.nbits }
+        Wah {
+            words: out.words,
+            nbits: self.nbits,
+        }
     }
     fn and(&self, o: &Wah) -> Wah {
         self.binary(o, |x, y| x & y)
@@ -567,7 +661,11 @@ impl Wah {
         let mut c = Cursor::new(self);
         let mut total = 0;
         while let Some((v, n, fill)) = c.run() {
-            total += if fill { n * v.count_ones() as u64 } else { v.count_ones() as u64 };
+            total += if fill {
+                n * v.count_ones() as u64
+            } else {
+                v.count_ones() as u64
+            };
             c.skip(n);
         }
         total
@@ -604,17 +702,30 @@ struct RangeIndex {
 impl EqIndex {
     fn build(col: &[u32], card: u32) -> EqIndex {
         let mut lists: Vec<Vec<u32>> = vec![vec![]; card as usize];
-        col.iter().enumerate().for_each(|(i, &v)| lists[v as usize].push(i as u32));
-        EqIndex { maps: lists.into_iter().map(|l| Wah::from_positions(l.into_iter(), col.len())).collect() }
+        col.iter()
+            .enumerate()
+            .for_each(|(i, &v)| lists[v as usize].push(i as u32));
+        EqIndex {
+            maps: lists
+                .into_iter()
+                .map(|l| Wah::from_positions(l.into_iter(), col.len()))
+                .collect(),
+        }
     }
     fn bytes(&self) -> usize {
         self.maps.iter().map(Wah::bytes).sum()
     }
     /// A range as the OR of every value's bitmap (k bitmaps for k values).
     fn range(&self, lo: u32, hi: u32) -> Wah {
-        (lo..=hi).map(|v| &self.maps[v as usize]).fold(Wah { words: vec![], nbits: 0 }, |acc, m| {
-            if acc.nbits == 0 { m.clone() } else { acc.or(m) }
-        })
+        (lo..=hi).map(|v| &self.maps[v as usize]).fold(
+            Wah {
+                words: vec![],
+                nbits: 0,
+            },
+            |acc, m| {
+                if acc.nbits == 0 { m.clone() } else { acc.or(m) }
+            },
+        )
     }
 }
 impl RangeIndex {
@@ -634,7 +745,11 @@ impl RangeIndex {
     /// At most two bitmap reads and one AND-NOT, independent of the width of the range.
     fn range(&self, lo: u32, hi: u32) -> Wah {
         let upper = &self.cum[hi as usize];
-        if lo == 0 { upper.clone() } else { upper.and_not(&self.cum[lo as usize - 1]) }
+        if lo == 0 {
+            upper.clone()
+        } else {
+            upper.and_not(&self.cum[lo as usize - 1])
+        }
     }
 }
 
@@ -699,7 +814,12 @@ fn test_wah(rng: &mut Rng) {
         assert_eq!(w.count_ones(), pos.len() as u64);
         let all = Wah::ones(nbits);
         assert_eq!(all.positions(), (0..nbits as u32).collect::<Vec<_>>());
-        assert_eq!(w.not().positions(), (0..nbits as u32).filter(|p| !pos.contains(p)).collect::<Vec<_>>());
+        assert_eq!(
+            w.not().positions(),
+            (0..nbits as u32)
+                .filter(|p| !pos.contains(p))
+                .collect::<Vec<_>>()
+        );
         assert_eq!(w.not().not(), w, "double negation is canonical");
     }
     // Random pairs with mixed density: dense, sparse, clustered.
@@ -707,25 +827,46 @@ fn test_wah(rng: &mut Rng) {
         let nbits = 1 + rng.below(5000) as usize;
         let mk = |rng: &mut Rng| -> Vec<u32> {
             let (mode, p) = (rng.below(3), 1 + rng.below(60));
-            (0..nbits as u32).filter(|&i| if mode == 0 { rng.below(100) < p } else { (i / 200) % 2 == (mode % 2) as u32 && rng.below(100) < p }).collect()
+            (0..nbits as u32)
+                .filter(|&i| {
+                    if mode == 0 {
+                        rng.below(100) < p
+                    } else {
+                        (i / 200) % 2 == (mode % 2) as u32 && rng.below(100) < p
+                    }
+                })
+                .collect()
         };
         let (pa, pb) = (mk(rng), mk(rng));
-        let (a, b) = (Wah::from_positions(pa.iter().copied(), nbits), Wah::from_positions(pb.iter().copied(), nbits));
+        let (a, b) = (
+            Wah::from_positions(pa.iter().copied(), nbits),
+            Wah::from_positions(pb.iter().copied(), nbits),
+        );
         let inter: Vec<u32> = pa.iter().copied().filter(|p| pb.contains(p)).collect();
         let mut uni = [pa.clone(), pb.clone()].concat();
         uni.sort_unstable();
         uni.dedup();
         assert_eq!(a.and(&b).positions(), inter);
         assert_eq!(a.or(&b).positions(), uni);
-        assert_eq!(a.and_not(&b).positions(), pa.iter().copied().filter(|p| !pb.contains(p)).collect::<Vec<_>>());
+        assert_eq!(
+            a.and_not(&b).positions(),
+            pa.iter()
+                .copied()
+                .filter(|p| !pb.contains(p))
+                .collect::<Vec<_>>()
+        );
     }
-    println!("WAH: positions/count/NOT/AND/OR/AND-NOT verified on 9 edge sizes and 300 random bitmap pairs");
+    println!(
+        "WAH: positions/count/NOT/AND/OR/AND-NOT verified on 9 edge sizes and 300 random bitmap pairs"
+    );
 }
 
 fn gen_column(rng: &mut Rng, n: usize, card: u32, order: &str) -> Vec<u32> {
     match order {
         "random" => (0..n).map(|_| rng.below(card as u64) as u32).collect(),
-        "sorted" => (0..n).map(|i| (i as u64 * card as u64 / n as u64) as u32).collect(),
+        "sorted" => (0..n)
+            .map(|i| (i as u64 * card as u64 / n as u64) as u32)
+            .collect(),
         _ => {
             // clustered: the value changes only every ~1000 rows
             let mut cur = 0;
@@ -744,28 +885,55 @@ fn gen_column(rng: &mut Rng, n: usize, card: u32, order: &str) -> Vec<u32> {
 fn test_queries(rng: &mut Rng) {
     const N: usize = 20_000;
     let card = vec![8u32, 20, 4];
-    let cols: Vec<Vec<u32>> = card.iter().zip(["random", "clustered", "sorted"]).map(|(&c, o)| gen_column(rng, N, c, o)).collect();
-    let t = Table { rows: N, cols, card };
-    let eq: Vec<EqIndex> = (0..3).map(|c| EqIndex::build(&t.cols[c], t.card[c])).collect();
+    let cols: Vec<Vec<u32>> = card
+        .iter()
+        .zip(["random", "clustered", "sorted"])
+        .map(|(&c, o)| gen_column(rng, N, c, o))
+        .collect();
+    let t = Table {
+        rows: N,
+        cols,
+        card,
+    };
+    let eq: Vec<EqIndex> = (0..3)
+        .map(|c| EqIndex::build(&t.cols[c], t.card[c]))
+        .collect();
     let range = eq.iter().map(RangeIndex::build).collect();
     let ix = Indexes { eq, range };
     // The headline query from the docs: A = 3 AND (B = 1 OR NOT C = 0).
-    let q = Q::And(Box::new(Q::Eq(0, 3)), Box::new(Q::Or(Box::new(Q::Eq(1, 1)), Box::new(Q::Not(Box::new(Q::Eq(2, 0)))))));
+    let q = Q::And(
+        Box::new(Q::Eq(0, 3)),
+        Box::new(Q::Or(
+            Box::new(Q::Eq(1, 1)),
+            Box::new(Q::Not(Box::new(Q::Eq(2, 0)))),
+        )),
+    );
     let got = ix.eval(&q).positions();
-    let want: Vec<u32> = (0..N).filter(|&r| eval_row(&q, &t, r)).map(|r| r as u32).collect();
+    let want: Vec<u32> = (0..N)
+        .filter(|&r| eval_row(&q, &t, r))
+        .map(|r| r as u32)
+        .collect();
     assert_eq!(got, want);
-    println!("A=3 AND (B=1 OR NOT C=0): {} of {N} rows, identical to a scan", got.len());
+    println!(
+        "A=3 AND (B=1 OR NOT C=0): {} of {N} rows, identical to a scan",
+        got.len()
+    );
     let (mut total, mut nonempty) = (0usize, 0);
     for _ in 0..500 {
         let q = random_query(rng, &t, 3);
         let res = ix.eval(&q);
-        let want: Vec<u32> = (0..N).filter(|&r| eval_row(&q, &t, r)).map(|r| r as u32).collect();
+        let want: Vec<u32> = (0..N)
+            .filter(|&r| eval_row(&q, &t, r))
+            .map(|r| r as u32)
+            .collect();
         assert_eq!(res.positions(), want, "query {q:?}");
         assert_eq!(res.count_ones() as usize, want.len());
         total += want.len();
         nonempty += usize::from(!want.is_empty());
     }
-    println!("500 random boolean/range queries (depth <= 3): all equal a table scan ({nonempty} non-empty, {total} rows selected in total)");
+    println!(
+        "500 random boolean/range queries (depth <= 3): all equal a table scan ({nonempty} non-empty, {total} rows selected in total)"
+    );
     assert!(nonempty > 100, "queries must not be trivially empty");
     // Range query cost: equality-encoded ORs k bitmaps, range-encoded touches two.
     let (e, r) = (ix.eq[1].range(3, 16), ix.range[1].range(3, 16));
@@ -774,41 +942,91 @@ fn test_queries(rng: &mut Rng) {
 
 fn compression_table(rng: &mut Rng) {
     const N: usize = 200_000;
-    println!("\nbitmap index size over {N} rows (raw = one uncompressed bitmap per value = card * N / 8 bytes):");
-    println!("{:>7} {:>10} {:>12} {:>12} {:>9} {:>14}", "card", "order", "raw bytes", "WAH equality", "ratio", "WAH range-enc");
+    println!(
+        "\nbitmap index size over {N} rows (raw = one uncompressed bitmap per value = card * N / 8 bytes):"
+    );
+    println!(
+        "{:>7} {:>10} {:>12} {:>12} {:>9} {:>14}",
+        "card", "order", "raw bytes", "WAH equality", "ratio", "WAH range-enc"
+    );
     let mut ratio: HashMap<(u32, &str), f64> = HashMap::new();
     for card in [2u32, 16, 256, 4096] {
         for order in ["random", "clustered", "sorted"] {
             let col = gen_column(rng, N, card, order);
             let eq = EqIndex::build(&col, card);
-            for (v, m) in eq.maps.iter().enumerate().step_by((card as usize / 16).max(1)) {
-                let expect: Vec<u32> = (0..N as u32).filter(|&i| col[i as usize] == v as u32).collect();
+            for (v, m) in eq
+                .maps
+                .iter()
+                .enumerate()
+                .step_by((card as usize / 16).max(1))
+            {
+                let expect: Vec<u32> = (0..N as u32)
+                    .filter(|&i| col[i as usize] == v as u32)
+                    .collect();
                 assert_eq!(m.positions(), expect);
             }
             let raw = card as usize * N / 8;
             let r = eq.bytes() as f64 / raw as f64;
             ratio.insert((card, order), r);
-            let range = if card <= 256 { format!("{:>12}", RangeIndex::build(&eq).bytes()) } else { format!("{:>12}", "(skipped)") };
-            println!("{card:>7} {order:>10} {raw:>12} {:>12} {:>8.1}% {range:>14}", eq.bytes(), 100.0 * r);
+            let range = if card <= 256 {
+                format!("{:>12}", RangeIndex::build(&eq).bytes())
+            } else {
+                format!("{:>12}", "(skipped)")
+            };
+            println!(
+                "{card:>7} {order:>10} {raw:>12} {:>12} {:>8.1}% {range:>14}",
+                eq.bytes(),
+                100.0 * r
+            );
         }
     }
-    assert!(ratio[&(16, "sorted")] < 0.01, "sorted columns compress to a few words per value");
+    assert!(
+        ratio[&(16, "sorted")] < 0.01,
+        "sorted columns compress to a few words per value"
+    );
     assert!(ratio[&(16, "clustered")] < ratio[&(16, "random")]);
-    assert!((0.9..1.2).contains(&ratio[&(2, "random")]), "dense random bitmaps are incompressible (~1 bit/row)");
-    assert!(ratio[&(4096, "random")] < 0.1, "sparse bitmaps compress hard");
+    assert!(
+        (0.9..1.2).contains(&ratio[&(2, "random")]),
+        "dense random bitmaps are incompressible (~1 bit/row)"
+    );
+    assert!(
+        ratio[&(4096, "random")] < 0.1,
+        "sparse bitmaps compress hard"
+    );
     assert!(ratio[&(256, "random")] < 0.6);
-    println!("  rule of thumb: ratio falls with sortedness/clustering and with cardinality (each bitmap gets sparser)");
+    println!(
+        "  rule of thumb: ratio falls with sortedness/clustering and with cardinality (each bitmap gets sparser)"
+    );
 }
 
 fn main() {
     let mut rng = Rng(0x2545_F491_4F6C_DD1D);
     let mut ext = Extendible::new(8);
     differential_hash("extendible hashing (page cap 8)", &mut ext, &mut rng);
-    println!("  splits {}, doublings {}, merges {}, final directory 2^{} = {} slots over {} buckets", ext.splits, ext.doublings, ext.merges, ext.gd, ext.dir.len(), ext.live_buckets());
-    assert!(ext.splits > 100 && ext.merges > 10, "test must exercise split and merge");
+    println!(
+        "  splits {}, doublings {}, merges {}, final directory 2^{} = {} slots over {} buckets",
+        ext.splits,
+        ext.doublings,
+        ext.merges,
+        ext.gd,
+        ext.dir.len(),
+        ext.live_buckets()
+    );
+    assert!(
+        ext.splits > 100 && ext.merges > 10,
+        "test must exercise split and merge"
+    );
     let mut lin = Linear::new(8);
     differential_hash("linear hashing (page cap 8)", &mut lin, &mut rng);
-    println!("  splits {}, merges {}, final {} buckets (+{} overflow pages), level {}, split pointer {}", lin.splits, lin.merges, lin.buckets.len(), lin.overflow_pages(), lin.level, lin.next);
+    println!(
+        "  splits {}, merges {}, final {} buckets (+{} overflow pages), level {}, split pointer {}",
+        lin.splits,
+        lin.merges,
+        lin.buckets.len(),
+        lin.overflow_pages(),
+        lin.level,
+        lin.next
+    );
     assert!(lin.splits > 100 && lin.merges > 10);
     growth_stats(&mut rng);
 

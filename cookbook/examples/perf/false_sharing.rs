@@ -45,9 +45,18 @@ fn main() {
 
     assert_eq!(packed[0].load(Relaxed) + packed[1].load(Relaxed), 2 * N);
     assert_eq!(padded[0].0.load(Relaxed) + padded[1].0.load(Relaxed), 2 * N);
-    println!("size_of: packed pair = {} bytes, padded pair = {} bytes", std::mem::size_of_val(&packed), std::mem::size_of_val(&padded));
+    println!(
+        "size_of: packed pair = {} bytes, padded pair = {} bytes",
+        std::mem::size_of_val(&packed),
+        std::mem::size_of_val(&padded)
+    );
     println!("same line:      {packed_time:.2?}");
     println!("separate lines: {padded_time:.2?}");
-    println!("speed-up from padding: {:.1}x (needs >= 2 cores; ~1x on a single core)", packed_time.as_secs_f64() / padded_time.as_secs_f64());
-    println!("trade-off: padding wastes memory, so apply it only to hot, per-thread-written data (counters, queue indices).");
+    println!(
+        "speed-up from padding: {:.1}x (needs >= 2 cores; ~1x on a single core)",
+        packed_time.as_secs_f64() / padded_time.as_secs_f64()
+    );
+    println!(
+        "trade-off: padding wastes memory, so apply it only to hot, per-thread-written data (counters, queue indices)."
+    );
 }

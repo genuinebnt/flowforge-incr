@@ -130,13 +130,32 @@ impl Query {
     ) -> Query {
         let edges = edges
             .iter()
-            .map(|&(a, ca, b, cb)| Edge { a, ca, b, cb, sel: 1.0 / dom[a][ca].max(dom[b][cb]) as f64 })
+            .map(|&(a, ca, b, cb)| Edge {
+                a,
+                ca,
+                b,
+                cb,
+                sel: 1.0 / dom[a][ca].max(dom[b][cb]) as f64,
+            })
             .collect();
         let filters = filters
             .iter()
-            .map(|&(t, col, lo, hi)| Filter { t, col, lo, hi, sel: ((hi - lo + 1) as f64 / dom[t][col] as f64).min(1.0) })
+            .map(|&(t, col, lo, hi)| Filter {
+                t,
+                col,
+                lo,
+                hi,
+                sel: ((hi - lo + 1) as f64 / dom[t][col] as f64).min(1.0),
+            })
             .collect();
-        Query { n: nrows.len(), nrows, dom, edges, filters, order }
+        Query {
+            n: nrows.len(),
+            nrows,
+            dom,
+            edges,
+            filters,
+            order,
+        }
     }
     /// clique on column 0 / chain on column 0, no filters: the shapes with closed-form group counts
     fn shaped(n: usize, clique: bool, rows: f64) -> Query {
@@ -155,7 +174,9 @@ impl Query {
     }
     /// the filters that mention only tables of `tables` (what a group over those tables may have applied)
     fn filters_of(&self, tables: u32) -> u32 {
-        (0..self.filters.len()).filter(|&i| tables >> self.filters[i].t & 1 == 1).fold(0, |m, i| m | 1 << i)
+        (0..self.filters.len())
+            .filter(|&i| tables >> self.filters[i].t & 1 == 1)
+            .fold(0, |m, i| m | 1 << i)
     }
     /// LOGICAL PROPERTY: cardinality of the relation over `tables` with filters `fm` applied (independence assumption, floor 1)
     fn card(&self, tables: u32, fm: u32) -> f64 {
@@ -181,7 +202,9 @@ impl Query {
         out
     }
     fn is_connected(&self, set: u32) -> bool {
-        let Some(first) = bits(set).next() else { return true };
+        let Some(first) = bits(set).next() else {
+            return true;
+        };
         let mut seen = 1u32 << first;
         loop {
             let before = seen;
@@ -224,7 +247,10 @@ mod cost {
     /// range scan when a filter hits the indexed column 0, else a (slightly dearer) full ordered scan
     pub fn index_scan(q: &Query, t: usize, fm: u32) -> f64 {
         let n = q.nrows[t];
-        match bits(fm).map(|i| &q.filters[i]).find(|f| f.t == t && f.col == 0) {
+        match bits(fm)
+            .map(|i| &q.filters[i])
+            .find(|f| f.t == t && f.col == 0)
+        {
             Some(f) => (n + 2.0).log2() + 3.0 * n * f.sel,
             None => 1.2 * n,
         }
@@ -304,7 +330,10 @@ impl<'a> Memo<'a> {
         match *op {
             LOp::Get(t) => (1 << t, 0),
             LOp::Select(m, c) => (self.groups[c].key.0, self.groups[c].key.1 | m),
-            LOp::Join(l, r) => (self.groups[l].key.0 | self.groups[r].key.0, self.groups[l].key.1 | self.groups[r].key.1),
+            LOp::Join(l, r) => (
+                self.groups[l].key.0 | self.groups[r].key.0,
+                self.groups[l].key.1 | self.groups[r].key.1,
+            ),
         }
     }
     /// insert an expression: an existing fingerprint returns (its group, None); otherwise it joins the group with the same logical identity
@@ -317,7 +346,12 @@ impl<'a> Memo<'a> {
         let g = match self.by_key.get(&key) {
             Some(&g) => g,
             None => {
-                self.groups.push(Group { key, card: self.q.card(key.0, key.1), exprs: vec![], explored: false });
+                self.groups.push(Group {
+                    key,
+                    card: self.q.card(key.0, key.1),
+                    exprs: vec![],
+                    explored: false,
+                });
                 self.by_key.insert(key, self.groups.len() - 1);
                 self.groups.len() - 1
             }
@@ -361,7 +395,8 @@ impl Rule {
     fn matches(self, op: &LOp) -> bool {
         matches!(
             (self, op),
-            (Rule::Commute | Rule::Assoc, LOp::Join(..)) | (Rule::Push | Rule::Merge, LOp::Select(..))
+            (Rule::Commute | Rule::Assoc, LOp::Join(..))
+                | (Rule::Push | Rule::Merge, LOp::Select(..))
         )
     }
 }
@@ -397,9 +432,9 @@ enum Work {
 struct Stats {
     tasks: usize,
     rule_fires: usize,
-    candidates: usize,   // physical expressions considered
-    costed: usize,       // physical expressions whose inputs were all costed (not cut off)
-    pruned: usize,       // abandoned by branch-and-bound
+    candidates: usize, // physical expressions considered
+    costed: usize,     // physical expressions whose inputs were all costed (not cut off)
+    pruned: usize,     // abandoned by branch-and-bound
     explored_exprs: usize,
 }
 
@@ -417,8 +452,23 @@ struct Optimizer<'a> {
 impl<'a> Optimizer<'a> {
     /// initial logical plan: left-deep joins in a connected order, then one Select per filter stacked on top (so merge and pushdown have work to do)
     fn new(q: &'a Query, prune: bool) -> Optimizer<'a> {
-        let memo = Memo { q, groups: vec![], by_key: HashMap::new(), by_expr: HashMap::new(), winners: HashMap::new() };
-        let mut o = Optimizer { memo, stack: vec![], prune, best: HashMap::new(), seen: HashSet::new(), applied: HashMap::new(), stats: Stats::default(), root: 0 };
+        let memo = Memo {
+            q,
+            groups: vec![],
+            by_key: HashMap::new(),
+            by_expr: HashMap::new(),
+            winners: HashMap::new(),
+        };
+        let mut o = Optimizer {
+            memo,
+            stack: vec![],
+            prune,
+            best: HashMap::new(),
+            seen: HashSet::new(),
+            applied: HashMap::new(),
+            stats: Stats::default(),
+            root: 0,
+        };
         let order = q.connected_order();
         let mut g = o.memo.insert(LOp::Get(order[0])).0;
         for &t in &order[1..] {
@@ -435,7 +485,11 @@ impl<'a> Optimizer<'a> {
     /// optimise the root for the query's required order and return the cheapest plan
     fn run(&mut self) -> Plan {
         let req = self.memo.q.order;
-        self.stack.push(Work::Basic(Task::OptimizeGroup { g: self.root, req, limit: INF }));
+        self.stack.push(Work::Basic(Task::OptimizeGroup {
+            g: self.root,
+            req,
+            limit: INF,
+        }));
         while let Some(w) = self.stack.pop() {
             self.stats.tasks += 1;
             match w {
@@ -513,13 +567,28 @@ impl<'a> Optimizer<'a> {
         if req.is_some() {
             // ENFORCER: Sort(G, no requirement) competes with every plan that delivers the order natively
             let local = cost::sort(self.memo.groups[g].card);
-            cands.push((0, PExpr { op: POp::Sort { col: req.unwrap() }, kids: vec![(g, None)] }, local));
+            cands.push((
+                0,
+                PExpr {
+                    op: POp::Sort { col: req.unwrap() },
+                    kids: vec![(g, None)],
+                },
+                local,
+            ));
         }
         cands.sort_by_key(|c| c.0);
         self.push(Task::Finalize { g, req, limit });
         self.stats.candidates += cands.len();
         for (_, pe, local) in cands {
-            self.stack.push(Work::OptimizeInputs(Inputs { g, req, pe, local, idx: 0, acc: 0.0, limit }));
+            self.stack.push(Work::OptimizeInputs(Inputs {
+                g,
+                req,
+                pe,
+                local,
+                idx: 0,
+                acc: 0.0,
+                limit,
+            }));
         }
     }
 
@@ -550,13 +619,22 @@ impl<'a> Optimizer<'a> {
                     }
                     let (cl, cr, co) = (m.groups[l].card, m.groups[r].card, m.groups[g].card);
                     if req.is_none() {
-                        out.push((5, none(POp::Hash, vec![(l, None), (r, None)]), cost::hash_join(cl, cr, co)));
-                        out.push((1, none(POp::NestedLoop, vec![(l, None), (r, None)]), cost::nested_loop(cl, cr, co)));
+                        out.push((
+                            5,
+                            none(POp::Hash, vec![(l, None), (r, None)]),
+                            cost::hash_join(cl, cr, co),
+                        ));
+                        out.push((
+                            1,
+                            none(POp::NestedLoop, vec![(l, None), (r, None)]),
+                            cost::nested_loop(cl, cr, co),
+                        ));
                     }
                     for (lc, rc) in edges {
                         if req.is_none() || req == Some(lc) || req == Some(rc) {
                             // MergeJoin REQUIRES both inputs sorted on its keys and DELIVERS that order
-                            let pe = none(POp::Merge { lc, rc }, vec![(l, Some(lc)), (r, Some(rc))]);
+                            let pe =
+                                none(POp::Merge { lc, rc }, vec![(l, Some(lc)), (r, Some(rc))]);
                             out.push((3, pe, cost::merge_join(cl, cr, co)));
                         }
                     }
@@ -569,10 +647,24 @@ impl<'a> Optimizer<'a> {
     fn scan_candidates(&self, t: usize, fm: u32, req: Req, out: &mut Vec<(u32, PExpr, f64)>) {
         let q = self.memo.q;
         if req.is_none() {
-            out.push((4, PExpr { op: POp::Seq { t, fm }, kids: vec![] }, cost::seq_scan(q, t)));
+            out.push((
+                4,
+                PExpr {
+                    op: POp::Seq { t, fm },
+                    kids: vec![],
+                },
+                cost::seq_scan(q, t),
+            ));
         }
         if req.is_none() || req == Some(col_id(t, 0)) {
-            out.push((3, PExpr { op: POp::Index { t, fm }, kids: vec![] }, cost::index_scan(q, t, fm)));
+            out.push((
+                3,
+                PExpr {
+                    op: POp::Index { t, fm },
+                    kids: vec![],
+                },
+                cost::index_scan(q, t, fm),
+            ));
         }
     }
 
@@ -603,7 +695,11 @@ impl<'a> Optimizer<'a> {
                     }
                     w.idx = i;
                     self.stack.push(Work::OptimizeInputs(w));
-                    self.push(Task::OptimizeGroup { g: cg, req: creq, limit: climit });
+                    self.push(Task::OptimizeGroup {
+                        g: cg,
+                        req: creq,
+                        limit: climit,
+                    });
                     return;
                 }
             }
@@ -611,7 +707,13 @@ impl<'a> Optimizer<'a> {
         self.stats.costed += 1;
         let total = w.local + w.acc;
         if self.best.get(&(w.g, w.req)).is_none_or(|b| total < b.cost) {
-            self.best.insert((w.g, w.req), Winner { cost: total, pe: w.pe });
+            self.best.insert(
+                (w.g, w.req),
+                Winner {
+                    cost: total,
+                    pe: w.pe,
+                },
+            );
         }
     }
 
@@ -627,7 +729,11 @@ impl<'a> Optimizer<'a> {
         g
     }
     fn wrap(&mut self, mask: u32, g: GroupId) -> GroupId {
-        if mask == 0 { g } else { self.add_expr(LOp::Select(mask, g)) }
+        if mask == 0 {
+            g
+        } else {
+            self.add_expr(LOp::Select(mask, g))
+        }
     }
 
     fn apply_rule(&mut self, g: GroupId, i: usize, rule: Rule) {
@@ -642,7 +748,9 @@ impl<'a> Optimizer<'a> {
             (Rule::Assoc, LOp::Join(x, c)) => {
                 for inner in self.memo.groups[x].exprs.clone() {
                     if let LOp::Join(a, b) = inner {
-                        if q.edges_between(self.memo.tables(b), self.memo.tables(c)).is_empty() {
+                        if q.edges_between(self.memo.tables(b), self.memo.tables(c))
+                            .is_empty()
+                        {
                             continue; // B-C would be a cross product
                         }
                         let bc = self.add_expr(LOp::Join(b, c));
@@ -654,7 +762,10 @@ impl<'a> Optimizer<'a> {
             (Rule::Push, LOp::Select(m, c)) => {
                 for inner in self.memo.groups[c].exprs.clone() {
                     if let LOp::Join(l, r) = inner {
-                        let (ml, mr) = (m & q.filters_of(self.memo.tables(l)), m & q.filters_of(self.memo.tables(r)));
+                        let (ml, mr) = (
+                            m & q.filters_of(self.memo.tables(l)),
+                            m & q.filters_of(self.memo.tables(r)),
+                        );
                         let (nl, nr) = (self.wrap(ml, l), self.wrap(mr, r));
                         out.push(LOp::Join(nl, nr));
                     }
@@ -672,7 +783,10 @@ impl<'a> Optimizer<'a> {
         }
         for o in out {
             let (g2, new) = self.memo.insert(o);
-            assert_eq!(g2, g, "a rule must produce an equivalent expression: same group");
+            assert_eq!(
+                g2, g,
+                "a rule must produce an equivalent expression: same group"
+            );
             if let Some(j) = new {
                 self.push(Task::ExploreExpr(g, j));
             }
@@ -682,10 +796,17 @@ impl<'a> Optimizer<'a> {
     // ----- plan extraction
 
     fn extract(&self, g: GroupId, req: Req) -> Plan {
-        let Some(Entry::Won(w)) = self.memo.winners.get(&(g, req)) else { panic!("no winner for G{g} {req:?}") };
+        let Some(Entry::Won(w)) = self.memo.winners.get(&(g, req)) else {
+            panic!("no winner for G{g} {req:?}")
+        };
         Plan {
             op: w.pe.op,
-            kids: w.pe.kids.iter().map(|&(cg, cr)| self.extract(cg, cr)).collect(),
+            kids: w
+                .pe
+                .kids
+                .iter()
+                .map(|&(cg, cr)| self.extract(cg, cr))
+                .collect(),
             rows: self.memo.groups[g].card,
             cost: w.cost,
         }
@@ -736,10 +857,23 @@ impl Plan {
             POp::Filter { fm } => format!("Filter{}", fs(fm)),
             POp::Hash => "HashJoin".into(),
             POp::NestedLoop => "NestedLoopJoin".into(),
-            POp::Merge { lc, rc } => format!("MergeJoin t{}.c{} = t{}.c{}", lc / NCOL, lc % NCOL, rc / NCOL, rc % NCOL),
+            POp::Merge { lc, rc } => format!(
+                "MergeJoin t{}.c{} = t{}.c{}",
+                lc / NCOL,
+                lc % NCOL,
+                rc / NCOL,
+                rc % NCOL
+            ),
             POp::Sort { col } => format!("Sort t{}.c{}   <- enforcer", col / NCOL, col % NCOL),
         };
-        let _ = writeln!(out, "{}{:<46} rows={:<9.1} cost={:.1}", "  ".repeat(depth), name, self.rows, self.cost);
+        let _ = writeln!(
+            out,
+            "{}{:<46} rows={:<9.1} cost={:.1}",
+            "  ".repeat(depth),
+            name,
+            self.rows,
+            self.cost
+        );
         for k in &self.kids {
             k.explain(q, depth + 1, out);
         }
@@ -793,7 +927,16 @@ fn finish(q: &Query, tables: u32, rows: f64, opts: Vec<(f64, Vec<usize>)>) -> Pr
     for t in bits(tables) {
         for c in 0..NCOL {
             let col = col_id(t, c);
-            let best = opts.iter().map(|(cost, d)| cost + if d.contains(&col) { 0.0 } else { cost::sort(rows) }).fold(INF, f64::min);
+            let best = opts
+                .iter()
+                .map(|(cost, d)| {
+                    cost + if d.contains(&col) {
+                        0.0
+                    } else {
+                        cost::sort(rows)
+                    }
+                })
+                .fold(INF, f64::min);
             by_req.insert(Some(col), best);
         }
     }
@@ -806,13 +949,19 @@ fn profile(q: &Query, t: &Tree) -> Profile {
         Tree::Leaf(x) => {
             let fm = q.filters_of(1 << x); // filters are applied at the leaves (pushing them down is never worse in this model)
             let rows = q.card(1 << x, fm);
-            let opts = vec![(cost::seq_scan(q, *x), vec![]), (cost::index_scan(q, *x, fm), vec![col_id(*x, 0)])];
+            let opts = vec![
+                (cost::seq_scan(q, *x), vec![]),
+                (cost::index_scan(q, *x, fm), vec![col_id(*x, 0)]),
+            ];
             finish(q, 1 << x, rows, opts)
         }
         Tree::Join(l, r) => {
             let (pl, pr) = (profile(q, l), profile(q, r));
             let tables = pl.tables | pr.tables;
-            let (cl, cr) = (q.card(pl.tables, q.filters_of(pl.tables)), q.card(pr.tables, q.filters_of(pr.tables)));
+            let (cl, cr) = (
+                q.card(pl.tables, q.filters_of(pl.tables)),
+                q.card(pr.tables, q.filters_of(pr.tables)),
+            );
             let co = q.card(tables, q.filters_of(tables));
             let (nl, nr) = (pl.by_req[&None], pr.by_req[&None]);
             let mut opts = vec![
@@ -820,7 +969,10 @@ fn profile(q: &Query, t: &Tree) -> Profile {
                 (nl + nr + cost::nested_loop(cl, cr, co), vec![]),
             ];
             for (lc, rc) in q.edges_between(pl.tables, pr.tables) {
-                opts.push((pl.by_req[&Some(lc)] + pr.by_req[&Some(rc)] + cost::merge_join(cl, cr, co), vec![lc, rc]));
+                opts.push((
+                    pl.by_req[&Some(lc)] + pr.by_req[&Some(rc)] + cost::merge_join(cl, cr, co),
+                    vec![lc, rc],
+                ));
             }
             finish(q, tables, co, opts)
         }
@@ -830,7 +982,10 @@ fn profile(q: &Query, t: &Tree) -> Profile {
 /// (optimal cost for the query's order, number of join trees examined)
 fn brute_force(q: &Query) -> (f64, usize) {
     let trees = all_trees(q, q.all(), &mut HashMap::new());
-    let best = trees.iter().map(|t| profile(q, t).by_req[&q.order]).fold(INF, f64::min);
+    let best = trees
+        .iter()
+        .map(|t| profile(q, t).by_req[&q.order])
+        .fold(INF, f64::min);
     (best, trees.len())
 }
 
@@ -839,7 +994,13 @@ fn brute_force(q: &Query) -> (f64, usize) {
 type Db = Vec<Vec<[i64; NCOL]>>;
 
 fn gen_db(q: &Query, rng: &mut Rng) -> Db {
-    (0..q.n).map(|t| (0..q.nrows[t] as usize).map(|_| std::array::from_fn(|c| rng.range(0, q.dom[t][c] - 1))).collect()).collect()
+    (0..q.n)
+        .map(|t| {
+            (0..q.nrows[t] as usize)
+                .map(|_| std::array::from_fn(|c| rng.range(0, q.dom[t][c] - 1)))
+                .collect()
+        })
+        .collect()
 }
 
 fn passes(f: &Filter, r: &Row) -> bool {
@@ -874,7 +1035,10 @@ fn exec(p: &Plan, q: &Query, db: &Db) -> Vec<Row> {
             v.sort_by_key(|r| r[col_id(t, 0)]); // an index yields rows in key order
             v
         }
-        POp::Filter { fm } => exec(&p.kids[0], q, db).into_iter().filter(|r| bits(fm).all(|i| passes(&q.filters[i], r))).collect(),
+        POp::Filter { fm } => exec(&p.kids[0], q, db)
+            .into_iter()
+            .filter(|r| bits(fm).all(|i| passes(&q.filters[i], r)))
+            .collect(),
         POp::Sort { col } => {
             let mut v = exec(&p.kids[0], q, db);
             v.sort_by_key(|r| r[col]);
@@ -906,8 +1070,14 @@ fn exec(p: &Plan, q: &Query, db: &Db) -> Vec<Row> {
                 }
                 POp::Merge { lc, rc } => {
                     // a REAL merge: it trusts its inputs to be sorted, so a missing enforcer would be caught right here
-                    assert!(l.windows(2).all(|w| w[0][lc] <= w[1][lc]), "MergeJoin left input is not sorted");
-                    assert!(r.windows(2).all(|w| w[0][rc] <= w[1][rc]), "MergeJoin right input is not sorted");
+                    assert!(
+                        l.windows(2).all(|w| w[0][lc] <= w[1][lc]),
+                        "MergeJoin left input is not sorted"
+                    );
+                    assert!(
+                        r.windows(2).all(|w| w[0][rc] <= w[1][rc]),
+                        "MergeJoin right input is not sorted"
+                    );
                     let (mut i, mut j) = (0, 0);
                     while i < l.len() && j < r.len() {
                         match l[i][lc].cmp(&r[j][rc]) {
@@ -918,7 +1088,12 @@ fn exec(p: &Plan, q: &Query, db: &Db) -> Vec<Row> {
                                 let ie = i + l[i..].iter().take_while(|x| x[lc] == k).count();
                                 let je = j + r[j..].iter().take_while(|x| x[rc] == k).count();
                                 for a in &l[i..ie] {
-                                    out.extend(r[j..je].iter().filter(|b| ok(a, b)).map(|b| merged(a, b, tr)));
+                                    out.extend(
+                                        r[j..je]
+                                            .iter()
+                                            .filter(|b| ok(a, b))
+                                            .map(|b| merged(a, b, tr)),
+                                    );
                                 }
                                 (i, j) = (ie, je);
                             }
@@ -962,10 +1137,17 @@ fn sorted(mut v: Vec<Row>) -> Vec<Row> {
 
 fn random_query(rng: &mut Rng, n: usize) -> Query {
     let nrows: Vec<f64> = (0..n).map(|_| rng.range(3, 20) as f64).collect();
-    let dom: Vec<[i64; NCOL]> = (0..n).map(|_| std::array::from_fn(|_| rng.range(2, 9))).collect();
+    let dom: Vec<[i64; NCOL]> = (0..n)
+        .map(|_| std::array::from_fn(|_| rng.range(2, 9)))
+        .collect();
     let mut edges = vec![];
     for t in 1..n {
-        edges.push((rng.below(t as u64) as usize, rng.below(3) as usize, t, rng.below(3) as usize)); // random spanning tree: connected
+        edges.push((
+            rng.below(t as u64) as usize,
+            rng.below(3) as usize,
+            t,
+            rng.below(3) as usize,
+        )); // random spanning tree: connected
     }
     for a in 0..n {
         for b in a + 1..n {
@@ -981,7 +1163,11 @@ fn random_query(rng: &mut Rng, n: usize) -> Query {
         let hi = (lo + rng.range(0, dom[t][c] / 2)).min(dom[t][c] - 1);
         filters.push((t, c, lo, hi));
     }
-    let order = if rng.chance(45) { Some(col_id(rng.below(n as u64) as usize, rng.below(3) as usize)) } else { None };
+    let order = if rng.chance(45) {
+        Some(col_id(rng.below(n as u64) as usize, rng.below(3) as usize))
+    } else {
+        None
+    };
     Query::new(nrows, dom, &edges, &filters, order)
 }
 
@@ -990,10 +1176,16 @@ fn check_plan_properties(p: &Plan, req: Req) {
         assert!(p.delivers(c), "plan does not deliver the required order");
     }
     if let POp::Sort { col } = p.op {
-        assert!(!p.kids[0].delivers(col), "redundant Sort over an input that is already sorted");
+        assert!(
+            !p.kids[0].delivers(col),
+            "redundant Sort over an input that is already sorted"
+        );
     }
     if let POp::Merge { lc, rc } = p.op {
-        assert!(p.kids[0].delivers(lc) && p.kids[1].delivers(rc), "MergeJoin input order not guaranteed by the plan");
+        assert!(
+            p.kids[0].delivers(lc) && p.kids[1].delivers(rc),
+            "MergeJoin input order not guaranteed by the plan"
+        );
     }
     // each child's own requirement was set by its parent; recurse with what the node needs
     for (i, k) in p.kids.iter().enumerate() {
@@ -1009,9 +1201,21 @@ fn check_plan_properties(p: &Plan, req: Req) {
 fn group_dump(o: &Optimizer, limit: usize) -> String {
     let mut s = String::new();
     for (i, g) in o.memo.groups.iter().enumerate().take(limit) {
-        let tabs = bits(g.key.0).map(|t| format!("t{t}")).collect::<Vec<_>>().join(",");
-        let exprs = g.exprs.iter().map(|e| o.memo.lop_text(e)).collect::<Vec<_>>().join(" | ");
-        let _ = writeln!(s, "  G{i:<2} {{{tabs}}} filters={:#b} rows={:<8.1} {exprs}", g.key.1, g.card);
+        let tabs = bits(g.key.0)
+            .map(|t| format!("t{t}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        let exprs = g
+            .exprs
+            .iter()
+            .map(|e| o.memo.lop_text(e))
+            .collect::<Vec<_>>()
+            .join(" | ");
+        let _ = writeln!(
+            s,
+            "  G{i:<2} {{{tabs}}} filters={:#b} rows={:<8.1} {exprs}",
+            g.key.1, g.card
+        );
     }
     s
 }
@@ -1025,10 +1229,15 @@ fn main() {
 
     // (a) (c) (d) (e): 400 random queries, every property in one pass
     let t0 = Instant::now();
-    let (mut sum_pruned, mut sum_full, mut sum_tasks_p, mut sum_tasks_f) = (0usize, 0usize, 0usize, 0usize);
+    let (mut sum_pruned, mut sum_full, mut sum_tasks_p, mut sum_tasks_f) =
+        (0usize, 0usize, 0usize, 0usize);
     let (mut trees_total, mut merges, mut sorts, mut ordered) = (0usize, 0usize, 0usize, 0usize);
     for qi in 0..440 {
-        let n = if qi < 400 { rng.range(2, 5) as usize } else { 6 };
+        let n = if qi < 400 {
+            rng.range(2, 5) as usize
+        } else {
+            6
+        };
         let q = random_query(&mut rng, n);
         let db = gen_db(&q, &mut rng);
 
@@ -1039,18 +1248,32 @@ fn main() {
 
         if n <= 5 {
             let (bf, trees) = brute_force(&q); // (a) brute force over every bushy tree
-            assert!(close(plan.cost, bf), "q{qi}: memo cost {} != brute force {bf}", plan.cost);
+            assert!(
+                close(plan.cost, bf),
+                "q{qi}: memo cost {} != brute force {bf}",
+                plan.cost
+            );
             trees_total += trees;
         }
-        assert!(close(plan.cost, plan_full.cost), "q{qi}: pruning changed the optimum"); // (c)
+        assert!(
+            close(plan.cost, plan_full.cost),
+            "q{qi}: pruning changed the optimum"
+        ); // (c)
         assert!(with.stats.costed <= without.stats.costed);
         sum_pruned += with.stats.costed;
         sum_full += without.stats.costed;
         sum_tasks_p += with.stats.tasks;
         sum_tasks_f += without.stats.tasks;
-        assert!(with.applied.values().all(|&c| c == 1), "a rule fired twice on one expression"); // (d)
+        assert!(
+            with.applied.values().all(|&c| c == 1),
+            "a rule fired twice on one expression"
+        ); // (d)
         assert_eq!(with.stats.rule_fires, with.applied.len());
-        assert_eq!(with.memo.groups.len(), without.memo.groups.len(), "exploration must not depend on pruning");
+        assert_eq!(
+            with.memo.groups.len(),
+            without.memo.groups.len(),
+            "exploration must not depend on pruning"
+        );
 
         check_plan_properties(&plan, q.order); // (f) no redundant sorts, orders delivered
         merges += plan.count(&|o| matches!(o, POp::Merge { .. }));
@@ -1060,16 +1283,34 @@ fn main() {
         let reference = sorted(naive(&q, &db)); // (e) execute and compare with the unoptimised plan
         let got = exec(&plan, &q, &db);
         if let Some(c) = q.order {
-            assert!(got.windows(2).all(|w| w[0][c] <= w[1][c]), "result not ordered");
+            assert!(
+                got.windows(2).all(|w| w[0][c] <= w[1][c]),
+                "result not ordered"
+            );
         }
-        assert_eq!(sorted(got), reference, "q{qi}: optimised plan returns different rows");
+        assert_eq!(
+            sorted(got),
+            reference,
+            "q{qi}: optimised plan returns different rows"
+        );
         assert_eq!(sorted(exec(&plan_full, &q, &db)), reference);
     }
     println!("\n== 440 random queries (400 with n in 2..=5 vs brute force, 40 with n = 6) ==");
-    println!("  optimum == brute force on 400 queries ({trees_total} join trees enumerated); executed results == naive reference on 440");
-    println!("  physical expressions costed: pruned {sum_pruned} vs unpruned {sum_full} ({:.1}% fewer); tasks {sum_tasks_p} vs {sum_tasks_f}", 100.0 * (1.0 - sum_pruned as f64 / sum_full as f64));
-    println!("  chosen plans: {merges} MergeJoins, {sorts} Sort enforcers across {ordered} ordered queries ({:?})", t0.elapsed());
-    assert!(sum_pruned < sum_full, "branch-and-bound must prune something");
+    println!(
+        "  optimum == brute force on 400 queries ({trees_total} join trees enumerated); executed results == naive reference on 440"
+    );
+    println!(
+        "  physical expressions costed: pruned {sum_pruned} vs unpruned {sum_full} ({:.1}% fewer); tasks {sum_tasks_p} vs {sum_tasks_f}",
+        100.0 * (1.0 - sum_pruned as f64 / sum_full as f64)
+    );
+    println!(
+        "  chosen plans: {merges} MergeJoins, {sorts} Sort enforcers across {ordered} ordered queries ({:?})",
+        t0.elapsed()
+    );
+    assert!(
+        sum_pruned < sum_full,
+        "branch-and-bound must prune something"
+    );
     assert!(merges > 0 && sorts > 0);
 
     check_interesting_orders();
@@ -1085,51 +1326,106 @@ fn demo() {
         &[(0, 0, 10, 40), (3, 2, 1, 2)],
         Some(col_id(1, 0)),
     );
-    println!("== EXPLAIN: t0 JOIN t1 JOIN t2 JOIN t3, filters on t0.c0 and t3.c2, ORDER BY t1.c0 ==");
+    println!(
+        "== EXPLAIN: t0 JOIN t1 JOIN t2 JOIN t3, filters on t0.c0 and t3.c2, ORDER BY t1.c0 =="
+    );
     let mut o = Optimizer::new(&q, true);
     let t0 = Instant::now();
     let plan = o.run();
     let mut s = String::new();
     plan.explain(&q, 1, &mut s);
     print!("{s}");
-    println!("  search: {} groups, {} logical exprs, {} tasks, {} rule firings, {} physical exprs costed, {} pruned ({:?})",
-        o.memo.groups.len(), o.memo.groups.iter().map(|g| g.exprs.len()).sum::<usize>(), o.stats.tasks, o.stats.rule_fires, o.stats.costed, o.stats.pruned, t0.elapsed());
+    println!(
+        "  search: {} groups, {} logical exprs, {} tasks, {} rule firings, {} physical exprs costed, {} pruned ({:?})",
+        o.memo.groups.len(),
+        o.memo.groups.iter().map(|g| g.exprs.len()).sum::<usize>(),
+        o.stats.tasks,
+        o.stats.rule_fires,
+        o.stats.costed,
+        o.stats.pruned,
+        t0.elapsed()
+    );
 
     let q3 = Query::shaped(3, true, 100.0);
     let mut o3 = Optimizer::new(&q3, true);
     o3.run();
-    println!("\n== the memo of a 3-clique (7 groups, expressions are group references) ==\n{}", group_dump(&o3, 12));
+    println!(
+        "\n== the memo of a 3-clique (7 groups, expressions are group references) ==\n{}",
+        group_dump(&o3, 12)
+    );
 }
 
 fn check_counts_and_closed_forms() {
     println!("\n== (b) memo size: groups of an n-way join, and brute-force tree counts ==");
-    println!("  {:>2} {:>9} {:>10} {:>9} {:>10} {:>14} {:>14}", "n", "clique", "2^n-1", "chain", "n(n+1)/2", "exprs (clique)", "costed pr/full");
+    println!(
+        "  {:>2} {:>9} {:>10} {:>9} {:>10} {:>14} {:>14}",
+        "n", "clique", "2^n-1", "chain", "n(n+1)/2", "exprs (clique)", "costed pr/full"
+    );
     for n in 2..=7usize {
-        let (qc, qp) = (Query::shaped(n, true, 100.0), Query::shaped(n, false, 100.0));
+        let (qc, qp) = (
+            Query::shaped(n, true, 100.0),
+            Query::shaped(n, false, 100.0),
+        );
         let (mut oc, mut op) = (Optimizer::new(&qc, true), Optimizer::new(&qp, true));
         oc.run();
         op.run();
         let mut of = Optimizer::new(&qc, false);
         of.run();
         let exprs: usize = oc.memo.groups.iter().map(|g| g.exprs.len()).sum();
-        println!("  {n:>2} {:>9} {:>10} {:>9} {:>10} {exprs:>14} {:>6}/{:<7}", oc.memo.groups.len(), (1usize << n) - 1, op.memo.groups.len(), n * (n + 1) / 2, oc.stats.costed, of.stats.costed);
-        assert_eq!(oc.memo.groups.len(), (1 << n) - 1, "clique: one group per non-empty subset");
-        assert_eq!(op.memo.groups.len(), n * (n + 1) / 2, "chain: one group per connected interval");
+        println!(
+            "  {n:>2} {:>9} {:>10} {:>9} {:>10} {exprs:>14} {:>6}/{:<7}",
+            oc.memo.groups.len(),
+            (1usize << n) - 1,
+            op.memo.groups.len(),
+            n * (n + 1) / 2,
+            oc.stats.costed,
+            of.stats.costed
+        );
+        assert_eq!(
+            oc.memo.groups.len(),
+            (1 << n) - 1,
+            "clique: one group per non-empty subset"
+        );
+        assert_eq!(
+            op.memo.groups.len(),
+            n * (n + 1) / 2,
+            "chain: one group per connected interval"
+        );
         assert!(oc.stats.costed <= of.stats.costed);
         assert!(oc.applied.values().all(|&c| c == 1));
     }
     // tree counts: ordered bushy trees of a clique = (2n-2)!/(n-1)!, of a chain = 2^(n-1) * Catalan(n-1)
-    for (n, clique, expect) in [(3usize, true, 12usize), (4, true, 120), (5, true, 1680), (4, false, 40), (5, false, 224)] {
+    for (n, clique, expect) in [
+        (3usize, true, 12usize),
+        (4, true, 120),
+        (5, true, 1680),
+        (4, false, 40),
+        (5, false, 224),
+    ] {
         let (_, trees) = brute_force(&Query::shaped(n, clique, 100.0));
         assert_eq!(trees, expect, "tree count n={n} clique={clique}");
     }
-    println!("  brute-force tree counts: clique 12/120/1680 (n=3,4,5), chain 40/224 (n=4,5): match the closed forms");
+    println!(
+        "  brute-force tree counts: clique 12/120/1680 (n=3,4,5), chain 40/224 (n=4,5): match the closed forms"
+    );
 }
 
 fn check_interesting_orders() {
     println!("\n== (f) interesting orders vs the Sort enforcer ==");
-    let mk = |order: Req| Query::new(vec![10_000.0; 2], vec![[10_000; NCOL]; 2], &[(0, 0, 1, 0)], &[], order);
-    for (label, order) in [("no ORDER BY", None), ("ORDER BY t0.c0 (indexed)", Some(col_id(0, 0))), ("ORDER BY t0.c1 (not indexed)", Some(col_id(0, 1)))] {
+    let mk = |order: Req| {
+        Query::new(
+            vec![10_000.0; 2],
+            vec![[10_000; NCOL]; 2],
+            &[(0, 0, 1, 0)],
+            &[],
+            order,
+        )
+    };
+    for (label, order) in [
+        ("no ORDER BY", None),
+        ("ORDER BY t0.c0 (indexed)", Some(col_id(0, 0))),
+        ("ORDER BY t0.c1 (not indexed)", Some(col_id(0, 1))),
+    ] {
         let q = mk(order);
         let plan = Optimizer::new(&q, true).run();
         let mut s = String::new();
@@ -1145,7 +1441,10 @@ fn check_interesting_orders() {
                 assert!(matches!(plan.op, POp::Sort { .. }));
             }
             _ => {
-                assert_eq!(sorts, 0, "both inputs come sorted from the indexes: the MergeJoin needs no Sort at all");
+                assert_eq!(
+                    sorts, 0,
+                    "both inputs come sorted from the indexes: the MergeJoin needs no Sort at all"
+                );
                 assert!(matches!(plan.op, POp::Merge { .. }));
                 assert!(plan.kids.iter().all(|k| matches!(k.op, POp::Index { .. })));
             }
@@ -1155,6 +1454,12 @@ fn check_interesting_orders() {
     let none = Optimizer::new(&mk(None), true).run().cost;
     let c1 = Optimizer::new(&mk(Some(col_id(0, 1))), true).run().cost;
     let out_rows = 10_000.0 * 10_000.0 / 10_000.0;
-    assert!(close(c1 - none, cost::sort(out_rows)), "enforcer cost mismatch");
-    println!("  cost without order {none:.0}, with t0.c1 order {c1:.0}: difference {:.0} = sort({out_rows:.0})", c1 - none);
+    assert!(
+        close(c1 - none, cost::sort(out_rows)),
+        "enforcer cost mismatch"
+    );
+    println!(
+        "  cost without order {none:.0}, with t0.c1 order {c1:.0}: difference {:.0} = sort({out_rows:.0})",
+        c1 - none
+    );
 }

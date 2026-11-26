@@ -24,7 +24,11 @@ use tower::ServiceExt;
 const LOG: [(u64, &str, &str); 4] = [
     (1, "workflow.started", r#"{"execution_id":"ex-123"}"#),
     (2, "task.started", r#"{"task_id":"upload"}"#),
-    (3, "task.completed", r#"{"task_id":"upload","duration_ms":1200}"#),
+    (
+        3,
+        "task.completed",
+        r#"{"task_id":"upload","duration_ms":1200}"#,
+    ),
     (4, "workflow.completed", r#"{"execution_id":"ex-123"}"#),
 ];
 
@@ -47,8 +51,20 @@ async fn fetch(app: &Router, last_event_id: Option<&str>) -> String {
     if let Some(id) = last_event_id {
         req = req.header("last-event-id", id);
     }
-    let resp = app.clone().oneshot(req.body(Body::empty()).unwrap()).await.unwrap();
-    String::from_utf8(resp.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap()
+    let resp = app
+        .clone()
+        .oneshot(req.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    String::from_utf8(
+        resp.into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap()
 }
 
 #[tokio::main]

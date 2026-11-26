@@ -45,7 +45,13 @@ fn run_dyn(runners: &[Box<dyn Runner>], name: &str) -> Vec<String> {
 
 fn main() {
     println!("{:?}", run_generic(&Shout, &["a", "b"]));
-    let mixed: Vec<Box<dyn Runner>> = vec![Box::new(Echo), Box::new(Shout), Box::new(Fake { answer: "fixed" })];
+    let mixed: Vec<Box<dyn Runner>> = vec![
+        Box::new(Echo),
+        Box::new(Shout),
+        Box::new(Fake { answer: "fixed" }),
+    ];
     println!("{:?}", run_dyn(&mixed, "task"));
-    println!("object safety: a trait with generic methods or `Self` returns cannot be `dyn`; keep traits small.");
+    println!(
+        "object safety: a trait with generic methods or `Self` returns cannot be `dyn`; keep traits small."
+    );
 }

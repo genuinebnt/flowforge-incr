@@ -110,7 +110,11 @@ fn q1() {
         let nums = rng.vec(n, -10, 10);
         let t = rng.int(-12, 12);
         let got = two_sum(&nums, t);
-        assert_eq!(got.is_some(), two_sum_exists_brute(&nums, t), "{nums:?} {t}");
+        assert_eq!(
+            got.is_some(),
+            two_sum_exists_brute(&nums, t),
+            "{nums:?} {t}"
+        );
         if let Some((i, j)) = got {
             assert!(i < j && nums[i] + nums[j] == t);
         }
@@ -154,7 +158,11 @@ fn build_bst(sorted: &[i64]) -> Option<Box<Node>> {
         return None;
     }
     let mid = sorted.len() / 2;
-    Some(Box::new(Node { val: sorted[mid], left: build_bst(&sorted[..mid]), right: build_bst(&sorted[mid + 1..]) }))
+    Some(Box::new(Node {
+        val: sorted[mid],
+        left: build_bst(&sorted[..mid]),
+        right: build_bst(&sorted[mid + 1..]),
+    }))
 }
 struct BstIter<'a> {
     stack: Vec<&'a Node>,
@@ -162,19 +170,30 @@ struct BstIter<'a> {
 }
 impl<'a> BstIter<'a> {
     fn new(root: &'a Option<Box<Node>>, forward: bool) -> Self {
-        let mut it = BstIter { stack: vec![], forward };
+        let mut it = BstIter {
+            stack: vec![],
+            forward,
+        };
         it.push_path(root.as_deref());
         it
     }
     fn push_path(&mut self, mut cur: Option<&'a Node>) {
         while let Some(n) = cur {
             self.stack.push(n);
-            cur = if self.forward { n.left.as_deref() } else { n.right.as_deref() };
+            cur = if self.forward {
+                n.left.as_deref()
+            } else {
+                n.right.as_deref()
+            };
         }
     }
     fn next(&mut self) -> Option<i64> {
         let n = self.stack.pop()?;
-        let nxt = if self.forward { n.right.as_deref() } else { n.left.as_deref() };
+        let nxt = if self.forward {
+            n.right.as_deref()
+        } else {
+            n.left.as_deref()
+        };
         self.push_path(nxt);
         Some(n.val)
     }
@@ -209,7 +228,11 @@ fn q2() {
         let mut distinct: Vec<i64> = nums.clone();
         distinct.dedup();
         let tree = build_bst(&distinct);
-        assert_eq!(find_target_bst(&tree, t), two_sum_exists_brute(&distinct, t), "{distinct:?} {t}");
+        assert_eq!(
+            find_target_bst(&tree, t),
+            two_sum_exists_brute(&distinct, t),
+            "{distinct:?} {t}"
+        );
     }
     assert_eq!(two_sum_sorted(&[], 1), None);
     assert!(!find_target_bst(&build_bst(&[4]), 8)); // single node must not pair with itself
@@ -234,7 +257,14 @@ fn k_sum(nums: &[i64], target: i64, k: usize) -> Vec<Vec<i64>> {
     k_sum_rec(&v, 0, target, k, &mut cur, &mut out);
     out
 }
-fn k_sum_rec(v: &[i64], start: usize, target: i64, k: usize, cur: &mut Vec<i64>, out: &mut Vec<Vec<i64>>) {
+fn k_sum_rec(
+    v: &[i64],
+    start: usize,
+    target: i64,
+    k: usize,
+    cur: &mut Vec<i64>,
+    out: &mut Vec<Vec<i64>>,
+) {
     if k == 2 {
         let (mut l, mut r) = (start, v.len()); // r exclusive
         while l + 1 < r {
@@ -272,7 +302,14 @@ fn k_sum_rec(v: &[i64], start: usize, target: i64, k: usize, cur: &mut Vec<i64>,
     }
 }
 fn k_sum_brute(nums: &[i64], target: i64, k: usize) -> BTreeSet<Vec<i64>> {
-    fn go(nums: &[i64], start: usize, target: i64, k: usize, cur: &mut Vec<i64>, out: &mut BTreeSet<Vec<i64>>) {
+    fn go(
+        nums: &[i64],
+        start: usize,
+        target: i64,
+        k: usize,
+        cur: &mut Vec<i64>,
+        out: &mut BTreeSet<Vec<i64>>,
+    ) {
         if k == 0 {
             if target == 0 {
                 let mut c = cur.clone();
@@ -304,7 +341,10 @@ fn q3() {
             assert_eq!(set, k_sum_brute(&nums, t, k), "k={k} {nums:?} {t}");
         }
     }
-    assert_eq!(k_sum(&[-1, 0, 1, 2, -1, -4], 0, 3), vec![vec![-1, -1, 2], vec![-1, 0, 1]]);
+    assert_eq!(
+        k_sum(&[-1, 0, 1, 2, -1, -4], 0, 3),
+        vec![vec![-1, -1, 2], vec![-1, 0, 1]]
+    );
     assert_eq!(k_sum(&[0, 0, 0, 0], 0, 3), vec![vec![0, 0, 0]]);
 }
 
@@ -367,14 +407,20 @@ fn q4() {
         for w in &words {
             let mut k: Vec<char> = w.chars().collect();
             k.sort_unstable();
-            oracle.entry(k.into_iter().collect()).or_default().push(w.clone());
+            oracle
+                .entry(k.into_iter().collect())
+                .or_default()
+                .push(w.clone());
         }
         let mut want: Vec<Vec<String>> = oracle.into_values().collect();
         want.iter_mut().for_each(|g| g.sort());
         want.sort();
         assert_eq!(group_anagrams(&words), want);
     }
-    let w: Vec<String> = ["eat", "tea", "tan", "ate", "nat", "bat"].iter().map(|s| s.to_string()).collect();
+    let w: Vec<String> = ["eat", "tea", "tan", "ate", "nat", "bat"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
     assert_eq!(group_anagrams(&w).len(), 3);
 }
 
@@ -451,7 +497,9 @@ fn q6() {
     for _ in 0..CASES {
         let n = rng.below(9);
         let nums = rng.vec(n, -3, 3);
-        let want: Vec<i64> = (0..n).map(|i| (0..n).filter(|&j| j != i).map(|j| nums[j]).product()).collect();
+        let want: Vec<i64> = (0..n)
+            .map(|i| (0..n).filter(|&j| j != i).map(|j| nums[j]).product())
+            .collect();
         assert_eq!(product_except_self(&nums), want, "{nums:?}");
     }
     assert_eq!(product_except_self(&[1, 2, 3, 4]), vec![24, 12, 8, 6]);
@@ -490,7 +538,11 @@ fn max_circular(nums: &[i64]) -> i64 {
     let max_plain = kadane(nums).0;
     let negated: Vec<i64> = nums.iter().map(|x| -x).collect();
     let min_sub = -kadane(&negated).0;
-    if max_plain < 0 { max_plain } else { max_plain.max(total - min_sub) }
+    if max_plain < 0 {
+        max_plain
+    } else {
+        max_plain.max(total - min_sub)
+    }
 }
 fn q7() {
     let mut rng = Rng::new(7);
@@ -616,7 +668,11 @@ fn q9() {
         let n = rng.below(10);
         let p = rng.vec(n, 0, 9);
         assert_eq!(stock_one(&p), stock_brute(&p, 0, false, 1), "{p:?}");
-        assert_eq!(stock_two(&p), stock_brute(&p, 0, false, usize::MAX), "{p:?}");
+        assert_eq!(
+            stock_two(&p),
+            stock_brute(&p, 0, false, usize::MAX),
+            "{p:?}"
+        );
         for k in [2usize, 3] {
             assert_eq!(stock_k(&p, k), stock_brute(&p, 0, false, k), "k={k} {p:?}");
         }
@@ -709,11 +765,18 @@ fn q10() {
         let new = gen_iv(&mut rng);
         let mut with_new = base.clone();
         with_new.push(new);
-        assert_eq!(insert_interval(&base, new), merge_oracle(with_new), "{base:?} + {new:?}");
+        assert_eq!(
+            insert_interval(&base, new),
+            merge_oracle(with_new),
+            "{base:?} + {new:?}"
+        );
         // erase-overlap oracle: best subset with pairwise s2 >= e1 (touching is fine); n <= 8 so 2^n subsets
         let mut best_kept = 0;
         for mask in 0u32..(1 << n) {
-            let mut chosen: Vec<Iv> = (0..n).filter(|&i| mask >> i & 1 == 1).map(|i| v[i]).collect();
+            let mut chosen: Vec<Iv> = (0..n)
+                .filter(|&i| mask >> i & 1 == 1)
+                .map(|i| v[i])
+                .collect();
             chosen.sort_unstable_by_key(|&(s, e)| (e, s));
             let ok = chosen.windows(2).all(|w| w[1].0 >= w[0].1);
             if ok {
@@ -722,9 +785,18 @@ fn q10() {
         }
         assert_eq!(erase_overlap_intervals(v.clone()), n - best_kept, "{v:?}");
     }
-    assert_eq!(merge_intervals(vec![(1, 3), (2, 6), (8, 10), (15, 18)]), vec![(1, 6), (8, 10), (15, 18)]);
-    assert_eq!(insert_interval(&[(1, 3), (6, 9)], (2, 5)), vec![(1, 5), (6, 9)]);
-    assert_eq!(erase_overlap_intervals(vec![(1, 2), (2, 3), (3, 4), (1, 3)]), 1);
+    assert_eq!(
+        merge_intervals(vec![(1, 3), (2, 6), (8, 10), (15, 18)]),
+        vec![(1, 6), (8, 10), (15, 18)]
+    );
+    assert_eq!(
+        insert_interval(&[(1, 3), (6, 9)], (2, 5)),
+        vec![(1, 5), (6, 9)]
+    );
+    assert_eq!(
+        erase_overlap_intervals(vec![(1, 2), (2, 3), (3, 4), (1, 3)]),
+        1
+    );
 }
 
 // ================================================================================================
@@ -948,7 +1020,11 @@ fn q14() {
         let mut want = 0;
         let mut run = 0;
         for i in 0..s.len() {
-            run = if i > 0 && s[i] == s[i - 1] + 1 { run + 1 } else { 1 };
+            run = if i > 0 && s[i] == s[i - 1] + 1 {
+                run + 1
+            } else {
+                1
+            };
             want = want.max(run);
         }
         assert_eq!(longest_consecutive(&v), want, "{v:?}");
@@ -1216,7 +1292,11 @@ fn manacher(s: &[u8]) -> (Vec<usize>, Vec<usize>) {
     let (mut d1, mut d2) = (vec![0usize; s.len()], vec![0usize; s.len()]);
     let (mut l, mut r) = (0i64, -1i64);
     for i in 0..n {
-        let mut k = if i > r { 1 } else { (d1[(l + r - i) as usize] as i64).min(r - i + 1) };
+        let mut k = if i > r {
+            1
+        } else {
+            (d1[(l + r - i) as usize] as i64).min(r - i + 1)
+        };
         while i + k < n && i - k >= 0 && s[(i + k) as usize] == s[(i - k) as usize] {
             k += 1;
         }
@@ -1227,7 +1307,11 @@ fn manacher(s: &[u8]) -> (Vec<usize>, Vec<usize>) {
     }
     let (mut l, mut r) = (0i64, -1i64);
     for i in 0..n {
-        let mut k = if i > r { 0 } else { (d2[(l + r - i + 1) as usize] as i64).min(r - i + 1) };
+        let mut k = if i > r {
+            0
+        } else {
+            (d2[(l + r - i + 1) as usize] as i64).min(r - i + 1)
+        };
         while i + k < n && i - k - 1 >= 0 && s[(i + k) as usize] == s[(i - k - 1) as usize] {
             k += 1;
         }
@@ -1274,7 +1358,10 @@ fn q18() {
         }
         assert_eq!(count_palindromes(b), want_cnt);
         let (d1, d2) = manacher(b);
-        assert_eq!(d1.iter().sum::<usize>() + d2.iter().sum::<usize>(), want_cnt);
+        assert_eq!(
+            d1.iter().sum::<usize>() + d2.iter().sum::<usize>(),
+            want_cnt
+        );
     }
     let (st, len) = longest_pal_expand(b"babad");
     assert_eq!(&b"babad"[st..st + len], b"bab");
@@ -1312,7 +1399,11 @@ fn is_palindrome_ascii(s: &str) -> bool {
     true
 }
 fn is_palindrome_unicode(s: &str) -> bool {
-    let v: Vec<char> = s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect();
+    let v: Vec<char> = s
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect();
     v.iter().eq(v.iter().rev())
 }
 fn my_atoi(s: &str) -> i32 {
@@ -1329,7 +1420,13 @@ fn my_atoi(s: &str) -> i32 {
     let mut acc: i32 = 0;
     while i < b.len() && b[i].is_ascii_digit() {
         let d = (b[i] - b'0') as i32;
-        let next = acc.checked_mul(10).and_then(|v| if neg { v.checked_sub(d) } else { v.checked_add(d) });
+        let next = acc.checked_mul(10).and_then(|v| {
+            if neg {
+                v.checked_sub(d)
+            } else {
+                v.checked_add(d)
+            }
+        });
         match next {
             Some(v) => acc = v,
             None => return if neg { i32::MIN } else { i32::MAX },
@@ -1350,14 +1447,22 @@ fn atoi_oracle(s: &str) -> i32 {
     if digits.is_empty() {
         return 0;
     }
-    let v: i128 = if digits.len() > 30 { i128::MAX / 2 } else { digits.parse().unwrap() };
+    let v: i128 = if digits.len() > 30 {
+        i128::MAX / 2
+    } else {
+        digits.parse().unwrap()
+    };
     (if neg { -v } else { v }).clamp(i32::MIN as i128, i32::MAX as i128) as i32
 }
 fn q19() {
     let mut rng = Rng::new(19);
     for _ in 0..CASES {
         let s = rng.string("aAb1 ,:", 9);
-        let cleaned: Vec<u8> = s.bytes().filter(|b| b.is_ascii_alphanumeric()).map(|b| b.to_ascii_lowercase()).collect();
+        let cleaned: Vec<u8> = s
+            .bytes()
+            .filter(|b| b.is_ascii_alphanumeric())
+            .map(|b| b.to_ascii_lowercase())
+            .collect();
         assert_eq!(is_palindrome_ascii(&s), is_pal(&cleaned), "{s:?}");
         assert_eq!(is_palindrome_unicode(&s), is_pal(&cleaned));
         let t = rng.string("  +-0123456789a", 16);
@@ -1397,8 +1502,19 @@ fn q19() {
 /// RUST. Table as `[(u32, &str); 13]` const; build with `String::push_str`. Bounds-check `i + 1 < n` before peeking.
 /// INTERVIEWER IS TESTING: that you put subtractive pairs IN the table (avoids special-case code) and the look-ahead.
 const ROMAN: [(u32, &str); 13] = [
-    (1000, "M"), (900, "CM"), (500, "D"), (400, "CD"), (100, "C"), (90, "XC"), (50, "L"),
-    (40, "XL"), (10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I"),
+    (1000, "M"),
+    (900, "CM"),
+    (500, "D"),
+    (400, "CD"),
+    (100, "C"),
+    (90, "XC"),
+    (50, "L"),
+    (40, "XL"),
+    (10, "X"),
+    (9, "IX"),
+    (5, "V"),
+    (4, "IV"),
+    (1, "I"),
 ];
 fn int_to_roman(mut n: u32) -> String {
     let mut s = String::new();
@@ -1425,14 +1541,32 @@ fn roman_to_int(s: &str) -> i32 {
     let mut total = 0;
     for i in 0..b.len() {
         let v = val(b[i]);
-        if i + 1 < b.len() && v < val(b[i + 1]) { total -= v } else { total += v }
+        if i + 1 < b.len() && v < val(b[i + 1]) {
+            total -= v
+        } else {
+            total += v
+        }
     }
     total
 }
 fn roman_oracle(s: &str) -> i32 {
     // independent method: rewrite subtractive pairs additively, then just sum the symbols
-    let t = s.replace("CM", "DCCCC").replace("CD", "CCCC").replace("XC", "LXXXX").replace("XL", "XXXX").replace("IX", "VIIII").replace("IV", "IIII");
-    t.bytes().map(|c| ROMAN.iter().find(|(_, sym)| sym.len() == 1 && sym.as_bytes()[0] == c).unwrap().0 as i32).sum()
+    let t = s
+        .replace("CM", "DCCCC")
+        .replace("CD", "CCCC")
+        .replace("XC", "LXXXX")
+        .replace("XL", "XXXX")
+        .replace("IX", "VIIII")
+        .replace("IV", "IIII");
+    t.bytes()
+        .map(|c| {
+            ROMAN
+                .iter()
+                .find(|(_, sym)| sym.len() == 1 && sym.as_bytes()[0] == c)
+                .unwrap()
+                .0 as i32
+        })
+        .sum()
 }
 fn q20() {
     for n in 1..=3999u32 {
@@ -1460,10 +1594,17 @@ fn q20() {
 /// char boundary: sum `len_utf8` of the matched chars rather than counting chars.
 /// INTERVIEWER IS TESTING: empty list vs a list with one empty string, delimiter in payload, KMP failure-function logic.
 fn longest_common_prefix(strs: &[&str]) -> String {
-    let Some(first) = strs.first() else { return String::new() };
+    let Some(first) = strs.first() else {
+        return String::new();
+    };
     let mut prefix: &str = first;
     for s in &strs[1..] {
-        let common: usize = prefix.chars().zip(s.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum();
+        let common: usize = prefix
+            .chars()
+            .zip(s.chars())
+            .take_while(|(a, b)| a == b)
+            .map(|(a, _)| a.len_utf8())
+            .sum();
         prefix = &prefix[..common];
     }
     prefix.to_string()
@@ -1550,13 +1691,26 @@ fn q21() {
         let want = if refs.is_empty() {
             String::new()
         } else {
-            (0..=refs[0].len()).rev().map(|l| &refs[0][..l]).find(|p| refs.iter().all(|w| w.starts_with(p))).unwrap().to_string()
+            (0..=refs[0].len())
+                .rev()
+                .map(|l| &refs[0][..l])
+                .find(|p| refs.iter().all(|w| w.starts_with(p)))
+                .unwrap()
+                .to_string()
         };
         assert_eq!(longest_common_prefix(&refs), want);
         let (h, n) = (rng.string("ab", 14), rng.string("ab", 5));
         assert_eq!(str_str(&h, &n), h.find(&n), "{h:?} {n:?}");
         let sentence = rng.string("ab  ", 14);
-        assert_eq!(reverse_words_inplace(&sentence), sentence.split_whitespace().rev().collect::<Vec<_>>().join(" "), "{sentence:?}");
+        assert_eq!(
+            reverse_words_inplace(&sentence),
+            sentence
+                .split_whitespace()
+                .rev()
+                .collect::<Vec<_>>()
+                .join(" "),
+            "{sentence:?}"
+        );
         let list: Vec<String> = (0..rng.below(5)).map(|_| rng.string("#1a é", 6)).collect();
         assert_eq!(decode(&encode(&list)), list, "{list:?}");
     }
@@ -1673,7 +1827,19 @@ fn set_zeroes(m: &mut [Vec<i32>]) {
     }
 }
 fn rand_matrix(rng: &mut Rng, rows: usize, cols: usize, zero_chance: usize) -> Vec<Vec<i32>> {
-    (0..rows).map(|_| (0..cols).map(|_| if rng.below(zero_chance) == 0 { 0 } else { 1 + rng.below(9) as i32 }).collect()).collect()
+    (0..rows)
+        .map(|_| {
+            (0..cols)
+                .map(|_| {
+                    if rng.below(zero_chance) == 0 {
+                        0
+                    } else {
+                        1 + rng.below(9) as i32
+                    }
+                })
+                .collect()
+        })
+        .collect()
 }
 fn q22() {
     let mut rng = Rng::new(22);
@@ -1684,7 +1850,17 @@ fn q22() {
         let mut z = m.clone();
         set_zeroes(&mut z);
         let want: Vec<Vec<i32>> = (0..r)
-            .map(|i| (0..c).map(|j| if (0..c).any(|jj| m[i][jj] == 0) || (0..r).any(|ii| m[ii][j] == 0) { 0 } else { m[i][j] }).collect())
+            .map(|i| {
+                (0..c)
+                    .map(|j| {
+                        if (0..c).any(|jj| m[i][jj] == 0) || (0..r).any(|ii| m[ii][j] == 0) {
+                            0
+                        } else {
+                            m[i][j]
+                        }
+                    })
+                    .collect()
+            })
             .collect();
         assert_eq!(z, want, "{m:?}");
         let n = 1 + rng.below(5);
@@ -1724,7 +1900,11 @@ fn search_rotated(nums: &[i64], target: i64) -> Option<usize> {
             return Some(mid);
         }
         if nums[lo] <= nums[mid] {
-            if nums[lo] <= target && target < nums[mid] { hi = mid } else { lo = mid + 1 }
+            if nums[lo] <= target && target < nums[mid] {
+                hi = mid
+            } else {
+                lo = mid + 1
+            }
         } else if nums[mid] < target && target <= nums[hi - 1] {
             lo = mid + 1;
         } else {
@@ -1759,7 +1939,11 @@ fn q23() {
         }
         v.rotate_left(rng.below(n));
         let t = rng.int(-6, 35);
-        assert_eq!(search_rotated(&v, t), v.iter().position(|&y| y == t), "{v:?} {t}");
+        assert_eq!(
+            search_rotated(&v, t),
+            v.iter().position(|&y| y == t),
+            "{v:?} {t}"
+        );
         assert_eq!(find_min_rotated(&v), *v.iter().min().unwrap());
         // duplicates (non-decreasing then rotated) for the minimum
         let mut d: Vec<i64> = (0..n).map(|_| rng.int(0, 3)).collect();
@@ -1794,7 +1978,9 @@ fn first_missing_positive(nums: &mut [i32]) -> i32 {
             nums.swap(i, j);
         }
     }
-    (0..n).find(|&i| nums[i] != i as i32 + 1).map_or(n as i32 + 1, |i| i as i32 + 1)
+    (0..n)
+        .find(|&i| nums[i] != i as i32 + 1)
+        .map_or(n as i32 + 1, |i| i as i32 + 1)
 }
 fn majority_element(nums: &[i64]) -> i64 {
     let (mut cand, mut count) = (nums[0], 0);
@@ -1913,8 +2099,15 @@ fn q25() {
         assert_eq!(reverse_bits(x), x.reverse_bits());
         assert_eq!(hamming_weight(x), x.count_ones());
         let n = rng.next() as i32 >> rng.below(32); // spread of magnitudes, both signs
-        assert_eq!(is_power_of_two(n), n > 0 && (0..31).any(|p| 1i32 << p == n), "{n}");
-        let (a, b) = (rng.next() as i32 >> rng.below(31), rng.next() as i32 >> rng.below(31));
+        assert_eq!(
+            is_power_of_two(n),
+            n > 0 && (0..31).any(|p| 1i32 << p == n),
+            "{n}"
+        );
+        let (a, b) = (
+            rng.next() as i32 >> rng.below(31),
+            rng.next() as i32 >> rng.below(31),
+        );
         assert_eq!(add_no_plus(a, b), a.wrapping_add(b), "{a} {b}");
     }
     for p in 0..31 {
@@ -2008,12 +2201,18 @@ fn q26() {
                 }
             }
         }
-        assert_eq!(three_sum_closest(&v, t).abs_diff(t) as i64, want, "{v:?} {t}");
+        assert_eq!(
+            three_sum_closest(&v, t).abs_diff(t) as i64,
+            want,
+            "{v:?} {t}"
+        );
         let m = 1 + rng.below(6);
         let p: Vec<i32> = (0..m).map(|_| rng.below(4) as i32).collect();
         let mut perms = BTreeSet::new();
         all_perms(&mut p.clone(), 0, &mut perms);
-        let successor = perms.range::<Vec<i32>, _>((std::ops::Bound::Excluded(&p), std::ops::Bound::Unbounded)).next();
+        let successor = perms
+            .range::<Vec<i32>, _>((std::ops::Bound::Excluded(&p), std::ops::Bound::Unbounded))
+            .next();
         let mut q = p.clone();
         let had_next = next_permutation(&mut q);
         match successor {
@@ -2061,11 +2260,15 @@ fn upper_bound(a: &[i64], x: i64) -> usize {
     first_true(0, a.len() as u64, |i| a[i as usize] > x) as usize
 }
 fn my_sqrt(x: u64) -> u64 {
-    first_true(0, x.min(1 << 32) + 1, |m| (m as u128) * (m as u128) > x as u128) - 1
+    first_true(0, x.min(1 << 32) + 1, |m| {
+        (m as u128) * (m as u128) > x as u128
+    }) - 1
 }
 fn min_eating_speed(piles: &[u64], h: u64) -> u64 {
     let max = *piles.iter().max().unwrap();
-    first_true(1, max + 1, |k| piles.iter().map(|&p| p.div_ceil(k)).sum::<u64>() <= h)
+    first_true(1, max + 1, |k| {
+        piles.iter().map(|&p| p.div_ceil(k)).sum::<u64>() <= h
+    })
 }
 fn q27() {
     let mut rng = Rng::new(27);
@@ -2079,10 +2282,17 @@ fn q27() {
         assert_eq!(lower_bound(&a, x), a.iter().take_while(|&&y| y < x).count()); // search insert position
         let v = rng.next() >> rng.below(64);
         let r = my_sqrt(v) as u128;
-        assert!(r * r <= v as u128 && (r + 1) * (r + 1) > v as u128, "sqrt({v}) = {r}");
-        let piles: Vec<u64> = (0..1 + rng.below(6)).map(|_| 1 + rng.below(30) as u64).collect();
+        assert!(
+            r * r <= v as u128 && (r + 1) * (r + 1) > v as u128,
+            "sqrt({v}) = {r}"
+        );
+        let piles: Vec<u64> = (0..1 + rng.below(6))
+            .map(|_| 1 + rng.below(30) as u64)
+            .collect();
         let h = piles.len() as u64 + rng.below(40) as u64;
-        let want = (1..).find(|&k| piles.iter().map(|&p| p.div_ceil(k)).sum::<u64>() <= h).unwrap();
+        let want = (1..)
+            .find(|&k| piles.iter().map(|&p| p.div_ceil(k)).sum::<u64>() <= h)
+            .unwrap();
         assert_eq!(min_eating_speed(&piles, h), want, "{piles:?} h={h}");
     }
     assert_eq!(my_sqrt(8), 2);
@@ -2096,10 +2306,33 @@ fn q27() {
 
 fn main() {
     let qs: [(&str, fn()); 27] = [
-        ("Q1", q1), ("Q2", q2), ("Q3", q3), ("Q4", q4), ("Q5", q5), ("Q6", q6), ("Q7", q7), ("Q8", q8), ("Q9", q9),
-        ("Q10", q10), ("Q11", q11), ("Q12", q12), ("Q13", q13), ("Q14", q14), ("Q15", q15), ("Q16", q16), ("Q17", q17),
-        ("Q18", q18), ("Q19", q19), ("Q20", q20), ("Q21", q21), ("Q22", q22), ("Q23", q23), ("Q24", q24), ("Q25", q25),
-        ("Q26", q26), ("Q27", q27),
+        ("Q1", q1),
+        ("Q2", q2),
+        ("Q3", q3),
+        ("Q4", q4),
+        ("Q5", q5),
+        ("Q6", q6),
+        ("Q7", q7),
+        ("Q8", q8),
+        ("Q9", q9),
+        ("Q10", q10),
+        ("Q11", q11),
+        ("Q12", q12),
+        ("Q13", q13),
+        ("Q14", q14),
+        ("Q15", q15),
+        ("Q16", q16),
+        ("Q17", q17),
+        ("Q18", q18),
+        ("Q19", q19),
+        ("Q20", q20),
+        ("Q21", q21),
+        ("Q22", q22),
+        ("Q23", q23),
+        ("Q24", q24),
+        ("Q25", q25),
+        ("Q26", q26),
+        ("Q27", q27),
     ];
     for (name, q) in qs {
         q();

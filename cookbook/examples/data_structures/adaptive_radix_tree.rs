@@ -66,16 +66,31 @@ fn enc_str(s: &str) -> Vec<u8> {
 // ---- the four inner-node layouts -----------------------------------------------------------------------------------
 enum Body {
     /// Node4 (cap 4) and Node16 (cap 16): parallel sorted vectors.
-    Sorted { cap: usize, keys: Vec<u8>, kids: Vec<u32> },
-    N48 { idx: Vec<u8>, kids: Vec<u32>, n: usize },
-    N256 { kids: Vec<u32>, n: usize },
+    Sorted {
+        cap: usize,
+        keys: Vec<u8>,
+        kids: Vec<u32>,
+    },
+    N48 {
+        idx: Vec<u8>,
+        kids: Vec<u32>,
+        n: usize,
+    },
+    N256 {
+        kids: Vec<u32>,
+        n: usize,
+    },
 }
 
 impl Body {
     fn with_entries(cap: usize, entries: &[(u8, u32)]) -> Body {
         assert!(entries.len() <= cap);
         match cap {
-            4 | 16 => Body::Sorted { cap, keys: entries.iter().map(|e| e.0).collect(), kids: entries.iter().map(|e| e.1).collect() },
+            4 | 16 => Body::Sorted {
+                cap,
+                keys: entries.iter().map(|e| e.0).collect(),
+                kids: entries.iter().map(|e| e.1).collect(),
+            },
             48 => {
                 let mut idx = vec![NONE_IDX; 256];
                 let mut kids = vec![NIL; 48];
@@ -83,14 +98,21 @@ impl Body {
                     idx[b as usize] = slot as u8;
                     kids[slot] = c;
                 }
-                Body::N48 { idx, kids, n: entries.len() }
+                Body::N48 {
+                    idx,
+                    kids,
+                    n: entries.len(),
+                }
             }
             256 => {
                 let mut kids = vec![NIL; 256];
                 for &(b, c) in entries {
                     kids[b as usize] = c;
                 }
-                Body::N256 { kids, n: entries.len() }
+                Body::N256 {
+                    kids,
+                    n: entries.len(),
+                }
             }
             _ => unreachable!(),
         }
@@ -111,7 +133,9 @@ impl Body {
     fn find(&self, b: u8) -> Option<u32> {
         match self {
             Body::Sorted { keys, kids, .. } => keys.iter().position(|&k| k == b).map(|i| kids[i]),
-            Body::N48 { idx, kids, .. } => (idx[b as usize] != NONE_IDX).then(|| kids[idx[b as usize] as usize]),
+            Body::N48 { idx, kids, .. } => {
+                (idx[b as usize] != NONE_IDX).then(|| kids[idx[b as usize] as usize])
+            }
             Body::N256 { kids, .. } => (kids[b as usize] != NIL).then(|| kids[b as usize]),
         }
     }
@@ -165,9 +189,17 @@ impl Body {
     /// Children in ascending byte order.
     fn entries(&self) -> Vec<(u8, u32)> {
         match self {
-            Body::Sorted { keys, kids, .. } => keys.iter().copied().zip(kids.iter().copied()).collect(),
-            Body::N48 { idx, kids, .. } => (0..=255u8).filter(|&b| idx[b as usize] != NONE_IDX).map(|b| (b, kids[idx[b as usize] as usize])).collect(),
-            Body::N256 { kids, .. } => (0..=255u8).filter(|&b| kids[b as usize] != NIL).map(|b| (b, kids[b as usize])).collect(),
+            Body::Sorted { keys, kids, .. } => {
+                keys.iter().copied().zip(kids.iter().copied()).collect()
+            }
+            Body::N48 { idx, kids, .. } => (0..=255u8)
+                .filter(|&b| idx[b as usize] != NONE_IDX)
+                .map(|b| (b, kids[idx[b as usize] as usize]))
+                .collect(),
+            Body::N256 { kids, .. } => (0..=255u8)
+                .filter(|&b| kids[b as usize] != NIL)
+                .map(|b| (b, kids[b as usize]))
+                .collect(),
         }
     }
     /// Paper layout sizes: header 16 + keys + 8-byte child pointers.
@@ -225,7 +257,13 @@ fn lcp(a: &[u8], b: &[u8]) -> usize {
 
 impl Art {
     fn new() -> Art {
-        Art { nodes: vec![], free: vec![], root: NIL, len: 0, ev: Events::default() }
+        Art {
+            nodes: vec![],
+            free: vec![],
+            root: NIL,
+            len: 0,
+            ev: Events::default(),
+        }
     }
     fn alloc(&mut self, n: Node) -> u32 {
         if let Some(id) = self.free.pop() {
@@ -250,7 +288,10 @@ impl Art {
         let mut kids = kids;
         kids.sort();
         let body = Body::with_entries(4, &kids);
-        self.alloc(Node::Inner(Inner { prefix: prefix.to_vec(), body }))
+        self.alloc(Node::Inner(Inner {
+            prefix: prefix.to_vec(),
+            body,
+        }))
     }
 
     fn get(&self, key: &[u8]) -> Option<u64> {
@@ -262,14 +303,18 @@ impl Art {
         while id != NIL {
             match &self.nodes[id as usize] {
                 // Lazy expansion: the leaf holds the whole key, so one comparison confirms the match.
-                Node::Leaf { key: k, val } => return ((k.as_slice() == key).then_some(*val), visited),
+                Node::Leaf { key: k, val } => {
+                    return ((k.as_slice() == key).then_some(*val), visited);
+                }
                 Node::Inner(inn) => {
                     visited += 1;
                     if !key[depth..].starts_with(&inn.prefix) {
                         return (None, visited);
                     }
                     depth += inn.prefix.len();
-                    let Some(&b) = key.get(depth) else { return (None, visited) };
+                    let Some(&b) = key.get(depth) else {
+                        return (None, visited);
+                    };
                     id = inn.body.find(b).unwrap_or(NIL);
                     depth += 1;
                 }
@@ -291,7 +336,13 @@ impl Art {
     /// Returns the (possibly new) id of the subtree root and the replaced value.
     fn insert_rec(&mut self, id: u32, key: &[u8], depth: usize, val: u64) -> (u32, Option<u64>) {
         if id == NIL {
-            return (self.alloc(Node::Leaf { key: key.to_vec(), val }), None);
+            return (
+                self.alloc(Node::Leaf {
+                    key: key.to_vec(),
+                    val,
+                }),
+                None,
+            );
         }
         match &mut self.nodes[id as usize] {
             Node::Leaf { key: ek, val: ev } => {
@@ -301,8 +352,14 @@ impl Art {
                 // Lazy expansion undone: two keys now share this slot, so create the N4 holding their common path.
                 let l = lcp(&ek[depth..], &key[depth..]);
                 let (eb, nb) = (ek[depth + l], key[depth + l]);
-                let leaf = self.alloc(Node::Leaf { key: key.to_vec(), val });
-                (self.new_n4(&key[depth..depth + l], [(eb, id), (nb, leaf)]), None)
+                let leaf = self.alloc(Node::Leaf {
+                    key: key.to_vec(),
+                    val,
+                });
+                (
+                    self.new_n4(&key[depth..depth + l], [(eb, id), (nb, leaf)]),
+                    None,
+                )
             }
             Node::Inner(inn) => {
                 let p = lcp(&inn.prefix, &key[depth..]);
@@ -311,9 +368,15 @@ impl Art {
                     let branch = inn.prefix[p];
                     let head = inn.prefix[..p].to_vec();
                     inn.prefix.drain(..=p);
-                    let leaf = self.alloc(Node::Leaf { key: key.to_vec(), val });
+                    let leaf = self.alloc(Node::Leaf {
+                        key: key.to_vec(),
+                        val,
+                    });
                     self.ev.prefix_splits += 1;
-                    return (self.new_n4(&head, [(branch, id), (key[depth + p], leaf)]), None);
+                    return (
+                        self.new_n4(&head, [(branch, id), (key[depth + p], leaf)]),
+                        None,
+                    );
                 }
                 let d = depth + inn.prefix.len();
                 let b = key[d];
@@ -326,7 +389,10 @@ impl Art {
                         (id, old)
                     }
                     None => {
-                        let leaf = self.alloc(Node::Leaf { key: key.to_vec(), val });
+                        let leaf = self.alloc(Node::Leaf {
+                            key: key.to_vec(),
+                            val,
+                        });
                         self.add_child(id, b, leaf);
                         (id, None)
                     }
@@ -382,8 +448,12 @@ impl Art {
                     return (id, None);
                 }
                 let d = depth + inn.prefix.len();
-                let Some(&b) = key.get(d) else { return (id, None) };
-                let Some(child) = inn.body.find(b) else { return (id, None) };
+                let Some(&b) = key.get(d) else {
+                    return (id, None);
+                };
+                let Some(child) = inn.body.find(b) else {
+                    return (id, None);
+                };
                 (b, d, child)
             }
             Node::Free => unreachable!(),
@@ -455,7 +525,14 @@ impl Art {
             }
         })
     }
-    fn walk(&self, id: u32, path: &mut Vec<u8>, lo: &[u8], hi: Option<&[u8]>, out: &mut Vec<(Vec<u8>, u64)>) {
+    fn walk(
+        &self,
+        id: u32,
+        path: &mut Vec<u8>,
+        lo: &[u8],
+        hi: Option<&[u8]>,
+        out: &mut Vec<(Vec<u8>, u64)>,
+    ) {
         match &self.nodes[id as usize] {
             Node::Leaf { key, val } => {
                 if key.as_slice() >= lo && hi.is_none_or(|h| key.as_slice() < h) {
@@ -531,7 +608,10 @@ impl Art {
         }
         assert_eq!(n, self.len);
         let all = self.iter_all();
-        assert!(all.windows(2).all(|w| w[0].0 < w[1].0), "iteration is strictly ordered");
+        assert!(
+            all.windows(2).all(|w| w[0].0 < w[1].0),
+            "iteration is strictly ordered"
+        );
     }
     fn check_node(&self, id: u32, path: &mut Vec<u8>) -> usize {
         match &self.nodes[id as usize] {
@@ -547,7 +627,11 @@ impl Art {
                     48 => (13..=48).contains(&n),
                     _ => (38..=256).contains(&n),
                 };
-                assert!(ok, "node cap {} holds {n} children, outside its band", inn.body.cap());
+                assert!(
+                    ok,
+                    "node cap {} holds {n} children, outside its band",
+                    inn.body.cap()
+                );
                 let base = path.len();
                 path.extend_from_slice(&inn.prefix);
                 let mut total = 0;
@@ -575,7 +659,10 @@ struct PlainTrie {
 }
 impl PlainTrie {
     fn new() -> Self {
-        PlainTrie { nodes: vec![vec![NIL; 256]], vals: vec![] }
+        PlainTrie {
+            nodes: vec![vec![NIL; 256]],
+            vals: vec![],
+        }
     }
     fn insert(&mut self, key: &[u8; 8], val: u64) {
         let mut id = 0;
@@ -627,10 +714,10 @@ fn sorted_array_get(keys: &[u64], k: u64, cmps: &mut usize) -> bool {
 // ---- tests ---------------------------------------------------------------------------------------------------------
 fn gen_u64(rng: &mut Rng) -> u64 {
     match rng.below(4) {
-        0 => rng.below(300),                                          // dense low bytes -> Node256 / Node48
-        1 => rng.below(70_000),                                       // two dense bytes
+        0 => rng.below(300),    // dense low bytes -> Node256 / Node48
+        1 => rng.below(70_000), // two dense bytes
         2 => (rng.below(5) << 56) | (rng.below(60) << 8) | rng.below(256), // clustered under long prefixes
-        _ => rng.next(),                                              // sparse -> lazy leaves, path compression
+        _ => rng.next(), // sparse -> lazy leaves, path compression
     }
 }
 
@@ -645,8 +732,15 @@ fn diff_u64() -> Events {
             80..=89 => assert_eq!(art.get(&kb), oracle.get(&k).copied()),
             _ => {
                 let (lo, hi) = (k, k.saturating_add(rng.below(3000)));
-                let want: Vec<(Vec<u8>, u64)> = oracle.range(lo..hi).map(|(k, v)| (enc_u64(*k).to_vec(), *v)).collect();
-                assert_eq!(art.range(&enc_u64(lo), Some(&enc_u64(hi))), want, "range [{lo},{hi})");
+                let want: Vec<(Vec<u8>, u64)> = oracle
+                    .range(lo..hi)
+                    .map(|(k, v)| (enc_u64(*k).to_vec(), *v))
+                    .collect();
+                assert_eq!(
+                    art.range(&enc_u64(lo), Some(&enc_u64(hi))),
+                    want,
+                    "range [{lo},{hi})"
+                );
             }
         }
         assert_eq!(art.len, oracle.len());
@@ -655,14 +749,27 @@ fn diff_u64() -> Events {
         }
     }
     art.check();
-    let want: Vec<(Vec<u8>, u64)> = oracle.iter().map(|(k, v)| (enc_u64(*k).to_vec(), *v)).collect();
+    let want: Vec<(Vec<u8>, u64)> = oracle
+        .iter()
+        .map(|(k, v)| (enc_u64(*k).to_vec(), *v))
+        .collect();
     assert_eq!(art.iter_all(), want);
-    println!("u64 differential: {} keys alive, events {:?}", art.len, art.ev);
+    println!(
+        "u64 differential: {} keys alive, events {:?}",
+        art.len, art.ev
+    );
     art.ev.clone()
 }
 
 fn rand_word(rng: &mut Rng) -> String {
-    let stems = ["user/", "user/admin/", "order/2024/", "order/2025/", "", "x"];
+    let stems = [
+        "user/",
+        "user/admin/",
+        "order/2024/",
+        "order/2025/",
+        "",
+        "x",
+    ];
     let mut s = stems[rng.below(stems.len() as u64) as usize].to_string();
     for _ in 0..rng.below(6) {
         s.push((b'a' + rng.below(6) as u8) as char);
@@ -682,13 +789,20 @@ fn diff_strings() {
             90..=94 => {
                 let hi = rand_word(&mut rng);
                 if k < hi {
-                    let want: Vec<(Vec<u8>, u64)> = oracle.range(k.clone()..hi.clone()).map(|(k, v)| (enc_str(k), *v)).collect();
+                    let want: Vec<(Vec<u8>, u64)> = oracle
+                        .range(k.clone()..hi.clone())
+                        .map(|(k, v)| (enc_str(k), *v))
+                        .collect();
                     assert_eq!(art.range(&kb, Some(&enc_str(&hi))), want, "string range");
                 }
             }
             _ => {
                 let p = &k[..k.len().min(rng.below(7) as usize)];
-                let want: Vec<(Vec<u8>, u64)> = oracle.iter().filter(|(k, _)| k.starts_with(p)).map(|(k, v)| (enc_str(k), *v)).collect();
+                let want: Vec<(Vec<u8>, u64)> = oracle
+                    .iter()
+                    .filter(|(k, _)| k.starts_with(p))
+                    .map(|(k, v)| (enc_str(k), *v))
+                    .collect();
                 assert_eq!(art.prefix_scan(p.as_bytes()), want, "prefix scan {p:?}");
             }
         }
@@ -697,7 +811,10 @@ fn diff_strings() {
         }
     }
     art.check();
-    println!("string differential: {} keys alive, {} prefix splits", art.len, art.ev.prefix_splits);
+    println!(
+        "string differential: {} keys alive, {} prefix splits",
+        art.len, art.ev.prefix_splits
+    );
 }
 
 /// Deterministic ladder: the layout changes exactly at the documented thresholds.
@@ -739,14 +856,27 @@ fn grow_shrink_ladder() {
     }
     assert_eq!(art.ev.shrinks, [1, 1, 1]);
     assert_eq!(art.len, 1, "one key left");
-    assert!(matches!(art.nodes[art.root as usize], Node::Leaf { .. }), "last inner node collapsed into the leaf");
+    assert!(
+        matches!(art.nodes[art.root as usize], Node::Leaf { .. }),
+        "last inner node collapsed into the leaf"
+    );
     assert_eq!(art.get(&key(0)), Some(0));
 }
 
 fn encoding_tests() {
     let ints = [i64::MIN, -5_000_000_000, -1, 0, 1, 7, i64::MAX];
     assert!(ints.windows(2).all(|w| enc_i64(w[0]) < enc_i64(w[1])));
-    let fl = [f64::NEG_INFINITY, -1e300, -2.5, -0.0001, 0.0, 0.0001, 3.5, 1e300, f64::INFINITY];
+    let fl = [
+        f64::NEG_INFINITY,
+        -1e300,
+        -2.5,
+        -0.0001,
+        0.0,
+        0.0001,
+        3.5,
+        1e300,
+        f64::INFINITY,
+    ];
     assert!(fl.windows(2).all(|w| enc_f64(w[0]) < enc_f64(w[1])));
     let strs = ["", "a", "ab", "abc", "b"];
     assert!(strs.windows(2).all(|w| enc_str(w[0]) < enc_str(w[1])));
@@ -765,7 +895,11 @@ fn comparison() {
     keys.sort();
     keys.dedup();
     let mut dense: Vec<u64> = (0..n as u64).collect();
-    println!("memory and lookup comparison ({} sparse random u64 keys / {} dense sequential keys):", keys.len(), dense.len());
+    println!(
+        "memory and lookup comparison ({} sparse random u64 keys / {} dense sequential keys):",
+        keys.len(),
+        dense.len()
+    );
     for (name, set) in [("sparse random", &keys), ("dense sequential", &dense)] {
         let (mut art, mut trie) = (Art::new(), PlainTrie::new());
         for (i, &k) in set.iter().enumerate() {
@@ -800,9 +934,17 @@ fn comparison() {
             btree_bytes,
             cmps as f64 / m
         );
-        assert!(c.bytes - c.leaf_bytes < trie.bytes() - set.len() * 8, "adaptive inner nodes beat fixed 256-way nodes");
+        assert!(
+            c.bytes - c.leaf_bytes < trie.bytes() - set.len() * 8,
+            "adaptive inner nodes beat fixed 256-way nodes"
+        );
         for &k in set.iter().take(50) {
-            assert_eq!(art.get(&enc_u64(k.wrapping_add(1) ^ 0x5555_0000_0000_0000)).is_some(), set.binary_search(&(k.wrapping_add(1) ^ 0x5555_0000_0000_0000)).is_ok());
+            assert_eq!(
+                art.get(&enc_u64(k.wrapping_add(1) ^ 0x5555_0000_0000_0000))
+                    .is_some(),
+                set.binary_search(&(k.wrapping_add(1) ^ 0x5555_0000_0000_0000))
+                    .is_ok()
+            );
         }
     }
     // Timing is machine dependent: printed, never asserted.
@@ -828,16 +970,26 @@ fn comparison() {
         }
     }
     let tb = t.elapsed();
-    println!("  lookup time over {} lookups: ART {:?}, std BTreeMap {:?} (checksum {s})", reps * keys.len(), ta, tb);
+    println!(
+        "  lookup time over {} lookups: ART {:?}, std BTreeMap {:?} (checksum {s})",
+        reps * keys.len(),
+        ta,
+        tb
+    );
     dense.clear();
 }
 
 fn main() {
     encoding_tests();
     grow_shrink_ladder();
-    println!("ladder: Node4 -> 16 -> 48 -> 256 at 5/17/49 children, back down at 37/12/3, last node collapsed into its leaf");
+    println!(
+        "ladder: Node4 -> 16 -> 48 -> 256 at 5/17/49 children, back down at 37/12/3, last node collapsed into its leaf"
+    );
     let ev = diff_u64();
-    assert!(ev.grows.iter().all(|&g| g > 0), "random ops exercised every growth step");
+    assert!(
+        ev.grows.iter().all(|&g| g > 0),
+        "random ops exercised every growth step"
+    );
     assert!(ev.collapses > 0 && ev.prefix_splits > 0);
     diff_strings();
     comparison();

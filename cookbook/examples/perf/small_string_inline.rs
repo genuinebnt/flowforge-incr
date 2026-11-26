@@ -50,14 +50,19 @@ impl Id {
         if s.len() <= INLINE_CAP {
             let mut buf = [0u8; INLINE_CAP];
             buf[..s.len()].copy_from_slice(s.as_bytes());
-            Id::Inline { len: s.len() as u8, buf }
+            Id::Inline {
+                len: s.len() as u8,
+                buf,
+            }
         } else {
             Id::Heap(s.into())
         }
     }
     fn as_str(&self) -> &str {
         match self {
-            Id::Inline { len, buf } => std::str::from_utf8(&buf[..*len as usize]).expect("valid UTF-8 by construction"),
+            Id::Inline { len, buf } => {
+                std::str::from_utf8(&buf[..*len as usize]).expect("valid UTF-8 by construction")
+            }
             Id::Heap(b) => b,
         }
     }
@@ -67,7 +72,11 @@ impl Id {
 }
 
 fn main() {
-    println!("size_of: String={} Id={} (same footprint, but Id owns no heap memory for short text)", std::mem::size_of::<String>(), std::mem::size_of::<Id>());
+    println!(
+        "size_of: String={} Id={} (same footprint, but Id owns no heap memory for short text)",
+        std::mem::size_of::<String>(),
+        std::mem::size_of::<Id>()
+    );
     assert!(std::mem::size_of::<Id>() <= 24);
 
     let names: Vec<String> = (0..1000).map(|i| format!("task-{i}")).collect();
@@ -75,16 +84,23 @@ fn main() {
 
     let (strings, a1) = allocs(|| refs.iter().map(|s| s.to_string()).collect::<Vec<String>>());
     let (ids, a2) = allocs(|| refs.iter().map(|s| Id::new(s)).collect::<Vec<Id>>());
-    println!("1000 short ids as String: {a1} allocations; as inline Id: {a2} allocation(s) (just the Vec)");
+    println!(
+        "1000 short ids as String: {a1} allocations; as inline Id: {a2} allocation(s) (just the Vec)"
+    );
     assert!(a1 >= 1000 && a2 <= 2);
     assert!(ids.iter().all(|i| i.is_inline()));
 
     let long = "a-very-long-identifier-that-does-not-fit-inline";
     let (id_long, a3) = allocs(|| Id::new(long));
-    println!("long id spills to the heap: inline={} allocations={a3}", id_long.is_inline());
+    println!(
+        "long id spills to the heap: inline={} allocations={a3}",
+        id_long.is_inline()
+    );
     assert!(!id_long.is_inline() && a3 == 1);
 
     assert_eq!(ids[42].as_str(), "task-42");
     black_box((strings, ids));
-    println!("trade-offs: more code, a branch on every access, and (de)serialisation/Display impls to write: use compact_str/smol_str in practice.");
+    println!(
+        "trade-offs: more code, a branch on every access, and (de)serialisation/Display impls to write: use compact_str/smol_str in practice."
+    );
 }

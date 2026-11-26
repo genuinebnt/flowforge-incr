@@ -12,24 +12,29 @@
 //! every move has a Lamport timestamp and every replica applies moves in TIMESTAMP order. When an op arrives that is older than ops already applied, the
 //! newer ones are UNDONE (the log remembers each move's old parent), the old op is applied, and the newer ones are REDONE. A move that would create a
 //! cycle is skipped at apply time (same decision on every replica because they all replay the same total order). Sibling order is a fractional key
-//! (`between`), ties broken by id.
+//! (`between`) plus a per-op suffix, so two replicas inserting at the same spot never mint equal keys (equal keys leave no room for a later insert).
 //! HOW (text): `Text` is Fugue (see crdt_fugue_text_editor) with tombstones. Marks use the Peritext idea: a mark is `(start gap, end gap, kind, value)` where a gap is
-//! "just after char c" or "just before char c". Where the gap anchors decide whether text typed at the boundary joins the mark: bold/italic START with a
-//! "before first char" anchor (no growth at the front) and END with a "before the NEXT char" anchor (grows at the end), links/code end "after the last char"
-//! (no growth). Per char and mark kind the op with the newest stamp wins, so bold-vs-unbold conflicts resolve identically everywhere. Anchors point at char
+//! "just after char c" or "just before char c". Where the gap anchors decide whether text typed at the boundary joins the mark: marks START with a
+//! "before first char" anchor (no growth at the front; except that bold/italic from the first char of a paragraph start at the paragraph start) and bold/italic
+//! END with a "before the NEXT char" anchor (grows at the end), links/code end "after the last char" (no growth). Per char and mark kind the op with the newest stamp wins, so bold-vs-unbold conflicts resolve identically everywhere. Anchors point at char
 //! ids, so deleting boundary characters (tombstones) never loses a mark.
 //! HOW (split / merge): Enter in the middle of a block is a composite of ordinary ops: create a sibling after it, copy the tail text and its marks into it, delete
 //! the tail from the original. Backspace at the start of a block appends its text and marks to the previous sibling and trashes the block. Documented
 //! conflict behaviour: text typed concurrently INSIDE a tail that another user moved stays in the old block; two users pressing Enter at the same spot get two new blocks
-//! (each with a copy of the tail); two users merging the same block duplicate its text. All of that converges; none of it loses data (the trashed block keeps its text).
+//! (each with a copy of the tail); two users merging the same block duplicate its text. Backspace moves the block's nested children under the surviving block.
+//! All of that converges; none of it loses data (the trashed block keeps its text). Not covered: a child that someone else nests under a block while it is
+//! being merged away goes to the Trash with it (the data stays in the replica, but is not rendered).
 //! UNDO: block-level undo/redo records the inverse structural op (old parent/key, old kind) and applies it as a NEW op, so it merges like any other edit.
+//! Split and merge are an undo barrier (they clear both stacks).
 //! Op delivery is causal (version vector + dot per op). No database: the document is its op log plus derived state.
-//! Honest limits: marks are checked on the scenarios below (not proved), undo covers structure and kind (not text), key growth for repeated inserts at one spot is not rebalanced.
+//! Honest limits: marks are checked on the scenarios below (not proved), undo covers structure and kind (not text, attributes, split or merge), key growth for repeated inserts at one spot
+//! is not rebalanced, sibling runs inserted concurrently at one position may interleave (block keys are not Fugue), text position lookup is O(n) per char,
+//! Markdown output does not escape Markdown syntax, and link URLs are escaped but not checked (a real editor must reject `javascript:`).
 //! Read: https://martin.kleppmann.com/papers/move-op.pdf ; https://www.inkandswitch.com/peritext/ (the "bold grows at the end, links do not" rule is stated there) ; Fugue https://arxiv.org/abs/2305.00583
 //! TRY NEXT:
 //!   - [S] Add a `Quote` -> `Callout` kind and render it in `render_md`/`render_html`; which functions must change and which must not?
-//!   - [S] Change `expands()` so Code expands at the end like bold; which of the Peritext scenarios flips, and which assertion tells you?
-//!   - [M] Predict, then measure: how many moves does `MoveState::integrate` undo/redo on average when the delivery order is reversed (`schedule`)? Add a counter and print it per replica.
+//!   - [S] Change `expands()` so Link grows at the end like bold; which of the Peritext scenarios flips, and which assertion tells you?
+//!   - [M] Predict, then measure: how many moves does `MoveState::integrate` undo/redo on average when the delivery order is reversed (`schedule`)? `MoveState::redone` counts them: print it per replica and per move.
 //!   - [M] Make double merges idempotent: give copied chars a `copy_of` id and hide duplicates in `Text::visible`; update the documented conflict list.
 //!   - [A] PROJECT: store `Doc` snapshots and the op log with the page/WAL ideas of `crdt_todo_app_no_db` (save/load) and feed the tail of the log to a second replica over the `swim_gossip` membership view.
 use std::collections::{BTreeMap, BTreeSet};
@@ -87,11 +92,12 @@ enum MarkKind {
     Italic,
     Code,
 }
-/// (growth at the start, growth at the end) when text is typed exactly on the boundary, as in rich-text editors and the Peritext essay.
-fn expands(k: MarkKind) -> (bool, bool) {
+/// Does text typed exactly at the END of the mark join it, as in rich-text editors and the Peritext essay? Text typed just before a mark never
+/// joins it, with one exception from the essay: at the start of a paragraph there is no preceding character, so a growing mark covers it too.
+fn expands(k: MarkKind) -> bool {
     match k {
-        MarkKind::Bold | MarkKind::Italic => (false, true),
-        MarkKind::Link | MarkKind::Code => (false, false),
+        MarkKind::Bold | MarkKind::Italic => true,
+        MarkKind::Link | MarkKind::Code => false,
     }
 }
 /// A boundary gap: right AFTER `id` or right BEFORE it. `id == None` means the start (for a start anchor) or end (for an end anchor) of the text.
@@ -157,7 +163,10 @@ impl Text {
         out
     }
     fn visible(&self) -> Vec<Id> {
-        self.full_order().into_iter().filter(|i| !self.nodes[i].del).collect()
+        self.full_order()
+            .into_iter()
+            .filter(|i| !self.nodes[i].del)
+            .collect()
     }
     fn string(&self) -> String {
         self.visible().iter().map(|i| self.nodes[i].ch).collect()
@@ -170,7 +179,11 @@ impl Text {
             return (left, 1);
         }
         let full = self.full_order();
-        let next = if left == ROOT { full[0] } else { full[full.iter().position(|x| *x == left).unwrap() + 1] };
+        let next = if left == ROOT {
+            full[0]
+        } else {
+            full[full.iter().position(|x| *x == left).unwrap() + 1]
+        };
         (next, 0)
     }
     fn integrate(&mut self, id: Id, n: CNode) {
@@ -207,7 +220,7 @@ struct LogEntry {
 struct MoveState {
     tree: BTreeMap<Id, (Parent, Key)>,
     log: Vec<LogEntry>, // sorted by stamp
-    redone: usize,      // how many log entries were undone/redone by out-of-order arrivals (a statistic)
+    redone: usize, // how many log entries were undone/redone by out-of-order arrivals (a statistic)
 }
 impl MoveState {
     fn is_ancestor(&self, anc: Id, mut p: Parent) -> bool {
@@ -230,7 +243,11 @@ impl MoveState {
         if !cyc {
             self.tree.insert(op.child, (op.parent, op.key.clone()));
         }
-        LogEntry { op, old, applied: !cyc }
+        LogEntry {
+            op,
+            old,
+            applied: !cyc,
+        }
     }
     fn undo(&mut self, e: &LogEntry) {
         if e.applied {
@@ -257,18 +274,32 @@ impl MoveState {
         }
     }
     fn children(&self, p: Parent) -> Vec<Id> {
-        let mut v: Vec<(&Key, Id)> = self.tree.iter().filter(|(_, (pp, _))| *pp == p).map(|(c, (_, k))| (k, *c)).collect();
+        let mut v: Vec<(&Key, Id)> = self
+            .tree
+            .iter()
+            .filter(|(_, (pp, _))| *pp == p)
+            .map(|(c, (_, k))| (k, *c))
+            .collect();
         v.sort();
         v.into_iter().map(|x| x.1).collect()
     }
 }
 const BASE: u32 = 1 << 16;
 /// A key strictly between `lo` and `hi` (None = unbounded), lexicographic order, shorter prefix sorts first.
+/// Needs `lo < hi` and keys that never end in digit 0: nothing fits between two EQUAL keys (or between `[5]` and `[5, 0]`).
 fn between(lo: &[u32], hi: Option<&[u32]>) -> Key {
+    assert!(
+        hi.is_none_or(|h| lo < h),
+        "between() needs lo < hi, got {lo:?} and {hi:?}"
+    );
     let (mut out, mut tight) = (vec![], hi.is_some());
     for i in 0.. {
         let l = lo.get(i).copied().unwrap_or(0);
-        let h = if tight { hi.unwrap().get(i).copied().unwrap_or(0) } else { BASE };
+        let h = if tight {
+            hi.unwrap().get(i).copied().unwrap_or(0)
+        } else {
+            BASE
+        };
         if h > l + 1 {
             out.push((l + h) / 2);
             return out;
@@ -277,6 +308,17 @@ fn between(lo: &[u32], hi: Option<&[u32]>) -> Key {
         tight = tight && h == l;
     }
     unreachable!()
+}
+
+/// Two replicas inserting at the same spot compute the same `between` result, so every minted key gets a suffix derived from the op's dot.
+/// `between` always diverges from `hi` BEFORE its last digit, so appending digits keeps the key inside the bounds. The last digit is never 0.
+fn unique(mut key: Key, dot: Id) -> Key {
+    assert!(
+        dot.0 < BASE && dot.1 < 1 << 30,
+        "dot does not fit the key suffix"
+    );
+    key.extend([dot.0, (dot.1 >> 15) as u32, (dot.1 & 0x7fff) as u32 + 1]);
+    key
 }
 
 // ------------------------------------------------------------------ the document
@@ -294,12 +336,34 @@ struct Doc {
 }
 #[derive(Clone, Debug)]
 enum Body {
-    Move { child: Id, parent: Parent, key: Key },
-    Ins { block: Id, ch: char, parent: Id, side: u8 }, // the char id is the op's dot
-    Del { block: Id, target: Id },
-    Mark { block: Id, spec: MarkSpec },
-    SetKind { block: Id, kind: Kind },
-    SetAttr { block: Id, name: String, val: String },
+    Move {
+        child: Id,
+        parent: Parent,
+        key: Key,
+    },
+    Ins {
+        block: Id,
+        ch: char,
+        parent: Id,
+        side: u8,
+    }, // the char id is the op's dot
+    Del {
+        block: Id,
+        target: Id,
+    },
+    Mark {
+        block: Id,
+        spec: MarkSpec,
+    },
+    SetKind {
+        block: Id,
+        kind: Kind,
+    },
+    SetAttr {
+        block: Id,
+        name: String,
+        val: String,
+    },
 }
 #[derive(Clone, Debug)]
 struct Op {
@@ -312,12 +376,35 @@ impl Doc {
     fn apply(&mut self, op: &Op) {
         let stamp: Stamp = (op.lam, op.dot.0);
         match &op.body {
-            Body::Move { child, parent, key } => self.mv.integrate(MoveOp { stamp, child: *child, parent: *parent, key: key.clone() }),
-            Body::Ins { block, ch, parent, side } => {
-                self.blocks.entry(*block).or_default().text.integrate(op.dot, CNode { parent: *parent, side: *side, ch: *ch, del: false })
-            }
+            Body::Move { child, parent, key } => self.mv.integrate(MoveOp {
+                stamp,
+                child: *child,
+                parent: *parent,
+                key: key.clone(),
+            }),
+            Body::Ins {
+                block,
+                ch,
+                parent,
+                side,
+            } => self.blocks.entry(*block).or_default().text.integrate(
+                op.dot,
+                CNode {
+                    parent: *parent,
+                    side: *side,
+                    ch: *ch,
+                    del: false,
+                },
+            ),
             Body::Del { block, target } => {
-                if let Some(n) = self.blocks.entry(*block).or_default().text.nodes.get_mut(target) {
+                if let Some(n) = self
+                    .blocks
+                    .entry(*block)
+                    .or_default()
+                    .text
+                    .nodes
+                    .get_mut(target)
+                {
                     n.del = true;
                 }
             }
@@ -328,8 +415,17 @@ impl Doc {
                     b.marks.sort_by_key(|m| m.0);
                 }
             }
-            Body::SetKind { block, kind } => self.blocks.entry(*block).or_default().kind.set(stamp, kind),
-            Body::SetAttr { block, name, val } => self.blocks.entry(*block).or_default().attrs.entry(name.clone()).or_default().set(stamp, val),
+            Body::SetKind { block, kind } => {
+                self.blocks.entry(*block).or_default().kind.set(stamp, kind)
+            }
+            Body::SetAttr { block, name, val } => self
+                .blocks
+                .entry(*block)
+                .or_default()
+                .attrs
+                .entry(name.clone())
+                .or_default()
+                .set(stamp, val),
         }
     }
     fn is_live(&self, id: Id) -> bool {
@@ -345,9 +441,18 @@ impl Doc {
     }
     fn gap_index(&self, order: &[Id], g: Gap, is_start: bool) -> usize {
         match g.id {
-            None => if is_start { 0 } else { order.len() },
+            None => {
+                if is_start {
+                    0
+                } else {
+                    order.len()
+                }
+            }
             Some(id) => {
-                let p = order.iter().position(|x| *x == id).expect("anchor char must exist (causal delivery)");
+                let p = order
+                    .iter()
+                    .position(|x| *x == id)
+                    .expect("anchor char must exist (causal delivery)");
                 p + g.after as usize
             }
         }
@@ -355,13 +460,27 @@ impl Doc {
     /// Effective marks per visible char: for each kind the newest-stamped mark op that covers the char decides (add or remove).
     fn char_marks(&self, b: &Block) -> Vec<(char, BTreeMap<MarkKind, String>)> {
         let order = b.text.full_order();
-        let mut eff: Vec<BTreeMap<MarkKind, (Stamp, Option<String>)>> = vec![BTreeMap::new(); order.len()];
+        let mut eff: Vec<BTreeMap<MarkKind, (Stamp, Option<String>)>> =
+            vec![BTreeMap::new(); order.len()];
         for (stamp, m) in &b.marks {
-            let (s, e) = (self.gap_index(&order, m.start, true), self.gap_index(&order, m.end, false));
+            let (s, e) = (
+                self.gap_index(&order, m.start, true),
+                self.gap_index(&order, m.end, false),
+            );
             for slot in eff.iter_mut().take(e).skip(s) {
                 let cur = slot.get(&m.kind).map(|x| x.0);
                 if cur.is_none_or(|c| *stamp > c) {
-                    slot.insert(m.kind, (*stamp, if m.remove { None } else { Some(m.value.clone().unwrap_or_default()) }));
+                    slot.insert(
+                        m.kind,
+                        (
+                            *stamp,
+                            if m.remove {
+                                None
+                            } else {
+                                Some(m.value.clone().unwrap_or_default())
+                            },
+                        ),
+                    );
                 }
             }
         }
@@ -369,12 +488,21 @@ impl Doc {
             .iter()
             .zip(eff)
             .filter(|(id, _)| !b.text.nodes[id].del)
-            .map(|(id, e)| (b.text.nodes[id].ch, e.into_iter().filter_map(|(k, (_, v))| v.map(|v| (k, v))).collect()))
+            .map(|(id, e)| {
+                (
+                    b.text.nodes[id].ch,
+                    e.into_iter()
+                        .filter_map(|(k, (_, v))| v.map(|v| (k, v)))
+                        .collect(),
+                )
+            })
             .collect()
     }
     /// Maximal runs of chars with identical marks.
     fn spans(&self, id: Id) -> Vec<(String, BTreeMap<MarkKind, String>)> {
-        let Some(b) = self.blocks.get(&id) else { return vec![] };
+        let Some(b) = self.blocks.get(&id) else {
+            return vec![];
+        };
         let mut out: Vec<(String, BTreeMap<MarkKind, String>)> = vec![];
         for (ch, m) in self.char_marks(b) {
             match out.last_mut() {
@@ -388,7 +516,11 @@ impl Doc {
         self.blocks.get(&id).map_or(Kind::Paragraph, |b| b.kind.val)
     }
     fn attr(&self, id: Id, name: &str) -> Option<&str> {
-        self.blocks.get(&id)?.attrs.get(name).map(|a| a.val.as_str())
+        self.blocks
+            .get(&id)?
+            .attrs
+            .get(name)
+            .map(|a| a.val.as_str())
     }
     fn inline_md(&self, id: Id) -> String {
         let mut s = String::new();
@@ -414,7 +546,11 @@ impl Doc {
         let mut s = String::new();
         for (t, m) in self.spans(id) {
             let mut piece = esc(&t);
-            for (k, tag) in [(MarkKind::Code, "code"), (MarkKind::Italic, "em"), (MarkKind::Bold, "strong")] {
+            for (k, tag) in [
+                (MarkKind::Code, "code"),
+                (MarkKind::Italic, "em"),
+                (MarkKind::Bold, "strong"),
+            ] {
                 if m.contains_key(&k) {
                     piece = format!("<{tag}>{piece}</{tag}>");
                 }
@@ -440,12 +576,29 @@ impl Doc {
             let t = self.inline_md(c);
             match k {
                 Kind::Paragraph => writeln!(out, "{ind}{t}"),
-                Kind::Heading(l) => writeln!(out, "{ind}{} {t}", "#".repeat(l.clamp(1, 6) as usize)),
+                Kind::Heading(l) => {
+                    writeln!(out, "{ind}{} {t}", "#".repeat(l.clamp(1, 6) as usize))
+                }
                 Kind::Bullet => writeln!(out, "{ind}- {t}"),
                 Kind::Numbered => writeln!(out, "{ind}{n}. {t}"),
-                Kind::Todo => writeln!(out, "{ind}- [{}] {t}", if self.attr(c, "checked") == Some("true") { 'x' } else { ' ' }),
+                Kind::Todo => writeln!(
+                    out,
+                    "{ind}- [{}] {t}",
+                    if self.attr(c, "checked") == Some("true") {
+                        'x'
+                    } else {
+                        ' '
+                    }
+                ),
                 Kind::Quote => writeln!(out, "{ind}> {t}"),
-                Kind::Code => writeln!(out, "{ind}```{}\n{ind}{}\n{ind}```", self.attr(c, "lang").unwrap_or(""), self.blocks.get(&c).map_or(String::new(), |b| b.text.string())),
+                Kind::Code => writeln!(
+                    out,
+                    "{ind}```{}\n{ind}{}\n{ind}```",
+                    self.attr(c, "lang").unwrap_or(""),
+                    self.blocks
+                        .get(&c)
+                        .map_or(String::new(), |b| b.text.string())
+                ),
                 Kind::Divider => writeln!(out, "{ind}---"),
             }
             .unwrap();
@@ -464,11 +617,26 @@ impl Doc {
             let k = self.kind(kids[i]);
             if matches!(k, Kind::Bullet | Kind::Numbered | Kind::Todo) {
                 let tag = if k == Kind::Numbered { "ol" } else { "ul" };
-                let class = if k == Kind::Todo { " class=\"todo\"" } else { "" };
+                let class = if k == Kind::Todo {
+                    " class=\"todo\""
+                } else {
+                    ""
+                };
                 write!(out, "<{tag}{class}>").unwrap();
                 while i < kids.len() && self.kind(kids[i]) == k {
                     let c = kids[i];
-                    let box_ = if k == Kind::Todo { format!("<input type=\"checkbox\"{} disabled> ", if self.attr(c, "checked") == Some("true") { " checked" } else { "" }) } else { String::new() };
+                    let box_ = if k == Kind::Todo {
+                        format!(
+                            "<input type=\"checkbox\"{} disabled> ",
+                            if self.attr(c, "checked") == Some("true") {
+                                " checked"
+                            } else {
+                                ""
+                            }
+                        )
+                    } else {
+                        String::new()
+                    };
                     write!(out, "<li>{box_}{}", self.inline_html(c)).unwrap();
                     self.html_children(Parent::Block(c), out);
                     out.push_str("</li>");
@@ -482,7 +650,15 @@ impl Doc {
             match k {
                 Kind::Heading(l) => write!(out, "<h{0}>{t}</h{0}>", l.clamp(1, 6)),
                 Kind::Quote => write!(out, "<blockquote>{t}</blockquote>"),
-                Kind::Code => write!(out, "<pre><code class=\"lang-{}\">{}</code></pre>", esc(self.attr(c, "lang").unwrap_or("")), esc(&self.blocks.get(&c).map_or(String::new(), |b| b.text.string()))),
+                Kind::Code => write!(
+                    out,
+                    "<pre><code class=\"lang-{}\">{}</code></pre>",
+                    esc(self.attr(c, "lang").unwrap_or("")),
+                    esc(&self
+                        .blocks
+                        .get(&c)
+                        .map_or(String::new(), |b| b.text.string()))
+                ),
                 Kind::Divider => write!(out, "<hr>"),
                 _ => write!(out, "<p>{t}</p>"),
             }
@@ -498,7 +674,10 @@ impl Doc {
     }
 }
 fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 // ------------------------------------------------------------------ replica: causal delivery + local editing API
@@ -514,14 +693,28 @@ struct Replica {
 }
 impl Replica {
     fn new(id: Rep) -> Replica {
-        Replica { id, doc: Doc::default(), vv: Vv::new(), lam: 0, pending: vec![], log: vec![], undo: vec![], redo: vec![] }
+        Replica {
+            id,
+            doc: Doc::default(),
+            vv: Vv::new(),
+            lam: 0,
+            pending: vec![],
+            log: vec![],
+            undo: vec![],
+            redo: vec![],
+        }
     }
     fn next_dot(&self) -> Id {
         (self.id, vget(&self.vv, self.id) + 1)
     }
     fn emit(&mut self, body: Body) -> (Op, Id) {
         self.lam += 1;
-        let op = Op { dot: self.next_dot(), deps: self.vv.clone(), lam: self.lam, body };
+        let op = Op {
+            dot: self.next_dot(),
+            deps: self.vv.clone(),
+            lam: self.lam,
+            body,
+        };
         self.doc.apply(&op);
         self.vv.insert(self.id, op.dot.1);
         self.log.push(op.clone());
@@ -532,7 +725,11 @@ impl Replica {
         if vget(&self.vv, op.dot.0) < op.dot.1 && !self.pending.iter().any(|p| p.dot == op.dot) {
             self.pending.push(op.clone());
         }
-        while let Some(i) = self.pending.iter().position(|o| o.dot.1 == vget(&self.vv, o.dot.0) + 1 && vle(&o.deps, &self.vv)) {
+        while let Some(i) = self
+            .pending
+            .iter()
+            .position(|o| o.dot.1 == vget(&self.vv, o.dot.0) + 1 && vle(&o.deps, &self.vv))
+        {
             let o = self.pending.swap_remove(i);
             self.lam = self.lam.max(o.lam);
             self.doc.apply(&o);
@@ -541,12 +738,26 @@ impl Replica {
         }
     }
     // ---- structure
+    /// The sibling key for the NEXT op this replica emits (it is made unique with that op's dot). Trash is unordered: its key is empty.
     fn key_for(&self, parent: Parent, index: usize, exclude: Option<Id>) -> Key {
-        let sibs: Vec<Id> = self.doc.mv.children(parent).into_iter().filter(|c| Some(*c) != exclude).collect();
+        if parent == Parent::Trash {
+            return vec![];
+        }
+        let sibs: Vec<Id> = self
+            .doc
+            .mv
+            .children(parent)
+            .into_iter()
+            .filter(|c| Some(*c) != exclude)
+            .collect();
         let index = index.min(sibs.len());
-        let lo = if index == 0 { vec![] } else { self.doc.mv.tree[&sibs[index - 1]].1.clone() };
+        let lo = if index == 0 {
+            vec![]
+        } else {
+            self.doc.mv.tree[&sibs[index - 1]].1.clone()
+        };
         let hi = sibs.get(index).map(|c| self.doc.mv.tree[c].1.clone());
-        between(&lo, hi.as_deref())
+        unique(between(&lo, hi.as_deref()), self.next_dot())
     }
     fn new_block(&mut self, parent: Parent, index: usize, kind: Kind) -> (Vec<Op>, Id) {
         let key = self.key_for(parent, index, None);
@@ -556,7 +767,11 @@ impl Replica {
         if kind != Kind::Paragraph {
             ops.push(self.emit(Body::SetKind { block: child, kind }).0);
         }
-        self.undo.push(vec![Body::Move { child, parent: Parent::Trash, key: vec![] }]);
+        self.undo.push(vec![Body::Move {
+            child,
+            parent: Parent::Trash,
+            key: vec![],
+        }]);
         self.redo.clear();
         (ops, child)
     }
@@ -564,7 +779,11 @@ impl Replica {
         let old = self.doc.mv.tree.get(&child).cloned();
         let key = self.key_for(parent, index, Some(child));
         if let Some((p, k)) = old {
-            self.undo.push(vec![Body::Move { child, parent: p, key: k }]);
+            self.undo.push(vec![Body::Move {
+                child,
+                parent: p,
+                key: k,
+            }]);
             self.redo.clear();
         }
         self.emit(Body::Move { child, parent, key }).0
@@ -573,15 +792,29 @@ impl Replica {
         self.move_block(child, Parent::Trash, 0)
     }
     fn set_kind(&mut self, block: Id, kind: Kind) -> Op {
-        self.undo.push(vec![Body::SetKind { block, kind: self.doc.kind(block) }]);
+        self.undo.push(vec![Body::SetKind {
+            block,
+            kind: self.doc.kind(block),
+        }]);
         self.redo.clear();
         self.emit(Body::SetKind { block, kind }).0
     }
     fn set_attr(&mut self, block: Id, name: &str, val: &str) -> Op {
-        self.emit(Body::SetAttr { block, name: name.into(), val: val.into() }).0
+        self.emit(Body::SetAttr {
+            block,
+            name: name.into(),
+            val: val.into(),
+        })
+        .0
     }
     fn invert_stack(&mut self, from_undo: bool) -> Vec<Op> {
-        let Some(bodies) = (if from_undo { self.undo.pop() } else { self.redo.pop() }) else { return vec![] };
+        let Some(bodies) = (if from_undo {
+            self.undo.pop()
+        } else {
+            self.redo.pop()
+        }) else {
+            return vec![];
+        };
         let mut ops = vec![];
         let mut inverse = vec![];
         for b in bodies {
@@ -589,15 +822,26 @@ impl Replica {
             match &b {
                 Body::Move { child, .. } => {
                     if let Some((p, k)) = self.doc.mv.tree.get(child).cloned() {
-                        inverse.push(Body::Move { child: *child, parent: p, key: k });
+                        inverse.push(Body::Move {
+                            child: *child,
+                            parent: p,
+                            key: k,
+                        });
                     }
                 }
-                Body::SetKind { block, .. } => inverse.push(Body::SetKind { block: *block, kind: self.doc.kind(*block) }),
+                Body::SetKind { block, .. } => inverse.push(Body::SetKind {
+                    block: *block,
+                    kind: self.doc.kind(*block),
+                }),
                 _ => {}
             }
             ops.push(self.emit(b).0);
         }
-        if from_undo { self.redo.push(inverse) } else { self.undo.push(inverse) }
+        if from_undo {
+            self.redo.push(inverse)
+        } else {
+            self.undo.push(inverse)
+        }
         ops
     }
     fn undo_block_op(&mut self) -> Vec<Op> {
@@ -610,49 +854,152 @@ impl Replica {
     fn insert_text(&mut self, block: Id, idx: usize, s: &str) -> Vec<Op> {
         let mut ops = vec![];
         for (k, ch) in s.chars().enumerate() {
-            let (parent, side) = self.doc.blocks.entry(block).or_default().text.place(idx + k);
-            ops.push(self.emit(Body::Ins { block, ch, parent, side }).0);
+            // reading must not create the block entry: state may only change through ops, or replicas differ
+            let (parent, side) = self
+                .doc
+                .blocks
+                .get(&block)
+                .map_or((ROOT, 1), |b| b.text.place(idx + k));
+            ops.push(
+                self.emit(Body::Ins {
+                    block,
+                    ch,
+                    parent,
+                    side,
+                })
+                .0,
+            );
         }
         ops
     }
     fn delete_text(&mut self, block: Id, idx: usize, len: usize) -> Vec<Op> {
-        let ids: Vec<Id> = self.doc.blocks.get(&block).map(|b| b.text.visible()).unwrap_or_default().into_iter().skip(idx).take(len).collect();
-        ids.into_iter().map(|target| self.emit(Body::Del { block, target }).0).collect()
+        let ids: Vec<Id> = self
+            .doc
+            .blocks
+            .get(&block)
+            .map(|b| b.text.visible())
+            .unwrap_or_default()
+            .into_iter()
+            .skip(idx)
+            .take(len)
+            .collect();
+        ids.into_iter()
+            .map(|target| self.emit(Body::Del { block, target }).0)
+            .collect()
     }
     fn text_len(&self, block: Id) -> usize {
-        self.doc.blocks.get(&block).map_or(0, |b| b.text.visible().len())
+        self.doc
+            .blocks
+            .get(&block)
+            .map_or(0, |b| b.text.visible().len())
     }
     /// Apply or remove a mark over visible chars [i, j) using the expand rules for `kind`.
-    fn mark(&mut self, block: Id, i: usize, j: usize, kind: MarkKind, value: Option<&str>, remove: bool) -> Option<Op> {
+    fn mark(
+        &mut self,
+        block: Id,
+        i: usize,
+        j: usize,
+        kind: MarkKind,
+        value: Option<&str>,
+        remove: bool,
+    ) -> Option<Op> {
         let vis = self.doc.blocks.get(&block)?.text.visible();
         if i >= j || j > vis.len() {
             return None;
         }
-        let (grow_start, grow_end) = expands(kind);
-        let start = if grow_start { Gap { id: i.checked_sub(1).map(|x| vis[x]), after: true } } else { Gap { id: Some(vis[i]), after: false } };
-        let end = if grow_end { Gap { id: vis.get(j).copied(), after: false } } else { Gap { id: Some(vis[j - 1]), after: true } };
-        Some(self.emit(Body::Mark { block, spec: MarkSpec { start, end, kind, value: value.map(String::from), remove } }).0)
+        let grow_end = expands(kind);
+        let start = if grow_end && i == 0 {
+            Gap {
+                id: None,
+                after: true,
+            }
+        } else {
+            Gap {
+                id: Some(vis[i]),
+                after: false,
+            }
+        };
+        let end = if grow_end {
+            Gap {
+                id: vis.get(j).copied(),
+                after: false,
+            }
+        } else {
+            Gap {
+                id: Some(vis[j - 1]),
+                after: true,
+            }
+        };
+        Some(
+            self.emit(Body::Mark {
+                block,
+                spec: MarkSpec {
+                    start,
+                    end,
+                    kind,
+                    value: value.map(String::from),
+                    remove,
+                },
+            })
+            .0,
+        )
     }
     // ---- split / merge (composites of ordinary ops)
+    /// Text edits have no inverse here, so undoing only the structural half of a split or merge would hide or duplicate text. Forget both stacks.
+    fn undo_barrier(&mut self) {
+        self.undo.clear();
+        self.redo.clear();
+    }
     fn split(&mut self, block: Id, at: usize) -> Vec<Op> {
-        let Some(&(parent, _)) = self.doc.mv.tree.get(&block) else { return vec![] };
-        let chars = self.doc.blocks.get(&block).map(|b| self.doc.char_marks(b)).unwrap_or_default();
+        let Some(&(parent, _)) = self.doc.mv.tree.get(&block) else {
+            return vec![];
+        };
+        let chars = self
+            .doc
+            .blocks
+            .get(&block)
+            .map(|b| self.doc.char_marks(b))
+            .unwrap_or_default();
         if at > chars.len() {
             return vec![];
         }
-        let idx = self.doc.mv.children(parent).iter().position(|c| *c == block).unwrap_or(0) + 1;
+        let idx = self
+            .doc
+            .mv
+            .children(parent)
+            .iter()
+            .position(|c| *c == block)
+            .unwrap_or(0)
+            + 1;
         let kind = self.doc.kind(block);
-        let (mut ops, nb) = self.new_block(parent, idx, if matches!(kind, Kind::Divider | Kind::Code) { Kind::Paragraph } else { kind });
-        let tail: String = chars[at..].iter().map(|c| c.0).collect();
+        let (mut ops, nb) = self.new_block(
+            parent,
+            idx,
+            if matches!(kind, Kind::Divider | Kind::Code) {
+                Kind::Paragraph
+            } else {
+                kind
+            },
+        );
         ops.extend(self.copy_with_marks(&chars[at..], nb, 0));
-        let _ = tail;
         ops.extend(self.delete_text(block, at, chars.len() - at));
+        self.undo_barrier();
         ops
     }
-    fn copy_with_marks(&mut self, chars: &[(char, BTreeMap<MarkKind, String>)], dst: Id, at: usize) -> Vec<Op> {
+    fn copy_with_marks(
+        &mut self,
+        chars: &[(char, BTreeMap<MarkKind, String>)],
+        dst: Id,
+        at: usize,
+    ) -> Vec<Op> {
         let text: String = chars.iter().map(|c| c.0).collect();
         let mut ops = self.insert_text(dst, at, &text);
-        for kind in [MarkKind::Link, MarkKind::Bold, MarkKind::Italic, MarkKind::Code] {
+        for kind in [
+            MarkKind::Link,
+            MarkKind::Bold,
+            MarkKind::Italic,
+            MarkKind::Code,
+        ] {
             let mut i = 0;
             while i < chars.len() {
                 if let Some(v) = chars[i].1.get(&kind) {
@@ -670,17 +1017,32 @@ impl Replica {
         ops
     }
     fn merge_into_prev(&mut self, block: Id) -> Vec<Op> {
-        let Some(&(parent, _)) = self.doc.mv.tree.get(&block) else { return vec![] };
+        let Some(&(parent, _)) = self.doc.mv.tree.get(&block) else {
+            return vec![];
+        };
         let sibs = self.doc.mv.children(parent);
-        let Some(pos) = sibs.iter().position(|c| *c == block) else { return vec![] };
+        let Some(pos) = sibs.iter().position(|c| *c == block) else {
+            return vec![];
+        };
         if pos == 0 {
             return vec![];
         }
         let prev = sibs[pos - 1];
-        let chars = self.doc.blocks.get(&block).map(|b| self.doc.char_marks(b)).unwrap_or_default();
+        let chars = self
+            .doc
+            .blocks
+            .get(&block)
+            .map(|b| self.doc.char_marks(b))
+            .unwrap_or_default();
         let at = self.text_len(prev);
         let mut ops = self.copy_with_marks(&chars, prev, at);
+        // nested blocks survive a Backspace: move them under `prev`, after its own children, before the emptied block is trashed
+        for child in self.doc.mv.children(Parent::Block(block)) {
+            let n = self.doc.mv.children(Parent::Block(prev)).len();
+            ops.push(self.move_block(child, Parent::Block(prev), n));
+        }
         ops.push(self.delete_block(block));
+        self.undo_barrier();
         ops
     }
 }
@@ -694,7 +1056,12 @@ struct Net {
 }
 impl Net {
     fn new(n: usize, seed: u64) -> Net {
-        Net { reps: (1..=n as u32).map(Replica::new).collect(), queue: vec![], side: None, rng: Rng::new(seed) }
+        Net {
+            reps: (1..=n as u32).map(Replica::new).collect(),
+            queue: vec![],
+            side: None,
+            rng: Rng::new(seed),
+        }
     }
     fn broadcast(&mut self, from: usize, ops: Vec<Op>) {
         for op in ops {
@@ -707,7 +1074,13 @@ impl Net {
         }
     }
     fn deliver_one(&mut self) {
-        let ok: Vec<usize> = (0..self.queue.len()).filter(|i| self.side.as_ref().is_none_or(|s| s[self.queue[*i].0] == s[self.queue[*i].1.dot.0 as usize - 1])).collect();
+        let ok: Vec<usize> = (0..self.queue.len())
+            .filter(|i| {
+                self.side
+                    .as_ref()
+                    .is_none_or(|s| s[self.queue[*i].0] == s[self.queue[*i].1.dot.0 as usize - 1])
+            })
+            .collect();
         if ok.is_empty() {
             return;
         }
@@ -726,24 +1099,52 @@ impl Net {
     fn random_action(&mut self, a: usize) {
         let rng = &mut self.rng;
         let r = &mut self.reps[a];
-        let live: Vec<Id> = r.doc.mv.tree.keys().copied().filter(|b| r.doc.is_live(*b)).collect();
-        let kinds = [Kind::Paragraph, Kind::Heading(1), Kind::Heading(2), Kind::Bullet, Kind::Numbered, Kind::Todo, Kind::Quote, Kind::Code, Kind::Divider];
+        let live: Vec<Id> = r
+            .doc
+            .mv
+            .tree
+            .keys()
+            .copied()
+            .filter(|b| r.doc.is_live(*b))
+            .collect();
+        let kinds = [
+            Kind::Paragraph,
+            Kind::Heading(1),
+            Kind::Heading(2),
+            Kind::Bullet,
+            Kind::Numbered,
+            Kind::Todo,
+            Kind::Quote,
+            Kind::Code,
+            Kind::Divider,
+        ];
         let pick = |rng: &mut Rng| live[rng.below(live.len())];
         let ops = if live.is_empty() || rng.chance(14) {
-            let parent = if live.is_empty() || rng.chance(50) { Parent::Root } else { Parent::Block(pick(rng)) };
+            let parent = if live.is_empty() || rng.chance(50) {
+                Parent::Root
+            } else {
+                Parent::Block(pick(rng))
+            };
             let n = r.doc.mv.children(parent).len();
-            r.new_block(parent, rng.below(n + 1), kinds[rng.below(kinds.len())]).0
+            r.new_block(parent, rng.below(n + 1), kinds[rng.below(kinds.len())])
+                .0
         } else {
             let b = pick(rng);
             match rng.below(100) {
                 0..=9 => {
-                    let parent = if rng.chance(30) { Parent::Root } else { Parent::Block(pick(rng)) }; // may target a descendant: a cycle attempt
+                    let parent = if rng.chance(30) {
+                        Parent::Root
+                    } else {
+                        Parent::Block(pick(rng))
+                    }; // may target a descendant: a cycle attempt
                     let n = r.doc.mv.children(parent).len();
                     vec![r.move_block(b, parent, rng.below(n + 1))]
                 }
                 10..=13 => vec![r.delete_block(b)],
                 14..=18 => vec![r.set_kind(b, kinds[rng.below(kinds.len())])],
-                19..=21 => vec![r.set_attr(b, "checked", if rng.chance(50) { "true" } else { "false" })],
+                19..=21 => {
+                    vec![r.set_attr(b, "checked", if rng.chance(50) { "true" } else { "false" })]
+                }
                 22..=56 => {
                     let n = r.text_len(b);
                     let s = ["ab", "x", "hello ", "ç"][rng.below(4)];
@@ -751,7 +1152,12 @@ impl Net {
                 }
                 57..=66 => {
                     let n = r.text_len(b);
-                    if n == 0 { vec![] } else { let i = rng.below(n); r.delete_text(b, i, 1 + rng.below((n - i).min(3))) }
+                    if n == 0 {
+                        vec![]
+                    } else {
+                        let i = rng.below(n);
+                        r.delete_text(b, i, 1 + rng.below((n - i).min(3)))
+                    }
                 }
                 67..=82 => {
                     let n = r.text_len(b);
@@ -760,8 +1166,15 @@ impl Net {
                     } else {
                         let (i, j) = (rng.below(n - 1), 0);
                         let j = (i + 1 + rng.below(n - i - 1 + j)).min(n);
-                        let kind = [MarkKind::Bold, MarkKind::Italic, MarkKind::Link, MarkKind::Code][rng.below(4)];
-                        r.mark(b, i, j, kind, Some("u"), rng.chance(30)).into_iter().collect()
+                        let kind = [
+                            MarkKind::Bold,
+                            MarkKind::Italic,
+                            MarkKind::Link,
+                            MarkKind::Code,
+                        ][rng.below(4)];
+                        r.mark(b, i, j, kind, Some("u"), rng.chance(30))
+                            .into_iter()
+                            .collect()
                     }
                 }
                 83..=89 => {
@@ -779,17 +1192,40 @@ impl Net {
 }
 
 fn check_tree_invariants(d: &Doc) {
+    // sibling keys are distinct (outside the unordered Trash), so a later insert always finds room between two neighbours
+    let mut keys = BTreeSet::new();
+    for (parent, key) in d.mv.tree.values().filter(|v| v.0 != Parent::Trash) {
+        assert!(
+            keys.insert(key),
+            "duplicate sibling key {key:?} under {parent:?}"
+        );
+    }
     // every block has exactly one parent (map) and following parents always reaches Root/Trash without a cycle
     for c in d.mv.tree.keys() {
         let (mut cur, mut steps) = (*c, 0);
         while let Some((Parent::Block(p), _)) = d.mv.tree.get(&cur) {
             cur = *p;
             steps += 1;
-            assert!(steps <= d.mv.tree.len(), "cycle detected through block {c:?}");
+            assert!(
+                steps <= d.mv.tree.len(),
+                "cycle detected through block {c:?}"
+            );
         }
     }
-    let total: usize = [Parent::Root, Parent::Trash].iter().map(|p| d.mv.children(*p).len()).sum::<usize>() + d.mv.tree.keys().map(|b| d.mv.children(Parent::Block(*b)).len()).sum::<usize>();
-    assert_eq!(total, d.mv.tree.len(), "every block must appear under exactly one parent");
+    let total: usize = [Parent::Root, Parent::Trash]
+        .iter()
+        .map(|p| d.mv.children(*p).len())
+        .sum::<usize>()
+        + d.mv
+            .tree
+            .keys()
+            .map(|b| d.mv.children(Parent::Block(*b)).len())
+            .sum::<usize>();
+    assert_eq!(
+        total,
+        d.mv.tree.len(),
+        "every block must appear under exactly one parent"
+    );
 }
 
 fn schedule(seed: u64) -> usize {
@@ -801,18 +1237,45 @@ fn schedule(seed: u64) -> usize {
         match net.rng.below(100) {
             0..=62 => net.random_action(a),
             63..=87 => net.deliver_one(),
-            _ => net.side = if net.side.is_some() { None } else { Some((0..n).map(|_| net.rng.chance(50)).collect()) },
+            _ => {
+                net.side = if net.side.is_some() {
+                    None
+                } else {
+                    Some((0..n).map(|_| net.rng.chance(50)).collect())
+                }
+            }
         }
+        // the tree must be sound in EVERY intermediate state, not only after everything has arrived
+        net.reps.iter().for_each(|r| check_tree_invariants(&r.doc));
     }
     net.flush();
     let r0 = &net.reps[0];
     for r in &net.reps {
         assert!(r.pending.is_empty(), "stuck ops (seed {seed})");
         check_tree_invariants(&r.doc);
-        assert_eq!(r.doc.render_md(), r0.doc.render_md(), "markdown diverged (seed {seed})");
-        assert_eq!(r.doc.mv.tree, r0.doc.mv.tree, "trees diverged (seed {seed})");
-        assert_eq!(r.doc.blocks.iter().map(|(k, b)| (*k, b.text.string(), b.kind.val)).collect::<Vec<_>>(), r0.doc.blocks.iter().map(|(k, b)| (*k, b.text.string(), b.kind.val)).collect::<Vec<_>>(), "block content diverged (seed {seed})");
-        assert_eq!(r.doc.render_html(), r0.doc.render_html(), "html diverged (seed {seed})");
+        assert_eq!(
+            r.doc.render_md(),
+            r0.doc.render_md(),
+            "markdown diverged (seed {seed})"
+        );
+        assert_eq!(
+            r.doc.mv.tree, r0.doc.mv.tree,
+            "trees diverged (seed {seed})"
+        );
+        assert_eq!(
+            r.doc.mv.log, r0.doc.mv.log,
+            "move logs diverged (seed {seed})"
+        );
+        // the whole replicated state, including tombstones, attributes and mark ops that the renderers might not show
+        assert!(
+            r.doc.blocks == r0.doc.blocks,
+            "block content diverged (seed {seed})"
+        );
+        assert_eq!(
+            r.doc.render_html(),
+            r0.doc.render_html(),
+            "html diverged (seed {seed})"
+        );
     }
     net.reps.iter().map(|r| r.doc.mv.redone).sum()
 }
@@ -825,7 +1288,11 @@ fn sync(a: &mut Replica, b: &mut Replica) {
     let (la, lb) = (a.log.clone(), b.log.clone());
     la.iter().for_each(|o| b.receive(o));
     lb.iter().for_each(|o| a.receive(o));
-    assert_eq!(a.doc.render_html(), b.doc.render_html(), "replicas must converge");
+    assert_eq!(
+        a.doc.render_html(),
+        b.doc.render_html(),
+        "replicas must converge"
+    );
 }
 fn base_doc(text: &str) -> (Replica, Replica, Id) {
     let (mut a, mut b) = pair();
@@ -837,46 +1304,117 @@ fn base_doc(text: &str) -> (Replica, Replica, Id) {
 fn html_of(r: &Replica) -> String {
     r.doc.render_html()
 }
+/// The numbered examples of the Peritext essay, with its sentences. (5 and 7 need colours and comments, which this model does not have.)
 fn peritext_scenarios() {
-    // S1: text inserted INSIDE a bold span is bold (concurrent bold + insert).
-    let (mut a, mut b, blk) = base_doc("The fox jumped");
-    a.mark(blk, 4, 14, MarkKind::Bold, None, false); // "fox jumped"
-    b.insert_text(blk, 12, "ing"); // "The fox jumping..." inserted inside "fox jumped"
+    const S: &str = "The fox jumped.";
+    let check = |a: &Replica, b: &Replica, want: &str, ex: &str| {
+        assert_eq!(html_of(a), want, "Peritext {ex}");
+        assert_eq!(html_of(b), want, "Peritext {ex} (second replica)");
+    };
+    // Example 1: concurrent plain-text insertions stay where they were typed.
+    let (mut a, mut b, blk) = base_doc(S);
+    a.insert_text(blk, 4, "quick ");
+    b.insert_text(blk, 14, " over the dog");
     sync(&mut a, &mut b);
-    assert_eq!(html_of(&a), "<p>The <strong>fox jumpinged</strong></p>");
-    // S2: concurrent bold and italic on overlapping ranges: the overlap has both, nothing is lost.
-    let (mut a, mut b, blk) = base_doc("abcdef");
-    a.mark(blk, 0, 4, MarkKind::Bold, None, false); // abcd
-    b.mark(blk, 2, 6, MarkKind::Italic, None, false); // cdef
+    check(
+        &a,
+        &b,
+        "<p>The quick fox jumped over the dog.</p>",
+        "example 1",
+    );
+    // Example 2: Alice bolds the sentence while Bob inserts a word: the new word is bold too.
+    let (mut a, mut b, blk) = base_doc(S);
+    a.mark(blk, 0, 15, MarkKind::Bold, None, false);
+    b.insert_text(blk, 4, "brown ");
     sync(&mut a, &mut b);
-    assert_eq!(html_of(&a), "<p><strong>ab</strong><strong><em>cd</em></strong><em>ef</em></p>");
-    // S3: bold grows at its end, a link does not (the rule from the Peritext essay), text typed at the START joins neither.
-    let (mut a, mut b, blk) = base_doc("go fox now");
-    a.mark(blk, 3, 6, MarkKind::Bold, None, false);
-    a.mark(blk, 3, 6, MarkKind::Link, Some("http://x"), false);
+    check(
+        &a,
+        &b,
+        "<p><strong>The brown fox jumped.</strong></p>",
+        "example 2",
+    );
+    // Example 3: overlapping bold: the union is bold.
+    let (mut a, mut b, blk) = base_doc(S);
+    a.mark(blk, 0, 7, MarkKind::Bold, None, false); // "The fox"
+    b.mark(blk, 4, 15, MarkKind::Bold, None, false); // "fox jumped."
     sync(&mut a, &mut b);
-    b.insert_text(blk, 6, "es"); // at the end boundary
-    b.insert_text(blk, 3, ">"); // at the start boundary
+    check(
+        &a,
+        &b,
+        "<p><strong>The fox jumped.</strong></p>",
+        "example 3",
+    );
+    // Example 4: overlapping bold and italic: the overlap has both.
+    let (mut a, mut b, blk) = base_doc(S);
+    a.mark(blk, 0, 7, MarkKind::Bold, None, false);
+    b.mark(blk, 4, 15, MarkKind::Italic, None, false);
     sync(&mut a, &mut b);
-    assert_eq!(html_of(&a), "<p>go &gt;<a href=\"http://x\"><strong>fox</strong></a><strong>es</strong> now</p>");
-    // S4: concurrent bold vs un-bold of the same range: the newest stamp wins, identically on both replicas.
-    let (mut a, mut b, blk) = base_doc("same text");
-    a.mark(blk, 0, 4, MarkKind::Bold, None, false);
+    check(
+        &a,
+        &b,
+        "<p><strong>The </strong><strong><em>fox</em></strong><em> jumped.</em></p>",
+        "example 4",
+    );
+    // Example 6: Alice bolds all, then un-bolds "fox jumped."; Bob bolds "jumped.". "jumped." is a real conflict: either answer is
+    // allowed but all replicas must pick the same one. Here Alice's un-bold has the newer stamp (it is her second op).
+    let (mut a, mut b, blk) = base_doc(S);
+    a.mark(blk, 0, 15, MarkKind::Bold, None, false);
+    a.mark(blk, 4, 15, MarkKind::Bold, None, true);
+    b.mark(blk, 8, 15, MarkKind::Bold, None, false);
     sync(&mut a, &mut b);
-    a.mark(blk, 0, 4, MarkKind::Bold, None, true); // A removes ...
-    b.mark(blk, 0, 4, MarkKind::Bold, None, false); // ... B re-adds (a different op, concurrent)
+    check(
+        &a,
+        &b,
+        "<p><strong>The </strong>fox jumped.</p>",
+        "example 6",
+    );
+    // Examples 8 and 9: text typed before a span stays out; text typed after it joins bold but not a link.
+    for (kind, value, want) in [
+        (
+            MarkKind::Bold,
+            None,
+            "<p>The quick <strong>fox jumped over the dog</strong>.</p>",
+        ),
+        (
+            MarkKind::Link,
+            Some("http://x"),
+            "<p>The quick <a href=\"http://x\">fox jumped</a> over the dog.</p>",
+        ),
+    ] {
+        let (mut a, mut b, blk) = base_doc(S);
+        a.mark(blk, 4, 14, kind, value, false); // "fox jumped"
+        sync(&mut a, &mut b);
+        a.insert_text(blk, 4, "quick ");
+        a.insert_text(blk, 20, " over the dog");
+        sync(&mut a, &mut b);
+        check(&a, &b, want, "examples 8/9");
+    }
+    // Essay, same section: a link and a bold span that end on the same character: later text is bold but not linked.
+    // At the START of a paragraph there is no preceding character, so text typed there takes the following character's bold (never its link).
+    let (mut a, mut b, blk) = base_doc("fox now");
+    a.mark(blk, 0, 3, MarkKind::Bold, None, false);
+    a.mark(blk, 0, 3, MarkKind::Link, Some("http://x"), false);
     sync(&mut a, &mut b);
-    let winner = if a.doc.blocks[&blk].marks.iter().max_by_key(|m| m.0).unwrap().1.remove { "plain" } else { "bold" };
-    println!("  S4 concurrent bold/unbold -> {winner} on both replicas (newest stamp wins): {}", html_of(&a));
-    // S5: delete the characters carrying a mark boundary; the remaining marked text keeps its mark.
+    b.insert_text(blk, 3, "es"); // at the end boundary
+    b.insert_text(blk, 0, ">"); // at the start of the paragraph
+    sync(&mut a, &mut b);
+    check(
+        &a,
+        &b,
+        "<p><strong>&gt;</strong><a href=\"http://x\"><strong>fox</strong></a><strong>es</strong> now</p>",
+        "shared boundary + paragraph start",
+    );
+    // Deleting the characters a mark is anchored to: the remaining marked text keeps its mark (anchors point at tombstones).
     let (mut a, mut b, blk) = base_doc("0123456789");
     a.mark(blk, 2, 8, MarkKind::Italic, None, false);
     sync(&mut a, &mut b);
     b.delete_text(blk, 1, 3); // removes '1','2','3' (including the first marked chars)
     a.insert_text(blk, 5, "X");
     sync(&mut a, &mut b);
-    assert_eq!(html_of(&a), "<p>0<em>4X567</em>89</p>");
-    println!("  Peritext-style scenarios S1..S5 OK (e.g. S1 {}, S3 {})", "<strong>fox jumpinged</strong>", "link/bold end rules");
+    check(&a, &b, "<p>0<em>4X567</em>89</p>", "deleted anchors");
+    println!(
+        "  Peritext essay examples 1, 2, 3, 4, 6, 8, 9 + shared-boundary, paragraph-start and deleted-anchor cases OK"
+    );
 }
 
 fn move_scenarios() {
@@ -903,9 +1441,45 @@ fn move_scenarios() {
     b.move_block(c, Parent::Block(p2), 0);
     sync(&mut a, &mut b);
     check_tree_invariants(&a.doc);
-    let parents: Vec<Parent> = [Parent::Block(p1), Parent::Block(p2), Parent::Root].into_iter().filter(|p| a.doc.mv.children(*p).contains(&c)).collect();
-    assert_eq!(parents.len(), 1, "a moved block must have exactly one parent");
-    println!("  concurrent moves of one block: exactly one parent wins ({:?})", parents[0]);
+    let parents: Vec<Parent> = [Parent::Block(p1), Parent::Block(p2), Parent::Root]
+        .into_iter()
+        .filter(|p| a.doc.mv.children(*p).contains(&c))
+        .collect();
+    assert_eq!(
+        parents.len(),
+        1,
+        "a moved block must have exactly one parent"
+    );
+    println!(
+        "  concurrent moves of one block: exactly one parent wins ({:?})",
+        parents[0]
+    );
+    // Concurrent inserts at the SAME sibling position must still leave room between the two new blocks.
+    // (Without the per-op key suffix both replicas mint the same key and the third insert can never find a key between equal ones.)
+    let (mut a, mut b) = pair();
+    let (_, left) = a.new_block(Parent::Root, 0, Kind::Paragraph);
+    let (_, right) = a.new_block(Parent::Root, 1, Kind::Paragraph);
+    sync(&mut a, &mut b);
+    let (_, from_a) = a.new_block(Parent::Root, 1, Kind::Paragraph);
+    let (_, from_b) = b.new_block(Parent::Root, 1, Kind::Paragraph);
+    sync(&mut a, &mut b);
+    assert_ne!(
+        a.doc.mv.tree[&from_a].1, a.doc.mv.tree[&from_b].1,
+        "concurrently minted sibling keys must differ"
+    );
+    let (_, mid) = a.new_block(Parent::Root, 2, Kind::Paragraph);
+    sync(&mut a, &mut b);
+    let order = a.doc.mv.children(Parent::Root);
+    assert_eq!(order.len(), 5);
+    assert_eq!(
+        (order[0], order[2], order[4]),
+        (left, mid, right),
+        "the third insert lands exactly between the two concurrent ones"
+    );
+    assert!(order[1] == from_a || order[1] == from_b);
+    println!(
+        "  concurrent inserts at one position: keys stay distinct, a later insert fits between them"
+    );
 }
 
 fn undo_scenario() {
@@ -922,7 +1496,11 @@ fn undo_scenario() {
     for _ in 0..3 {
         r.undo_block_op();
     }
-    assert_eq!(r.doc.mv.children(Parent::Root), vec![a, b, c], "undo restores structure");
+    assert_eq!(
+        r.doc.mv.children(Parent::Root),
+        vec![a, b, c],
+        "undo restores structure"
+    );
     assert_eq!(r.doc.kind(b), Kind::Bullet);
     for _ in 0..3 {
         r.redo_block_op();
@@ -935,9 +1513,11 @@ fn undo_scenario() {
 fn split_merge_scenarios() {
     let (mut a, mut b, blk) = base_doc("Hello world");
     a.mark(blk, 6, 11, MarkKind::Bold, None, false);
+    sync(&mut a, &mut b); // the split below depends causally on this mark: without it `b` must hold the split ops back
     let before = html_of(&a);
     let ops = a.split(blk, 6);
     ops.iter().for_each(|o| b.receive(o));
+    assert!(b.pending.is_empty(), "split ops stuck in the causal buffer");
     assert_eq!(html_of(&a), html_of(&b));
     assert_eq!(a.doc.render_md(), "Hello \n**world**\n");
     // merge back: text and marks return to one block
@@ -951,9 +1531,59 @@ fn split_merge_scenarios() {
     a.split(blk, 2);
     b.split(blk, 2);
     sync(&mut a, &mut b);
-    println!("  concurrent Enter at the same spot -> {:?}", a.doc.render_md());
+    println!(
+        "  concurrent Enter at the same spot -> {:?}",
+        a.doc.render_md()
+    );
     assert_eq!(a.doc.render_md().lines().next(), Some("ab"));
-    println!("  split/merge with marks OK; concurrent splits converge");
+    assert_eq!(a.doc.render_md(), "ab\ncd\ncd\n");
+    // text typed INSIDE a tail that someone else is moving stays in the old block
+    let (mut a, mut b, blk) = base_doc("abcd");
+    a.split(blk, 2);
+    b.insert_text(blk, 3, "X");
+    sync(&mut a, &mut b);
+    assert_eq!(a.doc.render_md(), "abX\ncd\n");
+    // two users press Backspace on the same block: its text is appended twice
+    let (mut a, mut b, blk) = base_doc("one");
+    let (_, second) = a.new_block(Parent::Root, 1, Kind::Paragraph);
+    a.insert_text(second, 0, "two");
+    sync(&mut a, &mut b);
+    a.merge_into_prev(second);
+    b.merge_into_prev(second);
+    sync(&mut a, &mut b);
+    assert_eq!(
+        a.doc
+            .spans(blk)
+            .iter()
+            .map(|s| s.0.as_str())
+            .collect::<String>(),
+        "onetwotwo"
+    );
+    // Backspace on a block with nested children: the children move to the surviving block, after its own children
+    let (mut a, mut b, first) = base_doc("first");
+    let (_, second) = a.new_block(Parent::Root, 1, Kind::Paragraph);
+    let (_, kid0) = a.new_block(Parent::Block(first), 0, Kind::Bullet);
+    let (_, kid1) = a.new_block(Parent::Block(second), 0, Kind::Bullet);
+    let (_, kid2) = a.new_block(Parent::Block(second), 1, Kind::Bullet);
+    sync(&mut a, &mut b);
+    a.merge_into_prev(second);
+    sync(&mut a, &mut b);
+    assert_eq!(
+        a.doc.mv.children(Parent::Block(first)),
+        vec![kid0, kid1, kid2],
+        "merge must not hide nested blocks"
+    );
+    assert!([kid1, kid2].iter().all(|k| a.doc.is_live(*k)));
+    // split and merge are an undo barrier: a structure-only undo of half a split would hide the moved text
+    let mut r = Replica::new(1);
+    let (_, blk) = r.new_block(Parent::Root, 0, Kind::Paragraph);
+    r.insert_text(blk, 0, "abcd");
+    r.split(blk, 2);
+    assert!(r.undo_block_op().is_empty() && r.redo_block_op().is_empty());
+    assert_eq!(r.doc.render_md(), "ab\ncd\n");
+    println!(
+        "  split/merge with marks and nested children OK; documented concurrent outcomes asserted"
+    );
 }
 
 fn demo_session() {
@@ -974,7 +1604,10 @@ fn demo_session() {
     net.side = Some(vec![false, false, true]);
     let o = net.reps[2].insert_text(list1, 12, " (cheap!)");
     net.broadcast(2, o);
-    let o: Vec<Op> = net.reps[2].mark(list1, 0, 4, MarkKind::Bold, None, false).into_iter().collect();
+    let o: Vec<Op> = net.reps[2]
+        .mark(list1, 0, 4, MarkKind::Bold, None, false)
+        .into_iter()
+        .collect();
     net.broadcast(2, o);
     let (o, sub) = net.reps[2].new_block(Parent::Block(list1), 0, Kind::Bullet);
     net.broadcast(2, o);
@@ -983,20 +1616,41 @@ fn demo_session() {
     // Alice and Bob: Alice moves the todo under the heading's list, Bob links a word and checks the todo.
     let o = vec![net.reps[0].move_block(list2, Parent::Block(list1), 0)];
     net.broadcast(0, o);
-    let o: Vec<Op> = net.reps[1].mark(list1, 5, 12, MarkKind::Link, Some("https://example.com/flights"), false).into_iter().collect();
+    let o: Vec<Op> = net.reps[1]
+        .mark(
+            list1,
+            5,
+            12,
+            MarkKind::Link,
+            Some("https://example.com/flights"),
+            false,
+        )
+        .into_iter()
+        .collect();
     net.broadcast(1, o);
     let o = vec![net.reps[1].set_attr(list2, "checked", "true")];
     net.broadcast(1, o);
     for _ in 0..40 {
         net.deliver_one();
     }
-    println!("--- Alice's view while Carol is offline (Markdown):\n{}", net.reps[0].doc.render_md());
+    println!(
+        "--- Alice's view while Carol is offline (Markdown):\n{}",
+        net.reps[0].doc.render_md()
+    );
     net.flush();
     assert_eq!(net.reps[0].doc.render_md(), net.reps[2].doc.render_md());
-    println!("--- after Carol reconnects (Markdown, identical on all three):\n{}", net.reps[2].doc.render_md());
+    println!(
+        "--- after Carol reconnects (Markdown, identical on all three):\n{}",
+        net.reps[2].doc.render_md()
+    );
     println!("--- HTML:\n{}", net.reps[1].doc.render_html());
     assert!(net.reps[0].doc.render_md().contains("**Book**"));
-    assert!(net.reps[0].doc.render_md().contains("[flights](https://example.com/flights)"));
+    assert!(
+        net.reps[0]
+            .doc
+            .render_md()
+            .contains("[flights](https://example.com/flights)")
+    );
 }
 
 fn main() {
@@ -1013,8 +1667,13 @@ fn main() {
     for seed in 0..2000 {
         redone += schedule(seed * 13 + 1);
     }
-    println!("Convergence: 2000 random schedules (3-4 replicas, text/marks/blocks/moves/kinds/split/merge/undo, partitions, reordered + duplicated delivery) OK in {:?}", t.elapsed());
-    println!("  tree acyclic and single-parent on every replica; {redone} moves undone/redone by out-of-order arrivals");
+    println!(
+        "Convergence: 2000 random schedules (3-4 replicas, text/marks/blocks/moves/kinds/split/merge/undo, partitions, reordered + duplicated delivery) OK in {:?}",
+        t.elapsed()
+    );
+    println!(
+        "  tree acyclic and single-parent on every replica; {redone} moves undone/redone by out-of-order arrivals"
+    );
     demo_session();
     println!("OK");
 }

@@ -48,7 +48,10 @@ fn new_executor() -> (Executor, Spawner) {
 
 impl Spawner {
     fn spawn(&self, fut: impl Future<Output = ()> + Send + 'static) {
-        let task = Arc::new(Task { future: Mutex::new(Some(Box::pin(fut))), queue: self.queue.clone() });
+        let task = Arc::new(Task {
+            future: Mutex::new(Some(Box::pin(fut))),
+            queue: self.queue.clone(),
+        });
         self.queue.send(task).unwrap();
     }
 }
@@ -79,7 +82,10 @@ struct Timer {
 }
 impl Timer {
     fn new(d: Duration) -> Timer {
-        let state = Arc::new(Mutex::new(TimerState { done: false, waker: None }));
+        let state = Arc::new(Mutex::new(TimerState {
+            done: false,
+            waker: None,
+        }));
         let shared = state.clone();
         thread::spawn(move || {
             thread::sleep(d);
@@ -128,7 +134,10 @@ fn main() {
 
     let order = finished.lock().unwrap().clone();
     println!("completion order: {order:?}");
-    println!("total polls: {} (4 tasks; each parked while waiting instead of spinning)", POLLS.load(Ordering::Relaxed));
+    println!(
+        "total polls: {} (4 tasks; each parked while waiting instead of spinning)",
+        POLLS.load(Ordering::Relaxed)
+    );
     assert_eq!(order, ["two-step", "fast", "mid", "slow"]);
     assert!(POLLS.load(Ordering::Relaxed) <= 12);
 }

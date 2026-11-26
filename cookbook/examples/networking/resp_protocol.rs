@@ -103,7 +103,12 @@ struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { max_line: 64 * 1024, max_bulk: 8 << 20, max_array: 1 << 20, max_depth: 32 }
+        Limits {
+            max_line: 64 * 1024,
+            max_bulk: 8 << 20,
+            max_array: 1 << 20,
+            max_depth: 32,
+        }
     }
 }
 
@@ -143,16 +148,23 @@ fn utf8(b: &[u8]) -> Result<&str, ProtoError> {
 }
 
 fn parse_at<'a>(buf: &'a [u8], depth: usize, lim: &Limits) -> Parsed<'a> {
-    let Some(&first) = buf.first() else { return Ok(None) };
+    let Some(&first) = buf.first() else {
+        return Ok(None);
+    };
     if !matches!(first, b'+' | b'-' | b':' | b'$' | b'*') {
         return parse_inline(buf, depth, lim);
     }
-    let Some((line, used)) = take_line(buf, lim)? else { return Ok(None) };
+    let Some((line, used)) = take_line(buf, lim)? else {
+        return Ok(None);
+    };
     let body = &line[1..];
     match first {
         b'+' => Ok(Some((Frame::Simple(Cow::Borrowed(utf8(body)?)), used))),
         b'-' => Ok(Some((Frame::Error(Cow::Borrowed(utf8(body)?)), used))),
-        b':' => Ok(Some((Frame::Integer(parse_i64(body).ok_or(ProtoError::BadInteger)?), used))),
+        b':' => Ok(Some((
+            Frame::Integer(parse_i64(body).ok_or(ProtoError::BadInteger)?),
+            used,
+        ))),
         b'$' => parse_bulk(buf, body, used, lim),
         _ => parse_array(buf, body, used, depth, lim),
     }
@@ -177,7 +189,13 @@ fn parse_bulk<'a>(buf: &'a [u8], header: &[u8], used: usize, lim: &Limits) -> Pa
     Ok(Some((Frame::Bulk(Cow::Borrowed(&buf[used..end])), end + 2)))
 }
 
-fn parse_array<'a>(buf: &'a [u8], header: &[u8], used: usize, depth: usize, lim: &Limits) -> Parsed<'a> {
+fn parse_array<'a>(
+    buf: &'a [u8],
+    header: &[u8],
+    used: usize,
+    depth: usize,
+    lim: &Limits,
+) -> Parsed<'a> {
     let n = parse_i64(header).ok_or(ProtoError::BadInteger)?;
     if n == -1 {
         return Ok(Some((Frame::NullArray, used)));
@@ -209,7 +227,11 @@ fn parse_inline<'a>(buf: &'a [u8], depth: usize, lim: &Limits) -> Parsed<'a> {
         return Err(ProtoError::InlineInArray);
     }
     let Some(nl) = buf.iter().position(|&b| b == b'\n') else {
-        return if buf.len() > lim.max_line { Err(ProtoError::LineTooLong) } else { Ok(None) };
+        return if buf.len() > lim.max_line {
+            Err(ProtoError::LineTooLong)
+        } else {
+            Ok(None)
+        };
     };
     let line = buf[..nl].strip_suffix(b"\r").unwrap_or(&buf[..nl]);
     let words = line
@@ -283,17 +305,26 @@ struct Store<C: Clock> {
 }
 
 const NOT_INT: &str = "ERR value is not an integer or out of range";
-const KNOWN: [&str; 9] = ["PING", "ECHO", "SET", "GET", "DEL", "INCR", "EXISTS", "EXPIRE", "TTL"];
+const KNOWN: [&str; 9] = [
+    "PING", "ECHO", "SET", "GET", "DEL", "INCR", "EXISTS", "EXPIRE", "TTL",
+];
 
 impl<C: Clock> Store<C> {
     fn new(clock: C) -> Self {
-        Store { map: HashMap::new(), clock }
+        Store {
+            map: HashMap::new(),
+            clock,
+        }
     }
 
     /// Lazy expiry: an expired key is deleted when it is touched, so no timer thread is needed.
     fn live(&mut self, key: &[u8]) -> Option<&mut Entry> {
         let now = self.clock.now_ms();
-        if self.map.get(key).is_some_and(|e| e.expires_at.is_some_and(|t| t <= now)) {
+        if self
+            .map
+            .get(key)
+            .is_some_and(|e| e.expires_at.is_some_and(|t| t <= now))
+        {
             self.map.remove(key);
         }
         self.map.get_mut(key)
@@ -303,7 +334,9 @@ impl<C: Clock> Store<C> {
         let Some(args) = command_args(cmd) else {
             return Frame::err("ERR Protocol error: expected array of bulk strings");
         };
-        let Some((name, rest)) = args.split_first() else { return Frame::err("ERR empty command") };
+        let Some((name, rest)) = args.split_first() else {
+            return Frame::err("ERR empty command");
+        };
         let name = name.to_ascii_uppercase();
         match (name.as_slice(), rest) {
             (b"PING", []) => Frame::simple("PONG"),
@@ -312,7 +345,14 @@ impl<C: Clock> Store<C> {
             (b"GET", [k]) => self.live(k).map_or(Frame::Null, |e| Frame::bulk(&e.value)),
             (b"DEL", keys) if !keys.is_empty() => {
                 let now = self.clock.now_ms();
-                let n = keys.iter().filter(|k| self.map.remove(**k).is_some_and(|e| e.expires_at.is_none_or(|t| t > now))).count();
+                let n = keys
+                    .iter()
+                    .filter(|k| {
+                        self.map
+                            .remove(**k)
+                            .is_some_and(|e| e.expires_at.is_none_or(|t| t > now))
+                    })
+                    .count();
                 Frame::Integer(n as i64)
             }
             (b"EXISTS", keys) if !keys.is_empty() => {
@@ -322,11 +362,16 @@ impl<C: Clock> Store<C> {
             (b"EXPIRE", [k, secs]) => self.expire(k, secs),
             (b"TTL", [k]) => self.ttl(k),
             (b"KEYS", [pat]) => self.keys(pat),
-            _ if name == b"KEYS" || KNOWN.iter().any(|k| k.as_bytes() == name) => Frame::err(format!(
-                "ERR wrong number of arguments for '{}' command",
-                String::from_utf8_lossy(&name).to_ascii_lowercase()
+            _ if name == b"KEYS" || KNOWN.iter().any(|k| k.as_bytes() == name) => {
+                Frame::err(format!(
+                    "ERR wrong number of arguments for '{}' command",
+                    String::from_utf8_lossy(&name).to_ascii_lowercase()
+                ))
+            }
+            _ => Frame::err(format!(
+                "ERR unknown command '{}'",
+                String::from_utf8_lossy(&name)
             )),
-            _ => Frame::err(format!("ERR unknown command '{}'", String::from_utf8_lossy(&name))),
         }
     }
 
@@ -352,13 +397,22 @@ impl<C: Clock> Store<C> {
         let now = self.clock.now_ms();
         // a plain SET also clears any previous TTL, like Redis
         let expires_at = ttl_ms.map(|ms| now.saturating_add(ms));
-        self.map.insert(k.to_vec(), Entry { value: v.to_vec(), expires_at });
+        self.map.insert(
+            k.to_vec(),
+            Entry {
+                value: v.to_vec(),
+                expires_at,
+            },
+        );
         Frame::simple("OK")
     }
 
     fn incr(&mut self, k: &[u8]) -> Frame<'static> {
         self.live(k);
-        let e = self.map.entry(k.to_vec()).or_insert_with(|| Entry { value: b"0".to_vec(), expires_at: None });
+        let e = self.map.entry(k.to_vec()).or_insert_with(|| Entry {
+            value: b"0".to_vec(),
+            expires_at: None,
+        });
         match parse_i64(&e.value).and_then(|n| n.checked_add(1)) {
             Some(n) => {
                 e.value = n.to_string().into_bytes();
@@ -369,7 +423,9 @@ impl<C: Clock> Store<C> {
     }
 
     fn expire(&mut self, k: &[u8], secs: &[u8]) -> Frame<'static> {
-        let Some(s) = parse_i64(secs) else { return Frame::err(NOT_INT) };
+        let Some(s) = parse_i64(secs) else {
+            return Frame::err(NOT_INT);
+        };
         let now = self.clock.now_ms();
         if s <= 0 {
             return Frame::Integer(self.map.remove(k).is_some() as i64);
@@ -387,8 +443,13 @@ impl<C: Clock> Store<C> {
         let now = self.clock.now_ms();
         Frame::Integer(match self.live(k) {
             None => -2,
-            Some(Entry { expires_at: None, .. }) => -1,
-            Some(Entry { expires_at: Some(t), .. }) => ((*t - now + 500) / 1000) as i64, // rounds like Redis
+            Some(Entry {
+                expires_at: None, ..
+            }) => -1,
+            Some(Entry {
+                expires_at: Some(t),
+                ..
+            }) => ((*t - now + 500) / 1000) as i64, // rounds like Redis
         })
     }
 
@@ -407,8 +468,19 @@ impl<C: Clock> Store<C> {
 
 /// A command must be an array of bulk strings.
 fn command_args<'f>(frame: &'f Frame) -> Option<Vec<&'f [u8]>> {
-    let Frame::Array(items) = frame else { return None };
-    items.iter().map(|f| if let Frame::Bulk(b) = f { Some(b.as_ref()) } else { None }).collect()
+    let Frame::Array(items) = frame else {
+        return None;
+    };
+    items
+        .iter()
+        .map(|f| {
+            if let Frame::Bulk(b) = f {
+                Some(b.as_ref())
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// Glob with only `*`. Iterative two-pointer with one backtrack point: O(len(pat) * len(s)) worst case, no recursion.
@@ -431,7 +503,11 @@ fn glob(pat: &[u8], s: &[u8]) -> bool {
 }
 
 /// Serve every complete command currently buffered; leave a partial one in `input`.
-fn serve<C: Clock>(store: &mut Store<C>, input: &mut Vec<u8>, out: &mut Vec<u8>) -> Result<(), ProtoError> {
+fn serve<C: Clock>(
+    store: &mut Store<C>,
+    input: &mut Vec<u8>,
+    out: &mut Vec<u8>,
+) -> Result<(), ProtoError> {
     loop {
         let (reply, used) = match parse(input) {
             Ok(None) => return Ok(()),
@@ -486,12 +562,24 @@ impl Rng {
 fn gen_frame(rng: &mut Rng, depth: usize) -> Frame<'static> {
     let kinds = if depth < 4 { 7 } else { 5 };
     match rng.below(kinds) {
-        0 => Frame::simple(&(0..rng.below(8)).map(|_| (b'a' + rng.below(26) as u8) as char).collect::<String>()),
+        0 => Frame::simple(
+            &(0..rng.below(8))
+                .map(|_| (b'a' + rng.below(26) as u8) as char)
+                .collect::<String>(),
+        ),
         1 => Frame::err(format!("ERR e{}", rng.below(100))),
         2 => Frame::Integer(rng.next() as i64),
-        3 => Frame::Bulk(Cow::Owned((0..rng.below(24)).map(|_| *b"\r\n$*x\0\xff".get(rng.below(9)).unwrap_or(&b'a')).collect())),
+        3 => Frame::Bulk(Cow::Owned(
+            (0..rng.below(24))
+                .map(|_| *b"\r\n$*x\0\xff".get(rng.below(9)).unwrap_or(&b'a'))
+                .collect(),
+        )),
         4 => Frame::Null,
-        5 => Frame::Array((0..rng.below(5)).map(|_| gen_frame(rng, depth + 1)).collect()),
+        5 => Frame::Array(
+            (0..rng.below(5))
+                .map(|_| gen_frame(rng, depth + 1))
+                .collect(),
+        ),
         _ => Frame::NullArray,
     }
 }
@@ -503,7 +591,10 @@ fn drain_all(mut buf: &[u8], lim: &Limits) -> Result<usize, ProtoError> {
         match parse_with(buf, lim)? {
             None => break,
             Some((_, used)) => {
-                assert!(used > 0 && used <= buf.len(), "parser must consume 1..=len bytes");
+                assert!(
+                    used > 0 && used <= buf.len(),
+                    "parser must consume 1..=len bytes"
+                );
                 buf = &buf[used..];
                 n += 1;
             }
@@ -560,8 +651,14 @@ fn test_round_trip_and_splits() {
 }
 
 fn test_limits_and_malformed() {
-    assert_eq!(parse(b"$99999999999\r\n"), Err(ProtoError::TooLarge("bulk string")));
-    assert_eq!(parse(b"*99999999999\r\n"), Err(ProtoError::TooLarge("array")));
+    assert_eq!(
+        parse(b"$99999999999\r\n"),
+        Err(ProtoError::TooLarge("bulk string"))
+    );
+    assert_eq!(
+        parse(b"*99999999999\r\n"),
+        Err(ProtoError::TooLarge("array"))
+    );
     assert_eq!(parse(b"$-5\r\n"), Err(ProtoError::BadLength));
     assert_eq!(parse(b":12x\r\n"), Err(ProtoError::BadInteger));
     assert_eq!(parse(b":+1\r\n"), Err(ProtoError::BadInteger));
@@ -572,21 +669,40 @@ fn test_limits_and_malformed() {
     let deep = b"*1\r\n".repeat(100_000);
     assert_eq!(parse(&deep), Err(ProtoError::TooDeep));
     assert_eq!(parse(&vec![b'a'; 70_000]), Err(ProtoError::LineTooLong));
-    assert_eq!(parse(&[b"+".as_slice(), &vec![b'a'; 70_000]].concat()), Err(ProtoError::LineTooLong));
+    assert_eq!(
+        parse(&[b"+".as_slice(), &vec![b'a'; 70_000]].concat()),
+        Err(ProtoError::LineTooLong)
+    );
     // inline commands, with and without CR
     let (f, used) = parse(b"SET  a   1\r\nGET a\r\n").unwrap().unwrap();
-    assert_eq!((pretty(&f), used), ("1) \"SET\"\n2) \"a\"\n3) \"1\"".to_string(), 12));
+    assert_eq!(
+        (pretty(&f), used),
+        ("1) \"SET\"\n2) \"a\"\n3) \"1\"".to_string(), 12)
+    );
     assert_eq!(parse(b"PING\n").unwrap().unwrap().1, 5);
 }
 
 fn test_fuzz() {
     let mut rng = Rng(0xDEAD_BEEF_1234_5678);
-    let lim = Limits { max_line: 256, max_bulk: 4096, max_array: 1024, max_depth: 8 };
+    let lim = Limits {
+        max_line: 256,
+        max_bulk: 4096,
+        max_array: 1024,
+        max_depth: 8,
+    };
     let alphabet = b"*$+-:\r\n0123456789-abc ";
     let (mut errs, mut oks) = (0, 0);
     for round in 0..20_000 {
         let buf: Vec<u8> = if round % 2 == 0 {
-            (0..rng.below(80)).map(|_| if rng.below(4) == 0 { rng.next() as u8 } else { alphabet[rng.below(alphabet.len())] }).collect()
+            (0..rng.below(80))
+                .map(|_| {
+                    if rng.below(4) == 0 {
+                        rng.next() as u8
+                    } else {
+                        alphabet[rng.below(alphabet.len())]
+                    }
+                })
+                .collect()
         } else {
             // mutate a valid pipelined stream: flip, delete, insert, truncate
             let mut v = Vec::new();
@@ -611,14 +727,25 @@ fn test_fuzz() {
         let (mut input, mut out) = (buf.clone(), Vec::new());
         let _ = serve(&mut store, &mut input, &mut out);
     }
-    assert!(errs > 1000 && oks > 1000, "fuzz should exercise both outcomes ({oks} ok, {errs} err)");
+    assert!(
+        errs > 1000 && oks > 1000,
+        "fuzz should exercise both outcomes ({oks} ok, {errs} err)"
+    );
     println!("fuzz: 20000 inputs, {oks} parsed cleanly, {errs} rejected, 0 panics");
 }
 
 fn test_glob() {
-    assert!(glob(b"*", b"") && glob(b"a*c", b"abbc") && glob(b"*b*", b"abc") && glob(b"user:*:name", b"user:1:name"));
+    assert!(
+        glob(b"*", b"")
+            && glob(b"a*c", b"abbc")
+            && glob(b"*b*", b"abc")
+            && glob(b"user:*:name", b"user:1:name")
+    );
     assert!(!glob(b"a*c", b"abd") && !glob(b"abc", b"ab") && !glob(b"", b"x") && glob(b"", b""));
-    assert!(!glob(&[b"a*".repeat(30), b"c".to_vec()].concat(), &[vec![b'a'; 60], b"b".to_vec()].concat())); // pathological pattern stays fast
+    assert!(!glob(
+        &[b"a*".repeat(30), b"c".to_vec()].concat(),
+        &[vec![b'a'; 60], b"b".to_vec()].concat()
+    )); // pathological pattern stays fast
 }
 
 fn run_script() {
@@ -645,10 +772,16 @@ fn run_script() {
         ("EXPIRE counter 100", "(integer) 1"),
         ("DEL greeting nope", "(integer) 1"),
         ("SET counter abc", "OK"),
-        ("INCR counter", "(error) ERR value is not an integer or out of range"),
+        (
+            "INCR counter",
+            "(error) ERR value is not an integer or out of range",
+        ),
         ("ECHO hi", "\"hi\""),
         ("FOO", "(error) ERR unknown command 'FOO'"),
-        ("GET", "(error) ERR wrong number of arguments for 'get' command"),
+        (
+            "GET",
+            "(error) ERR wrong number of arguments for 'get' command",
+        ),
     ];
     println!("--- scripted session (fake clock) ---");
     for (cmd, want) in script {
@@ -667,7 +800,8 @@ fn run_script() {
         assert_eq!(&shown, want, "command {cmd}");
     }
     // pipelined + inline + partial tail, in one buffer
-    let mut input = b"PING\r\nSET k 5\r\n*2\r\n$4\r\nINCR\r\n$1\r\nk\r\n\r\nGET k\r\n*2\r\n$3\r\nGE".to_vec();
+    let mut input =
+        b"PING\r\nSET k 5\r\n*2\r\n$4\r\nINCR\r\n$1\r\nk\r\n\r\nGET k\r\n*2\r\n$3\r\nGE".to_vec();
     let mut out = Vec::new();
     serve(&mut store, &mut input, &mut out).unwrap();
     assert_eq!(out, b"+PONG\r\n+OK\r\n:6\r\n$1\r\n6\r\n");

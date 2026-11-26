@@ -62,26 +62,44 @@ struct Wheel {
 
 impl Wheel {
     fn new(start: u64) -> Self {
-        Wheel { now: start, buckets: (0..=OVERFLOW).map(|_| Vec::new()).collect(), slab: Vec::new(), free: Vec::new(), live: 0, cascades: 0 }
+        Wheel {
+            now: start,
+            buckets: (0..=OVERFLOW).map(|_| Vec::new()).collect(),
+            slab: Vec::new(),
+            free: Vec::new(),
+            live: 0,
+            cascades: 0,
+        }
     }
 
     /// O(1). A deadline not in the future is clamped to the next tick (it fires on the next `tick`).
     fn schedule(&mut self, id: u64, deadline: u64) -> Handle {
         let deadline = deadline.max(self.now + 1);
-        let node = Node { id, deadline, bucket: 0, pos: 0 };
+        let node = Node {
+            id,
+            deadline,
+            bucket: 0,
+            pos: 0,
+        };
         let idx = match self.free.pop() {
             Some(i) => {
                 self.slab[i as usize].node = Some(node);
                 i
             }
             None => {
-                self.slab.push(Entry { gen_: 0, node: Some(node) });
+                self.slab.push(Entry {
+                    gen_: 0,
+                    node: Some(node),
+                });
                 (self.slab.len() - 1) as u32
             }
         };
         self.place(idx);
         self.live += 1;
-        Handle { idx, gen_: self.slab[idx as usize].gen_ }
+        Handle {
+            idx,
+            gen_: self.slab[idx as usize].gen_,
+        }
     }
 
     fn bucket_for(&self, deadline: u64) -> usize {
@@ -108,7 +126,9 @@ impl Wheel {
 
     /// O(1): swap_remove from its bucket and repair the moved timer's position.
     fn cancel(&mut self, h: Handle) -> bool {
-        let Some(e) = self.slab.get_mut(h.idx as usize) else { return false };
+        let Some(e) = self.slab.get_mut(h.idx as usize) else {
+            return false;
+        };
         if e.gen_ != h.gen_ || e.node.is_none() {
             return false;
         }
@@ -129,7 +149,11 @@ impl Wheel {
         self.now += 1;
         let mut top = 0;
         for l in 1..=LEVELS {
-            if self.now & ((1u64 << (BITS as usize * l)) - 1) == 0 { top = l } else { break }
+            if self.now & ((1u64 << (BITS as usize * l)) - 1) == 0 {
+                top = l
+            } else {
+                break;
+            }
         }
         if top == LEVELS {
             self.recascade(OVERFLOW); // top wheel wrapped: overflow timers may now fit
@@ -166,7 +190,11 @@ struct HeapTimers {
 }
 impl HeapTimers {
     fn new(start: u64) -> Self {
-        HeapTimers { now: start, heap: BinaryHeap::new(), live: HashSet::new() }
+        HeapTimers {
+            now: start,
+            heap: BinaryHeap::new(),
+            live: HashSet::new(),
+        }
     }
     fn schedule(&mut self, id: u64, deadline: u64) {
         self.heap.push(Reverse((deadline.max(self.now + 1), id)));
@@ -219,7 +247,11 @@ struct TimerService<'c, C: Clock> {
 }
 impl<'c, C: Clock> TimerService<'c, C> {
     fn new(clock: &'c C, tick_ms: u64) -> Self {
-        TimerService { clock, tick_ms, wheel: Wheel::new(clock.now_ms() / tick_ms) }
+        TimerService {
+            clock,
+            tick_ms,
+            wheel: Wheel::new(clock.now_ms() / tick_ms),
+        }
     }
     fn after_ms(&mut self, id: u64, delay_ms: u64) -> Handle {
         let deadline_ms = self.clock.now_ms() + delay_ms;
@@ -263,14 +295,22 @@ fn differential_test(seed: u64, ops: usize) -> (u64, u64, u64) {
                     7..=8 => 1 + rng.below(200_000),
                     _ => 1 + rng.below(3_000_000), // beyond 2^18: exercises the overflow list
                 };
-                let deadline = if rng.below(50) == 0 { w.now } else { w.now + delta }; // some "already due"
+                let deadline = if rng.below(50) == 0 {
+                    w.now
+                } else {
+                    w.now + delta
+                }; // some "already due"
                 handles.push((next_id, w.schedule(next_id, deadline)));
                 h.schedule(next_id, deadline);
                 next_id += 1;
             }
             45..=64 if !handles.is_empty() => {
                 let (id, hd) = handles.swap_remove(rng.below(handles.len() as u64) as usize);
-                assert_eq!(w.cancel(hd), h.cancel(id), "cancel disagreement for timer {id}");
+                assert_eq!(
+                    w.cancel(hd),
+                    h.cancel(id),
+                    "cancel disagreement for timer {id}"
+                );
             }
             _ => {
                 let steps = match rng.below(100) {
@@ -289,7 +329,10 @@ fn differential_test(seed: u64, ops: usize) -> (u64, u64, u64) {
                     if a.is_empty() && b.is_empty() {
                         continue;
                     }
-                    assert!(a.windows(2).all(|p| p[0].0 <= p[1].0), "deadlines must be non-decreasing within a tick");
+                    assert!(
+                        a.windows(2).all(|p| p[0].0 <= p[1].0),
+                        "deadlines must be non-decreasing within a tick"
+                    );
                     a.sort();
                     b.sort();
                     assert_eq!(a, b, "fired sets differ at tick {}", w.now);
@@ -310,7 +353,10 @@ fn main() {
     let c = w.schedule(3, 5000); // level 2
     let _d = w.schedule(4, 1 << 20); // overflow
     assert!(w.cancel(c));
-    assert!(!w.cancel(c), "double cancel must be false (generation check)");
+    assert!(
+        !w.cancel(c),
+        "double cancel must be false (generation check)"
+    );
     let mut out = Vec::new();
     for _ in 0..5 {
         w.tick(&mut out);
@@ -349,14 +395,22 @@ fn main() {
         totals = (totals.0 + r.0, totals.1 + r.1, totals.2 + r.2);
     }
     assert!(totals.0 > 1_000, "test should actually fire timers");
-    println!("differential: 50000 ops, {} ticks compared, {} timers fired, {} cascade moves, {:?}", totals.1, totals.0, totals.2, t0.elapsed());
+    println!(
+        "differential: 50000 ops, {} ticks compared, {} timers fired, {} cascade moves, {:?}",
+        totals.1,
+        totals.0,
+        totals.2,
+        t0.elapsed()
+    );
 
     // 4. micro-benchmark: schedule N timers then cancel 90% (typical timeout pattern)
     let n = 300_000u64;
     let mut rng = Rng(7);
     let t = Instant::now();
     let mut w = Wheel::new(0);
-    let hs: Vec<_> = (0..n).map(|i| w.schedule(i, 1 + rng.below(200_000))).collect();
+    let hs: Vec<_> = (0..n)
+        .map(|i| w.schedule(i, 1 + rng.below(200_000)))
+        .collect();
     for (i, h) in hs.iter().enumerate() {
         if i % 10 != 0 {
             w.cancel(*h);
@@ -375,14 +429,33 @@ fn main() {
         }
     }
     let heap_t = t.elapsed();
-    println!("{n} schedule + 90% cancel: wheel {wheel_t:?}, heap {heap_t:?} (informational, not asserted)");
+    println!(
+        "{n} schedule + 90% cancel: wheel {wheel_t:?}, heap {heap_t:?} (informational, not asserted)"
+    );
 
-    println!("\n{:<16}{:<26}{:<30}", "operation", "timing wheel", "binary heap");
+    println!(
+        "\n{:<16}{:<26}{:<30}",
+        "operation", "timing wheel", "binary heap"
+    );
     println!("{:<16}{:<26}{:<30}", "schedule", "O(1)", "O(log n)");
-    println!("{:<16}{:<26}{:<30}", "cancel", "O(1) (slab + slot)", "O(log n) or lazy O(1)+memory");
-    println!("{:<16}{:<26}{:<30}", "advance 1 tick", "O(1) + cascades", "O(k log n) for k expiries");
-    println!("{:<16}{:<26}{:<30}", "next deadline", "O(slots) scan / ticking", "O(1) peek");
-    println!("{:<16}{:<26}{:<30}", "precision", "quantised to a tick", "exact");
-    println!("wheel wins: huge timer counts, most cancelled, coarse deadlines. heap wins: few timers, exact wake-ups, sparse time.");
+    println!(
+        "{:<16}{:<26}{:<30}",
+        "cancel", "O(1) (slab + slot)", "O(log n) or lazy O(1)+memory"
+    );
+    println!(
+        "{:<16}{:<26}{:<30}",
+        "advance 1 tick", "O(1) + cascades", "O(k log n) for k expiries"
+    );
+    println!(
+        "{:<16}{:<26}{:<30}",
+        "next deadline", "O(slots) scan / ticking", "O(1) peek"
+    );
+    println!(
+        "{:<16}{:<26}{:<30}",
+        "precision", "quantised to a tick", "exact"
+    );
+    println!(
+        "wheel wins: huge timer counts, most cancelled, coarse deadlines. heap wins: few timers, exact wake-ups, sparse time."
+    );
     println!("timing_wheel: all assertions passed");
 }

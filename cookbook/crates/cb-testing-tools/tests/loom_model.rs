@@ -35,10 +35,19 @@ unsafe impl Sync for SpinLock {}
 
 impl SpinLock {
     fn new(lock_order: Ordering, unlock_order: Ordering) -> Self {
-        SpinLock { locked: AtomicBool::new(false), data: UnsafeCell::new(0), lock_order, unlock_order }
+        SpinLock {
+            locked: AtomicBool::new(false),
+            data: UnsafeCell::new(0),
+            lock_order,
+            unlock_order,
+        }
     }
     fn increment(&self) {
-        while self.locked.compare_exchange(false, true, self.lock_order, Ordering::Relaxed).is_err() {
+        while self
+            .locked
+            .compare_exchange(false, true, self.lock_order, Ordering::Relaxed)
+            .is_err()
+        {
             thread::yield_now(); // tells loom "this thread cannot progress until another runs"
         }
         // loom::cell::UnsafeCell tracks happens-before: an unsynchronised access panics.
@@ -66,7 +75,10 @@ fn spinlock_acquire_release_is_correct() {
 fn spinlock_with_relaxed_orderings_is_caught() {
     // Same code, orderings weakened to Relaxed: nothing makes the first thread's write visible
     // to the second, so loom reports a causality violation. Asserting on that keeps CI green.
-    assert!(loom_finds_bug(|| spin_model(Ordering::Relaxed, Ordering::Relaxed)), "loom should reject Relaxed spinlock");
+    assert!(
+        loom_finds_bug(|| spin_model(Ordering::Relaxed, Ordering::Relaxed)),
+        "loom should reject Relaxed spinlock"
+    );
 }
 
 // ---- 2. flag handoff (publish data, then raise a flag) ------------------------------------------
@@ -78,7 +90,10 @@ struct Handoff {
 unsafe impl Sync for Handoff {}
 
 fn handoff_model(store: Ordering, load: Ordering) {
-    let h = Arc::new(Handoff { ready: AtomicBool::new(false), value: UnsafeCell::new(0) });
+    let h = Arc::new(Handoff {
+        ready: AtomicBool::new(false),
+        value: UnsafeCell::new(0),
+    });
     let p = h.clone();
     let producer = thread::spawn(move || {
         p.value.with_mut(|v| unsafe { *v = 42 });
@@ -97,9 +112,15 @@ fn handoff_release_acquire_passes() {
 
 #[test]
 fn handoff_relaxed_fails() {
-    assert!(loom_finds_bug(|| handoff_model(Ordering::Relaxed, Ordering::Relaxed)));
+    assert!(loom_finds_bug(|| handoff_model(
+        Ordering::Relaxed,
+        Ordering::Relaxed
+    )));
     // Half-fixing it is still wrong: BOTH sides must participate.
-    assert!(loom_finds_bug(|| handoff_model(Ordering::Release, Ordering::Relaxed)));
+    assert!(loom_finds_bug(|| handoff_model(
+        Ordering::Release,
+        Ordering::Relaxed
+    )));
 }
 
 // ---- 3. atomicity, not ordering: lost updates ---------------------------------------------------
@@ -109,12 +130,14 @@ fn relaxed_fetch_add_never_loses_updates() {
     // Relaxed is enough when only the RMW's atomicity matters (this is what IdGen relies on).
     loom::model(|| {
         let c = Arc::new(AtomicUsize::new(0));
-        let hs: Vec<_> = (0..2).map(|_| {
-            let c = c.clone();
-            thread::spawn(move || {
-                c.fetch_add(1, Ordering::Relaxed);
+        let hs: Vec<_> = (0..2)
+            .map(|_| {
+                let c = c.clone();
+                thread::spawn(move || {
+                    c.fetch_add(1, Ordering::Relaxed);
+                })
             })
-        }).collect();
+            .collect();
         hs.into_iter().for_each(|h| h.join().unwrap());
         assert_eq!(c.load(Ordering::Relaxed), 2);
     });
@@ -146,16 +169,20 @@ fn bounded_model_with_preemption_bound() {
     b.preemption_bound = Some(2);
     b.check(|| {
         let c = Arc::new(AtomicUsize::new(0));
-        let hs: Vec<_> = (0..3).map(|_| {
-            let c = c.clone();
-            thread::spawn(move || {
-                let mut cur = c.load(Ordering::Relaxed);
-                // a CAS loop instead of load+store: correct under every interleaving
-                while let Err(seen) = c.compare_exchange(cur, cur + 1, Ordering::AcqRel, Ordering::Relaxed) {
-                    cur = seen;
-                }
+        let hs: Vec<_> = (0..3)
+            .map(|_| {
+                let c = c.clone();
+                thread::spawn(move || {
+                    let mut cur = c.load(Ordering::Relaxed);
+                    // a CAS loop instead of load+store: correct under every interleaving
+                    while let Err(seen) =
+                        c.compare_exchange(cur, cur + 1, Ordering::AcqRel, Ordering::Relaxed)
+                    {
+                        cur = seen;
+                    }
+                })
             })
-        }).collect();
+            .collect();
         hs.into_iter().for_each(|h| h.join().unwrap());
         assert_eq!(c.load(Ordering::Acquire), 3);
     });
@@ -170,11 +197,17 @@ fn library_bounded_counter_never_overshoots() {
     use cb_testing_tools::counter::{Bounded, IdGen};
     loom::model(|| {
         let b = Arc::new(Bounded::new(2));
-        let hs: Vec<_> = (0..3).map(|_| {
-            let b = b.clone();
-            thread::spawn(move || b.try_take())
-        }).collect();
-        let granted = hs.into_iter().map(|h| h.join().unwrap()).filter(|g| *g).count();
+        let hs: Vec<_> = (0..3)
+            .map(|_| {
+                let b = b.clone();
+                thread::spawn(move || b.try_take())
+            })
+            .collect();
+        let granted = hs
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .filter(|g| *g)
+            .count();
         assert_eq!(granted, 2);
         assert_eq!(b.used(), 2);
         let _ = IdGen::new().next_id();

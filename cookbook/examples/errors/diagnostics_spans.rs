@@ -20,13 +20,21 @@ struct Diagnostic {
 
 fn render(src: &str, file: &str, d: &Diagnostic) -> String {
     let line_start = src[..d.span.start].rfind('\n').map_or(0, |i| i + 1);
-    let line_end = src[d.span.start..].find('\n').map_or(src.len(), |i| d.span.start + i);
+    let line_end = src[d.span.start..]
+        .find('\n')
+        .map_or(src.len(), |i| d.span.start + i);
     let line_no = src[..d.span.start].matches('\n').count() + 1;
     let col = src[line_start..d.span.start].chars().count() + 1; // columns count chars, not bytes
-    let width = src[d.span.start..d.span.end.min(line_end)].chars().count().max(1);
+    let width = src[d.span.start..d.span.end.min(line_end)]
+        .chars()
+        .count()
+        .max(1);
     let gutter = line_no.to_string();
     let pad = " ".repeat(gutter.len());
-    let mut out = format!("error: {}\n{pad}--> {file}:{line_no}:{col}\n{pad} |\n", d.message);
+    let mut out = format!(
+        "error: {}\n{pad}--> {file}:{line_no}:{col}\n{pad} |\n",
+        d.message
+    );
     out += &format!("{gutter} | {}\n", &src[line_start..line_end]);
     out += &format!("{pad} | {}{}\n", " ".repeat(col - 1), "^".repeat(width));
     if let Some(h) = &d.help {
@@ -48,7 +56,10 @@ fn find_unknown(src: &str, known: &[&str]) -> Vec<Diagnostic> {
                 diags.push(Diagnostic {
                     message: format!("unknown task `{word}`"),
                     span: start..start + word.len(),
-                    help: known.iter().find(|k| k.starts_with(&word[..1])).map(|k| format!("did you mean `{k}`?")),
+                    help: known
+                        .iter()
+                        .find(|k| k.starts_with(&word[..1]))
+                        .map(|k| format!("did you mean `{k}`?")),
                 });
             }
         }

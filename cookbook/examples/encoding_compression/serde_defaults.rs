@@ -22,11 +22,11 @@ struct Recipe {
 fn main() {
     let inputs = [
         r#"{"name":"toast","minutes":3,"ingredients":["bread"]}"#,
-        r#"{"name":"water","minutes":1}"#,                       // default kicks in
-        r#"{"name":"bad","minutes":-5}"#,                        // u32 rejects negatives
-        r#"{"name":"typo","minutes":1,"ingredient":["x"]}"#,     // unknown field
-        r#"{"name":7,"minutes":1}"#,                             // wrong type
-        r#"["not","an","object"]"#,                              // wrong shape
+        r#"{"name":"water","minutes":1}"#, // default kicks in
+        r#"{"name":"bad","minutes":-5}"#,  // u32 rejects negatives
+        r#"{"name":"typo","minutes":1,"ingredient":["x"]}"#, // unknown field
+        r#"{"name":7,"minutes":1}"#,       // wrong type
+        r#"["not","an","object"]"#,        // wrong shape
     ];
     for input in inputs {
         match serde_json::from_str::<Recipe>(input) {

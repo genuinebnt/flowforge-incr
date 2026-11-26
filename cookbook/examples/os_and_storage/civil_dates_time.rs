@@ -36,7 +36,13 @@ const fn days_in_month(y: i64, m: u32) -> u32 {
     match m {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
-        _ => if is_leap(y) { 29 } else { 28 },
+        _ => {
+            if is_leap(y) {
+                29
+            } else {
+                28
+            }
+        }
     }
 }
 
@@ -100,7 +106,11 @@ impl Date {
     fn add_months(self, n: i64) -> Date {
         let total = self.year * 12 + (self.month as i64 - 1) + n;
         let (year, month) = (total.div_euclid(12), (total.rem_euclid(12) + 1) as u32);
-        Date { year, month, day: self.day.min(days_in_month(year, month)) }
+        Date {
+            year,
+            month,
+            day: self.day.min(days_in_month(year, month)),
+        }
     }
     fn add_days(self, n: i64) -> Date {
         Date::from_days(self.to_days() + n)
@@ -129,7 +139,9 @@ enum ParseError {
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            ParseError::Unexpected { pos, expected } => write!(f, "expected {expected} at byte {pos}"),
+            ParseError::Unexpected { pos, expected } => {
+                write!(f, "expected {expected} at byte {pos}")
+            }
             other => write!(f, "{other:?}"),
         }
     }
@@ -156,7 +168,12 @@ impl Cursor<'_> {
         for _ in 0..n {
             match self.b.get(self.i) {
                 Some(c @ b'0'..=b'9') => v = v * 10 + (c - b'0') as u32,
-                _ => return Err(ParseError::Unexpected { pos: self.i, expected: what }),
+                _ => {
+                    return Err(ParseError::Unexpected {
+                        pos: self.i,
+                        expected: what,
+                    });
+                }
             }
             self.i += 1;
         }
@@ -168,7 +185,10 @@ impl Cursor<'_> {
                 self.i += 1;
                 Ok(*c)
             }
-            _ => Err(ParseError::Unexpected { pos: self.i, expected: what }),
+            _ => Err(ParseError::Unexpected {
+                pos: self.i,
+                expected: what,
+            }),
         }
     }
 }
@@ -178,7 +198,10 @@ impl DateTime {
         if s.len() < 20 || s.len() > 64 {
             return Err(ParseError::Length);
         }
-        let mut c = Cursor { b: s.as_bytes(), i: 0 };
+        let mut c = Cursor {
+            b: s.as_bytes(),
+            i: 0,
+        };
         let year = c.digits(4, "year digit")? as i64;
         c.byte(b"-", "'-'")?;
         let month = c.digits(2, "month digits")?;
@@ -212,7 +235,10 @@ impl DateTime {
             }
             let n = c.i - start;
             if n == 0 {
-                return Err(ParseError::Unexpected { pos: c.i, expected: "fraction digits" });
+                return Err(ParseError::Unexpected {
+                    pos: c.i,
+                    expected: "fraction digits",
+                });
             }
             nanos *= 10u32.pow(9 - n.min(9) as u32);
         }
@@ -233,7 +259,14 @@ impl DateTime {
         if c.i != c.b.len() {
             return Err(ParseError::Trailing);
         }
-        let mut dt = DateTime { date, hour, minute, second, nanos, offset_min };
+        let mut dt = DateTime {
+            date,
+            hour,
+            minute,
+            second,
+            nanos,
+            offset_min,
+        };
         if second == 60 {
             // Leap-second policy: only the very last UTC second of Jun 30 / Dec 31 is plausible; clamp it to :59.
             dt.second = 59;
@@ -248,19 +281,31 @@ impl DateTime {
 
     /// Seconds since the Unix epoch (UTC), ignoring nanoseconds.
     fn unix_seconds(&self) -> i64 {
-        self.date.to_days() * 86_400 + (self.hour * 3600 + self.minute * 60 + self.second) as i64 - self.offset_min as i64 * 60
+        self.date.to_days() * 86_400 + (self.hour * 3600 + self.minute * 60 + self.second) as i64
+            - self.offset_min as i64 * 60
     }
 
     fn from_unix(secs: i64, nanos: u32, offset_min: i32) -> DateTime {
         let local = secs + offset_min as i64 * 60;
         let (days, sod) = (local.div_euclid(86_400), local.rem_euclid(86_400) as u32);
-        DateTime { date: Date::from_days(days), hour: sod / 3600, minute: sod / 60 % 60, second: sod % 60, nanos, offset_min }
+        DateTime {
+            date: Date::from_days(days),
+            hour: sod / 3600,
+            minute: sod / 60 % 60,
+            second: sod % 60,
+            nanos,
+            offset_min,
+        }
     }
 }
 
 impl fmt::Display for DateTime {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "{}T{:02}:{:02}:{:02}", self.date, self.hour, self.minute, self.second)?;
+        write!(
+            f,
+            "{}T{:02}:{:02}:{:02}",
+            self.date, self.hour, self.minute, self.second
+        )?;
         if self.nanos > 0 {
             write!(f, ".{}", format!("{:09}", self.nanos).trim_end_matches('0'))?;
         }
@@ -268,7 +313,13 @@ impl fmt::Display for DateTime {
             write!(f, "Z")
         } else {
             let a = self.offset_min.abs();
-            write!(f, "{}{:02}:{:02}", if self.offset_min < 0 { '-' } else { '+' }, a / 60, a % 60)
+            write!(
+                f,
+                "{}{:02}:{:02}",
+                if self.offset_min < 0 { '-' } else { '+' },
+                a / 60,
+                a % 60
+            )
         }
     }
 }
@@ -300,7 +351,10 @@ struct ManualClock {
 }
 impl ManualClock {
     fn new(unix_secs: i64) -> Self {
-        ManualClock { wall_ns: Cell::new(unix_secs as i128 * 1_000_000_000), mono: Cell::new(Duration::ZERO) }
+        ManualClock {
+            wall_ns: Cell::new(unix_secs as i128 * 1_000_000_000),
+            mono: Cell::new(Duration::ZERO),
+        }
     }
     /// Time passes: both clocks advance.
     fn advance(&self, d: Duration) {
@@ -309,13 +363,17 @@ impl ManualClock {
     }
     /// An NTP step / admin `date -s`: only the wall clock moves.
     fn step_wall(&self, secs: i64) {
-        self.wall_ns.set(self.wall_ns.get() + secs as i128 * 1_000_000_000);
+        self.wall_ns
+            .set(self.wall_ns.get() + secs as i128 * 1_000_000_000);
     }
 }
 impl Clock for ManualClock {
     fn wall(&self) -> (i64, u32) {
         let ns = self.wall_ns.get();
-        (ns.div_euclid(1_000_000_000) as i64, ns.rem_euclid(1_000_000_000) as u32)
+        (
+            ns.div_euclid(1_000_000_000) as i64,
+            ns.rem_euclid(1_000_000_000) as u32,
+        )
     }
     fn mono(&self) -> Duration {
         self.mono.get()
@@ -344,15 +402,30 @@ fn main() {
     assert_eq!(days_from_civil(2000, 3, 1), 11_017);
     assert_eq!(days_from_civil(1969, 12, 31), -1);
     assert!(Date::new(2000, 2, 29).is_ok() && Date::new(2024, 2, 29).is_ok());
-    assert!(Date::new(1900, 2, 29).is_err() && Date::new(2100, 2, 29).is_err() && Date::new(2023, 2, 29).is_err());
+    assert!(
+        Date::new(1900, 2, 29).is_err()
+            && Date::new(2100, 2, 29).is_err()
+            && Date::new(2023, 2, 29).is_err()
+    );
     assert!(is_leap(2000) && is_leap(2024) && !is_leap(1900) && !is_leap(2100));
     assert_eq!(Date::new(1970, 1, 1).unwrap().weekday(), "Thu");
     assert_eq!(Date::new(2000, 1, 1).unwrap().weekday(), "Sat");
     assert_eq!(Date::new(2024, 2, 29).unwrap().weekday(), "Thu");
     assert_eq!(Date::new(1969, 7, 20).unwrap().weekday(), "Sun");
-    assert_eq!(DateTime::from_unix(1_700_000_000, 0, 0).to_string(), "2023-11-14T22:13:20Z");
-    assert_eq!(DateTime::from_unix(2_147_483_647, 0, 0).to_string(), "2038-01-19T03:14:07Z");
-    assert_eq!(DateTime::parse("2000-02-29T00:00:00Z").unwrap().unix_seconds(), 951_782_400);
+    assert_eq!(
+        DateTime::from_unix(1_700_000_000, 0, 0).to_string(),
+        "2023-11-14T22:13:20Z"
+    );
+    assert_eq!(
+        DateTime::from_unix(2_147_483_647, 0, 0).to_string(),
+        "2038-01-19T03:14:07Z"
+    );
+    assert_eq!(
+        DateTime::parse("2000-02-29T00:00:00Z")
+            .unwrap()
+            .unix_seconds(),
+        951_782_400
+    );
 
     // 2. round trip over a wide range, and the civil sequence advances one day at a time
     let mut prev = days_from_civil(-400, 1, 1) - 1;
@@ -360,7 +433,11 @@ fn main() {
         for m in 1..=12 {
             for d in 1..=days_in_month(y, m) {
                 let z = days_from_civil(y, m, d);
-                assert_eq!(z, prev + 1, "consecutive civil dates must be consecutive day numbers ({y}-{m}-{d})");
+                assert_eq!(
+                    z,
+                    prev + 1,
+                    "consecutive civil dates must be consecutive day numbers ({y}-{m}-{d})"
+                );
                 assert_eq!(civil_from_days(z), (y, m, d));
                 prev = z;
             }
@@ -370,16 +447,31 @@ fn main() {
         let (y, m, d) = civil_from_days(z);
         assert_eq!(days_from_civil(y, m, d), z);
     }
-    assert_eq!(days_from_civil(2400, 1, 1) - days_from_civil(2000, 1, 1), 146_097, "400 years = 146097 days");
+    assert_eq!(
+        days_from_civil(2400, 1, 1) - days_from_civil(2000, 1, 1),
+        146_097,
+        "400 years = 146097 days"
+    );
     println!("days<->civil: round trip ok for years -400..=2800 and +-3M days around the epoch");
 
     // 3. RFC 3339 parse/format
     let dt = DateTime::parse("2024-03-10T12:30:45.5+05:30").unwrap();
-    assert_eq!(dt.unix_seconds(), DateTime::parse("2024-03-10T07:00:45.5Z").unwrap().unix_seconds());
+    assert_eq!(
+        dt.unix_seconds(),
+        DateTime::parse("2024-03-10T07:00:45.5Z")
+            .unwrap()
+            .unix_seconds()
+    );
     assert_eq!(dt.to_string(), "2024-03-10T12:30:45.5+05:30");
-    assert_eq!(DateTime::from_unix(dt.unix_seconds(), 0, -480).to_string(), "2024-03-09T23:00:45-08:00");
+    assert_eq!(
+        DateTime::from_unix(dt.unix_seconds(), 0, -480).to_string(),
+        "2024-03-09T23:00:45-08:00"
+    );
     let bad = [
-        ("2023-02-29T00:00:00Z", ParseError::Day { month: 2, day: 29 }),
+        (
+            "2023-02-29T00:00:00Z",
+            ParseError::Day { month: 2, day: 29 },
+        ),
         ("2024-13-01T00:00:00Z", ParseError::Month(13)),
         ("2024-01-01T24:00:00Z", ParseError::Hour(24)),
         ("2024-01-01T00:60:00Z", ParseError::Minute(60)),
@@ -393,19 +485,34 @@ fn main() {
         assert_eq!(DateTime::parse(s), Err(want.clone()), "{s}");
     }
     // a real leap second (2016-12-31 23:59:60 UTC) is clamped to :59; same instant seen from +01:00 also accepted
-    assert_eq!(DateTime::parse("2016-12-31T23:59:60Z").unwrap().to_string(), "2016-12-31T23:59:59Z");
+    assert_eq!(
+        DateTime::parse("2016-12-31T23:59:60Z").unwrap().to_string(),
+        "2016-12-31T23:59:59Z"
+    );
     assert!(DateTime::parse("2017-01-01T00:59:60+01:00").is_ok());
     assert!(DateTime::parse("2016-12-31T23:59:60+01:00").is_err());
-    println!("parse: {} -> unix {}; policy: 2024-02-29T23:59:60Z is rejected: {}", dt, dt.unix_seconds(), DateTime::parse("2024-02-29T23:59:60Z").unwrap_err());
+    println!(
+        "parse: {} -> unix {}; policy: 2024-02-29T23:59:60Z is rejected: {}",
+        dt,
+        dt.unix_seconds(),
+        DateTime::parse("2024-02-29T23:59:60Z").unwrap_err()
+    );
 
     // 4. fuzz: random and mutated strings never panic; every Ok value re-formats and re-parses identically
     let mut rng = Rng(0xC0FFEE);
     let alphabet: Vec<char> = "0123456789-:TtZz+. \u{e9}\u{1F600}x".chars().collect();
-    let seeds = ["2024-02-29T23:59:60Z", "2016-12-31T23:59:60Z", "2024-03-10T12:30:45.123456789-07:00", "1999-12-31T23:59:59Z"];
+    let seeds = [
+        "2024-02-29T23:59:60Z",
+        "2016-12-31T23:59:60Z",
+        "2024-03-10T12:30:45.123456789-07:00",
+        "1999-12-31T23:59:59Z",
+    ];
     let (mut ok, mut err) = (0u32, 0u32);
     for i in 0..200_000 {
         let s: String = if i % 2 == 0 {
-            (0..rng.next() % 40).map(|_| alphabet[(rng.next() % alphabet.len() as u64) as usize]).collect()
+            (0..rng.next() % 40)
+                .map(|_| alphabet[(rng.next() % alphabet.len() as u64) as usize])
+                .collect()
         } else {
             let mut cs: Vec<char> = seeds[(rng.next() % 4) as usize].chars().collect();
             for _ in 0..1 + rng.next() % 3 {
@@ -430,14 +537,34 @@ fn main() {
     // 5. month arithmetic and calendar vs exact durations
     let jan31 = Date::new(2024, 1, 31).unwrap();
     assert_eq!(jan31.add_months(1).to_string(), "2024-02-29");
-    assert_eq!(Date::new(2023, 1, 31).unwrap().add_months(1).to_string(), "2023-02-28");
+    assert_eq!(
+        Date::new(2023, 1, 31).unwrap().add_months(1).to_string(),
+        "2023-02-28"
+    );
     assert_eq!(jan31.add_months(-2).to_string(), "2023-11-30");
     assert_eq!(jan31.add_months(12).to_string(), "2025-01-31");
-    assert_eq!(Date::new(2024, 2, 29).unwrap().add_months(12).to_string(), "2025-02-28");
-    assert_ne!(jan31.add_months(1).add_months(1), jan31.add_months(2), "add_months is not associative: 03-29 vs 03-31");
+    assert_eq!(
+        Date::new(2024, 2, 29).unwrap().add_months(12).to_string(),
+        "2025-02-28"
+    );
+    assert_ne!(
+        jan31.add_months(1).add_months(1),
+        jan31.add_months(2),
+        "add_months is not associative: 03-29 vs 03-31"
+    );
     assert_eq!(jan31.add_days(30).to_string(), "2024-03-01");
-    let (a, b) = (Date::new(2024, 1, 1).unwrap(), Date::new(2025, 1, 1).unwrap());
-    println!("months: Jan 31 + 1mo = {}, + 2 x 1mo = {}, + 2mo = {}; 2024 has {} days = {} s (a 'year' is not a fixed Duration)", jan31.add_months(1), jan31.add_months(1).add_months(1), jan31.add_months(2), b.to_days() - a.to_days(), (b.to_days() - a.to_days()) * 86_400);
+    let (a, b) = (
+        Date::new(2024, 1, 1).unwrap(),
+        Date::new(2025, 1, 1).unwrap(),
+    );
+    println!(
+        "months: Jan 31 + 1mo = {}, + 2 x 1mo = {}, + 2mo = {}; 2024 has {} days = {} s (a 'year' is not a fixed Duration)",
+        jan31.add_months(1),
+        jan31.add_months(1).add_months(1),
+        jan31.add_months(2),
+        b.to_days() - a.to_days(),
+        (b.to_days() - a.to_days()) * 86_400
+    );
 
     // 6. clocks: the wall clock can go backwards, the monotonic clock cannot
     let clock = ManualClock::new(1_700_000_000);
@@ -447,10 +574,17 @@ fn main() {
     clock.advance(Duration::from_secs(5));
     let wall_elapsed = elapsed_wall_secs(&clock, w0);
     let mono_elapsed = clock.mono() - m0;
-    assert!(wall_elapsed < 0.0, "wall-clock elapsed went negative: {wall_elapsed}");
+    assert!(
+        wall_elapsed < 0.0,
+        "wall-clock elapsed went negative: {wall_elapsed}"
+    );
     assert_eq!(mono_elapsed, Duration::from_secs(15));
-    println!("after a -1h step: wall says {wall_elapsed} s elapsed, monotonic says {mono_elapsed:?}");
-    let sys = SystemClock { origin: Instant::now() };
+    println!(
+        "after a -1h step: wall says {wall_elapsed} s elapsed, monotonic says {mono_elapsed:?}"
+    );
+    let sys = SystemClock {
+        origin: Instant::now(),
+    };
     let (m1, m2) = (sys.mono(), sys.mono());
     assert!(m2 >= m1, "Instant is monotonic");
     let w = sys.wall().0;

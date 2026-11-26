@@ -79,7 +79,15 @@ impl DomTree {
                 stack.pop();
             }
         }
-        DomTree { idom, rpo, children, preds, reachable, tin, tout }
+        DomTree {
+            idom,
+            rpo,
+            children,
+            preds,
+            reachable,
+            tin,
+            tout,
+        }
     }
 
     pub fn is_reachable(&self, b: BlockId) -> bool {
@@ -88,7 +96,10 @@ impl DomTree {
 
     /// Does `a` dominate `b` (every block dominates itself)? False for unreachable blocks.
     pub fn dominates(&self, a: BlockId, b: BlockId) -> bool {
-        self.is_reachable(a) && self.is_reachable(b) && self.tin[a as usize] <= self.tin[b as usize] && self.tout[b as usize] <= self.tout[a as usize]
+        self.is_reachable(a)
+            && self.is_reachable(b)
+            && self.tin[a as usize] <= self.tin[b as usize]
+            && self.tout[b as usize] <= self.tout[a as usize]
     }
 
     pub fn strictly_dominates(&self, a: BlockId, b: BlockId) -> bool {
@@ -165,7 +176,9 @@ impl Loop {
         self.body.get(b as usize).copied().unwrap_or(false)
     }
     pub fn blocks(&self) -> Vec<BlockId> {
-        (0..self.body.len() as BlockId).filter(|&b| self.body[b as usize]).collect()
+        (0..self.body.len() as BlockId)
+            .filter(|&b| self.body[b as usize])
+            .collect()
     }
     pub fn size(&self) -> usize {
         self.body.iter().filter(|b| **b).count()
@@ -205,7 +218,11 @@ pub fn natural_loops(f: &Func, dt: &DomTree) -> Vec<Loop> {
                 body[b as usize] = true;
                 stack.extend(dt.preds[b as usize].iter().copied());
             }
-            Loop { header, latches, body }
+            Loop {
+                header,
+                latches,
+                body,
+            }
         })
         .collect();
     loops.sort_by_key(|l| (l.size(), l.header));

@@ -103,7 +103,10 @@ impl Parser {
 }
 
 fn eval(s: &str) -> Result<f64, String> {
-    let mut p = Parser { toks: lex(s)?, pos: 0 };
+    let mut p = Parser {
+        toks: lex(s)?,
+        pos: 0,
+    };
     let v = p.expr(0)?;
     if p.pos < p.toks.len() {
         return Err("trailing input".into());
@@ -112,7 +115,14 @@ fn eval(s: &str) -> Result<f64, String> {
 }
 
 fn main() {
-    for (src, want) in [("1+2*3", 7.0), ("(1+2)*3", 9.0), ("2^3^2", 512.0), ("-2^2", -4.0), ("10-4-3", 3.0), ("8/2/2", 2.0)] {
+    for (src, want) in [
+        ("1+2*3", 7.0),
+        ("(1+2)*3", 9.0),
+        ("2^3^2", 512.0),
+        ("-2^2", -4.0),
+        ("10-4-3", 3.0),
+        ("8/2/2", 2.0),
+    ] {
         let got = eval(src).unwrap();
         println!("{src:>8} = {got}");
         assert_eq!(got, want, "{src}");

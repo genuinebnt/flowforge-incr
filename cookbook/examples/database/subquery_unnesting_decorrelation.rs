@@ -236,7 +236,7 @@ enum AggFn {
     Sum,
     Min,
     Max,
-    BoolOr,  // SQL EVERY/BOOL_OR with 3VL: any TRUE -> TRUE, else any NULL -> NULL, else FALSE (empty -> FALSE)
+    BoolOr, // SQL EVERY/BOOL_OR with 3VL: any TRUE -> TRUE, else any NULL -> NULL, else FALSE (empty -> FALSE)
     BoolAnd, // any FALSE -> FALSE, else any NULL -> NULL, else TRUE (empty -> TRUE)
 }
 impl AggFn {
@@ -249,9 +249,21 @@ impl AggFn {
             AggFn::Min => nn.iter().min().copied(),
             AggFn::Max => nn.iter().max().copied(),
             AggFn::BoolOr if vals.contains(&Some(1)) => Some(1),
-            AggFn::BoolOr => if vals.contains(&None) { None } else { Some(0) },
+            AggFn::BoolOr => {
+                if vals.contains(&None) {
+                    None
+                } else {
+                    Some(0)
+                }
+            }
             AggFn::BoolAnd if vals.contains(&Some(0)) => Some(0),
-            AggFn::BoolAnd => if vals.contains(&None) { None } else { Some(1) },
+            AggFn::BoolAnd => {
+                if vals.contains(&None) {
+                    None
+                } else {
+                    Some(1)
+                }
+            }
         }
     }
     /// Value over the EMPTY input: the thing the COUNT bug loses.
@@ -274,9 +286,22 @@ enum Plan {
     Scan(usize), // 0 = R(a, b), 1 = S(c, d)
     Select(Expr, Box<Plan>),
     Project(Vec<Expr>, Box<Plan>),
-    Join { kind: Kind, cond: Expr, l: Box<Plan>, r: Box<Plan> },
-    DepJoin { kind: Kind, l: Box<Plan>, r: Box<Plan> },
-    Agg { group: Vec<usize>, aggs: Vec<(AggFn, Expr)>, input: Box<Plan> },
+    Join {
+        kind: Kind,
+        cond: Expr,
+        l: Box<Plan>,
+        r: Box<Plan>,
+    },
+    DepJoin {
+        kind: Kind,
+        l: Box<Plan>,
+        r: Box<Plan>,
+    },
+    Agg {
+        group: Vec<usize>,
+        aggs: Vec<(AggFn, Expr)>,
+        input: Box<Plan>,
+    },
     Union(Box<Plan>, Box<Plan>),
     Distinct(Box<Plan>),
 }
@@ -398,8 +423,20 @@ fn combine(kind: Kind, l: &Row, matches: &[Row], r_arity: usize) -> Vec<Row> {
         Kind::Inner => matches.iter().map(|m| [l.as_slice(), m].concat()).collect(),
         Kind::Left if matches.is_empty() => vec![[l.clone(), vec![None; r_arity]].concat()],
         Kind::Left => matches.iter().map(|m| [l.as_slice(), m].concat()).collect(),
-        Kind::Semi => if matches.is_empty() { vec![] } else { vec![l.clone()] },
-        Kind::Anti => if matches.is_empty() { vec![l.clone()] } else { vec![] },
+        Kind::Semi => {
+            if matches.is_empty() {
+                vec![]
+            } else {
+                vec![l.clone()]
+            }
+        }
+        Kind::Anti => {
+            if matches.is_empty() {
+                vec![l.clone()]
+            } else {
+                vec![]
+            }
+        }
     }
 }
 
@@ -412,12 +449,16 @@ fn exec(p: &Plan, db: &Db, outer_row: &[V], st: &mut Stats) -> Vec<Row> {
         Select(e, c) => {
             let rows = exec(c, db, outer_row, st);
             st.work += rows.len() as u64;
-            rows.into_iter().filter(|r| eval(e, r, outer_row) == Some(1)).collect()
+            rows.into_iter()
+                .filter(|r| eval(e, r, outer_row) == Some(1))
+                .collect()
         }
         Project(es, c) => {
             let rows = exec(c, db, outer_row, st);
             st.work += rows.len() as u64;
-            rows.iter().map(|r| es.iter().map(|e| eval(e, r, outer_row)).collect()).collect()
+            rows.iter()
+                .map(|r| es.iter().map(|e| eval(e, r, outer_row)).collect())
+                .collect()
         }
         Join { kind, cond, l, r } => {
             let (lr, rr) = (exec(l, db, outer_row, st), exec(r, db, outer_row, st));
@@ -427,7 +468,10 @@ fn exec(p: &Plan, db: &Db, outer_row: &[V], st: &mut Stats) -> Vec<Row> {
             // Hash the right side on the key columns; with no keys every right row is a candidate (nested loop).
             let mut buckets: HashMap<Vec<V>, Vec<usize>> = HashMap::new();
             for (i, row) in rr.iter().enumerate() {
-                buckets.entry(keys.iter().map(|&(_, j)| row[j]).collect()).or_default().push(i);
+                buckets
+                    .entry(keys.iter().map(|&(_, j)| row[j]).collect())
+                    .or_default()
+                    .push(i);
             }
             let all: Vec<usize> = (0..rr.len()).collect();
             let none: Vec<usize> = vec![];
@@ -443,7 +487,9 @@ fn exec(p: &Plan, db: &Db, outer_row: &[V], st: &mut Stats) -> Vec<Row> {
                 st.work += cands.len() as u64;
                 let matched: Vec<Row> = cands
                     .iter()
-                    .filter(|&&i| eval(cond, &[left.as_slice(), &rr[i]].concat(), outer_row) == Some(1))
+                    .filter(|&&i| {
+                        eval(cond, &[left.as_slice(), &rr[i]].concat(), outer_row) == Some(1)
+                    })
                     .map(|&i| rr[i].clone())
                     .collect();
                 out.extend(combine(*kind, left, &matched, nr));
@@ -467,7 +513,9 @@ fn exec(p: &Plan, db: &Db, outer_row: &[V], st: &mut Stats) -> Vec<Row> {
             let mut groups: BTreeMap<Vec<V>, Vec<Vec<V>>> = BTreeMap::new();
             for row in &rows {
                 let key = group.iter().map(|&g| row[g]).collect();
-                let e = groups.entry(key).or_insert_with(|| vec![vec![]; aggs.len()]);
+                let e = groups
+                    .entry(key)
+                    .or_insert_with(|| vec![vec![]; aggs.len()]);
                 for (i, (_, ex)) in aggs.iter().enumerate() {
                     e[i].push(eval(ex, row, outer_row));
                 }
@@ -479,7 +527,11 @@ fn exec(p: &Plan, db: &Db, outer_row: &[V], st: &mut Stats) -> Vec<Row> {
             groups
                 .into_iter()
                 .map(|(mut k, cols)| {
-                    k.extend(aggs.iter().enumerate().map(|(i, (f, _))| f.finish(&cols[i])));
+                    k.extend(
+                        aggs.iter()
+                            .enumerate()
+                            .map(|(i, (f, _))| f.finish(&cols[i])),
+                    );
                     k
                 })
                 .collect()
@@ -493,7 +545,10 @@ fn exec(p: &Plan, db: &Db, outer_row: &[V], st: &mut Stats) -> Vec<Row> {
         Distinct(c) => {
             let rows = exec(c, db, outer_row, st);
             st.work += rows.len() as u64;
-            rows.into_iter().collect::<BTreeSet<_>>().into_iter().collect()
+            rows.into_iter()
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect()
         }
     }
 }
@@ -521,8 +576,17 @@ impl Decorrelator {
             Project(es, c) => Project(es.clone(), u(c)),
             Distinct(c) => Distinct(u(c)),
             Union(a, b) => Union(u(a), u(b)),
-            Agg { group, aggs, input } => Agg { group: group.clone(), aggs: aggs.clone(), input: u(input) },
-            Join { kind, cond, l, r } => Join { kind: *kind, cond: cond.clone(), l: u(l), r: u(r) },
+            Agg { group, aggs, input } => Agg {
+                group: group.clone(),
+                aggs: aggs.clone(),
+                input: u(input),
+            },
+            Join { kind, cond, l, r } => Join {
+                kind: *kind,
+                cond: cond.clone(),
+                l: u(l),
+                r: u(r),
+            },
             DepJoin { kind, l, r } => self.dependent_join(*kind, self.unnest(l), self.unnest(r)),
         }
     }
@@ -533,13 +597,26 @@ impl Decorrelator {
         let (nl, ax, k) = (l.arity(), x.arity(), cols.len());
         if cols.is_empty() {
             // Not actually correlated: a plain join.
-            return Join { kind, cond: lit(1), l: bx(l), r: bx(x) };
+            return Join {
+                kind,
+                cond: lit(1),
+                l: bx(l),
+                r: bx(x),
+            };
         }
         // The domain: distinct outer bindings. Evaluating X once per binding is what turns |L| executions into one.
-        let d = Distinct(bx(Project(cols.iter().map(|&c| col(c)).collect(), bx(l.clone()))));
+        let d = Distinct(bx(Project(
+            cols.iter().map(|&c| col(c)).collect(),
+            bx(l.clone()),
+        )));
         let pushed = self.pd(&d, &cols, &x);
         let cond = And((0..k).map(|i| null_eq(col(cols[i]), col(nl + i))).collect());
-        let j = Join { kind, cond, l: bx(l), r: bx(pushed) };
+        let j = Join {
+            kind,
+            cond,
+            l: bx(l),
+            r: bx(pushed),
+        };
         match kind {
             // Inner/Left output is [L | D | X]: drop the binding columns again.
             Kind::Inner | Kind::Left => {
@@ -553,9 +630,18 @@ impl Decorrelator {
     /// Push the dependent join with domain `d` down through `x`. Output columns: [D (k) | X].
     fn pd(&self, d: &Plan, cols: &[usize], x: &Plan) -> Plan {
         let k = cols.len();
-        let pos = |j: usize| cols.iter().position(|&c| c == j).expect("outer col in domain");
+        let pos = |j: usize| {
+            cols.iter()
+                .position(|&c| c == j)
+                .expect("outer col in domain")
+        };
         if !correlated(x) {
-            return Join { kind: Kind::Inner, cond: lit(1), l: bx(d.clone()), r: bx(x.clone()) };
+            return Join {
+                kind: Kind::Inner,
+                cond: lit(1),
+                l: bx(d.clone()),
+                r: bx(x.clone()),
+            };
         }
         let rw = |e: &Expr| remap(e, &|i| i + k, &|j| Col(pos(j)));
         let prefix = || (0..k).map(col);
@@ -565,10 +651,17 @@ impl Decorrelator {
                 let out = prefix().chain(es.iter().map(rw)).collect();
                 Project(out, bx(self.pd(d, cols, y)))
             }
-            Join { kind: Kind::Inner, cond, l, r } => {
+            Join {
+                kind: Kind::Inner,
+                cond,
+                l,
+                r,
+            } => {
                 // Both sides carry the binding; join them on it (null-safe) and keep one copy.
                 let (al, ar) = (l.arity(), r.arity());
-                let c = remap(cond, &|i| if i < al { i + k } else { i + 2 * k }, &|j| Col(pos(j)));
+                let c = remap(cond, &|i| if i < al { i + k } else { i + 2 * k }, &|j| {
+                    Col(pos(j))
+                });
                 let same = (0..k).map(|i| null_eq(col(i), col(k + al + i)));
                 let j = Join {
                     kind: Kind::Inner,
@@ -576,7 +669,10 @@ impl Decorrelator {
                     l: bx(self.pd(d, cols, l)),
                     r: bx(self.pd(d, cols, r)),
                 };
-                let keep = (0..k + al).chain(2 * k + al..2 * k + al + ar).map(col).collect();
+                let keep = (0..k + al)
+                    .chain(2 * k + al..2 * k + al + ar)
+                    .map(col)
+                    .collect();
                 Project(keep, bx(j))
             }
             Agg { group, aggs, input } => {
@@ -584,20 +680,41 @@ impl Decorrelator {
                 let g2: Vec<usize> = (0..k).chain(group.iter().map(|g| g + k)).collect();
                 let mut a2: Vec<(AggFn, Expr)> = aggs.iter().map(|(f, e)| (*f, rw(e))).collect();
                 if !group.is_empty() {
-                    return Agg { group: g2, aggs: a2, input: bx(inner) };
+                    return Agg {
+                        group: g2,
+                        aggs: a2,
+                        input: bx(inner),
+                    };
                 }
                 // Scalar aggregate: bindings with no matching inner row have NO group here.
                 if !self.count_fix {
-                    return Agg { group: g2, aggs: a2, input: bx(inner) }; // COUNT bug: those bindings vanish
+                    return Agg {
+                        group: g2,
+                        aggs: a2,
+                        input: bx(inner),
+                    }; // COUNT bug: those bindings vanish
                 }
                 let na = aggs.len();
                 a2.push((AggFn::CountStar, lit(1))); // marker: non-NULL iff the binding has a group
-                let grouped = Agg { group: g2, aggs: a2, input: bx(inner) };
+                let grouped = Agg {
+                    group: g2,
+                    aggs: a2,
+                    input: bx(inner),
+                };
                 let cond = And((0..k).map(|i| null_eq(col(i), col(k + i))).collect());
-                let j = Join { kind: Kind::Left, cond, l: bx(d.clone()), r: bx(grouped) };
+                let j = Join {
+                    kind: Kind::Left,
+                    cond,
+                    l: bx(d.clone()),
+                    r: bx(grouped),
+                };
                 let marker = 2 * k + na;
                 let fixed = aggs.iter().enumerate().map(|(i, (f, _))| {
-                    Case(Box::new(IsNull(Box::new(col(marker)))), Box::new(Lit(f.empty())), Box::new(col(2 * k + i)))
+                    Case(
+                        Box::new(IsNull(Box::new(col(marker)))),
+                        Box::new(Lit(f.empty())),
+                        Box::new(col(2 * k + i)),
+                    )
                 });
                 Project(prefix().chain(fixed).collect(), bx(j))
             }
@@ -614,15 +731,38 @@ fn merge_selects(p: &Plan) -> Plan {
     match p {
         Scan(t) => Scan(*t),
         Select(e, c) => match merge_selects(c) {
-            Join { kind: Kind::Inner, cond, l, r } => Join { kind: Kind::Inner, cond: And(vec![cond, e.clone()]), l, r },
+            Join {
+                kind: Kind::Inner,
+                cond,
+                l,
+                r,
+            } => Join {
+                kind: Kind::Inner,
+                cond: And(vec![cond, e.clone()]),
+                l,
+                r,
+            },
             other => Select(e.clone(), bx(other)),
         },
         Project(es, c) => Project(es.clone(), m(c)),
         Distinct(c) => Distinct(m(c)),
         Union(a, b) => Union(m(a), m(b)),
-        Agg { group, aggs, input } => Agg { group: group.clone(), aggs: aggs.clone(), input: m(input) },
-        Join { kind, cond, l, r } => Join { kind: *kind, cond: cond.clone(), l: m(l), r: m(r) },
-        DepJoin { kind, l, r } => DepJoin { kind: *kind, l: m(l), r: m(r) },
+        Agg { group, aggs, input } => Agg {
+            group: group.clone(),
+            aggs: aggs.clone(),
+            input: m(input),
+        },
+        Join { kind, cond, l, r } => Join {
+            kind: *kind,
+            cond: cond.clone(),
+            l: m(l),
+            r: m(r),
+        },
+        DepJoin { kind, l, r } => DepJoin {
+            kind: *kind,
+            l: m(l),
+            r: m(r),
+        },
     }
 }
 
@@ -644,8 +784,18 @@ enum Shape {
     Lateral,     // FROM R, LATERAL (SELECT c, d FROM S WHERE <corr>)
     LeftLateral, // FROM R LEFT JOIN LATERAL (...) ON true
 }
-const SHAPE_NAMES: [&str; 10] =
-    ["scalar-where", "scalar-select", "exists", "not-exists", "in", "not-in", "any", "all", "lateral", "left-lateral"];
+const SHAPE_NAMES: [&str; 10] = [
+    "scalar-where",
+    "scalar-select",
+    "exists",
+    "not-exists",
+    "in",
+    "not-in",
+    "any",
+    "all",
+    "lateral",
+    "left-lateral",
+];
 
 /// The subquery body `SELECT .. FROM S [JOIN S] WHERE <corr> [AND d >= k] [UNION ALL ...]`.
 #[derive(Clone)]
@@ -664,7 +814,12 @@ fn branch(corr: &Expr, local: Option<i64>, selfjoin: bool, proj: &[usize]) -> Pl
     let sel = Select(And(f), bx(Scan(1)));
     if selfjoin {
         // S s1 JOIN S s2 ON s1.d = s2.c: columns [c1, d1, c2, d2]; the body exposes s2's columns.
-        let j = Join { kind: Kind::Inner, cond: cmp(Op::Eq, col(1), col(2)), l: bx(sel), r: bx(Scan(1)) };
+        let j = Join {
+            kind: Kind::Inner,
+            cond: cmp(Op::Eq, col(1), col(2)),
+            l: bx(sel),
+            r: bx(Scan(1)),
+        };
         return Project(proj.iter().map(|&p| col(2 + p)).collect(), bx(j));
     }
     Project(proj.iter().map(|&p| col(p)).collect(), bx(sel))
@@ -679,17 +834,28 @@ fn body_plan(b: &Body, proj: &[usize]) -> Plan {
 }
 
 fn scalar(f: AggFn, input: Plan) -> Plan {
-    Agg { group: vec![], aggs: vec![(f, col(0))], input: bx(input) }
+    Agg {
+        group: vec![],
+        aggs: vec![(f, col(0))],
+        input: bx(input),
+    }
 }
 
 /// The reference semantics: a dependent join per subquery, evaluated by re-execution.
 fn naive_plan(shape: Shape, b: &Body) -> Plan {
-    let dep = |kind, r| DepJoin { kind, l: bx(Scan(0)), r: bx(r) };
+    let dep = |kind, r| DepJoin {
+        kind,
+        l: bx(Scan(0)),
+        r: bx(r),
+    };
     let keep_ab = |p: Plan| Project(vec![col(0), col(1)], bx(p));
     // x op d, evaluated per body row with x = r.b (an outer reference): tri-valued, then aggregated.
     let quantified = |op: Op, f: AggFn| {
         let tri = Project(vec![cmp(op, outer(1), col(0))], bx(body_plan(b, &[1])));
-        keep_ab(Select(cmp(Op::Eq, col(2), lit(1)), bx(dep(Kind::Inner, scalar(f, tri)))))
+        keep_ab(Select(
+            cmp(Op::Eq, col(2), lit(1)),
+            bx(dep(Kind::Inner, scalar(f, tri))),
+        ))
     };
     match shape {
         Shape::ScalarWhere(f, op) => {
@@ -710,7 +876,11 @@ fn naive_plan(shape: Shape, b: &Body) -> Plan {
 
 // ---------- random generation ----------
 fn rand_v(rng: &mut Rng) -> V {
-    if rng.below(5) == 0 { None } else { Some(rng.below(4) as i64) }
+    if rng.below(5) == 0 {
+        None
+    } else {
+        Some(rng.below(4) as i64)
+    }
 }
 fn rand_table(rng: &mut Rng, max: u64) -> Vec<Row> {
     let n = rng.below(max + 1);
@@ -720,7 +890,13 @@ fn rand_op(rng: &mut Rng) -> Op {
     [Op::Eq, Op::Ne, Op::Lt, Op::Le, Op::Gt, Op::Ge][rng.below(6) as usize]
 }
 fn rand_agg(rng: &mut Rng) -> AggFn {
-    [AggFn::CountStar, AggFn::Count, AggFn::Sum, AggFn::Min, AggFn::Max][rng.below(5) as usize]
+    [
+        AggFn::CountStar,
+        AggFn::Count,
+        AggFn::Sum,
+        AggFn::Min,
+        AggFn::Max,
+    ][rng.below(5) as usize]
 }
 fn rand_body(rng: &mut Rng) -> Body {
     let corr = match rng.below(9) {
@@ -753,7 +929,12 @@ fn rand_shape(rng: &mut Rng, i: usize) -> Shape {
 }
 
 fn eq_body() -> Body {
-    Body { corr: cmp(Op::Eq, col(0), outer(0)), local: None, union2: None, selfjoin: false }
+    Body {
+        corr: cmp(Op::Eq, col(0), outer(0)),
+        local: None,
+        union2: None,
+        selfjoin: false,
+    }
 }
 fn rows(v: &[[V; 2]]) -> Vec<Row> {
     v.iter().map(|r| r.to_vec()).collect()
@@ -761,7 +942,9 @@ fn rows(v: &[[V; 2]]) -> Vec<Row> {
 
 // ---------- demos and checks ----------
 fn demo_count_bug() {
-    println!("--- 1. the COUNT bug: SELECT * FROM R WHERE b = (SELECT COUNT(*) FROM S WHERE c = R.a) ---");
+    println!(
+        "--- 1. the COUNT bug: SELECT * FROM R WHERE b = (SELECT COUNT(*) FROM S WHERE c = R.a) ---"
+    );
     let db = Db {
         t: [
             rows(&[[Some(1), Some(0)], [Some(2), Some(0)], [Some(3), Some(0)]]),
@@ -771,21 +954,34 @@ fn demo_count_bug() {
     let naive = naive_plan(Shape::ScalarWhere(AggFn::CountStar, Op::Eq), &eq_body());
     show("naive plan (dependent join)", &naive);
     let good = unnested(&naive, true);
-    show("unnested plan (with COUNT fix: left join + CASE marker IS NULL THEN 0)", &good);
+    show(
+        "unnested plan (with COUNT fix: left join + CASE marker IS NULL THEN 0)",
+        &good,
+    );
     let buggy = unnested(&naive, false);
     let (n, wn) = run(&naive, &db);
     let (g, wg) = run(&good, &db);
     let (bad, _) = run(&buggy, &db);
-    println!("  naive    -> {n:?}  (rows processed {wn})\n  unnested -> {g:?}  (rows processed {wg})\n  no-fix   -> {bad:?}  <- rows 2 and 3 (count 0) are lost\n");
+    println!(
+        "  naive    -> {n:?}  (rows processed {wn})\n  unnested -> {g:?}  (rows processed {wg})\n  no-fix   -> {bad:?}  <- rows 2 and 3 (count 0) are lost\n"
+    );
     assert_eq!(n, rows(&[[Some(2), Some(0)], [Some(3), Some(0)]]));
     assert_eq!(g, n);
-    assert_ne!(bad, n, "the COUNT bug must be reproducible with the fix disabled");
+    assert_ne!(
+        bad, n,
+        "the COUNT bug must be reproducible with the fix disabled"
+    );
 }
 
 fn demo_not_in() {
-    println!("--- 2. NOT IN with NULL: SELECT * FROM R WHERE b NOT IN (SELECT d FROM S WHERE c = R.a) ---");
+    println!(
+        "--- 2. NOT IN with NULL: SELECT * FROM R WHERE b NOT IN (SELECT d FROM S WHERE c = R.a) ---"
+    );
     let db = Db {
-        t: [rows(&[[Some(1), Some(1)], [Some(2), Some(2)]]), rows(&[[Some(1), None]])],
+        t: [
+            rows(&[[Some(1), Some(1)], [Some(2), Some(2)]]),
+            rows(&[[Some(1), None]]),
+        ],
     };
     let naive = naive_plan(Shape::NotIn, &eq_body());
     let good = unnested(&naive, true);
@@ -793,24 +989,55 @@ fn demo_not_in() {
     let (n, _) = run(&naive, &db);
     let (g, _) = run(&good, &db);
     // The tempting rewrite NOT EXISTS (... AND d = b) is NOT equivalent: it keeps (1,1) because UNKNOWN became TRUE.
-    let wrong_body = Body { corr: And(vec![cmp(Op::Eq, col(0), outer(0)), cmp(Op::Eq, col(1), outer(1))]), ..eq_body() };
-    let (w, _) = run(&unnested(&naive_plan(Shape::NotExists, &wrong_body), true), &db);
-    println!("  NOT IN (3VL, naive)      -> {n:?}\n  NOT IN (unnested)        -> {g:?}\n  NOT EXISTS rewrite (bad) -> {w:?}  <- keeps (1,1): NULL made the predicate UNKNOWN, not TRUE\n");
-    assert_eq!(n, rows(&[[Some(2), Some(2)]]), "row (1,1): 1 NOT IN {{NULL}} is UNKNOWN; row (2,2): NOT IN (empty) is TRUE");
+    let wrong_body = Body {
+        corr: And(vec![
+            cmp(Op::Eq, col(0), outer(0)),
+            cmp(Op::Eq, col(1), outer(1)),
+        ]),
+        ..eq_body()
+    };
+    let (w, _) = run(
+        &unnested(&naive_plan(Shape::NotExists, &wrong_body), true),
+        &db,
+    );
+    println!(
+        "  NOT IN (3VL, naive)      -> {n:?}\n  NOT IN (unnested)        -> {g:?}\n  NOT EXISTS rewrite (bad) -> {w:?}  <- keeps (1,1): NULL made the predicate UNKNOWN, not TRUE\n"
+    );
+    assert_eq!(
+        n,
+        rows(&[[Some(2), Some(2)]]),
+        "row (1,1): 1 NOT IN {{NULL}} is UNKNOWN; row (2,2): NOT IN (empty) is TRUE"
+    );
     assert_eq!(g, n);
     assert_ne!(w, n);
     // IN over empty / NULL-only sets
     let (i, _) = run(&unnested(&naive_plan(Shape::In, &eq_body()), true), &db);
-    assert!(i.is_empty(), "b IN {{NULL}} is UNKNOWN and b IN (empty) is FALSE");
+    assert!(
+        i.is_empty(),
+        "b IN {{NULL}} is UNKNOWN and b IN (empty) is FALSE"
+    );
 }
 
 fn demo_exists_and_lateral() {
-    println!("--- 3. EXISTS -> semi join on the distinct domain; LATERAL with an inequality correlation ---");
-    let db = Db { t: [rows(&[[Some(1), Some(1)], [Some(1), Some(1)], [Some(2), Some(0)]]), rows(&[[Some(1), Some(7)], [Some(0), Some(3)]])] };
+    println!(
+        "--- 3. EXISTS -> semi join on the distinct domain; LATERAL with an inequality correlation ---"
+    );
+    let db = Db {
+        t: [
+            rows(&[[Some(1), Some(1)], [Some(1), Some(1)], [Some(2), Some(0)]]),
+            rows(&[[Some(1), Some(7)], [Some(0), Some(3)]]),
+        ],
+    };
     let ex = naive_plan(Shape::Exists, &eq_body());
     show("naive EXISTS", &ex);
-    show("unnested EXISTS (the domain D deduplicates the duplicate outer rows)", &unnested(&ex, true));
-    let lat_body = Body { corr: cmp(Op::Lt, col(0), outer(0)), ..eq_body() };
+    show(
+        "unnested EXISTS (the domain D deduplicates the duplicate outer rows)",
+        &unnested(&ex, true),
+    );
+    let lat_body = Body {
+        corr: cmp(Op::Lt, col(0), outer(0)),
+        ..eq_body()
+    };
     let lat = naive_plan(Shape::LeftLateral, &lat_body);
     let (n, _) = run(&lat, &db);
     let (u, _) = run(&unnested(&lat, true), &db);
@@ -824,14 +1051,24 @@ fn differential(rng: &mut Rng) {
     let mut tally = [(0u32, 0u64, 0u64); 10];
     let (mut nonempty, mut nulls_seen, mut bug_differs) = (0, 0, 0);
     for i in 0..600 {
-        let db = Db { t: [rand_table(rng, 8), rand_table(rng, 10)] };
+        let db = Db {
+            t: [rand_table(rng, 8), rand_table(rng, 10)],
+        };
         let shape = rand_shape(rng, i);
         let body = rand_body(rng);
         let naive = naive_plan(shape, &body);
         let good = unnested(&naive, true);
         assert!(!has_depjoin(&good), "dependent join survived for {shape:?}");
         let ((n, wn), (g, wg)) = (run(&naive, &db), run(&good, &db));
-        assert_eq!(n, g, "mismatch for {shape:?} body corr {} local {:?} union {} selfjoin {}", body.corr, body.local, body.union2.is_some(), body.selfjoin);
+        assert_eq!(
+            n,
+            g,
+            "mismatch for {shape:?} body corr {} local {:?} union {} selfjoin {}",
+            body.corr,
+            body.local,
+            body.union2.is_some(),
+            body.selfjoin
+        );
         let (b, _) = run(&unnested(&naive, false), &db);
         if b != n {
             bug_differs += 1;
@@ -841,22 +1078,39 @@ fn differential(rng: &mut Rng) {
         let t = &mut tally[i % 10];
         *t = (t.0 + 1, t.1 + wn, t.2 + wg);
     }
-    println!("  {:<14}{:>8}{:>16}{:>16}", "shape", "queries", "naive rows", "unnested rows");
+    println!(
+        "  {:<14}{:>8}{:>16}{:>16}",
+        "shape", "queries", "naive rows", "unnested rows"
+    );
     for (name, (q, wn, wg)) in SHAPE_NAMES.iter().zip(tally) {
         println!("  {name:<14}{q:>8}{wn:>16}{wg:>16}");
     }
-    println!("  non-empty results: {nonempty}/600, results containing NULL: {nulls_seen}, queries where the no-COUNT-fix variant is WRONG: {bug_differs}\n");
-    assert!(nonempty > 300 && nulls_seen > 50, "the generator must exercise real results and NULLs");
-    assert!(bug_differs > 0, "disabling the COUNT fix must be caught by at least one random query");
+    println!(
+        "  non-empty results: {nonempty}/600, results containing NULL: {nulls_seen}, queries where the no-COUNT-fix variant is WRONG: {bug_differs}\n"
+    );
+    assert!(
+        nonempty > 300 && nulls_seen > 50,
+        "the generator must exercise real results and NULLs"
+    );
+    assert!(
+        bug_differs > 0,
+        "disabling the COUNT fix must be caught by at least one random query"
+    );
 }
 
 /// Same shapes on a larger database: re-execution costs |R| x cost(S); the unnested plan hashes once.
 fn scale_demo(rng: &mut Rng) {
-    println!("--- 5. cost: rows processed, naive re-execution vs unnested (|R| = 300, |S| = 600, equality correlation) ---");
+    println!(
+        "--- 5. cost: rows processed, naive re-execution vs unnested (|R| = 300, |S| = 600, equality correlation) ---"
+    );
     let big = |rng: &mut Rng, n: usize| -> Vec<Row> {
-        (0..n).map(|_| vec![Some(rng.below(60) as i64), Some(rng.below(60) as i64)]).collect()
+        (0..n)
+            .map(|_| vec![Some(rng.below(60) as i64), Some(rng.below(60) as i64)])
+            .collect()
     };
-    let db = Db { t: [big(rng, 300), big(rng, 600)] };
+    let db = Db {
+        t: [big(rng, 300), big(rng, 600)],
+    };
     let shapes = [
         Shape::ScalarWhere(AggFn::CountStar, Op::Gt),
         Shape::ScalarSelect(AggFn::Sum),
@@ -869,12 +1123,18 @@ fn scale_demo(rng: &mut Rng) {
         Shape::Lateral,
         Shape::LeftLateral,
     ];
-    println!("  {:<14}{:>14}{:>16}{:>10}", "shape", "naive rows", "unnested rows", "ratio");
+    println!(
+        "  {:<14}{:>14}{:>16}{:>10}",
+        "shape", "naive rows", "unnested rows", "ratio"
+    );
     for (name, shape) in SHAPE_NAMES.iter().zip(shapes) {
         let naive = naive_plan(shape, &eq_body());
         let ((n, wn), (g, wg)) = (run(&naive, &db), run(&unnested(&naive, true), &db));
         assert_eq!(n, g, "scaled mismatch for {name}");
-        println!("  {name:<14}{wn:>14}{wg:>16}{:>9.1}x", wn as f64 / wg as f64);
+        println!(
+            "  {name:<14}{wn:>14}{wg:>16}{:>9.1}x",
+            wn as f64 / wg as f64
+        );
         // Lateral output is identical in size for both, so require the saving only where X is the dominating cost.
         assert!(wg < wn, "unnesting should process fewer rows for {name}");
     }

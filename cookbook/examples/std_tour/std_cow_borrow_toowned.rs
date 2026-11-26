@@ -4,9 +4,10 @@
 //! COMMON USES: HTML/URL/shell escaping that usually returns the input unchanged, `String::from_utf8_lossy`,
 //! path normalisation, error messages that are mostly static, deserialisers borrowing from the input buffer (serde `Cow<'de, str>`).
 //! METHODS: (everyday first) Cow::Borrowed, Cow::Owned, Cow::into_owned, Cow::to_mut, Cow::from, Cow::as_ref, matches!(Cow::Borrowed(_)),
-//! METHODS: ToOwned::to_owned, ToOwned::clone_into, Borrow::borrow, BorrowMut::borrow_mut, AsRef::as_ref, Deref::deref, String::from_utf8_lossy,
-//! METHODS: str::replace, str::contains, Cow::clone, Cow::add, Cow::add_assign, Cow::deref, Cow::eq, Cow::into, str::to_lowercase, Vec::extend_from_slice
+//! METHODS: ToOwned::to_owned, ToOwned::clone_into, Borrow::borrow, BorrowMut::borrow_mut, AsRef::as_ref, String::from_utf8_lossy,
+//! METHODS: str::replace, str::contains, Cow::clone, Cow::add_assign, Cow::eq, Cow::into
 //! DOCS: https://doc.rust-lang.org/std/borrow/enum.Cow.html
+//! DEFINED IN: Cow/ToOwned alloc (`alloc::borrow`); Borrow/BorrowMut core (`core::borrow`).
 //! NOT COVERED (and why): Cow::is_borrowed/is_owned are unstable, so section 1 uses `matches!`; Cow<CStr>/Cow<OsStr>/Cow<Path> behave the same (see std_env_args_vars).
 #![allow(dead_code)]
 //!
@@ -30,8 +31,21 @@ use std::borrow::{Borrow, Cow};
 use std::collections::{BTreeSet, HashMap};
 
 const COVERED: &[&str] = &[
-    "Borrowed", "Owned", "into_owned", "to_mut", "from", "as_ref", "to_owned", "clone_into", "borrow", "borrow_mut", "deref",
-    "from_utf8_lossy", "add", "add_assign", "clone",
+    "Borrowed",
+    "Owned",
+    "into_owned",
+    "to_mut",
+    "from",
+    "as_ref",
+    "to_owned",
+    "clone_into",
+    "borrow",
+    "borrow_mut",
+    "deref",
+    "from_utf8_lossy",
+    "add",
+    "add_assign",
+    "clone",
 ];
 
 fn is_borrowed<T: ?Sized + ToOwned>(c: &Cow<'_, T>) -> bool {
@@ -61,7 +75,10 @@ fn section_everyday() {
     let clean = "plain text";
     let r = escape_html(clean);
     assert!(is_borrowed(&r));
-    assert!(std::ptr::eq(r.as_ref().as_ptr(), clean.as_ptr()), "same bytes, zero copy");
+    assert!(
+        std::ptr::eq(r.as_ref().as_ptr(), clean.as_ptr()),
+        "same bytes, zero copy"
+    );
     let dirty = escape_html("a<b & \"c\"");
     assert!(!is_borrowed(&dirty));
     assert_eq!(dirty, "a&lt;b &amp; &quot;c&quot;");
@@ -77,7 +94,11 @@ fn section_everyday() {
 // ---- 1. to_mut: clone-on-write inside a function --------------------------------------------------------------
 fn strip_trailing_slashes(path: &str) -> Cow<'_, str> {
     let trimmed = path.trim_end_matches('/');
-    if trimmed.len() == path.len() { Cow::Borrowed(path) } else { Cow::Owned(trimmed.to_owned()) }
+    if trimmed.len() == path.len() {
+        Cow::Borrowed(path)
+    } else {
+        Cow::Owned(trimmed.to_owned())
+    }
 }
 fn ensure_exclaim(s: &mut Cow<'_, str>) {
     // to_mut: if Borrowed, clones into Owned FIRST, then gives &mut String. Subsequent calls are free.
@@ -90,6 +111,10 @@ fn section_to_mut() {
     let mut c = Cow::Borrowed(original.as_str());
     ensure_exclaim(&mut c);
     assert!(!is_borrowed(&c));
+    let mut e: Cow<str> = Cow::Borrowed("");
+    e += "rhs";
+    e += "";
+    assert!(is_borrowed(&e) && e == "rhs");
     assert_eq!(c, "hi!");
     assert_eq!(original, "hi", "the source is never mutated");
     let mut already = Cow::Borrowed("ok!");
@@ -101,7 +126,8 @@ fn section_to_mut() {
     let a: Cow<str> = "lit".into();
     let b: Cow<str> = String::from("own").into();
     assert!(is_borrowed(&a) && !is_borrowed(&b));
-    // + and += on Cow<str> (since 1.14): stays Borrowed only when adding "".
+    // + and += on Cow<str> (since 1.14). No allocation when one side is "": an empty rhs leaves self unchanged, and an
+    // empty self simply becomes rhs (still Borrowed if rhs is).
     let mut c: Cow<str> = Cow::Borrowed("a");
     c += "b";
     assert_eq!(c, "ab");
@@ -120,7 +146,9 @@ impl<'a> Label<'a> {
         Label { text: text.into() }
     }
     fn into_static(self) -> Label<'static> {
-        Label { text: Cow::Owned(self.text.into_owned()) } // detach from the input lifetime
+        Label {
+            text: Cow::Owned(self.text.into_owned()),
+        } // detach from the input lifetime
     }
 }
 fn error_message(code: u32) -> Cow<'static, str> {
@@ -206,7 +234,10 @@ fn section_slices_and_custom() {
 // Borrow<T>   : "I am equivalent to T for Eq/Ord/Hash". Used by HashMap/BTreeMap/HashSet lookups. Has reflexive blanket impl.
 // AsRef<T>    : cheap reference-to-reference conversion, NO promise about Eq/Hash. Used in generic fn params.
 // Deref<Target>: ONE target type, applied automatically (coercion, method resolution). For smart pointers.
-fn lookup<K: Borrow<Q> + Eq + std::hash::Hash, Q: ?Sized + Eq + std::hash::Hash>(m: &HashMap<K, i32>, k: &Q) -> Option<i32> {
+fn lookup<K: Borrow<Q> + Eq + std::hash::Hash, Q: ?Sized + Eq + std::hash::Hash>(
+    m: &HashMap<K, i32>,
+    k: &Q,
+) -> Option<i32> {
     m.get(k).copied()
 }
 fn len_as_ref<T: AsRef<str>>(t: T) -> usize {
@@ -224,6 +255,10 @@ impl PartialEq for CaseInsensitive {
     }
 }
 fn section_borrow_vs_asref_vs_deref() {
+    // BorrowMut::borrow_mut: String lends itself as &mut str.
+    let mut owned = String::from("abc");
+    std::borrow::BorrowMut::<str>::borrow_mut(&mut owned).make_ascii_uppercase();
+    assert_eq!(owned, "ABC");
     let mut m: HashMap<String, i32> = HashMap::new();
     m.insert("a".into(), 1);
     assert_eq!(lookup(&m, "a"), Some(1)); // Q = str, K = String
@@ -234,12 +269,21 @@ fn section_borrow_vs_asref_vs_deref() {
     let set: BTreeSet<String> = ["x".to_string()].into();
     assert!(set.contains("x"));
     // AsRef: wide, no semantic promise.
-    assert_eq!((len_as_ref("ab"), len_as_ref(String::from("abc")), len_as_ref(Cow::Borrowed("abcd"))), (2, 3, 4));
+    assert_eq!(
+        (
+            len_as_ref("ab"),
+            len_as_ref(String::from("abc")),
+            len_as_ref(Cow::Borrowed("abcd"))
+        ),
+        (2, 3, 4)
+    );
     let (a, b) = (CaseInsensitive("Hi".into()), CaseInsensitive("hI".into()));
     assert!(a == b && a.0 != b.0);
     assert_eq!(a.as_ref(), "Hi");
     // Deref: automatic. `&String` coerces to `&str` at call sites without AsRef.
-    fn takes(s: &str) -> usize { s.len() }
+    fn takes(s: &str) -> usize {
+        s.len()
+    }
     let owned = String::from("xyz");
     assert_eq!(takes(&owned), 3);
     let boxed: Box<String> = Box::new(owned);
@@ -256,12 +300,19 @@ fn section_borrow_vs_asref_vs_deref() {
 fn section_production_tips() {
     // 1. Cow shines when the common path needs NO change (escaping, trimming, normalising): measure the hit rate first.
     let inputs = ["abc", "a<b", "xyz", "q"];
-    let allocs = inputs.iter().filter(|s| !is_borrowed(&escape_html(s))).count();
+    let allocs = inputs
+        .iter()
+        .filter(|s| !is_borrowed(&escape_html(s)))
+        .count();
     assert_eq!(allocs, 1);
     // 2. Don't use Cow when you ALWAYS modify: just return String (clippy has no lint; reviewers do).
     // 3. `Cow<'static, str>` for names/labels (metrics, error codes) lets `&'static str` and `format!` coexist
     //    without leaking: used by tracing/metrics APIs.
-    let name: Cow<'static, str> = if allocs > 0 { format!("dyn_{allocs}").into() } else { "static".into() };
+    let name: Cow<'static, str> = if allocs > 0 {
+        format!("dyn_{allocs}").into()
+    } else {
+        "static".into()
+    };
     assert_eq!(name, "dyn_1");
     // 4. Returning Cow ties the output lifetime to the input: if callers need 'static, call into_owned at the boundary.
     // 5. `to_string()` / `String::from` on a Cow<str> is an extra copy when it is Owned; use into_owned (clippy::inefficient_to_string is for &&str).
@@ -281,7 +332,11 @@ fn section_production_tips() {
     assert!(is_borrowed(&b.clone()));
     // 11. Replace pattern: `str::replace` always allocates; guard with contains to skip when no match.
     fn replace_cow<'a>(s: &'a str, from: &str, to: &str) -> Cow<'a, str> {
-        if s.contains(from) { Cow::Owned(s.replace(from, to)) } else { Cow::Borrowed(s) }
+        if s.contains(from) {
+            Cow::Owned(s.replace(from, to))
+        } else {
+            Cow::Borrowed(s)
+        }
     }
     assert!(is_borrowed(&replace_cow("abc", "x", "y")));
     assert_eq!(replace_cow("axc", "x", "y"), "ayc");
@@ -290,7 +345,10 @@ fn section_production_tips() {
 
 fn main() {
     let mut seen = std::collections::HashSet::new();
-    assert!(COVERED.iter().all(|m| seen.insert(*m)), "COVERED has duplicates");
+    assert!(
+        COVERED.iter().all(|m| seen.insert(*m)),
+        "COVERED has duplicates"
+    );
     section_everyday();
     section_to_mut();
     section_struct_and_static();

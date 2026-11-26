@@ -111,7 +111,10 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn err<T>(&self, msg: impl Into<String>) -> Res<T> {
-        Err(Error { offset: self.pos, msg: msg.into() })
+        Err(Error {
+            offset: self.pos,
+            msg: msg.into(),
+        })
     }
     fn left(&self) -> usize {
         self.b.len() - self.pos
@@ -195,7 +198,10 @@ impl<'a> Reader<'a> {
         let b = self.u8()?;
         match ValType::from_byte(b) {
             Some(t) => Ok(t),
-            None => Err(Error { offset: self.pos - 1, msg: format!("unsupported value type {b:#04x}") }),
+            None => Err(Error {
+                offset: self.pos - 1,
+                msg: format!("unsupported value type {b:#04x}"),
+            }),
         }
     }
     fn limits(&mut self) -> Res<(u32, Option<u32>)> {
@@ -218,10 +224,21 @@ impl<'a> Reader<'a> {
 enum Instr {
     Unreachable,
     Nop,
-    Block { result: Option<ValType>, end: u32 },
-    Loop { result: Option<ValType> },
-    If { result: Option<ValType>, else_: u32, end: u32 },
-    Else { end: u32 },
+    Block {
+        result: Option<ValType>,
+        end: u32,
+    },
+    Loop {
+        result: Option<ValType>,
+    },
+    If {
+        result: Option<ValType>,
+        else_: u32,
+        end: u32,
+    },
+    Else {
+        end: u32,
+    },
     End,
     Br(u32),
     BrIf(u32),
@@ -236,8 +253,16 @@ enum Instr {
     LocalTee(u32),
     GlobalGet(u32),
     GlobalSet(u32),
-    Load { op: u8, align: u32, offset: u32 },
-    Store { op: u8, align: u32, offset: u32 },
+    Load {
+        op: u8,
+        align: u32,
+        offset: u32,
+    },
+    Store {
+        op: u8,
+        align: u32,
+        offset: u32,
+    },
     MemorySize,
     MemoryGrow,
     I32Const(i32),
@@ -330,7 +355,10 @@ fn block_type(r: &mut Reader) -> Res<Option<ValType>> {
     }
     match ValType::from_byte(b) {
         Some(t) => Ok(Some(t)),
-        None => Err(Error { offset: r.pos - 1, msg: "unsupported block type".into() }),
+        None => Err(Error {
+            offset: r.pos - 1,
+            msg: "unsupported block type".into(),
+        }),
     }
 }
 
@@ -351,7 +379,11 @@ fn decode_body(r: &mut Reader) -> Res<(Vec<Instr>, Vec<usize>)> {
                 match op {
                     0x02 => Instr::Block { result, end: 0 },
                     0x03 => Instr::Loop { result },
-                    _ => Instr::If { result, else_: 0, end: 0 },
+                    _ => Instr::If {
+                        result,
+                        else_: 0,
+                        end: 0,
+                    },
                 }
             }
             0x05 => {
@@ -363,7 +395,10 @@ fn decode_body(r: &mut Reader) -> Res<(Vec<Instr>, Vec<usize>)> {
                     _ => false,
                 };
                 if !ok {
-                    return Err(Error { offset: off, msg: "else without matching if".into() });
+                    return Err(Error {
+                        offset: off,
+                        msg: "else without matching if".into(),
+                    });
                 }
                 Instr::Else { end: 0 }
             }
@@ -414,18 +449,35 @@ fn decode_body(r: &mut Reader) -> Res<(Vec<Instr>, Vec<usize>)> {
             0x22 => Instr::LocalTee(r.u32()?),
             0x23 => Instr::GlobalGet(r.u32()?),
             0x24 => Instr::GlobalSet(r.u32()?),
-            _ if load_info(op).is_some() => Instr::Load { op, align: r.u32()?, offset: r.u32()? },
-            _ if store_info(op).is_some() => Instr::Store { op, align: r.u32()?, offset: r.u32()? },
+            _ if load_info(op).is_some() => Instr::Load {
+                op,
+                align: r.u32()?,
+                offset: r.u32()?,
+            },
+            _ if store_info(op).is_some() => Instr::Store {
+                op,
+                align: r.u32()?,
+                offset: r.u32()?,
+            },
             0x3F | 0x40 => {
                 if r.u8()? != 0 {
                     return r.err("memory index must be 0");
                 }
-                if op == 0x3F { Instr::MemorySize } else { Instr::MemoryGrow }
+                if op == 0x3F {
+                    Instr::MemorySize
+                } else {
+                    Instr::MemoryGrow
+                }
             }
             0x41 => Instr::I32Const(r.leb_s(32)? as i32),
             0x42 => Instr::I64Const(r.leb_s(64)?),
             _ if num_sig(op).is_some() => Instr::Num(op),
-            _ => return Err(Error { offset: off, msg: format!("unsupported opcode {op:#04x}") }),
+            _ => {
+                return Err(Error {
+                    offset: off,
+                    msg: format!("unsupported opcode {op:#04x}"),
+                });
+            }
         };
         code.push(ins);
         offs.push(off);
@@ -452,7 +504,10 @@ fn section(id: u8, s: &mut Reader, m: &mut Module) -> Res<()> {
                 if s.u8()? != 0x60 {
                     return s.err("expected function type tag 0x60");
                 }
-                let mut ft = FuncType { params: vec![], results: vec![] };
+                let mut ft = FuncType {
+                    params: vec![],
+                    results: vec![],
+                };
                 for _ in 0..s.count()? {
                     ft.params.push(s.valtype()?);
                 }
@@ -536,7 +591,10 @@ fn section(id: u8, s: &mut Reader, m: &mut Module) -> Res<()> {
                     return s.err("function body exceeds section");
                 }
                 let end = s.pos + size;
-                let mut b = Reader { b: &s.b[..end], pos: s.pos };
+                let mut b = Reader {
+                    b: &s.b[..end],
+                    pos: s.pos,
+                };
                 let (mut locals, mut total) = (Vec::new(), 0u64);
                 for _ in 0..b.count()? {
                     let n = b.u32()?;
@@ -552,7 +610,12 @@ fn section(id: u8, s: &mut Reader, m: &mut Module) -> Res<()> {
                     return b.err("bytes after function end");
                 }
                 s.pos = end;
-                m.funcs.push(Func { type_idx: m.func_types[i], locals, body, offs });
+                m.funcs.push(Func {
+                    type_idx: m.func_types[i],
+                    locals,
+                    body,
+                    offs,
+                });
             }
         }
         11 => {
@@ -572,10 +635,16 @@ fn section(id: u8, s: &mut Reader, m: &mut Module) -> Res<()> {
 
 fn decode(bytes: &[u8]) -> Res<Module> {
     if bytes.len() < 4 || &bytes[..4] != b"\0asm" {
-        return Err(Error { offset: 0, msg: "bad magic".into() });
+        return Err(Error {
+            offset: 0,
+            msg: "bad magic".into(),
+        });
     }
     if bytes.len() < 8 || bytes[4..8] != [1, 0, 0, 0] {
-        return Err(Error { offset: 4, msg: "bad or truncated version".into() });
+        return Err(Error {
+            offset: 4,
+            msg: "bad or truncated version".into(),
+        });
     }
     let mut r = Reader { b: bytes, pos: 8 };
     let mut m = Module::default();
@@ -592,7 +661,10 @@ fn decode(bytes: &[u8]) -> Res<Module> {
                 return r.err("section out of order or duplicated");
             }
             last = id;
-            let mut s = Reader { b: &bytes[..end], pos: r.pos };
+            let mut s = Reader {
+                b: &bytes[..end],
+                pos: r.pos,
+            };
             section(id, &mut s, &mut m)?;
             if s.left() != 0 {
                 return s.err("section size mismatch");
@@ -633,12 +705,18 @@ struct V<'a> {
 
 impl V<'_> {
     fn top(&self) -> Result<&Frame, String> {
-        self.ctrls.last().ok_or_else(|| "empty control stack".to_string())
+        self.ctrls
+            .last()
+            .ok_or_else(|| "empty control stack".to_string())
     }
     fn pop(&mut self, expect: Option<ValType>) -> Result<Option<ValType>, String> {
         let fr = self.top()?;
         if self.vals.len() == fr.height {
-            return if fr.unreachable { Ok(expect) } else { Err("operand stack underflow".into()) };
+            return if fr.unreachable {
+                Ok(expect)
+            } else {
+                Err("operand stack underflow".into())
+            };
         }
         let actual = self.vals.pop().unwrap();
         if let (Some(a), Some(e)) = (actual, expect) {
@@ -659,12 +737,19 @@ impl V<'_> {
     }
     /// Types a branch to `depth` must supply: nothing for a loop (it re-enters), the result otherwise.
     fn label_type(&self, depth: u32) -> Result<Option<ValType>, String> {
-        let i = self.ctrls.len().checked_sub(1 + depth as usize).ok_or("unknown label")?;
+        let i = self
+            .ctrls
+            .len()
+            .checked_sub(1 + depth as usize)
+            .ok_or("unknown label")?;
         let f = &self.ctrls[i];
         Ok(if f.kind == Kind::Loop { None } else { f.result })
     }
     fn local(&self, i: u32) -> Result<ValType, String> {
-        self.locals.get(i as usize).copied().ok_or_else(|| format!("unknown local {i}"))
+        self.locals
+            .get(i as usize)
+            .copied()
+            .ok_or_else(|| format!("unknown local {i}"))
     }
     fn call_sig(&mut self, ty: &FuncType) -> VR {
         for p in ty.params.iter().rev() {
@@ -686,7 +771,13 @@ impl V<'_> {
                         Kind::If
                     }
                 };
-                self.ctrls.push(Frame { kind, result: *result, height: self.vals.len(), unreachable: false, has_else: false });
+                self.ctrls.push(Frame {
+                    kind,
+                    result: *result,
+                    height: self.vals.len(),
+                    unreachable: false,
+                    has_else: false,
+                });
             }
             Instr::Else { .. } => {
                 let fr = self.top()?.clone();
@@ -753,7 +844,11 @@ impl V<'_> {
                 self.set_unreachable()?;
             }
             Instr::Call(f) => {
-                let ti = *self.m.func_types.get(*f as usize).ok_or_else(|| format!("unknown function {f}"))?;
+                let ti = *self
+                    .m
+                    .func_types
+                    .get(*f as usize)
+                    .ok_or_else(|| format!("unknown function {f}"))?;
                 let ty = self.m.types[ti as usize].clone();
                 self.call_sig(&ty)?;
             }
@@ -843,11 +938,18 @@ impl V<'_> {
 }
 
 fn validate(m: &Module) -> Res<()> {
-    let e = |msg: &str| Err(Error { offset: 0, msg: msg.to_string() });
+    let e = |msg: &str| {
+        Err(Error {
+            offset: 0,
+            msg: msg.to_string(),
+        })
+    };
     if m.func_types.iter().any(|&t| t as usize >= m.types.len()) {
         return e("function refers to unknown type");
     }
-    if m.mem.is_some_and(|(min, max)| min > 65536 || max.is_some_and(|x| x > 65536)) {
+    if m.mem
+        .is_some_and(|(min, max)| min > 65536 || max.is_some_and(|x| x > 65536))
+    {
         return e("memory size must be at most 65536 pages");
     }
     for (_, kind, idx) in &m.exports {
@@ -864,14 +966,23 @@ fn validate(m: &Module) -> Res<()> {
     }
     if let Some(s) = m.start {
         match m.func_types.get(s as usize) {
-            Some(&t) if m.types[t as usize] == (FuncType { params: vec![], results: vec![] }) => {}
+            Some(&t)
+                if m.types[t as usize]
+                    == (FuncType {
+                        params: vec![],
+                        results: vec![],
+                    }) => {}
             _ => return e("start function must exist and have type [] -> []"),
         }
     }
     if !m.elems.is_empty() && m.table.is_none() {
         return e("element segment without a table");
     }
-    if m.elems.iter().flat_map(|(_, fs)| fs).any(|&f| f as usize >= m.funcs.len()) {
+    if m.elems
+        .iter()
+        .flat_map(|(_, fs)| fs)
+        .any(|&f| f as usize >= m.funcs.len())
+    {
         return e("element refers to unknown function");
     }
     if !m.data.is_empty() && m.mem.is_none() {
@@ -879,13 +990,30 @@ fn validate(m: &Module) -> Res<()> {
     }
     for f in &m.funcs {
         let ty = &m.types[f.type_idx as usize];
-        let mut v = V { m, vals: vec![], ctrls: vec![], locals: ty.params.iter().chain(&f.locals).copied().collect() };
-        v.ctrls.push(Frame { kind: Kind::Func, result: ty.results.first().copied(), height: 0, unreachable: false, has_else: false });
+        let mut v = V {
+            m,
+            vals: vec![],
+            ctrls: vec![],
+            locals: ty.params.iter().chain(&f.locals).copied().collect(),
+        };
+        v.ctrls.push(Frame {
+            kind: Kind::Func,
+            result: ty.results.first().copied(),
+            height: 0,
+            unreachable: false,
+            has_else: false,
+        });
         for (pc, ins) in f.body.iter().enumerate() {
-            v.step(ins).map_err(|msg| Error { offset: f.offs[pc], msg })?;
+            v.step(ins).map_err(|msg| Error {
+                offset: f.offs[pc],
+                msg,
+            })?;
         }
         if !v.ctrls.is_empty() {
-            return Err(Error { offset: *f.offs.last().unwrap_or(&0), msg: "unterminated block".into() });
+            return Err(Error {
+                offset: *f.offs.last().unwrap_or(&0),
+                msg: "unterminated block".into(),
+            });
         }
     }
     Ok(())
@@ -992,7 +1120,9 @@ impl<'m> Instance<'m> {
     fn new(m: &'m Module) -> Result<Self, Trap> {
         let mem_pages = m.mem.map_or(0, |(min, _)| min);
         if mem_pages > MAX_PAGES {
-            return Err(Trap::Instantiate("memory larger than this interpreter allows"));
+            return Err(Trap::Instantiate(
+                "memory larger than this interpreter allows",
+            ));
         }
         let table_len = m.table.map_or(0, |(min, _)| min);
         if table_len > 10_000 {
@@ -1067,10 +1197,16 @@ impl<'m> Instance<'m> {
         let ty = &m.types[func.type_idx as usize];
         let nres = ty.results.len();
         let base = self.stack.len() - ty.params.len(); // arguments are already the first locals
-        self.stack.resize(base + ty.params.len() + func.locals.len(), 0);
+        self.stack
+            .resize(base + ty.params.len() + func.locals.len(), 0);
         let lb = self.labels.len();
         let body = &func.body;
-        self.labels.push(Label { cont: body.len(), height: self.stack.len(), arity: nres as u32, is_loop: false });
+        self.labels.push(Label {
+            cont: body.len(),
+            height: self.stack.len(),
+            arity: nres as u32,
+            is_loop: false,
+        });
         let mut pc = 0usize;
         while pc < body.len() {
             if self.fuel == 0 {
@@ -1081,17 +1217,32 @@ impl<'m> Instance<'m> {
                 Instr::Unreachable => return Err(Trap::Unreachable),
                 Instr::Nop => pc += 1,
                 Instr::Block { result, end } => {
-                    let l = Label { cont: *end as usize + 1, height: self.stack.len(), arity: result.is_some() as u32, is_loop: false };
+                    let l = Label {
+                        cont: *end as usize + 1,
+                        height: self.stack.len(),
+                        arity: result.is_some() as u32,
+                        is_loop: false,
+                    };
                     self.labels.push(l);
                     pc += 1;
                 }
                 Instr::Loop { .. } => {
-                    self.labels.push(Label { cont: pc + 1, height: self.stack.len(), arity: 0, is_loop: true });
+                    self.labels.push(Label {
+                        cont: pc + 1,
+                        height: self.stack.len(),
+                        arity: 0,
+                        is_loop: true,
+                    });
                     pc += 1;
                 }
                 Instr::If { result, else_, end } => {
                     let c = self.pop32();
-                    let l = Label { cont: *end as usize + 1, height: self.stack.len(), arity: result.is_some() as u32, is_loop: false };
+                    let l = Label {
+                        cont: *end as usize + 1,
+                        height: self.stack.len(),
+                        arity: result.is_some() as u32,
+                        is_loop: false,
+                    };
                     self.labels.push(l);
                     pc = if c != 0 {
                         pc + 1
@@ -1107,7 +1258,13 @@ impl<'m> Instance<'m> {
                     pc += 1;
                 }
                 Instr::Br(d) => pc = self.branch(*d),
-                Instr::BrIf(d) => pc = if self.pop32() != 0 { self.branch(*d) } else { pc + 1 },
+                Instr::BrIf(d) => {
+                    pc = if self.pop32() != 0 {
+                        self.branch(*d)
+                    } else {
+                        pc + 1
+                    }
+                }
                 Instr::BrTable(ls, d) => {
                     let i = self.pop32() as usize;
                     pc = self.branch(*ls.get(i).unwrap_or(d));
@@ -1119,7 +1276,11 @@ impl<'m> Instance<'m> {
                 }
                 Instr::CallIndirect(t) => {
                     let i = self.pop32() as usize;
-                    let f = self.table.get(i).ok_or(Trap::UndefinedElement)?.ok_or(Trap::UninitializedElement)?;
+                    let f = self
+                        .table
+                        .get(i)
+                        .ok_or(Trap::UndefinedElement)?
+                        .ok_or(Trap::UninitializedElement)?;
                     if m.types[m.func_types[f as usize] as usize] != m.types[*t as usize] {
                         return Err(Trap::IndirectCallTypeMismatch);
                     }
@@ -1169,7 +1330,11 @@ impl<'m> Instance<'m> {
                         let sh = 64 - 8 * size;
                         v = (((v << sh) as i64) >> sh) as u64;
                     }
-                    self.stack.push(if ty == ValType::I32 { v as u32 as u64 } else { v });
+                    self.stack.push(if ty == ValType::I32 {
+                        v as u32 as u64
+                    } else {
+                        v
+                    });
                     pc += 1;
                 }
                 Instr::Store { op, offset, .. } => {
@@ -1177,7 +1342,8 @@ impl<'m> Instance<'m> {
                     let v = self.pop();
                     let a = self.pop32();
                     let ea = self.ea(a, *offset, size)?;
-                    self.mem[ea..ea + size as usize].copy_from_slice(&v.to_le_bytes()[..size as usize]);
+                    self.mem[ea..ea + size as usize]
+                        .copy_from_slice(&v.to_le_bytes()[..size as usize]);
                     pc += 1;
                 }
                 Instr::MemorySize => {
@@ -1187,7 +1353,11 @@ impl<'m> Instance<'m> {
                 Instr::MemoryGrow => {
                     let n = self.pop32() as u64;
                     let old = (self.mem.len() / PAGE) as u64;
-                    let limit = m.mem.and_then(|(_, max)| max).unwrap_or(MAX_PAGES).min(MAX_PAGES) as u64;
+                    let limit = m
+                        .mem
+                        .and_then(|(_, max)| max)
+                        .unwrap_or(MAX_PAGES)
+                        .min(MAX_PAGES) as u64;
                     if old + n > limit {
                         self.push32(u32::MAX); // -1: growth failed, memory unchanged
                     } else {
@@ -1278,7 +1448,12 @@ impl<'m> Instance<'m> {
     }
     fn call_export(&mut self, name: &str, args: &[Value]) -> Result<Vec<Value>, Trap> {
         let m = self.m;
-        let fidx = m.exports.iter().find(|e| e.0 == name && e.1 == 0).map(|e| e.2).ok_or(Trap::NoSuchExport)?;
+        let fidx = m
+            .exports
+            .iter()
+            .find(|e| e.0 == name && e.1 == 0)
+            .map(|e| e.2)
+            .ok_or(Trap::NoSuchExport)?;
         let ty = &m.types[m.funcs[fidx as usize].type_idx as usize];
         if args.len() != ty.params.len() || args.iter().zip(&ty.params).any(|(a, p)| a.ty() != *p) {
             return Err(Trap::BadArguments);
@@ -1288,7 +1463,12 @@ impl<'m> Instance<'m> {
         self.fuel = self.budget;
         self.stack.extend(args.iter().map(|a| a.raw()));
         self.invoke(fidx, 0)?;
-        Ok(ty.results.iter().zip(&self.stack).map(|(&t, &r)| Value::from_raw(t, r)).collect())
+        Ok(ty
+            .results
+            .iter()
+            .zip(&self.stack)
+            .map(|(&t, &r)| Value::from_raw(t, r))
+            .collect())
     }
 }
 
@@ -1583,7 +1763,13 @@ const I64_DIV_S: u8 = 0x7F;
 fn factorial_module() -> Vec<u8> {
     let mut a = Asm::default();
     a.local_get(0).op(I64_EQZ).if_(I64).i64c(1).else_();
-    a.local_get(0).local_get(0).i64c(1).op(I64_SUB).call(0).op(I64_MUL).end();
+    a.local_get(0)
+        .local_get(0)
+        .i64c(1)
+        .op(I64_SUB)
+        .call(0)
+        .op(I64_MUL)
+        .end();
     let mut mb = ModuleBuilder::default();
     let f = mb.func(&[I64], &[I64], &[], &a);
     mb.export("fac", f);
@@ -1599,7 +1785,8 @@ const FACTORIAL_WASM: [u8; 54] = [
     0x0A, 0x17, 0x01, 0x15, 0x00, // code section: 1 body of 21 bytes, 0 local groups
     0x20, 0x00, 0x50, // local.get 0; i64.eqz
     0x04, 0x7E, 0x42, 0x01, // if (result i64) i64.const 1
-    0x05, 0x20, 0x00, 0x20, 0x00, 0x42, 0x01, 0x7D, // else local.get 0; local.get 0; i64.const 1; i64.sub
+    0x05, 0x20, 0x00, 0x20, 0x00, 0x42, 0x01,
+    0x7D, // else local.get 0; local.get 0; i64.const 1; i64.sub
     0x10, 0x00, 0x7E, 0x0B, 0x0B, // call 0; i64.mul; end(if); end(func)
 ];
 
@@ -1624,8 +1811,19 @@ fn fib_iter_module() -> Vec<u8> {
     a.i64c(1).local_set(2);
     a.block(VOID).loop_(VOID);
     a.local_get(0).op(I64_EQZ).br_if(1);
-    a.local_get(2).local_get(1).local_get(2).op(I64_ADD).local_set(2).local_set(1);
-    a.local_get(0).i64c(1).op(I64_SUB).local_set(0).br(0).end().end();
+    a.local_get(2)
+        .local_get(1)
+        .local_get(2)
+        .op(I64_ADD)
+        .local_set(2)
+        .local_set(1);
+    a.local_get(0)
+        .i64c(1)
+        .op(I64_SUB)
+        .local_set(0)
+        .br(0)
+        .end()
+        .end();
     a.local_get(1);
     let mut mb = ModuleBuilder::default();
     let f = mb.func(&[I64], &[I64], &[I64, I64], &a);
@@ -1636,8 +1834,22 @@ fn fib_iter_module() -> Vec<u8> {
 /// fib recursive (i32): the call-heavy case.
 fn fib_rec_module() -> Vec<u8> {
     let mut a = Asm::default();
-    a.local_get(0).i32c(2).op(I32_LT_S).if_(I32).local_get(0).else_();
-    a.local_get(0).i32c(1).op(I32_SUB).call(0).local_get(0).i32c(2).op(I32_SUB).call(0).op(I32_ADD).end();
+    a.local_get(0)
+        .i32c(2)
+        .op(I32_LT_S)
+        .if_(I32)
+        .local_get(0)
+        .else_();
+    a.local_get(0)
+        .i32c(1)
+        .op(I32_SUB)
+        .call(0)
+        .local_get(0)
+        .i32c(2)
+        .op(I32_SUB)
+        .call(0)
+        .op(I32_ADD)
+        .end();
     let mut mb = ModuleBuilder::default();
     let f = mb.func(&[I32], &[I32], &[], &a);
     mb.export("fib", f);
@@ -1653,7 +1865,14 @@ fn trap_module() -> Vec<u8> {
         a.local_get(0).local_get(1).op(op);
         a
     };
-    for (name, op) in [("div_s", I32_DIV_S), ("div_u", I32_DIV_U), ("rem_s", I32_REM_S), ("rem_u", I32_REM_U), ("shl", I32_SHL), ("rotl", I32_ROTL)] {
+    for (name, op) in [
+        ("div_s", I32_DIV_S),
+        ("div_u", I32_DIV_U),
+        ("rem_s", I32_REM_S),
+        ("rem_u", I32_REM_U),
+        ("shl", I32_SHL),
+        ("rotl", I32_ROTL),
+    ] {
         let f = mb.func(&[I32, I32], &[I32], &[], &bin(op));
         mb.export(name, f);
     }
@@ -1708,16 +1927,30 @@ fn memory_module() -> Vec<u8> {
     let f = mb.func(&[I32], &[I32], &[], &load(0x2E));
     mb.export("load16_s", f);
     let mut a = Asm::default();
-    a.local_get(0).local_get(1).mem(0x37, 3, 0).local_get(0).mem(0x29, 3, 0); // i64.store; i64.load
+    a.local_get(0)
+        .local_get(1)
+        .mem(0x37, 3, 0)
+        .local_get(0)
+        .mem(0x29, 3, 0); // i64.store; i64.load
     let f = mb.func(&[I32, I64], &[I64], &[], &a);
     mb.export("roundtrip", f);
     // sum(ptr, len): bytes added with a loop; locals: acc
     let mut a = Asm::default();
     a.block(VOID).loop_(VOID);
     a.local_get(1).op(I32_EQZ).br_if(1);
-    a.local_get(2).local_get(0).mem(0x2D, 0, 0).op(I32_ADD).local_set(2);
+    a.local_get(2)
+        .local_get(0)
+        .mem(0x2D, 0, 0)
+        .op(I32_ADD)
+        .local_set(2);
     a.local_get(0).i32c(1).op(I32_ADD).local_set(0);
-    a.local_get(1).i32c(1).op(I32_SUB).local_set(1).br(0).end().end();
+    a.local_get(1)
+        .i32c(1)
+        .op(I32_SUB)
+        .local_set(1)
+        .br(0)
+        .end()
+        .end();
     a.local_get(2);
     let f = mb.func(&[I32, I32], &[I32], &[I32], &a);
     mb.export("sum", f);
@@ -1762,12 +1995,21 @@ fn table_module() -> Vec<u8> {
     let start = mb.func(&[], &[], &[], &a);
     mb.start = Some(start);
     let mut a = Asm::default();
-    a.global_get(0).i32c(1).op(I32_ADD).global_set(0).global_get(0);
+    a.global_get(0)
+        .i32c(1)
+        .op(I32_ADD)
+        .global_set(0)
+        .global_get(0);
     let f = mb.func(&[], &[I32], &[], &a);
     mb.export("bump", f);
     // br_table dispatch: 0 -> 100, 1 -> 200, else -> 300
     let mut a = Asm::default();
-    a.block(VOID).block(VOID).block(VOID).local_get(0).br_table(&[0, 1], 2).end();
+    a.block(VOID)
+        .block(VOID)
+        .block(VOID)
+        .local_get(0)
+        .br_table(&[0, 1], 2)
+        .end();
     a.i32c(100).op(0x0F).end();
     a.i32c(200).op(0x0F).end();
     a.i32c(300);
@@ -1796,11 +2038,30 @@ impl Rng {
     }
     fn interesting32(&mut self) -> i32 {
         let pool = [0, 1, -1, 2, 31, 32, 33, i32::MAX, i32::MIN, 255, -256];
-        if self.below(3) == 0 { pool[self.below(pool.len())] } else { self.next() as i32 >> self.below(30) }
+        if self.below(3) == 0 {
+            pool[self.below(pool.len())]
+        } else {
+            self.next() as i32 >> self.below(30)
+        }
     }
     fn interesting64(&mut self) -> i64 {
-        let pool = [0, 1, -1, 63, 64, 65, i64::MAX, i64::MIN, i32::MAX as i64, i32::MIN as i64];
-        if self.below(3) == 0 { pool[self.below(pool.len())] } else { self.next() as i64 >> self.below(60) }
+        let pool = [
+            0,
+            1,
+            -1,
+            63,
+            64,
+            65,
+            i64::MAX,
+            i64::MIN,
+            i32::MAX as i64,
+            i32::MIN as i64,
+        ];
+        if self.below(3) == 0 {
+            pool[self.below(pool.len())]
+        } else {
+            self.next() as i64 >> self.below(60)
+        }
     }
 }
 
@@ -1826,13 +2087,21 @@ enum E64 {
 fn gen32(r: &mut Rng, d: u32) -> E32 {
     let leaf = d == 0 || r.below(4) == 0;
     if leaf {
-        return if r.below(2) == 0 { E32::C(r.interesting32()) } else { E32::P(r.below(3) as u32) };
+        return if r.below(2) == 0 {
+            E32::C(r.interesting32())
+        } else {
+            E32::P(r.below(3) as u32)
+        };
     }
     let sub = |r: &mut Rng| Box::new(gen32(r, d - 1));
     match r.below(8) {
         0 => E32::Un([0x45, 0x67, 0x68, 0x69][r.below(4)], sub(r)),
         1 | 2 => E32::Bin(0x6A + r.below(15) as u8, sub(r), sub(r)),
-        3 => E32::Cmp64(0x51 + r.below(10) as u8, Box::new(gen64(r, d - 1)), Box::new(gen64(r, d - 1))),
+        3 => E32::Cmp64(
+            0x51 + r.below(10) as u8,
+            Box::new(gen64(r, d - 1)),
+            Box::new(gen64(r, d - 1)),
+        ),
         4 => E32::Wrap(Box::new(gen64(r, d - 1))),
         5 => E32::Eqz64(Box::new(gen64(r, d - 1))),
         6 => E32::If(sub(r), sub(r), sub(r)),
@@ -1841,11 +2110,19 @@ fn gen32(r: &mut Rng, d: u32) -> E32 {
 }
 fn gen64(r: &mut Rng, d: u32) -> E64 {
     if d == 0 || r.below(4) == 0 {
-        return if r.below(2) == 0 { E64::C(r.interesting64()) } else { E64::P(3 + r.below(2) as u32) };
+        return if r.below(2) == 0 {
+            E64::C(r.interesting64())
+        } else {
+            E64::P(3 + r.below(2) as u32)
+        };
     }
     match r.below(5) {
         0 => E64::Un(0x79 + r.below(3) as u8, Box::new(gen64(r, d - 1))),
-        1 | 2 => E64::Bin(0x7C + r.below(15) as u8, Box::new(gen64(r, d - 1)), Box::new(gen64(r, d - 1))),
+        1 | 2 => E64::Bin(
+            0x7C + r.below(15) as u8,
+            Box::new(gen64(r, d - 1)),
+            Box::new(gen64(r, d - 1)),
+        ),
         _ => E64::Ext(r.below(2) == 0, Box::new(gen32(r, d - 1))),
     }
 }
@@ -2005,7 +2282,11 @@ fn eval32(e: &E32, p: &([i32; 3], [i64; 2])) -> Result<i32, Trap> {
         E32::Wrap(x) => eval64(x, p)? as i32,
         E32::Eqz64(x) => (eval64(x, p)? == 0) as i32,
         E32::If(c, t, f) => {
-            if eval32(c, p)? != 0 { eval32(t, p)? } else { eval32(f, p)? }
+            if eval32(c, p)? != 0 {
+                eval32(t, p)?
+            } else {
+                eval32(f, p)?
+            }
         }
         E32::Sel(x, y, c) => {
             let (a, b, c) = (eval32(x, p)?, eval32(y, p)?, eval32(c, p)?);
@@ -2037,7 +2318,11 @@ fn differential(cases: usize, seed: u64) -> (usize, usize) {
     let mut traps = 0;
     for case in 0..cases {
         let want64 = r.below(3) == 0;
-        let (e32, e64) = if want64 { (None, Some(gen64(&mut r, 4))) } else { (Some(gen32(&mut r, 4)), None) };
+        let (e32, e64) = if want64 {
+            (None, Some(gen64(&mut r, 4)))
+        } else {
+            (Some(gen32(&mut r, 4)), None)
+        };
         let mut a = Asm::default();
         match (&e32, &e64) {
             (Some(e), _) => emit32(e, &mut a),
@@ -2045,15 +2330,29 @@ fn differential(cases: usize, seed: u64) -> (usize, usize) {
             _ => unreachable!(),
         }
         let mut mb = ModuleBuilder::default();
-        let f = mb.func(&[I32, I32, I32, I64, I64], &[if want64 { I64 } else { I32 }], &[], &a);
+        let f = mb.func(
+            &[I32, I32, I32, I64, I64],
+            &[if want64 { I64 } else { I32 }],
+            &[],
+            &a,
+        );
         mb.export("f", f);
         let bytes = mb.build();
         let module = decode(&bytes).unwrap_or_else(|e| panic!("case {case}: decode {e:?}"));
         validate(&module).unwrap_or_else(|e| panic!("case {case}: validate {e:?}"));
         let mut inst = Instance::new(&module).unwrap();
         for _ in 0..2 {
-            let p = ([r.interesting32(), r.interesting32(), r.interesting32()], [r.interesting64(), r.interesting64()]);
-            let args = [Value::I32(p.0[0]), Value::I32(p.0[1]), Value::I32(p.0[2]), Value::I64(p.1[0]), Value::I64(p.1[1])];
+            let p = (
+                [r.interesting32(), r.interesting32(), r.interesting32()],
+                [r.interesting64(), r.interesting64()],
+            );
+            let args = [
+                Value::I32(p.0[0]),
+                Value::I32(p.0[1]),
+                Value::I32(p.0[2]),
+                Value::I64(p.1[0]),
+                Value::I64(p.1[1]),
+            ];
             let got = inst.call_export("f", &args);
             let want = match (&e32, &e64) {
                 (Some(e), _) => eval32(e, &p).map(|v| vec![Value::I32(v)]),
@@ -2069,21 +2368,65 @@ fn differential(cases: usize, seed: u64) -> (usize, usize) {
 
 // ===================== tests =====================
 fn leb_tests() {
-    let mut r = Reader { b: &[0xE5, 0x8E, 0x26], pos: 0 };
+    let mut r = Reader {
+        b: &[0xE5, 0x8E, 0x26],
+        pos: 0,
+    };
     assert_eq!(r.leb_u(32), Ok(624485)); // the classic example from the LEB128 article
-    let mut r = Reader { b: &[0xC0, 0xBB, 0x78], pos: 0 };
+    let mut r = Reader {
+        b: &[0xC0, 0xBB, 0x78],
+        pos: 0,
+    };
     assert_eq!(r.leb_s(32), Ok(-123456));
-    let overlong = Reader { b: &[0x80, 0x80, 0x80, 0x80, 0x80, 0x00], pos: 0 }.leb_u(32);
+    let overlong = Reader {
+        b: &[0x80, 0x80, 0x80, 0x80, 0x80, 0x00],
+        pos: 0,
+    }
+    .leb_u(32);
     assert!(overlong.is_err(), "6-byte u32 is rejected");
-    assert!(Reader { b: &[0xFF, 0xFF, 0xFF, 0xFF, 0x7F], pos: 0 }.leb_u(32).is_err(), "5th byte sets bits beyond 32");
-    assert_eq!(Reader { b: &[0xFF, 0xFF, 0xFF, 0xFF, 0x0F], pos: 0 }.leb_u(32), Ok(u32::MAX as u64));
-    assert!(Reader { b: &[0x80], pos: 0 }.leb_u(32).is_err(), "truncated");
-    assert_eq!(Reader { b: &[0x80], pos: 0 }.leb_u(32).unwrap_err().offset, 1, "error carries the byte offset");
+    assert!(
+        Reader {
+            b: &[0xFF, 0xFF, 0xFF, 0xFF, 0x7F],
+            pos: 0
+        }
+        .leb_u(32)
+        .is_err(),
+        "5th byte sets bits beyond 32"
+    );
+    assert_eq!(
+        Reader {
+            b: &[0xFF, 0xFF, 0xFF, 0xFF, 0x0F],
+            pos: 0
+        }
+        .leb_u(32),
+        Ok(u32::MAX as u64)
+    );
+    assert!(
+        Reader { b: &[0x80], pos: 0 }.leb_u(32).is_err(),
+        "truncated"
+    );
+    assert_eq!(
+        Reader { b: &[0x80], pos: 0 }.leb_u(32).unwrap_err().offset,
+        1,
+        "error carries the byte offset"
+    );
     assert_eq!(Reader { b: &[0x7F], pos: 0 }.leb_s(32), Ok(-1));
-    assert!(Reader { b: &[0xFF, 0xFF, 0xFF, 0xFF, 0x4F], pos: 0 }.leb_s(32).is_err(), "bad sign extension in last byte");
+    assert!(
+        Reader {
+            b: &[0xFF, 0xFF, 0xFF, 0xFF, 0x4F],
+            pos: 0
+        }
+        .leb_s(32)
+        .is_err(),
+        "bad sign extension in last byte"
+    );
     let mut rng = Rng(99);
     for _ in 0..5000 {
-        let (u, s32, s64) = (rng.next() >> rng.below(64), rng.next() as i32 >> rng.below(31), rng.next() as i64 >> rng.below(63));
+        let (u, s32, s64) = (
+            rng.next() >> rng.below(64),
+            rng.next() as i32 >> rng.below(31),
+            rng.next() as i64 >> rng.below(63),
+        );
         let mut b = Vec::new();
         uleb(&mut b, u);
         assert_eq!(Reader { b: &b, pos: 0 }.leb_u(64), Ok(u));
@@ -2094,7 +2437,9 @@ fn leb_tests() {
         sleb(&mut b, s64);
         assert_eq!(Reader { b: &b, pos: 0 }.leb_s(64), Ok(s64));
     }
-    println!("LEB128: known vectors, over-long/over-large rejection, 15000 encode/decode round trips ok");
+    println!(
+        "LEB128: known vectors, over-long/over-large rejection, 15000 encode/decode round trips ok"
+    );
 }
 
 fn gcd(a: u32, b: u32) -> u32 {
@@ -2102,14 +2447,21 @@ fn gcd(a: u32, b: u32) -> u32 {
 }
 
 fn program_tests() {
-    assert_eq!(factorial_module(), FACTORIAL_WASM, "assembler output equals the hand-assembled bytes");
+    assert_eq!(
+        factorial_module(),
+        FACTORIAL_WASM,
+        "assembler output equals the hand-assembled bytes"
+    );
     let mut cases = 0;
     let m = decode(&FACTORIAL_WASM).unwrap();
     validate(&m).unwrap();
     let mut inst = Instance::new(&m).unwrap();
     for n in 0..=25i64 {
         let want = (1..=n as u64).fold(1u64, |a, b| a.wrapping_mul(b)) as i64; // wraps past 20!, like i64.mul
-        assert_eq!(inst.call_export("fac", &[Value::I64(n)]), Ok(vec![Value::I64(want)]));
+        assert_eq!(
+            inst.call_export("fac", &[Value::I64(n)]),
+            Ok(vec![Value::I64(want)])
+        );
         cases += 1;
     }
     let g = decode(&GCD_WASM).unwrap();
@@ -2117,13 +2469,26 @@ fn program_tests() {
     let mut gi = Instance::new(&g).unwrap();
     let mut rng = Rng(5);
     for _ in 0..500 {
-        let (a, b) = (rng.next() as u32 >> rng.below(30), rng.next() as u32 >> rng.below(30));
-        assert_eq!(gi.call_export("gcd", &[Value::I32(a as i32), Value::I32(b as i32)]), Ok(vec![Value::I32(gcd(a, b) as i32)]));
+        let (a, b) = (
+            rng.next() as u32 >> rng.below(30),
+            rng.next() as u32 >> rng.below(30),
+        );
+        assert_eq!(
+            gi.call_export("gcd", &[Value::I32(a as i32), Value::I32(b as i32)]),
+            Ok(vec![Value::I32(gcd(a, b) as i32)])
+        );
         cases += 1;
     }
-    let fib = |n: u64| (0..n).fold((0u64, 1u64), |(a, b), _| (b, a.wrapping_add(b))).0;
+    let fib = |n: u64| {
+        (0..n)
+            .fold((0u64, 1u64), |(a, b), _| (b, a.wrapping_add(b)))
+            .0
+    };
     for n in 0..=90i64 {
-        assert_eq!(run(&fib_iter_module(), "fib", &[Value::I64(n)]), Ok(vec![Value::I64(fib(n as u64) as i64)]));
+        assert_eq!(
+            run(&fib_iter_module(), "fib", &[Value::I64(n)]),
+            Ok(vec![Value::I64(fib(n as u64) as i64)])
+        );
         cases += 1;
     }
     let bytes = fib_rec_module();
@@ -2131,10 +2496,15 @@ fn program_tests() {
     validate(&m).unwrap();
     let mut inst = Instance::new(&m).unwrap();
     for n in 0..=22i32 {
-        assert_eq!(inst.call_export("fib", &[Value::I32(n)]), Ok(vec![Value::I32(fib(n as u64) as i32)]));
+        assert_eq!(
+            inst.call_export("fib", &[Value::I32(n)]),
+            Ok(vec![Value::I32(fib(n as u64) as i32)])
+        );
         cases += 1;
     }
-    println!("programs: factorial (hand bytes == assembler), gcd, fib iterative+recursive match Rust ({cases} cases)");
+    println!(
+        "programs: factorial (hand bytes == assembler), gcd, fib iterative+recursive match Rust ({cases} cases)"
+    );
 }
 
 fn trap_tests() {
@@ -2149,31 +2519,81 @@ fn trap_tests() {
     assert_eq!(i.call_export("div_u", &i32s(7, 0)), Err(Trap::DivByZero));
     assert_eq!(i.call_export("rem_s", &i32s(7, 0)), Err(Trap::DivByZero));
     assert_eq!(i.call_export("rem_u", &i32s(7, 0)), Err(Trap::DivByZero));
-    assert_eq!(i.call_export("div_s", &i32s(i32::MIN, -1)), Err(Trap::IntOverflow));
-    assert_eq!(i.call_export("div_s64", &[Value::I64(i64::MIN), Value::I64(-1)]), Err(Trap::IntOverflow));
-    assert_eq!(i.call_export("div_s64", &[Value::I64(1), Value::I64(0)]), Err(Trap::DivByZero));
-    assert_eq!(i.call_export("rem_s", &i32s(i32::MIN, -1)), ok(0), "rem_s(MIN, -1) is 0, not a trap");
-    assert_eq!(i.call_export("div_s", &i32s(-7, 2)), ok(-3), "division truncates toward zero");
+    assert_eq!(
+        i.call_export("div_s", &i32s(i32::MIN, -1)),
+        Err(Trap::IntOverflow)
+    );
+    assert_eq!(
+        i.call_export("div_s64", &[Value::I64(i64::MIN), Value::I64(-1)]),
+        Err(Trap::IntOverflow)
+    );
+    assert_eq!(
+        i.call_export("div_s64", &[Value::I64(1), Value::I64(0)]),
+        Err(Trap::DivByZero)
+    );
+    assert_eq!(
+        i.call_export("rem_s", &i32s(i32::MIN, -1)),
+        ok(0),
+        "rem_s(MIN, -1) is 0, not a trap"
+    );
+    assert_eq!(
+        i.call_export("div_s", &i32s(-7, 2)),
+        ok(-3),
+        "division truncates toward zero"
+    );
     assert_eq!(i.call_export("rem_s", &i32s(-7, 2)), ok(-1));
     assert_eq!(i.call_export("div_u", &i32s(-1, 2)), ok(0x7FFF_FFFF));
-    assert_eq!(i.call_export("shl", &i32s(1, 33)), ok(2), "shift count is taken mod 32");
+    assert_eq!(
+        i.call_export("shl", &i32s(1, 33)),
+        ok(2),
+        "shift count is taken mod 32"
+    );
     assert_eq!(i.call_export("shl", &i32s(1, 32)), ok(1));
-    assert_eq!(i.call_export("rotl", &i32s(0x8000_0001u32 as i32, 1)), ok(3));
+    assert_eq!(
+        i.call_export("rotl", &i32s(0x8000_0001u32 as i32, 1)),
+        ok(3)
+    );
     // memory: 1 page = 65536 bytes; load has offset 16
     assert_eq!(i.call_export("load", &[Value::I32(65536 - 16 - 4)]), ok(0));
-    assert_eq!(i.call_export("load", &[Value::I32(65536 - 16 - 3)]), Err(Trap::OutOfBoundsMemory));
-    assert_eq!(i.call_export("load", &[Value::I32(-1)]), Err(Trap::OutOfBoundsMemory), "addr + offset must not wrap at 2^32");
-    assert_eq!(i.call_export("store", &[Value::I32(65533)]), Err(Trap::OutOfBoundsMemory));
+    assert_eq!(
+        i.call_export("load", &[Value::I32(65536 - 16 - 3)]),
+        Err(Trap::OutOfBoundsMemory)
+    );
+    assert_eq!(
+        i.call_export("load", &[Value::I32(-1)]),
+        Err(Trap::OutOfBoundsMemory),
+        "addr + offset must not wrap at 2^32"
+    );
+    assert_eq!(
+        i.call_export("store", &[Value::I32(65533)]),
+        Err(Trap::OutOfBoundsMemory)
+    );
     assert_eq!(i.call_export("store", &[Value::I32(65532)]), Ok(vec![]));
     assert_eq!(i.call_export("grow", &[Value::I32(1)]), ok(1));
-    assert_eq!(i.call_export("grow", &[Value::I32(1)]), ok(-1), "max is 2 pages: grow fails with -1");
+    assert_eq!(
+        i.call_export("grow", &[Value::I32(1)]),
+        ok(-1),
+        "max is 2 pages: grow fails with -1"
+    );
     assert_eq!(i.call_export("recurse", &[]), Err(Trap::CallStackExhausted));
     i.budget = 50_000;
-    assert_eq!(i.call_export("spin", &[]), Err(Trap::OutOfFuel), "fuel stops an infinite loop");
+    assert_eq!(
+        i.call_export("spin", &[]),
+        Err(Trap::OutOfFuel),
+        "fuel stops an infinite loop"
+    );
     assert_eq!(i.call_export("nope", &[]), Err(Trap::NoSuchExport));
-    assert_eq!(i.call_export("div_s", &[Value::I32(1)]), Err(Trap::BadArguments));
-    assert_eq!(i.call_export("div_s", &[Value::I64(1), Value::I64(1)]), Err(Trap::BadArguments));
-    println!("traps: unreachable, div0 (4 ops), div_s overflow, memory OOB (+offset wrap), recursion, fuel, bad calls ok");
+    assert_eq!(
+        i.call_export("div_s", &[Value::I32(1)]),
+        Err(Trap::BadArguments)
+    );
+    assert_eq!(
+        i.call_export("div_s", &[Value::I64(1), Value::I64(1)]),
+        Err(Trap::BadArguments)
+    );
+    println!(
+        "traps: unreachable, div0 (4 ops), div_s overflow, memory OOB (+offset wrap), recursion, fuel, bad calls ok"
+    );
 }
 
 fn memory_and_table_tests() {
@@ -2185,49 +2605,184 @@ fn memory_and_table_tests() {
     assert_eq!(i.call_export("load8_u", &[Value::I32(16)]), ok(b'H' as i32));
     assert_eq!(i.call_export("load8_s", &[Value::I32(100)]), ok(-2));
     assert_eq!(i.call_export("load8_u", &[Value::I32(100)]), ok(254));
-    assert_eq!(i.call_export("load16_s", &[Value::I32(100)]), ok(-2), "16-bit sign extension of 0xFFFE");
+    assert_eq!(
+        i.call_export("load16_s", &[Value::I32(100)]),
+        ok(-2),
+        "16-bit sign extension of 0xFFFE"
+    );
     let want: i32 = b"Hello, Wasm!".iter().map(|&b| b as i32).sum();
-    assert_eq!(i.call_export("sum", &[Value::I32(16), Value::I32(12)]), ok(want));
-    assert_eq!(i.call_export("roundtrip", &[Value::I32(4096), Value::I64(-0x1234_5678_9ABC)]), Ok(vec![Value::I64(-0x1234_5678_9ABC)]));
+    assert_eq!(
+        i.call_export("sum", &[Value::I32(16), Value::I32(12)]),
+        ok(want)
+    );
+    assert_eq!(
+        i.call_export(
+            "roundtrip",
+            &[Value::I32(4096), Value::I64(-0x1234_5678_9ABC)]
+        ),
+        Ok(vec![Value::I64(-0x1234_5678_9ABC)])
+    );
     assert_eq!(i.call_export("size", &[]), ok(1));
     assert_eq!(i.call_export("grow", &[Value::I32(1)]), ok(1));
     assert_eq!(i.call_export("size", &[]), ok(2));
-    assert_eq!(i.call_export("load8_u", &[Value::I32(70000)]), ok(0), "grown memory is zeroed and usable");
+    assert_eq!(
+        i.call_export("load8_u", &[Value::I32(70000)]),
+        ok(0),
+        "grown memory is zeroed and usable"
+    );
     assert_eq!(i.call_export("rem_min", &[]), Ok(vec![Value::I64(0)]));
 
     let bytes = table_module();
     let m = decode(&bytes).unwrap();
     validate(&m).unwrap();
     let mut t = Instance::new(&m).unwrap();
-    assert_eq!(t.call_export("bump", &[]), ok(16), "start ran (10 + 5), then bump adds 1");
-    assert_eq!(t.call_export("call_ind", &[Value::I32(0), Value::I32(21)]), ok(42));
-    assert_eq!(t.call_export("call_ind", &[Value::I32(1), Value::I32(21)]), ok(63));
-    assert_eq!(t.call_export("call_ind", &[Value::I32(2), Value::I32(21)]), Err(Trap::IndirectCallTypeMismatch));
-    assert_eq!(t.call_export("call_ind", &[Value::I32(3), Value::I32(21)]), Err(Trap::UninitializedElement));
-    assert_eq!(t.call_export("call_ind", &[Value::I32(4), Value::I32(21)]), Err(Trap::UndefinedElement));
+    assert_eq!(
+        t.call_export("bump", &[]),
+        ok(16),
+        "start ran (10 + 5), then bump adds 1"
+    );
+    assert_eq!(
+        t.call_export("call_ind", &[Value::I32(0), Value::I32(21)]),
+        ok(42)
+    );
+    assert_eq!(
+        t.call_export("call_ind", &[Value::I32(1), Value::I32(21)]),
+        ok(63)
+    );
+    assert_eq!(
+        t.call_export("call_ind", &[Value::I32(2), Value::I32(21)]),
+        Err(Trap::IndirectCallTypeMismatch)
+    );
+    assert_eq!(
+        t.call_export("call_ind", &[Value::I32(3), Value::I32(21)]),
+        Err(Trap::UninitializedElement)
+    );
+    assert_eq!(
+        t.call_export("call_ind", &[Value::I32(4), Value::I32(21)]),
+        Err(Trap::UndefinedElement)
+    );
     for (sel, want) in [(0, 100), (1, 200), (2, 300), (99, 300)] {
-        assert_eq!(t.call_export("dispatch", &[Value::I32(sel)]), ok(want), "br_table {sel}");
+        assert_eq!(
+            t.call_export("dispatch", &[Value::I32(sel)]),
+            ok(want),
+            "br_table {sel}"
+        );
     }
-    println!("memory/data segments, sub-word loads, grow, globals + start, call_indirect, br_table ok");
+    println!(
+        "memory/data segments, sub-word loads, grow, globals + start, call_indirect, br_table ok"
+    );
 }
 
 fn validation_tests() {
     // each case: function params/results/locals, body, expected error substring
-    type Case = (&'static str, &'static [u8], &'static [u8], Box<dyn Fn(&mut Asm) -> &mut Asm>, &'static str);
+    type Case = (
+        &'static str,
+        &'static [u8],
+        &'static [u8],
+        Box<dyn Fn(&mut Asm) -> &mut Asm>,
+        &'static str,
+    );
     let cases: Vec<Case> = vec![
-        ("i64 where i32 result expected", &[], &[I32], Box::new(|a: &mut Asm| a.i64c(1)), "type mismatch"),
-        ("add on an empty stack", &[], &[], Box::new(|a: &mut Asm| a.op(I32_ADD)), "underflow"),
-        ("missing result", &[], &[I32], Box::new(|a: &mut Asm| a), "underflow"),
-        ("leftover value", &[], &[], Box::new(|a: &mut Asm| a.i32c(1)), "values remaining"),
-        ("branch to unknown label", &[], &[], Box::new(|a: &mut Asm| a.br(5)), "unknown label"),
-        ("unknown local", &[], &[], Box::new(|a: &mut Asm| a.local_get(3).op(0x1A)), "unknown local"),
-        ("if with result and no else", &[], &[I32], Box::new(|a: &mut Asm| a.i32c(1).if_(I32).i32c(2).end()), "requires an else"),
-        ("block result of wrong type", &[], &[], Box::new(|a: &mut Asm| a.block(I32).i64c(1).end().op(0x1A)), "type mismatch"),
-        ("call of unknown function", &[], &[], Box::new(|a: &mut Asm| a.call(9)), "unknown function"),
-        ("load without memory", &[], &[I32], Box::new(|a: &mut Asm| a.i32c(0).mem(0x28, 2, 0)), "without a memory"),
-        ("call_indirect without table", &[], &[], Box::new(|a: &mut Asm| a.i32c(0).call_indirect(0)), "without a table"),
-        ("br_table with differing types", &[], &[], Box::new(|a: &mut Asm| a.block(I32).block(VOID).i32c(0).br_table(&[0], 1).end().i32c(0).end().op(0x1A)), "different types"),
-        ("select on mixed types", &[], &[], Box::new(|a: &mut Asm| a.i32c(1).i64c(2).i32c(0).op(0x1B).op(0x1A)), "type mismatch"),
+        (
+            "i64 where i32 result expected",
+            &[],
+            &[I32],
+            Box::new(|a: &mut Asm| a.i64c(1)),
+            "type mismatch",
+        ),
+        (
+            "add on an empty stack",
+            &[],
+            &[],
+            Box::new(|a: &mut Asm| a.op(I32_ADD)),
+            "underflow",
+        ),
+        (
+            "missing result",
+            &[],
+            &[I32],
+            Box::new(|a: &mut Asm| a),
+            "underflow",
+        ),
+        (
+            "leftover value",
+            &[],
+            &[],
+            Box::new(|a: &mut Asm| a.i32c(1)),
+            "values remaining",
+        ),
+        (
+            "branch to unknown label",
+            &[],
+            &[],
+            Box::new(|a: &mut Asm| a.br(5)),
+            "unknown label",
+        ),
+        (
+            "unknown local",
+            &[],
+            &[],
+            Box::new(|a: &mut Asm| a.local_get(3).op(0x1A)),
+            "unknown local",
+        ),
+        (
+            "if with result and no else",
+            &[],
+            &[I32],
+            Box::new(|a: &mut Asm| a.i32c(1).if_(I32).i32c(2).end()),
+            "requires an else",
+        ),
+        (
+            "block result of wrong type",
+            &[],
+            &[],
+            Box::new(|a: &mut Asm| a.block(I32).i64c(1).end().op(0x1A)),
+            "type mismatch",
+        ),
+        (
+            "call of unknown function",
+            &[],
+            &[],
+            Box::new(|a: &mut Asm| a.call(9)),
+            "unknown function",
+        ),
+        (
+            "load without memory",
+            &[],
+            &[I32],
+            Box::new(|a: &mut Asm| a.i32c(0).mem(0x28, 2, 0)),
+            "without a memory",
+        ),
+        (
+            "call_indirect without table",
+            &[],
+            &[],
+            Box::new(|a: &mut Asm| a.i32c(0).call_indirect(0)),
+            "without a table",
+        ),
+        (
+            "br_table with differing types",
+            &[],
+            &[],
+            Box::new(|a: &mut Asm| {
+                a.block(I32)
+                    .block(VOID)
+                    .i32c(0)
+                    .br_table(&[0], 1)
+                    .end()
+                    .i32c(0)
+                    .end()
+                    .op(0x1A)
+            }),
+            "different types",
+        ),
+        (
+            "select on mixed types",
+            &[],
+            &[],
+            Box::new(|a: &mut Asm| a.i32c(1).i64c(2).i32c(0).op(0x1B).op(0x1A)),
+            "type mismatch",
+        ),
     ];
     let mut rejected = 0;
     for (name, p, r, body, want) in &cases {
@@ -2245,36 +2800,72 @@ fn validation_tests() {
     mb.mem = Some((1, None));
     mb.globals.push((I32, false, 0));
     mb.func(&[], &[], &[], Asm::default().i32c(1).global_set(0));
-    assert!(validate(&decode(&mb.build()).unwrap()).unwrap_err().msg.contains("immutable"));
+    assert!(
+        validate(&decode(&mb.build()).unwrap())
+            .unwrap_err()
+            .msg
+            .contains("immutable")
+    );
     let mut mb = ModuleBuilder::default();
     mb.mem = Some((1, None));
     mb.func(&[], &[I32], &[], Asm::default().i32c(0).mem(0x28, 3, 0)); // align 8 on a 4-byte load
-    assert!(validate(&decode(&mb.build()).unwrap()).unwrap_err().msg.contains("alignment"));
+    assert!(
+        validate(&decode(&mb.build()).unwrap())
+            .unwrap_err()
+            .msg
+            .contains("alignment")
+    );
     let mut mb = ModuleBuilder::default();
     let f = mb.func(&[I32], &[], &[], &Asm::default());
     mb.start = Some(f);
-    assert!(validate(&decode(&mb.build()).unwrap()).unwrap_err().msg.contains("start function"));
+    assert!(
+        validate(&decode(&mb.build()).unwrap())
+            .unwrap_err()
+            .msg
+            .contains("start function")
+    );
     let mut mb = ModuleBuilder::default();
     mb.exports.push(("x".into(), 0, 7));
-    assert!(validate(&decode(&mb.build()).unwrap()).unwrap_err().msg.contains("export"));
+    assert!(
+        validate(&decode(&mb.build()).unwrap())
+            .unwrap_err()
+            .msg
+            .contains("export")
+    );
     rejected += 4;
     // valid despite looking odd: code after `unreachable`/`br` is type-checked polymorphically
-    for (r, body) in [(I32, vec![0x00u8]), (I32, vec![0x00, I32_ADD]), (I32, vec![0x41, 0x05, 0x0C, 0x00, 0x6A])] {
+    for (r, body) in [
+        (I32, vec![0x00u8]),
+        (I32, vec![0x00, I32_ADD]),
+        (I32, vec![0x41, 0x05, 0x0C, 0x00, 0x6A]),
+    ] {
         let mut mb = ModuleBuilder::default();
         mb.func(&[], &[r], &[], &Asm(body));
         let m = decode(&mb.build()).unwrap();
         validate(&m).expect("polymorphic stack after unreachable code is valid");
     }
     // decode-level errors carry offsets
-    assert_eq!(decode(b"\x01asm\x01\0\0\0").unwrap_err(), Error { offset: 0, msg: "bad magic".into() });
+    assert_eq!(
+        decode(b"\x01asm\x01\0\0\0").unwrap_err(),
+        Error {
+            offset: 0,
+            msg: "bad magic".into()
+        }
+    );
     assert_eq!(decode(b"\0asm\x02\0\0\0").unwrap_err().offset, 4);
     let bytes = factorial_module();
     for cut in 0..bytes.len() {
         if let Err(e) = decode(&bytes[..cut]) {
-            assert!(e.offset <= cut, "error offset {} beyond input of {cut} bytes", e.offset);
+            assert!(
+                e.offset <= cut,
+                "error offset {} beyond input of {cut} bytes",
+                e.offset
+            );
         }
     }
-    println!("validation rejected {rejected} ill-typed modules with the expected diagnostics; polymorphic-stack cases accepted");
+    println!(
+        "validation rejected {rejected} ill-typed modules with the expected diagnostics; polymorphic-stack cases accepted"
+    );
 }
 
 fn mutate(r: &mut Rng, corpus: &[Vec<u8>]) -> Vec<u8> {
@@ -2335,20 +2926,31 @@ fn fuzz(n: usize) {
             continue;
         }
         valid += 1;
-        let Ok(mut inst) = Instance::new(&m) else { continue };
+        let Ok(mut inst) = Instance::new(&m) else {
+            continue;
+        };
         inst.budget = 20_000;
         for (name, kind, idx) in &m.exports {
             if *kind != 0 {
                 continue;
             }
             let ty = &m.types[m.func_types[*idx as usize] as usize];
-            let args: Vec<Value> = ty.params.iter().map(|&t| Value::from_raw(t, rng.next() >> 40)).collect();
+            let args: Vec<Value> = ty
+                .params
+                .iter()
+                .map(|&t| Value::from_raw(t, rng.next() >> 40))
+                .collect();
             ran += 1;
             traps += inst.call_export(name, &args).is_err() as usize;
         }
     }
-    assert!(decoded > 0 && valid > 0 && ran > 0, "the fuzzer must reach deep stages");
-    println!("fuzz: {n} inputs, no panic: {decoded} decoded, {valid} valid, {ran} exports run ({traps} trapped or out of fuel)");
+    assert!(
+        decoded > 0 && valid > 0 && ran > 0,
+        "the fuzzer must reach deep stages"
+    );
+    println!(
+        "fuzz: {n} inputs, no panic: {decoded} decoded, {valid} valid, {ran} exports run ({traps} trapped or out of fuel)"
+    );
 }
 
 fn main() {
@@ -2358,7 +2960,9 @@ fn main() {
     memory_and_table_tests();
     validation_tests();
     let (n, traps) = differential(1500, 0xC0FFEE);
-    println!("differential: {n} random i32/i64 expression evaluations agree with Rust ({traps} of them trap identically)");
+    println!(
+        "differential: {n} random i32/i64 expression evaluations agree with Rust ({traps} of them trap identically)"
+    );
     assert!(n >= 3000 && traps > 0);
     fuzz(20_000);
     // Timing is machine-dependent: printed, never asserted.
@@ -2367,5 +2971,9 @@ fn main() {
     inst.budget = u64::MAX;
     let t = std::time::Instant::now();
     let r = inst.call_export("fib", &[Value::I32(27)]);
-    println!("fib_rec(27) = {r:?} in {:?} ({} instructions executed)", t.elapsed(), u64::MAX - inst.fuel);
+    println!(
+        "fib_rec(27) = {r:?} in {:?} ({} instructions executed)",
+        t.elapsed(),
+        u64::MAX - inst.fuel
+    );
 }

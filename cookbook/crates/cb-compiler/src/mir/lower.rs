@@ -73,8 +73,16 @@ impl<'p> Cx<'p> {
 
 /// Lower a checked program to MIR, monomorphising from `main`.
 pub fn lower(prog: &Program) -> Result<MirProgram, LowerError> {
-    let main = prog.main.ok_or_else(|| LowerError { message: "no `main` function".into() })?;
-    let mut cx = Cx { prog, funcs: Vec::new(), ids: HashMap::new(), queue: VecDeque::new(), err: None };
+    let main = prog.main.ok_or_else(|| LowerError {
+        message: "no `main` function".into(),
+    })?;
+    let mut cx = Cx {
+        prog,
+        funcs: Vec::new(),
+        ids: HashMap::new(),
+        queue: VecDeque::new(),
+        err: None,
+    };
     let main_id = cx.instance(main, vec![], false);
     while let Some((id, key, is_const)) = cx.queue.pop_front() {
         let f = FnLower::lower(&mut cx, &key, is_const);
@@ -89,15 +97,30 @@ pub fn lower(prog: &Program) -> Result<MirProgram, LowerError> {
             *per_def.entry(*d).or_default() += 1;
         }
     }
-    let mut generic_instances: Vec<(String, usize)> = per_def.into_iter().map(|(d, n)| (prog.def(d).name.clone(), n)).collect();
+    let mut generic_instances: Vec<(String, usize)> = per_def
+        .into_iter()
+        .map(|(d, n)| (prog.def(d).name.clone(), n))
+        .collect();
     generic_instances.sort();
-    let funcs: Vec<Func> = cx.funcs.into_iter().map(|f| f.expect("every queued instance is lowered")).collect();
+    let funcs: Vec<Func> = cx
+        .funcs
+        .into_iter()
+        .map(|f| f.expect("every queued instance is lowered"))
+        .collect();
     let types = TypeEnv {
         structs: prog.structs.iter().map(|s| (s.def, s.clone())).collect(),
         enums: prog.enums.iter().map(|e| (e.def, e.clone())).collect(),
     };
-    let stats = MonoStats { generic_instances, total_instances: funcs.len() };
-    let mut mp = MirProgram { funcs, main: main_id, types, stats };
+    let stats = MonoStats {
+        generic_instances,
+        total_instances: funcs.len(),
+    };
+    let mut mp = MirProgram {
+        funcs,
+        main: main_id,
+        types,
+        stats,
+    };
     for f in &mut mp.funcs {
         crate::opt::cfg::remove_unreachable(f);
     }
@@ -141,7 +164,12 @@ fn children(e: &HirExpr) -> Vec<&HirExpr> {
         Builtin(_, xs) | Tuple(xs) | Array(xs) => xs.iter().collect(),
         Struct { fields, .. } | Variant { fields, .. } => fields.iter().map(|(_, x)| x).collect(),
         If(c, t, el) => [&**c, &**t].into_iter().chain(el.as_deref()).collect(),
-        Match(s, arms) => std::iter::once(&**s).chain(arms.iter().flat_map(|a| a.guard.iter().chain(std::iter::once(&a.body)))).collect(),
+        Match(s, arms) => std::iter::once(&**s)
+            .chain(
+                arms.iter()
+                    .flat_map(|a| a.guard.iter().chain(std::iter::once(&a.body))),
+            )
+            .collect(),
         Block(b) => b
             .stmts
             .iter()
@@ -163,15 +191,26 @@ impl<'a, 'p> FnLower<'a, 'p> {
     fn lower(cx: &'a mut Cx<'p>, key: &Key, is_const: bool) -> Func {
         let prog = cx.prog;
         let (def, args) = (key.0, &key.1);
-        let (name, generics, params, ret, body): (&str, &[Name], &[DefId], &Ty, &HirExpr) = if is_const {
-            let c = prog.const_by_def(def).expect("const instance");
-            (&c.name, &[], &[], &c.ty, &c.body)
-        } else {
-            let f = prog.fn_by_def(def).expect("function instance");
-            (&f.name, &f.generics, &f.params, &f.ret, &f.body)
-        };
+        let (name, generics, params, ret, body): (&str, &[Name], &[DefId], &Ty, &HirExpr) =
+            if is_const {
+                let c = prog.const_by_def(def).expect("const instance");
+                (&c.name, &[], &[], &c.ty, &c.body)
+            } else {
+                let f = prog.fn_by_def(def).expect("function instance");
+                (&f.name, &f.generics, &f.params, &f.ret, &f.body)
+            };
         let map: Vec<(Name, Ty)> = generics.iter().cloned().zip(args.iter().cloned()).collect();
-        let inst_name = if args.is_empty() { name.to_string() } else { format!("{name}<{}>", args.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(", ")) };
+        let inst_name = if args.is_empty() {
+            name.to_string()
+        } else {
+            format!(
+                "{name}<{}>",
+                args.iter()
+                    .map(|t| t.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        };
         let ret = ret.subst(&map);
         let f = Func {
             name: name.to_string(),
@@ -180,11 +219,24 @@ impl<'a, 'p> FnLower<'a, 'p> {
             locals: Vec::new(),
             blocks: vec![Block::new(vec![], Terminator::Unreachable)],
             ret,
-            scopes: vec![Scope { name: name.to_string(), parent: None, call_site: Span::default() }],
+            scopes: vec![Scope {
+                name: name.to_string(),
+                parent: None,
+                call_site: Span::default(),
+            }],
             is_const,
             ssa: false,
         };
-        let mut l = FnLower { cx, map, f, cur: Some(0), locals: HashMap::new(), loops: Vec::new(), multi: HashSet::new(), span: Span::default() };
+        let mut l = FnLower {
+            cx,
+            map,
+            f,
+            cur: Some(0),
+            locals: HashMap::new(),
+            loops: Vec::new(),
+            multi: HashSet::new(),
+            span: Span::default(),
+        };
         for p in params {
             l.local_of(*p);
         }
@@ -204,13 +256,18 @@ impl<'a, 'p> FnLower<'a, 'p> {
         }
         let info = self.cx.prog.def(d);
         let ty = info.ty.as_ref().map(|t| self.ty(t)).unwrap_or(Ty::Unit);
-        self.f.locals.push(LocalDecl { ty, name: Some(info.name.clone()) });
+        self.f.locals.push(LocalDecl {
+            ty,
+            name: Some(info.name.clone()),
+        });
         let l = (self.f.locals.len() - 1) as LocalId;
         self.locals.insert(d, l);
         l
     }
     fn new_block(&mut self) -> BlockId {
-        self.f.blocks.push(Block::new(vec![], Terminator::Unreachable));
+        self.f
+            .blocks
+            .push(Block::new(vec![], Terminator::Unreachable));
         (self.f.blocks.len() - 1) as BlockId
     }
     fn temp(&mut self, ty: Ty) -> LocalId {
@@ -218,7 +275,9 @@ impl<'a, 'p> FnLower<'a, 'p> {
     }
     fn emit(&mut self, kind: StmtKind) {
         if let Some(b) = self.cur {
-            self.f.blocks[b as usize].stmts.push(Stmt::at(kind, 0, self.span));
+            self.f.blocks[b as usize]
+                .stmts
+                .push(Stmt::at(kind, 0, self.span));
         }
     }
     fn set_term(&mut self, t: Terminator) {
@@ -253,7 +312,10 @@ impl<'a, 'p> FnLower<'a, 'p> {
         if let (Some(b), Operand::Local(t)) = (self.cur, &op)
             && self.f.locals[*t as usize].name.is_none()
             && !self.multi.contains(t)
-            && let Some(Stmt { kind: StmtKind::Assign(d, _), .. }) = self.f.blocks[b as usize].stmts.last_mut()
+            && let Some(Stmt {
+                kind: StmtKind::Assign(d, _),
+                ..
+            }) = self.f.blocks[b as usize].stmts.last_mut()
             && d == t
         {
             *d = dest;
@@ -264,7 +326,7 @@ impl<'a, 'p> FnLower<'a, 'p> {
 
     /// Evaluate left to right; a named local that a *later* sibling might
     /// reassign is copied first so the earlier operand keeps its old value.
-    fn ordered<'e>(&mut self, es: &[&'e HirExpr]) -> Vec<Operand> {
+    fn ordered(&mut self, es: &[&HirExpr]) -> Vec<Operand> {
         let mut out = Vec::with_capacity(es.len());
         for (i, e) in es.iter().enumerate() {
             let mut o = self.expr(e);
@@ -311,7 +373,9 @@ impl<'a, 'p> FnLower<'a, 'p> {
                 let a = self.expr(a);
                 self.rv(ty, Rvalue::Unary(*op, a))
             }
-            HirExprKind::Binary(op @ (BinOp::And | BinOp::Or), a, b) => self.short_circuit(*op, a, b),
+            HirExprKind::Binary(op @ (BinOp::And | BinOp::Or), a, b) => {
+                self.short_circuit(*op, a, b)
+            }
             HirExprKind::Binary(op, a, b) => {
                 let v = self.ordered(&[a, b]);
                 let [x, y]: [Operand; 2] = v.try_into().expect("two operands");
@@ -325,10 +389,14 @@ impl<'a, 'p> FnLower<'a, 'p> {
                 let (callee_op, args) = match &callee.kind {
                     HirExprKind::Fn(d, targs) => {
                         let targs = targs.iter().map(|t| self.ty(t)).collect();
-                        (Callee::Direct(self.cx.instance(*d, targs, false)), self.ordered(&args.iter().collect::<Vec<_>>()))
+                        (
+                            Callee::Direct(self.cx.instance(*d, targs, false)),
+                            self.ordered(&args.iter().collect::<Vec<_>>()),
+                        )
                     }
                     _ => {
-                        let all: Vec<&HirExpr> = std::iter::once(&**callee).chain(args.iter()).collect();
+                        let all: Vec<&HirExpr> =
+                            std::iter::once(&**callee).chain(args.iter()).collect();
                         let mut v = self.ordered(&all);
                         let c = v.remove(0);
                         (Callee::Indirect(c), v)
@@ -351,10 +419,21 @@ impl<'a, 'p> FnLower<'a, 'p> {
                 let ops = self.fields_in_order(n, fields);
                 self.rv(ty, Rvalue::Agg(AggKind::Struct(*def), ops))
             }
-            HirExprKind::Variant { enum_def, variant, fields } => {
-                let n = self.cx.prog.enum_info(*enum_def).map_or(0, |s| s.variants[*variant].fields.len());
+            HirExprKind::Variant {
+                enum_def,
+                variant,
+                fields,
+            } => {
+                let n = self
+                    .cx
+                    .prog
+                    .enum_info(*enum_def)
+                    .map_or(0, |s| s.variants[*variant].fields.len());
                 let ops = self.fields_in_order(n, fields);
-                self.rv(ty, Rvalue::Agg(AggKind::Variant(*enum_def, *variant as u32), ops))
+                self.rv(
+                    ty,
+                    Rvalue::Agg(AggKind::Variant(*enum_def, *variant as u32), ops),
+                )
             }
             HirExprKind::Tuple(xs) => {
                 let ops = self.ordered(&xs.iter().collect::<Vec<_>>());
@@ -372,9 +451,17 @@ impl<'a, 'p> FnLower<'a, 'p> {
                 self.goto(head);
                 self.cur = Some(head);
                 let cond = self.expr(c);
-                self.set_term(Terminator::Branch { cond, then_bb: bodyb, else_bb: exit });
+                self.set_term(Terminator::Branch {
+                    cond,
+                    then_bb: bodyb,
+                    else_bb: exit,
+                });
                 self.cur = Some(bodyb);
-                self.loops.push(LoopCtx { brk: exit, cont: head, res: None });
+                self.loops.push(LoopCtx {
+                    brk: exit,
+                    cont: head,
+                    res: None,
+                });
                 self.expr(body);
                 self.loops.pop();
                 self.goto(head);
@@ -386,7 +473,11 @@ impl<'a, 'p> FnLower<'a, 'p> {
                 let res = self.join_temp(&ty);
                 self.goto(head);
                 self.cur = Some(head);
-                self.loops.push(LoopCtx { brk: exit, cont: head, res });
+                self.loops.push(LoopCtx {
+                    brk: exit,
+                    cont: head,
+                    res,
+                });
                 self.expr(body);
                 self.loops.pop();
                 self.goto(head);
@@ -421,18 +512,29 @@ impl<'a, 'p> FnLower<'a, 'p> {
                 self.rv(ty, Rvalue::Cast(a))
             }
             HirExprKind::Error => {
-                self.cx.err.get_or_insert("program contains error nodes".into());
+                self.cx
+                    .err
+                    .get_or_insert("program contains error nodes".into());
                 Operand::UNIT
             }
         }
     }
 
     fn call(&mut self, callee: Callee, args: Vec<Operand>, ty: Ty) -> Operand {
-        let Some(b) = self.cur else { return Operand::UNIT };
+        let Some(b) = self.cur else {
+            return Operand::UNIT;
+        };
         let diverges = ty == Ty::Never;
         let dest = self.temp(ty);
         let target = self.new_block();
-        self.f.blocks[b as usize].term = Terminator::Call { callee, args, dest, target, scope: 0, span: self.span };
+        self.f.blocks[b as usize].term = Terminator::Call {
+            callee,
+            args,
+            dest,
+            target,
+            scope: 0,
+            span: self.span,
+        };
         self.cur = if diverges { None } else { Some(target) };
         Operand::Local(dest)
     }
@@ -455,8 +557,16 @@ impl<'a, 'p> FnLower<'a, 'p> {
         let av = self.expr(a);
         self.emit(StmtKind::Assign(res, Rvalue::Use(av)));
         let (rhs, join) = (self.new_block(), self.new_block());
-        let (t, e) = if op == BinOp::And { (rhs, join) } else { (join, rhs) };
-        self.set_term(Terminator::Branch { cond: Operand::Local(res), then_bb: t, else_bb: e });
+        let (t, e) = if op == BinOp::And {
+            (rhs, join)
+        } else {
+            (join, rhs)
+        };
+        self.set_term(Terminator::Branch {
+            cond: Operand::Local(res),
+            then_bb: t,
+            else_bb: e,
+        });
         self.cur = Some(rhs);
         let bv = self.expr(b);
         self.emit(StmtKind::Assign(res, Rvalue::Use(bv)));
@@ -468,7 +578,11 @@ impl<'a, 'p> FnLower<'a, 'p> {
     fn if_(&mut self, ty: &Ty, c: &HirExpr, t: &HirExpr, el: Option<&HirExpr>) -> Operand {
         let cond = self.expr(c);
         let (tb, eb, join) = (self.new_block(), self.new_block(), self.new_block());
-        self.set_term(Terminator::Branch { cond, then_bb: tb, else_bb: eb });
+        self.set_term(Terminator::Branch {
+            cond,
+            then_bb: tb,
+            else_bb: eb,
+        });
         let res = self.join_temp(ty);
         for (blk, body) in [(tb, Some(t)), (eb, el)] {
             self.cur = Some(blk);
@@ -551,7 +665,10 @@ impl<'a, 'p> FnLower<'a, 'p> {
             let l = self.local_of(*d);
             match op {
                 None => self.assign_to(l, rhs),
-                Some(o) => self.emit(StmtKind::Assign(l, Rvalue::Binary(o, Operand::Local(l), rhs))),
+                Some(o) => self.emit(StmtKind::Assign(
+                    l,
+                    Rvalue::Binary(o, Operand::Local(l), rhs),
+                )),
             }
             return;
         }
@@ -580,7 +697,9 @@ impl<'a, 'p> FnLower<'a, 'p> {
                 Place::Index(a, ix, self.ty(&t.ty), t.span)
             }
             _ => {
-                self.cx.err.get_or_insert("assignment to a non-place".into());
+                self.cx
+                    .err
+                    .get_or_insert("assignment to a non-place".into());
                 Place::Local(0)
             }
         }
@@ -652,10 +771,22 @@ impl<'a, 'p> FnLower<'a, 'p> {
                 self.branch_to(eq, fail);
             }
             HirPatKind::Tuple(ps) | HirPatKind::Struct(_, ps) => self.pat_fields(ps, &v, fail),
-            HirPatKind::Variant { enum_def, variant, fields } => {
-                if self.cx.prog.enum_info(*enum_def).is_some_and(|e| e.variants.len() > 1) {
+            HirPatKind::Variant {
+                enum_def,
+                variant,
+                fields,
+            } => {
+                if self
+                    .cx
+                    .prog
+                    .enum_info(*enum_def)
+                    .is_some_and(|e| e.variants.len() > 1)
+                {
                     let tag = self.rv(Ty::Int, Rvalue::Tag(v.clone()));
-                    let eq = self.rv(Ty::Bool, Rvalue::Binary(BinOp::Eq, tag, Operand::int(*variant as i64)));
+                    let eq = self.rv(
+                        Ty::Bool,
+                        Rvalue::Binary(BinOp::Eq, tag, Operand::int(*variant as i64)),
+                    );
                     self.branch_to(eq, fail);
                 }
                 self.pat_fields(fields, &v, fail);
@@ -692,7 +823,11 @@ impl<'a, 'p> FnLower<'a, 'p> {
     /// Continue when `cond` is true, jump to `fail` otherwise.
     fn branch_to(&mut self, cond: Operand, fail: BlockId) {
         let ok = self.new_block();
-        self.set_term(Terminator::Branch { cond, then_bb: ok, else_bb: fail });
+        self.set_term(Terminator::Branch {
+            cond,
+            then_bb: ok,
+            else_bb: fail,
+        });
         self.cur = Some(ok);
     }
 
@@ -709,10 +844,22 @@ impl<'a, 'p> FnLower<'a, 'p> {
         let n = arms.len();
         let entries: Vec<BlockId> = (0..=n).map(|_| self.new_block()).collect(); // entries[n]: no arm matched
         let multi_variant = |p: &HirPat, cx: &Cx| match &p.kind {
-            HirPatKind::Variant { enum_def, .. } => cx.prog.enum_info(*enum_def).is_some_and(|e| e.variants.len() > 1),
+            HirPatKind::Variant { enum_def, .. } => cx
+                .prog
+                .enum_info(*enum_def)
+                .is_some_and(|e| e.variants.len() > 1),
             _ => false,
         };
-        let tag_ok: Vec<Option<BlockId>> = arms.iter().map(|a| if multi_variant(&a.pat, self.cx) { Some(self.new_block()) } else { None }).collect();
+        let tag_ok: Vec<Option<BlockId>> = arms
+            .iter()
+            .map(|a| {
+                if multi_variant(&a.pat, self.cx) {
+                    Some(self.new_block())
+                } else {
+                    None
+                }
+            })
+            .collect();
         // Dispatch.
         if let Ty::Adt(def, _, _) = self.ty(&s.ty)
             && let Some(en) = self.cx.prog.enum_info(def)
@@ -726,7 +873,9 @@ impl<'a, 'p> FnLower<'a, 'p> {
                         .iter()
                         .enumerate()
                         .find_map(|(i, a)| match &a.pat.kind {
-                            HirPatKind::Variant { variant, .. } if *variant == v => Some(tag_ok[i].unwrap_or(entries[i])),
+                            HirPatKind::Variant { variant, .. } if *variant == v => {
+                                Some(tag_ok[i].unwrap_or(entries[i]))
+                            }
                             HirPatKind::Variant { .. } => None,
                             _ => Some(entries[i]),
                         })
@@ -734,7 +883,11 @@ impl<'a, 'p> FnLower<'a, 'p> {
                     (v as i64, target)
                 })
                 .collect();
-            self.set_term(Terminator::Switch { value: tag, cases, default: entries[n] });
+            self.set_term(Terminator::Switch {
+                value: tag,
+                cases,
+                default: entries[n],
+            });
         } else {
             self.goto(entries[0]);
         }
@@ -742,10 +895,22 @@ impl<'a, 'p> FnLower<'a, 'p> {
             self.cur = Some(entries[i]);
             let fail = entries[i + 1];
             match (&arm.pat.kind, tag_ok[i]) {
-                (HirPatKind::Variant { variant, fields, .. }, Some(ok)) => {
+                (
+                    HirPatKind::Variant {
+                        variant, fields, ..
+                    },
+                    Some(ok),
+                ) => {
                     let tag = self.rv(Ty::Int, Rvalue::Tag(sv.clone()));
-                    let eq = self.rv(Ty::Bool, Rvalue::Binary(BinOp::Eq, tag, Operand::int(*variant as i64)));
-                    self.set_term(Terminator::Branch { cond: eq, then_bb: ok, else_bb: fail });
+                    let eq = self.rv(
+                        Ty::Bool,
+                        Rvalue::Binary(BinOp::Eq, tag, Operand::int(*variant as i64)),
+                    );
+                    self.set_term(Terminator::Branch {
+                        cond: eq,
+                        then_bb: ok,
+                        else_bb: fail,
+                    });
                     self.cur = Some(ok);
                     self.pat_fields(fields, &sv, fail);
                 }

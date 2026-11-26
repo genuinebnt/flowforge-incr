@@ -39,7 +39,10 @@ type R<T> = Result<T, ParseError>;
 
 impl<'a> P<'a> {
     fn err<T>(&self, msg: impl Into<String>) -> R<T> {
-        Err(ParseError { msg: msg.into(), pos: self.pos })
+        Err(ParseError {
+            msg: msg.into(),
+            pos: self.pos,
+        })
     }
     fn peek(&self) -> Option<u8> {
         self.src.as_bytes().get(self.pos).copied()
@@ -58,7 +61,11 @@ impl<'a> P<'a> {
         }
     }
     fn expect(&mut self, b: u8) -> R<()> {
-        if self.eat(b) { Ok(()) } else { self.err(format!("expected `{}`", b as char)) }
+        if self.eat(b) {
+            Ok(())
+        } else {
+            self.err(format!("expected `{}`", b as char))
+        }
     }
     fn lit(&mut self, word: &str, v: Json) -> R<Json> {
         if self.src[self.pos..].starts_with(word) {
@@ -178,11 +185,17 @@ impl<'a> P<'a> {
                 self.pos += 1;
             }
         }
-        self.src[start..self.pos].parse::<f64>().map(Json::Num).or_else(|_| self.err("invalid number"))
+        self.src[start..self.pos]
+            .parse::<f64>()
+            .map(Json::Num)
+            .or_else(|_| self.err("invalid number"))
     }
 
     fn hex4(&mut self) -> R<u32> {
-        let h = self.src.get(self.pos..self.pos + 4).ok_or(ParseError { msg: "truncated \\u escape".into(), pos: self.pos })?;
+        let h = self.src.get(self.pos..self.pos + 4).ok_or(ParseError {
+            msg: "truncated \\u escape".into(),
+            pos: self.pos,
+        })?;
         let v = u32::from_str_radix(h, 16).or_else(|_| self.err("invalid \\u escape"))?;
         self.pos += 4;
         Ok(v)
@@ -231,7 +244,10 @@ impl<'a> P<'a> {
                             } else {
                                 hi
                             };
-                            out.push(char::from_u32(cp).ok_or(ParseError { msg: "invalid code point".into(), pos: self.pos })?);
+                            out.push(char::from_u32(cp).ok_or(ParseError {
+                                msg: "invalid code point".into(),
+                                pos: self.pos,
+                            })?);
                         }
                         _ => return self.err("invalid escape"),
                     }
@@ -247,7 +263,11 @@ impl<'a> P<'a> {
 }
 
 fn parse(src: &str) -> R<Json> {
-    let mut p = P { src, pos: 0, depth: 0 };
+    let mut p = P {
+        src,
+        pos: 0,
+        depth: 0,
+    };
     let v = p.value()?;
     p.ws();
     if p.pos != src.len() {
@@ -310,11 +330,31 @@ fn main() {
     println!("{text}");
     assert_eq!(parse(&text).unwrap(), v, "round trip");
 
-    for bad in ["", "[1,", "[1 2]", "{\"a\" 1}", "{1:2}", "01", "1.", "\"abc", "\"\\x\"", "[1] x", "\"\\ud800\"", "tru", "\"tab\there\""] {
+    for bad in [
+        "",
+        "[1,",
+        "[1 2]",
+        "{\"a\" 1}",
+        "{1:2}",
+        "01",
+        "1.",
+        "\"abc",
+        "\"\\x\"",
+        "[1] x",
+        "\"\\ud800\"",
+        "tru",
+        "\"tab\there\"",
+    ] {
         println!("{bad:>14?} -> {:?}", parse(bad).unwrap_err());
     }
     let deep = "[".repeat(10_000) + &"]".repeat(10_000);
-    println!("10k nesting -> {:?} (no stack overflow)", parse(&deep).unwrap_err());
-    assert_eq!(parse("[[[]]]").unwrap(), Json::Arr(vec![Json::Arr(vec![Json::Arr(vec![])])]));
+    println!(
+        "10k nesting -> {:?} (no stack overflow)",
+        parse(&deep).unwrap_err()
+    );
+    assert_eq!(
+        parse("[[[]]]").unwrap(),
+        Json::Arr(vec![Json::Arr(vec![Json::Arr(vec![])])])
+    );
     assert_eq!(parse("\"\\ud83d\\ude80\"").unwrap(), Json::Str("🚀".into()));
 }

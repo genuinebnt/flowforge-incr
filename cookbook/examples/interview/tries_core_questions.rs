@@ -44,12 +44,16 @@ impl Rng {
         self.0 = x;
         x
     }
-    fn range(&mut self, n: usize) -> usize { (self.next() % n as u64) as usize }
+    fn range(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
 }
 /// Lowercase word of length 1..=max_len over the first `alpha` letters (small alphabets force shared prefixes).
 fn gen_word(r: &mut Rng, max_len: usize, alpha: usize) -> String {
     let n = 1 + r.range(max_len);
-    (0..n).map(|_| (b'a' + r.range(alpha) as u8) as char).collect()
+    (0..n)
+        .map(|_| (b'a' + r.range(alpha) as u8) as char)
+        .collect()
 }
 fn rand_prefix(r: &mut Rng, w: &str) -> String {
     let n = w.chars().count();
@@ -81,8 +85,16 @@ fn check_prefix_set<T: PrefixSet + Default>(seed: u64, mk: &dyn Fn(&mut Rng) -> 
             let p = rand_prefix(&mut r, &q);
             assert_eq!(t.has(&q), o.contains(&q), "has {q}");
             assert_eq!(t.pre(&p), o.iter().any(|w| w.starts_with(&p)), "pre {p}");
-            assert_eq!(t.cnt(&p), o.iter().filter(|w| w.starts_with(p.as_str())).count(), "cnt {p}");
-            assert_eq!(t.cnt(&q), o.iter().filter(|w| w.starts_with(q.as_str())).count(), "cnt {q}");
+            assert_eq!(
+                t.cnt(&p),
+                o.iter().filter(|w| w.starts_with(p.as_str())).count(),
+                "cnt {p}"
+            );
+            assert_eq!(
+                t.cnt(&q),
+                o.iter().filter(|w| w.starts_with(q.as_str())).count(),
+                "cnt {q}"
+            );
         }
     }
 }
@@ -109,7 +121,9 @@ struct ANode {
 struct ArrTrie {
     root: ANode,
 }
-fn ix(b: u8) -> usize { (b - b'a') as usize }
+fn ix(b: u8) -> usize {
+    (b - b'a') as usize
+}
 impl ArrTrie {
     fn find(&self, w: &str) -> Option<&ANode> {
         let mut cur = &self.root;
@@ -131,9 +145,15 @@ impl ArrTrie {
         cur.end = true;
         true
     }
-    fn search(&self, w: &str) -> bool { self.find(w).is_some_and(|n| n.end) }
-    fn starts_with(&self, p: &str) -> bool { self.find(p).is_some() }
-    fn count_prefix(&self, p: &str) -> usize { self.find(p).map_or(0, |n| n.pass) }
+    fn search(&self, w: &str) -> bool {
+        self.find(w).is_some_and(|n| n.end)
+    }
+    fn starts_with(&self, p: &str) -> bool {
+        self.find(p).is_some()
+    }
+    fn count_prefix(&self, p: &str) -> usize {
+        self.find(p).map_or(0, |n| n.pass)
+    }
     fn delete(&mut self, w: &str) -> bool {
         fn del(node: &mut ANode, w: &[u8]) {
             node.pass -= 1;
@@ -154,15 +174,25 @@ impl ArrTrie {
         true
     }
     fn nodes(&self) -> usize {
-        fn go(n: &ANode) -> usize { 1 + n.kids.iter().flatten().map(|k| go(k)).sum::<usize>() }
+        fn go(n: &ANode) -> usize {
+            1 + n.kids.iter().flatten().map(|k| go(k)).sum::<usize>()
+        }
         go(&self.root)
     }
 }
 impl PrefixSet for ArrTrie {
-    fn ins(&mut self, w: &str) -> bool { self.insert(w) }
-    fn has(&self, w: &str) -> bool { self.search(w) }
-    fn pre(&self, p: &str) -> bool { self.starts_with(p) }
-    fn cnt(&self, p: &str) -> usize { self.count_prefix(p) }
+    fn ins(&mut self, w: &str) -> bool {
+        self.insert(w)
+    }
+    fn has(&self, w: &str) -> bool {
+        self.search(w)
+    }
+    fn pre(&self, p: &str) -> bool {
+        self.starts_with(p)
+    }
+    fn cnt(&self, p: &str) -> usize {
+        self.count_prefix(p)
+    }
 }
 fn q1() {
     let mut t = ArrTrie::default();
@@ -192,7 +222,11 @@ fn q1() {
         for w in &o {
             fresh.insert(w);
         }
-        assert_eq!(t.nodes(), fresh.nodes(), "delete must prune exactly the dead branches");
+        assert_eq!(
+            t.nodes(),
+            fresh.nodes(),
+            "delete must prune exactly the dead branches"
+        );
         assert_eq!(t.count_prefix(""), o.len());
     }
 }
@@ -253,19 +287,33 @@ impl MapTrie {
         out.sort(); // HashMap order is arbitrary: sort before comparing or printing
         out
     }
-    fn nodes(&self) -> usize { 1 + self.kids.values().map(|k| k.nodes()).sum::<usize>() }
+    fn nodes(&self) -> usize {
+        1 + self.kids.values().map(|k| k.nodes()).sum::<usize>()
+    }
 }
 impl PrefixSet for MapTrie {
-    fn ins(&mut self, w: &str) -> bool { self.insert(w) }
-    fn has(&self, w: &str) -> bool { self.find(w).is_some_and(|n| n.end) }
-    fn pre(&self, p: &str) -> bool { self.find(p).is_some() }
-    fn cnt(&self, p: &str) -> usize { self.find(p).map_or(0, |n| n.pass) }
+    fn ins(&mut self, w: &str) -> bool {
+        self.insert(w)
+    }
+    fn has(&self, w: &str) -> bool {
+        self.find(w).is_some_and(|n| n.end)
+    }
+    fn pre(&self, p: &str) -> bool {
+        self.find(p).is_some()
+    }
+    fn cnt(&self, p: &str) -> usize {
+        self.find(p).map_or(0, |n| n.pass)
+    }
 }
 fn q2() {
     check_prefix_set::<MapTrie>(0xAAAA_BBBB_CCCC_0001, &|r| gen_word(r, 6, 3));
     // arbitrary chars, and the enumeration matches the oracle
     let alpha = ['x', 'é', '日', '🦀', 'Z'];
-    let mk = |r: &mut Rng| -> String { (0..1 + r.range(4)).map(|_| alpha[r.range(alpha.len())]).collect() };
+    let mk = |r: &mut Rng| -> String {
+        (0..1 + r.range(4))
+            .map(|_| alpha[r.range(alpha.len())])
+            .collect()
+    };
     check_prefix_set::<MapTrie>(0xAAAA_BBBB_CCCC_0002, &mk);
     let mut r = Rng(0xABCD_EF01_2345_6789);
     for _ in 0..500 {
@@ -275,7 +323,10 @@ fn q2() {
             t.insert(&w);
             o.insert(w);
         }
-        let p = { let q = mk(&mut r); rand_prefix(&mut r, &q) };
+        let p = {
+            let q = mk(&mut r);
+            rand_prefix(&mut r, &q)
+        };
         let want: Vec<String> = o.iter().filter(|w| w.starts_with(&p)).cloned().collect();
         assert_eq!(t.words_with_prefix(&p), want);
     }
@@ -302,7 +353,11 @@ struct ArenaTrie {
     nodes: Vec<ArenaNode>,
 }
 impl Default for ArenaTrie {
-    fn default() -> Self { ArenaTrie { nodes: vec![ArenaNode::default()] } }
+    fn default() -> Self {
+        ArenaTrie {
+            nodes: vec![ArenaNode::default()],
+        }
+    }
 }
 impl ArenaTrie {
     fn find(&self, w: &str) -> Option<usize> {
@@ -336,10 +391,18 @@ impl ArenaTrie {
     }
 }
 impl PrefixSet for ArenaTrie {
-    fn ins(&mut self, w: &str) -> bool { self.insert(w) }
-    fn has(&self, w: &str) -> bool { self.find(w).is_some_and(|n| self.nodes[n].end) }
-    fn pre(&self, p: &str) -> bool { self.find(p).is_some() }
-    fn cnt(&self, p: &str) -> usize { self.find(p).map_or(0, |n| self.nodes[n].pass as usize) }
+    fn ins(&mut self, w: &str) -> bool {
+        self.insert(w)
+    }
+    fn has(&self, w: &str) -> bool {
+        self.find(w).is_some_and(|n| self.nodes[n].end)
+    }
+    fn pre(&self, p: &str) -> bool {
+        self.find(p).is_some()
+    }
+    fn cnt(&self, p: &str) -> usize {
+        self.find(p).map_or(0, |n| self.nodes[n].pass as usize)
+    }
 }
 fn q3() {
     check_prefix_set::<ArenaTrie>(0x3333_4444_5555_0003, &|r| gen_word(r, 6, 3));
@@ -374,19 +437,33 @@ fn search_wild(node: &ANode, pat: &[u8]) -> bool {
     match pat.split_first() {
         None => node.end,
         Some((b'.', rest)) => node.kids.iter().flatten().any(|k| search_wild(k, rest)),
-        Some((&b, rest)) => node.kids[ix(b)].as_deref().is_some_and(|k| search_wild(k, rest)),
+        Some((&b, rest)) => node.kids[ix(b)]
+            .as_deref()
+            .is_some_and(|k| search_wild(k, rest)),
     }
 }
 fn wild_match(word: &str, pat: &str) -> bool {
-    word.len() == pat.len() && word.bytes().zip(pat.bytes()).all(|(w, p)| p == b'.' || p == w)
+    word.len() == pat.len()
+        && word
+            .bytes()
+            .zip(pat.bytes())
+            .all(|(w, p)| p == b'.' || p == w)
 }
 fn q4() {
     let mut t = ArrTrie::default();
     for w in ["bad", "dad", "mad"] {
         t.insert(w);
     }
-    assert!(!search_wild(&t.root, b"pad") && search_wild(&t.root, b"bad") && search_wild(&t.root, b".ad"));
-    assert!(search_wild(&t.root, b"b..") && !search_wild(&t.root, b"b.") && !search_wild(&t.root, b"..d."));
+    assert!(
+        !search_wild(&t.root, b"pad")
+            && search_wild(&t.root, b"bad")
+            && search_wild(&t.root, b".ad")
+    );
+    assert!(
+        search_wild(&t.root, b"b..")
+            && !search_wild(&t.root, b"b.")
+            && !search_wild(&t.root, b"..d.")
+    );
     let mut r = Rng(0x4444_0000_1111_2222);
     for _ in 0..2000 {
         let mut t = ArrTrie::default();
@@ -395,7 +472,10 @@ fn q4() {
             t.insert(w);
         }
         for _ in 0..10 {
-            let pat: String = gen_word(&mut r, 5, 3).chars().map(|c| if r.range(3) == 0 { '.' } else { c }).collect();
+            let pat: String = gen_word(&mut r, 5, 3)
+                .chars()
+                .map(|c| if r.range(3) == 0 { '.' } else { c })
+                .collect();
             let want = ws.iter().any(|w| wild_match(w, &pat));
             assert_eq!(search_wild(&t.root, pat.as_bytes()), want, "{pat}");
         }
@@ -414,10 +494,16 @@ fn q4() {
 // Mistakes: panicking on an empty slice (`words[0]`); building a trie because the topic is tries.
 // Follow-ups: LCP of every pair (LCP array of a sorted list); longest common SUFFIX (reverse the words); common prefix of file paths by '/' segments.
 // ---------------------------------------------------------------------------------------------------------------------
-fn common_len(a: &str, b: &str) -> usize { a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count() }
+fn common_len(a: &str, b: &str) -> usize {
+    a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count()
+}
 fn lcp_vertical(ws: &[String]) -> String {
-    let Some(first) = ws.first() else { return String::new() };
-    let end = ws[1..].iter().fold(first.len(), |end, w| end.min(common_len(first, w)));
+    let Some(first) = ws.first() else {
+        return String::new();
+    };
+    let end = ws[1..]
+        .iter()
+        .fold(first.len(), |end, w| end.min(common_len(first, w)));
     first[..end].to_string()
 }
 fn lcp_sorted(ws: &[String]) -> String {
@@ -436,7 +522,11 @@ fn lcp_trie(ws: &[String]) -> String {
     }
     let (mut cur, mut out) = (&t.root, String::new());
     loop {
-        let mut kids = cur.kids.iter().enumerate().filter_map(|(i, k)| k.as_deref().map(|k| (i, k)));
+        let mut kids = cur
+            .kids
+            .iter()
+            .enumerate()
+            .filter_map(|(i, k)| k.as_deref().map(|k| (i, k)));
         match (kids.next(), kids.next()) {
             (Some((i, k)), None) if !cur.end => {
                 out.push((b'a' + i as u8) as char);
@@ -447,7 +537,13 @@ fn lcp_trie(ws: &[String]) -> String {
     }
 }
 fn q5() {
-    for (ws, want) in [(vec!["flower", "flow", "flight"], "fl"), (vec!["dog", "racecar", "car"], ""), (vec![], ""), (vec!["solo"], "solo"), (vec!["", "a"], "")] {
+    for (ws, want) in [
+        (vec!["flower", "flow", "flight"], "fl"),
+        (vec!["dog", "racecar", "car"], ""),
+        (vec![], ""),
+        (vec!["solo"], "solo"),
+        (vec!["", "a"], ""),
+    ] {
         let ws: Vec<String> = ws.into_iter().map(String::from).collect();
         assert_eq!(lcp_vertical(&ws), want);
         assert_eq!(lcp_sorted(&ws), want);
@@ -462,7 +558,11 @@ fn q5() {
             0 => String::new(),
             1 => ws[0].clone(),
             _ => {
-                let m = (0..ws.len()).flat_map(|i| (i + 1..ws.len()).map(move |j| (i, j))).map(|(i, j)| common_len(&ws[i], &ws[j])).min().unwrap();
+                let m = (0..ws.len())
+                    .flat_map(|i| (i + 1..ws.len()).map(move |j| (i, j)))
+                    .map(|(i, j)| common_len(&ws[i], &ws[j]))
+                    .min()
+                    .unwrap();
                 ws[0][..m].to_string()
             }
         };
@@ -500,19 +600,36 @@ fn replace_words(roots: &[String], sentence: &str) -> String {
         }
         w
     }
-    sentence.split_whitespace().map(|w| root_of(&t, w)).collect::<Vec<_>>().join(" ")
+    sentence
+        .split_whitespace()
+        .map(|w| root_of(&t, w))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 fn q6() {
     let roots: Vec<String> = ["cat", "bat", "rat"].map(String::from).to_vec();
-    assert_eq!(replace_words(&roots, "the cattle was rattled by the battery"), "the cat was rat by the bat");
+    assert_eq!(
+        replace_words(&roots, "the cattle was rattled by the battery"),
+        "the cat was rat by the bat"
+    );
     assert_eq!(replace_words(&[], "a b"), "a b");
     let mut r = Rng(0x6666_6666_0000_1111);
     for _ in 0..2000 {
-        let roots: Vec<String> = (0..1 + r.range(5)).map(|_| gen_word(&mut r, 3, 3)).collect();
-        let sentence: Vec<String> = (0..1 + r.range(6)).map(|_| gen_word(&mut r, 7, 3)).collect();
+        let roots: Vec<String> = (0..1 + r.range(5))
+            .map(|_| gen_word(&mut r, 3, 3))
+            .collect();
+        let sentence: Vec<String> = (0..1 + r.range(6))
+            .map(|_| gen_word(&mut r, 7, 3))
+            .collect();
         let want: Vec<&str> = sentence
             .iter()
-            .map(|w| roots.iter().filter(|x| w.starts_with(x.as_str())).min_by_key(|x| x.len()).map_or(w.as_str(), |x| &w[..x.len()]))
+            .map(|w| {
+                roots
+                    .iter()
+                    .filter(|x| w.starts_with(x.as_str()))
+                    .min_by_key(|x| x.len())
+                    .map_or(w.as_str(), |x| &w[..x.len()])
+            })
             .collect();
         assert_eq!(replace_words(&roots, &sentence.join(" ")), want.join(" "));
     }
@@ -551,13 +668,21 @@ fn longest_buildable(words: &[String]) -> String {
 }
 fn q7() {
     let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    assert_eq!(longest_buildable(&v(&["w", "wo", "wor", "worl", "world"])), "world");
-    assert_eq!(longest_buildable(&v(&["a", "banana", "app", "appl", "ap", "apply", "apple"])), "apple");
+    assert_eq!(
+        longest_buildable(&v(&["w", "wo", "wor", "worl", "world"])),
+        "world"
+    );
+    assert_eq!(
+        longest_buildable(&v(&["a", "banana", "app", "appl", "ap", "apply", "apple"])),
+        "apple"
+    );
     assert_eq!(longest_buildable(&v(&["b", "ba", "a", "ab"])), "ab"); // tie between "ab" and "ba"
     assert_eq!(longest_buildable(&v(&["xyz"])), "");
     let mut r = Rng(0x7777_1234_8888_4321);
     for _ in 0..2000 {
-        let ws: Vec<String> = (0..2 + r.range(14)).map(|_| gen_word(&mut r, 4, 2)).collect();
+        let ws: Vec<String> = (0..2 + r.range(14))
+            .map(|_| gen_word(&mut r, 4, 2))
+            .collect();
         let set: HashSet<&str> = ws.iter().map(|s| s.as_str()).collect();
         let mut best = String::new();
         for w in &ws {
@@ -629,7 +754,13 @@ fn q8() {
                 o.insert(k, v);
             } else {
                 let p = gen_word(&mut r, 3, 3);
-                assert_eq!(m.sum(&p), o.iter().filter(|(k, _)| k.starts_with(&p)).map(|(_, v)| v).sum::<i64>());
+                assert_eq!(
+                    m.sum(&p),
+                    o.iter()
+                        .filter(|(k, _)| k.starts_with(&p))
+                        .map(|(_, v)| v)
+                        .sum::<i64>()
+                );
             }
         }
     }
@@ -729,8 +860,19 @@ fn q9() {
     }
     let mut r = Rng(0x9999_0000_ABCD_EF99);
     for _ in 0..2000 {
-        let s = if r.range(10) == 0 { String::new() } else { { let a = 2 + r.range(2); gen_word(&mut r, 16, a) } };
-        let want = (0..s.len()).flat_map(|i| (i + 1..=s.len()).map(move |j| (i, j))).map(|(i, j)| &s[i..j]).collect::<HashSet<_>>().len();
+        let s = if r.range(10) == 0 {
+            String::new()
+        } else {
+            {
+                let a = 2 + r.range(2);
+                gen_word(&mut r, 16, a)
+            }
+        };
+        let want = (0..s.len())
+            .flat_map(|i| (i + 1..=s.len()).map(move |j| (i, j)))
+            .map(|(i, j)| &s[i..j])
+            .collect::<HashSet<_>>()
+            .len();
         assert_eq!(distinct_suffix_trie(&s), want, "{s}");
         assert_eq!(distinct_suffix_array(&s), want, "{s}");
         assert_eq!(distinct_suffix_automaton(&s), want, "{s}");
@@ -752,16 +894,23 @@ fn q9() {
 #[derive(Default)]
 struct TopNode {
     kids: [Option<Box<TopNode>>; 26],
-    count: Option<u32>, // Some(freq) if a word ends here
+    count: Option<u32>,      // Some(freq) if a word ends here
     top: Vec<(u32, String)>, // approach A: best k words in this subtree, best first
 }
 struct Autocomplete {
     root: TopNode,
     k: usize,
 }
-fn better(a: &(u32, String), b: &(u32, String)) -> std::cmp::Ordering { b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)) }
+fn better(a: &(u32, String), b: &(u32, String)) -> std::cmp::Ordering {
+    b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1))
+}
 impl Autocomplete {
-    fn new(k: usize) -> Self { Autocomplete { root: TopNode::default(), k } }
+    fn new(k: usize) -> Self {
+        Autocomplete {
+            root: TopNode::default(),
+            k,
+        }
+    }
     fn insert(&mut self, w: &str, count: u32) {
         let k = self.k;
         let mut cur = &mut self.root;
@@ -784,9 +933,17 @@ impl Autocomplete {
         }
         Some(cur)
     }
-    fn top_cached(&self, p: &str) -> Vec<String> { self.find(p).map_or_else(Vec::new, |n| n.top.iter().map(|x| x.1.clone()).collect()) }
+    fn top_cached(&self, p: &str) -> Vec<String> {
+        self.find(p)
+            .map_or_else(Vec::new, |n| n.top.iter().map(|x| x.1.clone()).collect())
+    }
     fn top_dfs(&self, p: &str) -> Vec<String> {
-        fn go(n: &TopNode, path: &mut String, heap: &mut BinaryHeap<Reverse<(u32, Reverse<String>)>>, k: usize) {
+        fn go(
+            n: &TopNode,
+            path: &mut String,
+            heap: &mut BinaryHeap<Reverse<(u32, Reverse<String>)>>,
+            k: usize,
+        ) {
             if let Some(c) = n.count {
                 heap.push(Reverse((c, Reverse(path.clone()))));
                 if heap.len() > k {
@@ -805,16 +962,27 @@ impl Autocomplete {
         if let Some(n) = self.find(p) {
             go(n, &mut p.to_string(), &mut heap, self.k);
         }
-        heap.into_sorted_vec().into_iter().map(|Reverse((_, Reverse(w)))| w).collect()
+        heap.into_sorted_vec()
+            .into_iter()
+            .map(|Reverse((_, Reverse(w)))| w)
+            .collect()
     }
 }
 fn q10() {
     let mut ac = Autocomplete::new(2);
-    for (w, c) in [("i love you", 5), ("island", 3), ("iroman", 2), ("i love leetcode", 2)] {
+    for (w, c) in [
+        ("i love you", 5),
+        ("island", 3),
+        ("iroman", 2),
+        ("i love leetcode", 2),
+    ] {
         // spaces are outside a-z: use letters only for the trie
         ac.insert(&w.replace(' ', ""), c);
     }
-    assert_eq!(ac.top_cached("i"), vec!["iloveyou".to_string(), "island".to_string()]);
+    assert_eq!(
+        ac.top_cached("i"),
+        vec!["iloveyou".to_string(), "island".to_string()]
+    );
     assert_eq!(ac.top_dfs("i"), ac.top_cached("i"));
     assert!(ac.top_cached("zzz").is_empty() && ac.top_dfs("zzz").is_empty());
     let mut r = Rng(0xA10A_10A1_0A10_A10A);
@@ -829,8 +997,15 @@ fn q10() {
             ac.insert(w, c);
         }
         for _ in 0..8 {
-            let p = { let q = gen_word(&mut r, 5, 3); rand_prefix(&mut r, &q) };
-            let mut all: Vec<(u32, String)> = freq.iter().filter(|(w, _)| w.starts_with(&p)).map(|(w, &c)| (c, w.clone())).collect();
+            let p = {
+                let q = gen_word(&mut r, 5, 3);
+                rand_prefix(&mut r, &q)
+            };
+            let mut all: Vec<(u32, String)> = freq
+                .iter()
+                .filter(|(w, _)| w.starts_with(&p))
+                .map(|(w, &c)| (c, w.clone()))
+                .collect();
             all.sort_by(better);
             let want: Vec<String> = all.into_iter().take(k).map(|x| x.1).collect();
             assert_eq!(ac.top_cached(&p), want, "cached {p}");
@@ -858,7 +1033,14 @@ fn suggest_sorted(products: &[String], search: &str) -> Vec<Vec<String>> {
     for i in 1..=search.len() {
         let prefix = &search[..i];
         lo += sorted[lo..].partition_point(|p| p.as_str() < prefix);
-        out.push(sorted[lo..].iter().take(3).take_while(|p| p.starts_with(prefix)).cloned().collect());
+        out.push(
+            sorted[lo..]
+                .iter()
+                .take(3)
+                .take_while(|p| p.starts_with(prefix))
+                .cloned()
+                .collect(),
+        );
     }
     out
 }
@@ -893,8 +1075,16 @@ fn suggest_trie(products: &[String], search: &str) -> Vec<Vec<String>> {
         .collect()
 }
 fn q11() {
-    let ps: Vec<String> = ["mobile", "mouse", "moneypot", "monitor", "mousepad"].map(String::from).to_vec();
-    let want: Vec<Vec<&str>> = vec![vec!["mobile", "moneypot", "monitor"], vec!["mobile", "moneypot", "monitor"], vec!["mouse", "mousepad"], vec!["mouse", "mousepad"], vec!["mouse", "mousepad"]];
+    let ps: Vec<String> = ["mobile", "mouse", "moneypot", "monitor", "mousepad"]
+        .map(String::from)
+        .to_vec();
+    let want: Vec<Vec<&str>> = vec![
+        vec!["mobile", "moneypot", "monitor"],
+        vec!["mobile", "moneypot", "monitor"],
+        vec!["mouse", "mousepad"],
+        vec!["mouse", "mousepad"],
+        vec!["mouse", "mousepad"],
+    ];
     assert_eq!(suggest_sorted(&ps, "mouse"), want);
     assert_eq!(suggest_trie(&ps, "mouse"), want);
     let mut r = Rng(0xB11B_11B1_1B11_B11B);
@@ -902,7 +1092,15 @@ fn q11() {
         let set: BTreeSet<String> = (0..r.range(12)).map(|_| gen_word(&mut r, 5, 3)).collect(); // LeetCode: products are distinct
         let ps: Vec<String> = set.iter().rev().cloned().collect(); // unsorted input
         let search = gen_word(&mut r, 6, 3);
-        let want: Vec<Vec<String>> = (1..=search.len()).map(|i| set.iter().filter(|p| p.starts_with(&search[..i])).take(3).cloned().collect()).collect();
+        let want: Vec<Vec<String>> = (1..=search.len())
+            .map(|i| {
+                set.iter()
+                    .filter(|p| p.starts_with(&search[..i]))
+                    .take(3)
+                    .cloned()
+                    .collect()
+            })
+            .collect();
         assert_eq!(suggest_sorted(&ps, &search), want);
         assert_eq!(suggest_trie(&ps, &search), want);
     }
@@ -934,7 +1132,9 @@ fn word_break(s: &str, dict: &[String]) -> bool {
         }
         let mut cur = &t.root;
         for j in i..b.len() {
-            let Some(n) = cur.kids[ix(b[j])].as_deref() else { break };
+            let Some(n) = cur.kids[ix(b[j])].as_deref() else {
+                break;
+            };
             cur = n;
             if cur.end {
                 dp[j + 1] = true;
@@ -947,13 +1147,24 @@ fn q12() {
     let d = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     assert!(word_break("leetcode", &d(&["leet", "code"])));
     assert!(word_break("applepenapple", &d(&["apple", "pen"])));
-    assert!(!word_break("catsandog", &d(&["cats", "dog", "sand", "and", "cat"])));
+    assert!(!word_break(
+        "catsandog",
+        &d(&["cats", "dog", "sand", "and", "cat"])
+    ));
     assert!(word_break("", &d(&["a"])));
-    fn brute(s: &str, set: &HashSet<&str>) -> bool { s.is_empty() || (1..=s.len()).any(|k| set.contains(&s[..k]) && brute(&s[k..], set)) }
+    fn brute(s: &str, set: &HashSet<&str>) -> bool {
+        s.is_empty() || (1..=s.len()).any(|k| set.contains(&s[..k]) && brute(&s[k..], set))
+    }
     let mut r = Rng(0xC12C_12C1_2C12_C12C);
     for _ in 0..2000 {
-        let dict: Vec<String> = (0..1 + r.range(4)).map(|_| gen_word(&mut r, 4, 2)).collect();
-        let s = if r.range(8) == 0 { String::new() } else { gen_word(&mut r, 12, 2) };
+        let dict: Vec<String> = (0..1 + r.range(4))
+            .map(|_| gen_word(&mut r, 4, 2))
+            .collect();
+        let s = if r.range(8) == 0 {
+            String::new()
+        } else {
+            gen_word(&mut r, 12, 2)
+        };
         let set: HashSet<&str> = dict.iter().map(|x| x.as_str()).collect();
         assert_eq!(word_break(&s, &dict), brute(&s, &set), "{s} {dict:?}");
     }
@@ -970,7 +1181,12 @@ fn q12() {
 // Follow-ups: predictive text (words whose digit string STARTS with the input: end check removed, collect subtree); frequency ranking (Q10).
 // ---------------------------------------------------------------------------------------------------------------------
 const KEYPAD: [&str; 8] = ["abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"];
-fn t9_digit(c: u8) -> u8 { b'2' + KEYPAD.iter().position(|k| k.as_bytes().contains(&c)).unwrap() as u8 }
+fn t9_digit(c: u8) -> u8 {
+    b'2' + KEYPAD
+        .iter()
+        .position(|k| k.as_bytes().contains(&c))
+        .unwrap() as u8
+}
 fn t9_words(t: &ArrTrie, digits: &str) -> Vec<String> {
     fn go(n: &ANode, d: &[u8], path: &mut String, out: &mut Vec<String>) {
         match d.split_first() {
@@ -980,7 +1196,10 @@ fn t9_words(t: &ArrTrie, digits: &str) -> Vec<String> {
                 }
             }
             Some((&dg, rest)) => {
-                let Some(letters) = dg.checked_sub(b'2').and_then(|i| KEYPAD.get(i as usize)) else { return };
+                let Some(letters) = dg.checked_sub(b'2').and_then(|i| KEYPAD.get(i as usize))
+                else {
+                    return;
+                };
                 for c in letters.chars() {
                     if let Some(k) = n.kids[ix(c as u8)].as_deref() {
                         path.push(c);
@@ -1003,22 +1222,41 @@ fn q13() {
     for w in ["good", "home", "gone", "hood", "hoof", "gold"] {
         t.insert(w);
     }
-    assert_eq!(t9_words(&t, "4663"), vec!["gone", "good", "home", "hood", "hoof"]);
+    assert_eq!(
+        t9_words(&t, "4663"),
+        vec!["gone", "good", "home", "hood", "hoof"]
+    );
     assert!(t9_words(&t, "0").is_empty() && t9_words(&t, "").is_empty());
     let mut r = Rng(0x1313_1313_9999_7777);
     for _ in 0..2000 {
-        let ws: BTreeSet<String> = (0..1 + r.range(40)).map(|_| gen_word(&mut r, 4, 9)).collect(); // letters a..i: digits 2,3,4
+        let ws: BTreeSet<String> = (0..1 + r.range(40))
+            .map(|_| gen_word(&mut r, 4, 9))
+            .collect(); // letters a..i: digits 2,3,4
         let mut t = ArrTrie::default();
         for w in &ws {
             t.insert(w);
         }
         for _ in 0..6 {
             let digits: String = if r.range(2) == 0 {
-                ws.iter().nth(r.range(ws.len())).unwrap().bytes().map(|b| t9_digit(b) as char).collect()
+                ws.iter()
+                    .nth(r.range(ws.len()))
+                    .unwrap()
+                    .bytes()
+                    .map(|b| t9_digit(b) as char)
+                    .collect()
             } else {
-                (0..1 + r.range(4)).map(|_| (b'2' + r.range(3) as u8) as char).collect()
+                (0..1 + r.range(4))
+                    .map(|_| (b'2' + r.range(3) as u8) as char)
+                    .collect()
             };
-            let want: Vec<String> = ws.iter().filter(|w| w.len() == digits.len() && w.bytes().zip(digits.bytes()).all(|(c, d)| t9_digit(c) == d)).cloned().collect();
+            let want: Vec<String> = ws
+                .iter()
+                .filter(|w| {
+                    w.len() == digits.len()
+                        && w.bytes().zip(digits.bytes()).all(|(c, d)| t9_digit(c) == d)
+                })
+                .cloned()
+                .collect();
             assert_eq!(t9_words(&t, &digits), want, "{digits}");
         }
     }
@@ -1035,7 +1273,14 @@ fn q13() {
 // Follow-ups: transposition (Damerau) distance; ranking suggestions by frequency; fuzzy autocomplete (prefix distance: report at any node).
 // ---------------------------------------------------------------------------------------------------------------------
 fn within_edits(t: &ArrTrie, target: &str, k: usize) -> Vec<String> {
-    fn go(n: &ANode, tg: &[u8], prev: &[usize], path: &mut String, k: usize, out: &mut Vec<String>) {
+    fn go(
+        n: &ANode,
+        tg: &[u8],
+        prev: &[usize],
+        path: &mut String,
+        k: usize,
+        out: &mut Vec<String>,
+    ) {
         if n.end && prev[tg.len()] <= k {
             out.push(path.clone());
         }
@@ -1057,7 +1302,14 @@ fn within_edits(t: &ArrTrie, target: &str, k: usize) -> Vec<String> {
     }
     let first: Vec<usize> = (0..=target.len()).collect();
     let mut out = Vec::new();
-    go(&t.root, target.as_bytes(), &first, &mut String::new(), k, &mut out);
+    go(
+        &t.root,
+        target.as_bytes(),
+        &first,
+        &mut String::new(),
+        k,
+        &mut out,
+    );
     out.sort();
     out
 }
@@ -1072,7 +1324,9 @@ fn edit_distance(a: &str, b: &str) -> usize {
     }
     for i in 1..=a.len() {
         for j in 1..=b.len() {
-            d[i][j] = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + usize::from(a[i - 1] != b[j - 1]));
+            d[i][j] = (d[i - 1][j] + 1)
+                .min(d[i][j - 1] + 1)
+                .min(d[i - 1][j - 1] + usize::from(a[i - 1] != b[j - 1]));
         }
     }
     d[a.len()][b.len()]
@@ -1086,14 +1340,24 @@ fn q14() {
     assert_eq!(within_edits(&t, "hello", 0), vec!["hello"]);
     let mut r = Rng(0x1414_AAAA_1414_BBBB);
     for _ in 0..2000 {
-        let ws: BTreeSet<String> = (0..1 + r.range(25)).map(|_| gen_word(&mut r, 6, 3)).collect();
+        let ws: BTreeSet<String> = (0..1 + r.range(25))
+            .map(|_| gen_word(&mut r, 6, 3))
+            .collect();
         let mut t = ArrTrie::default();
         for w in &ws {
             t.insert(w);
         }
-        let target = if r.range(10) == 0 { String::new() } else { gen_word(&mut r, 6, 3) };
+        let target = if r.range(10) == 0 {
+            String::new()
+        } else {
+            gen_word(&mut r, 6, 3)
+        };
         let k = r.range(3);
-        let want: Vec<String> = ws.iter().filter(|w| edit_distance(w, &target) <= k).cloned().collect();
+        let want: Vec<String> = ws
+            .iter()
+            .filter(|w| edit_distance(w, &target) <= k)
+            .cloned()
+            .collect();
         assert_eq!(within_edits(&t, &target, k), want, "{target} k={k}");
     }
 }
@@ -1122,21 +1386,33 @@ impl RNode {
             return !std::mem::replace(&mut self.end, true);
         };
         let Some(i) = self.kids.iter().position(|(l, _)| l.as_bytes()[0] == first) else {
-            self.kids.push((w.to_string(), RNode { end: true, kids: vec![] }));
+            self.kids.push((
+                w.to_string(),
+                RNode {
+                    end: true,
+                    kids: vec![],
+                },
+            ));
             return true;
         };
         let common = common_len(&self.kids[i].0, w);
         if common < self.kids[i].0.len() {
             // partial match: split the edge into label[..common] -> mid -> (label[common..], old child)
-            let (label, child) = std::mem::replace(&mut self.kids[i], (String::new(), RNode::default()));
-            let mid = RNode { end: false, kids: vec![(label[common..].to_string(), child)] };
+            let (label, child) =
+                std::mem::replace(&mut self.kids[i], (String::new(), RNode::default()));
+            let mid = RNode {
+                end: false,
+                kids: vec![(label[common..].to_string(), child)],
+            };
             self.kids[i] = (label[..common].to_string(), mid);
         }
         self.kids[i].1.insert(&w[common..])
     }
     /// The node at (or just below, if `p` ends mid-edge) the position of prefix `p`.
     fn locate(&self, p: &str) -> Option<&RNode> {
-        let Some(&first) = p.as_bytes().first() else { return Some(self) };
+        let Some(&first) = p.as_bytes().first() else {
+            return Some(self);
+        };
         let (label, child) = self.kids.iter().find(|(l, _)| l.as_bytes()[0] == first)?;
         let common = common_len(label, p);
         if common == p.len() {
@@ -1147,26 +1423,49 @@ impl RNode {
             None
         }
     }
-    fn words(&self) -> usize { usize::from(self.end) + self.kids.iter().map(|(_, k)| k.words()).sum::<usize>() }
-    fn nodes(&self) -> usize { 1 + self.kids.iter().map(|(_, k)| k.nodes()).sum::<usize>() }
+    fn words(&self) -> usize {
+        usize::from(self.end) + self.kids.iter().map(|(_, k)| k.words()).sum::<usize>()
+    }
+    fn nodes(&self) -> usize {
+        1 + self.kids.iter().map(|(_, k)| k.nodes()).sum::<usize>()
+    }
     fn has(&self, w: &str) -> bool {
         if w.is_empty() {
             return self.end;
         }
-        self.kids.iter().find(|(l, _)| w.starts_with(l.as_str())).is_some_and(|(l, k)| k.has(&w[l.len()..]))
+        self.kids
+            .iter()
+            .find(|(l, _)| w.starts_with(l.as_str()))
+            .is_some_and(|(l, k)| k.has(&w[l.len()..]))
     }
 }
 #[derive(Default)]
 struct Radix(RNode);
 impl PrefixSet for Radix {
-    fn ins(&mut self, w: &str) -> bool { self.0.insert(w) }
-    fn has(&self, w: &str) -> bool { self.0.has(w) }
-    fn pre(&self, p: &str) -> bool { self.0.locate(p).is_some() }
-    fn cnt(&self, p: &str) -> usize { self.0.locate(p).map_or(0, |n| n.words()) }
+    fn ins(&mut self, w: &str) -> bool {
+        self.0.insert(w)
+    }
+    fn has(&self, w: &str) -> bool {
+        self.0.has(w)
+    }
+    fn pre(&self, p: &str) -> bool {
+        self.0.locate(p).is_some()
+    }
+    fn cnt(&self, p: &str) -> usize {
+        self.0.locate(p).map_or(0, |n| n.words())
+    }
 }
 fn q15() {
     let mut t = Radix::default();
-    for w in ["romane", "romanus", "romulus", "rubens", "ruber", "rubicon", "rubicundus"] {
+    for w in [
+        "romane",
+        "romanus",
+        "romulus",
+        "rubens",
+        "ruber",
+        "rubicon",
+        "rubicundus",
+    ] {
         t.ins(w);
     }
     assert_eq!(t.0.nodes(), 14); // the classic Wikipedia example: 7 words, 14 nodes (a plain trie needs one node per character)
@@ -1183,7 +1482,11 @@ fn q15() {
                 assert!(radix.insert(&w));
             }
         }
-        assert!(radix.nodes() <= 2 * n, "radix has {} nodes for {n} words", radix.nodes());
+        assert!(
+            radix.nodes() <= 2 * n,
+            "radix has {} nodes for {n} words",
+            radix.nodes()
+        );
         assert!(radix.nodes() <= plain.nodes());
     }
 }
@@ -1208,14 +1511,22 @@ fn sorted_count(v: &[String], p: &str) -> usize {
 fn q16() {
     let mut r = Rng(0x1616_2222_3333_4444);
     for _ in 0..2000 {
-        let set: BTreeSet<String> = (0..1 + r.range(40)).map(|_| gen_word(&mut r, 6, 3)).collect();
-        let (mut t, hs) = (ArrTrie::default(), set.iter().cloned().collect::<HashSet<String>>());
+        let set: BTreeSet<String> = (0..1 + r.range(40))
+            .map(|_| gen_word(&mut r, 6, 3))
+            .collect();
+        let (mut t, hs) = (
+            ArrTrie::default(),
+            set.iter().cloned().collect::<HashSet<String>>(),
+        );
         let v: Vec<String> = set.iter().cloned().collect();
         for w in &v {
             t.insert(w);
         }
         for _ in 0..10 {
-            let p = { let q = gen_word(&mut r, 6, 3); rand_prefix(&mut r, &q) };
+            let p = {
+                let q = gen_word(&mut r, 6, 3);
+                rand_prefix(&mut r, &q)
+            };
             let by_hash = hs.iter().filter(|w| w.starts_with(&p)).count(); // the scan a hash set forces
             assert_eq!(t.count_prefix(&p), by_hash);
             assert_eq!(sorted_count(&v, &p), by_hash);
@@ -1243,7 +1554,10 @@ fn q16() {
     );
     assert_eq!(size_of::<Option<Box<ANode>>>(), size_of::<usize>());
     assert!(t.nodes() <= chars + 1);
-    assert!(trie_bytes > 5 * vec_bytes, "random words share few prefixes: the trie is the memory hog");
+    assert!(
+        trie_bytes > 5 * vec_bytes,
+        "random words share few prefixes: the trie is the memory hog"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1273,7 +1587,9 @@ impl ByteTrie {
         }
         Some(cur)
     }
-    fn nodes(&self) -> usize { 1 + self.kids.values().map(|k| k.nodes()).sum::<usize>() }
+    fn nodes(&self) -> usize {
+        1 + self.kids.values().map(|k| k.nodes()).sum::<usize>()
+    }
 }
 impl PrefixSet for ByteTrie {
     fn ins(&mut self, w: &str) -> bool {
@@ -1289,13 +1605,23 @@ impl PrefixSet for ByteTrie {
         cur.end = true;
         true
     }
-    fn has(&self, w: &str) -> bool { self.find(w).is_some_and(|n| n.end) }
-    fn pre(&self, p: &str) -> bool { self.find(p).is_some() }
-    fn cnt(&self, p: &str) -> usize { self.find(p).map_or(0, |n| n.pass) }
+    fn has(&self, w: &str) -> bool {
+        self.find(w).is_some_and(|n| n.end)
+    }
+    fn pre(&self, p: &str) -> bool {
+        self.find(p).is_some()
+    }
+    fn cnt(&self, p: &str) -> usize {
+        self.find(p).map_or(0, |n| n.pass)
+    }
 }
 fn q17() {
     let alpha = ['a', 'é', 'ß', '日', '🦀'];
-    let mk = |r: &mut Rng| -> String { (0..1 + r.range(4)).map(|_| alpha[r.range(alpha.len())]).collect() };
+    let mk = |r: &mut Rng| -> String {
+        (0..1 + r.range(4))
+            .map(|_| alpha[r.range(alpha.len())])
+            .collect()
+    };
     check_prefix_set::<ByteTrie>(0x1717_0000_AAAA_0001, &mk);
     check_prefix_set::<MapTrie>(0x1717_0000_AAAA_0001, &mk); // same seed: both agree with the oracle on the same inputs
     let (mut bt, mut ct) = (ByteTrie::default(), MapTrie::default());
@@ -1303,8 +1629,15 @@ fn q17() {
         bt.ins(w);
         ct.insert(w);
     }
-    assert!(bt.nodes() > ct.nodes(), "byte trie spends 3 nodes per CJK char, 4 per emoji");
-    println!("    Q17: nodes for 日本/日本語/🦀/é: byte trie {}, char trie {}", bt.nodes(), ct.nodes());
+    assert!(
+        bt.nodes() > ct.nodes(),
+        "byte trie spends 3 nodes per CJK char, 4 per emoji"
+    );
+    println!(
+        "    Q17: nodes for 日本/日本語/🦀/é: byte trie {}, char trie {}",
+        bt.nodes(),
+        ct.nodes()
+    );
     assert_eq!("日本語".len(), 9);
     assert_eq!("日本語".chars().count(), 3);
     assert!(!"日本語".is_char_boundary(1) && "日本語".is_char_boundary(3));
@@ -1334,9 +1667,19 @@ struct LNode {
 struct Lpm {
     nodes: Vec<LNode>,
 }
-fn mask(prefix: u32, len: u8) -> u32 { if len == 0 { 0 } else { prefix & (!0u32 << (32 - len as u32)) } }
+fn mask(prefix: u32, len: u8) -> u32 {
+    if len == 0 {
+        0
+    } else {
+        prefix & (!0u32 << (32 - len as u32))
+    }
+}
 impl Lpm {
-    fn new() -> Self { Lpm { nodes: vec![LNode::default()] } }
+    fn new() -> Self {
+        Lpm {
+            nodes: vec![LNode::default()],
+        }
+    }
     fn insert(&mut self, prefix: u32, len: u8, hop: u32) {
         let mut cur = 0usize;
         for i in 0..len as u32 {
@@ -1372,7 +1715,9 @@ fn q18() {
     assert_eq!(t.lookup(0xC0A8_0001), Some(1));
     assert_eq!(Lpm::new().lookup(5), None);
     let mut r = Rng(0x1818_1818_7777_9999);
-    let gen_addr = |r: &mut Rng| ((r.range(8) as u32) << 29) | ((r.range(8) as u32) << 26) | (r.next() as u32 & 0x03FF_FFFF);
+    let gen_addr = |r: &mut Rng| {
+        ((r.range(8) as u32) << 29) | ((r.range(8) as u32) << 26) | (r.next() as u32 & 0x03FF_FFFF)
+    };
     for _ in 0..2000 {
         let (mut t, mut table) = (Lpm::new(), BTreeMap::<(u32, u8), u32>::new());
         for _ in 0..1 + r.range(10) {
@@ -1383,7 +1728,11 @@ fn q18() {
         }
         for _ in 0..20 {
             let a = gen_addr(&mut r);
-            let want = table.iter().filter(|((p, l), _)| mask(a, *l) == *p).max_by_key(|((_, l), _)| *l).map(|(_, &h)| h);
+            let want = table
+                .iter()
+                .filter(|((p, l), _)| mask(a, *l) == *p)
+                .max_by_key(|((_, l), _)| *l)
+                .map(|(_, &h)| h);
             assert_eq!(t.lookup(a), want, "addr {a:#x}");
         }
     }

@@ -74,7 +74,10 @@ type PResult<T> = Result<T, ParseError>;
 
 impl Parser<'_> {
     fn err<T>(&self, kind: ErrorKind) -> PResult<T> {
-        Err(ParseError { pos: self.pos, kind })
+        Err(ParseError {
+            pos: self.pos,
+            kind,
+        })
     }
     fn peek(&mut self) -> Option<u8> {
         let b = self.src.as_bytes();
@@ -140,17 +143,30 @@ impl Parser<'_> {
             }
             Some(c) if c.is_ascii_digit() => {
                 let start = self.pos;
-                while self.src.as_bytes().get(self.pos).is_some_and(u8::is_ascii_digit) {
+                while self
+                    .src
+                    .as_bytes()
+                    .get(self.pos)
+                    .is_some_and(u8::is_ascii_digit)
+                {
                     self.pos += 1;
                 }
                 match self.src[start..self.pos].parse() {
                     Ok(n) => Ok(Expr::Num(n)),
-                    Err(_) => Err(ParseError { pos: start, kind: ErrorKind::NumberTooLarge }),
+                    Err(_) => Err(ParseError {
+                        pos: start,
+                        kind: ErrorKind::NumberTooLarge,
+                    }),
                 }
             }
             Some(c) if c.is_ascii_lowercase() || c == b'_' => {
                 let start = self.pos;
-                while self.src.as_bytes().get(self.pos).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_') {
+                while self
+                    .src
+                    .as_bytes()
+                    .get(self.pos)
+                    .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_')
+                {
                     self.pos += 1;
                 }
                 Ok(Expr::Var(self.src[start..self.pos].to_string()))
@@ -161,7 +177,12 @@ impl Parser<'_> {
 }
 
 pub fn parse_expr(src: &str) -> Result<Expr, ParseError> {
-    let mut p = Parser { src, pos: 0, depth: 0, nodes: 0 };
+    let mut p = Parser {
+        src,
+        pos: 0,
+        depth: 0,
+        nodes: 0,
+    };
     let e = p.expr(1)?;
     match p.peek() {
         None => Ok(e),
@@ -263,8 +284,14 @@ mod tests {
     use super::*;
     #[test]
     fn precedence_and_assoc() {
-        assert_eq!(format_expr(&parse_expr("1 - (2 - 3)").unwrap()), "1 - (2 - 3)");
-        assert_eq!(format_expr(&parse_expr("((1 - 2) - 3)").unwrap()), "1 - 2 - 3");
+        assert_eq!(
+            format_expr(&parse_expr("1 - (2 - 3)").unwrap()),
+            "1 - (2 - 3)"
+        );
+        assert_eq!(
+            format_expr(&parse_expr("((1 - 2) - 3)").unwrap()),
+            "1 - 2 - 3"
+        );
         assert_eq!(format_expr(&parse_expr("-(a*b)").unwrap()), "-(a * b)");
         assert!(parse_expr("1 +").is_err());
     }

@@ -43,7 +43,9 @@ impl Rng {
 /// Clustered data: real embeddings are not uniform noise, they sit in dense regions. ANN structures only
 /// help when such structure exists, so we draw `clusters` centres and add noise around a random centre.
 fn make_data(n: usize, dim: usize, clusters: usize, rng: &mut Rng) -> Vec<Vec<f32>> {
-    let centres: Vec<Vec<f32>> = (0..clusters).map(|_| (0..dim).map(|_| rng.gauss() * 2.0).collect()).collect();
+    let centres: Vec<Vec<f32>> = (0..clusters)
+        .map(|_| (0..dim).map(|_| rng.gauss() * 2.0).collect())
+        .collect();
     (0..n)
         .map(|_| {
             let c = &centres[rng.below(clusters)];
@@ -66,7 +68,11 @@ fn cosine_dist(a: &[f32], b: &[f32]) -> f32 {
 
 /// ORACLE: exact top-k by scanning everything. Every approximate answer is judged against this.
 fn exact_topk(q: &[f32], data: &[Vec<f32>], k: usize) -> Vec<usize> {
-    let mut all: Vec<(f32, usize)> = data.iter().enumerate().map(|(i, v)| (l2(q, v), i)).collect();
+    let mut all: Vec<(f32, usize)> = data
+        .iter()
+        .enumerate()
+        .map(|(i, v)| (l2(q, v), i))
+        .collect();
     all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     all.into_iter().take(k).map(|(_, i)| i).collect()
 }
@@ -79,7 +85,12 @@ fn recall(approx: &[usize], exact: &[usize]) -> f64 {
 
 // ---------- k-means (as in ivf_flat, used here per subspace) ----------
 fn nearest(v: &[f32], centres: &[Vec<f32>]) -> (usize, f32) {
-    centres.iter().enumerate().map(|(i, c)| (i, l2(v, c))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap()
+    centres
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (i, l2(v, c)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap()
 }
 
 /// Seeds by sampling k DISTINCT points: simple and enough here (ivf_flat shows k-means++ seeding).
@@ -104,7 +115,9 @@ fn kmeans(data: &[Vec<f32>], k: usize, iters: usize, rng: &mut Rng) -> Vec<Vec<f
                 centres[c] = sums[c].iter().map(|s| s / counts[c] as f32).collect();
             } else {
                 // Empty cluster: jump to the worst-served point.
-                let far = (0..data.len()).max_by(|&a, &b| assigned[a].1.total_cmp(&assigned[b].1)).unwrap();
+                let far = (0..data.len())
+                    .max_by(|&a, &b| assigned[a].1.total_cmp(&assigned[b].1))
+                    .unwrap();
                 centres[c] = data[far].clone();
             }
         }
@@ -115,8 +128,8 @@ fn kmeans(data: &[Vec<f32>], k: usize, iters: usize, rng: &mut Rng) -> Vec<Vec<f
 // ---------- product quantizer ----------
 struct Pq {
     m: usize,
-    sub: usize,                     // dims per sub-vector
-    books: Vec<Vec<Vec<f32>>>,      // books[j][c] = centroid c of subspace j
+    sub: usize,                // dims per sub-vector
+    books: Vec<Vec<Vec<f32>>>, // books[j][c] = centroid c of subspace j
 }
 
 impl Pq {
@@ -125,7 +138,10 @@ impl Pq {
         assert_eq!(sub * m, data[0].len(), "dim must be divisible by m");
         let books = (0..m)
             .map(|j| {
-                let part: Vec<Vec<f32>> = data.iter().map(|v| v[j * sub..(j + 1) * sub].to_vec()).collect();
+                let part: Vec<Vec<f32>> = data
+                    .iter()
+                    .map(|v| v[j * sub..(j + 1) * sub].to_vec())
+                    .collect();
                 kmeans(&part, 256, iters, rng)
             })
             .collect();
@@ -134,11 +150,16 @@ impl Pq {
 
     /// m bytes per vector.
     fn encode(&self, v: &[f32]) -> Vec<u8> {
-        (0..self.m).map(|j| nearest(&v[j * self.sub..(j + 1) * self.sub], &self.books[j]).0 as u8).collect()
+        (0..self.m)
+            .map(|j| nearest(&v[j * self.sub..(j + 1) * self.sub], &self.books[j]).0 as u8)
+            .collect()
     }
 
     fn decode(&self, code: &[u8]) -> Vec<f32> {
-        code.iter().enumerate().flat_map(|(j, &c)| self.books[j][c as usize].iter().copied()).collect()
+        code.iter()
+            .enumerate()
+            .flat_map(|(j, &c)| self.books[j][c as usize].iter().copied())
+            .collect()
     }
 
     /// Per-query lookup tables: m x 256 sub-distances, computed once per query and reused for every database vector.
@@ -164,7 +185,11 @@ impl Pq {
 /// Top-`r` ids by ADC distance over all codes.
 fn adc_topk(pq: &Pq, codes: &[Vec<u8>], q: &[f32], r: usize) -> Vec<usize> {
     let tables = pq.tables(q);
-    let mut scored: Vec<(f32, usize)> = codes.iter().enumerate().map(|(i, c)| (Pq::adc(&tables, c), i)).collect();
+    let mut scored: Vec<(f32, usize)> = codes
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (Pq::adc(&tables, c), i))
+        .collect();
     scored.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     scored.into_iter().take(r).map(|s| s.1).collect()
 }
@@ -176,8 +201,17 @@ fn rerank(q: &[f32], data: &[Vec<f32>], shortlist: &[usize], k: usize) -> Vec<us
     s.into_iter().take(k).map(|x| x.1).collect()
 }
 
-fn mean_recall(f: impl Fn(&[f32]) -> Vec<usize>, queries: &[Vec<f32>], truth: &[Vec<usize>]) -> f64 {
-    queries.iter().zip(truth).map(|(q, t)| recall(&f(q), t)).sum::<f64>() / queries.len() as f64
+fn mean_recall(
+    f: impl Fn(&[f32]) -> Vec<usize>,
+    queries: &[Vec<f32>],
+    truth: &[Vec<usize>],
+) -> f64 {
+    queries
+        .iter()
+        .zip(truth)
+        .map(|(q, t)| recall(&f(q), t))
+        .sum::<f64>()
+        / queries.len() as f64
 }
 
 fn main() {
@@ -189,30 +223,60 @@ fn main() {
     assert!(cosine_dist(&data[0], &data[1]) > 0.0);
     let truth: Vec<Vec<usize>> = queries.iter().map(|q| exact_topk(q, &data, k)).collect();
 
-    println!("{:>3} {:>7} {:>11} {:>10} {:>12} {:>12}", "m", "bytes", "compression", "mse", "PQ recall@10", "+rerank 100");
+    println!(
+        "{:>3} {:>7} {:>11} {:>10} {:>12} {:>12}",
+        "m", "bytes", "compression", "mse", "PQ recall@10", "+rerank 100"
+    );
     let mut rows: Vec<(usize, f64, f64, f64)> = Vec::new();
     for m in [4, 8, 16] {
         let pq = Pq::train(&data, m, 10, &mut rng);
         let codes: Vec<Vec<u8>> = data.iter().map(|v| pq.encode(v)).collect();
-        let mse = data.iter().zip(&codes).map(|(v, c)| l2(v, &pq.decode(c)) as f64).sum::<f64>() / n as f64;
+        let mse = data
+            .iter()
+            .zip(&codes)
+            .map(|(v, c)| l2(v, &pq.decode(c)) as f64)
+            .sum::<f64>()
+            / n as f64;
         let ratio = (dim * 4) as f64 / m as f64; // f32 vector bytes / code bytes
         let plain = mean_recall(|q| adc_topk(&pq, &codes, q, k), &queries, &truth);
-        let rr = mean_recall(|q| rerank(q, &data, &adc_topk(&pq, &codes, q, 100), k), &queries, &truth);
+        let rr = mean_recall(
+            |q| rerank(q, &data, &adc_topk(&pq, &codes, q, 100), k),
+            &queries,
+            &truth,
+        );
         println!("{m:>3} {m:>7} {ratio:>10.0}x {mse:>10.3} {plain:>12.3} {rr:>12.3}");
         rows.push((m, mse, plain, rr));
         // ADC sanity: the table sum equals the distance to the DECODED vector (that is exactly what it approximates).
         let t = pq.tables(&queries[0]);
         let direct = l2(&queries[0], &pq.decode(&codes[0]));
-        assert!((Pq::adc(&t, &codes[0]) - direct).abs() < 1e-2 * direct.max(1.0), "ADC == distance to reconstruction");
+        assert!(
+            (Pq::adc(&t, &codes[0]) - direct).abs() < 1e-2 * direct.max(1.0),
+            "ADC == distance to reconstruction"
+        );
     }
-    assert!(rows.windows(2).all(|w| w[1].1 < w[0].1), "more sub-quantizers must reduce reconstruction error");
-    assert!(rows.windows(2).all(|w| w[1].2 + 0.01 >= w[0].2), "more bytes must not meaningfully lower PQ recall");
+    assert!(
+        rows.windows(2).all(|w| w[1].1 < w[0].1),
+        "more sub-quantizers must reduce reconstruction error"
+    );
+    assert!(
+        rows.windows(2).all(|w| w[1].2 + 0.01 >= w[0].2),
+        "more bytes must not meaningfully lower PQ recall"
+    );
     for r in &rows {
-        assert!(r.3 >= r.2, "re-ranking never hurts: m={} {} vs {}", r.0, r.3, r.2);
+        assert!(
+            r.3 >= r.2,
+            "re-ranking never hurts: m={} {} vs {}",
+            r.0,
+            r.3,
+            r.2
+        );
     }
     let m8 = rows.iter().find(|r| r.0 == 8).unwrap();
     assert!(m8.3 >= 0.9, "PQ(m=8) + rerank-100 recall@10 was {}", m8.3);
-    assert!(m8.2 < m8.3, "re-ranking must recover recall that PQ alone lost");
+    assert!(
+        m8.2 < m8.3,
+        "re-ranking must recover recall that PQ alone lost"
+    );
 
     // Shortlist size is the effort dial for the re-rank stage.
     let pq = Pq::train(&data, 8, 10, &mut rng);
@@ -220,7 +284,11 @@ fn main() {
     println!("\nm=8, re-rank shortlist size:");
     let mut prev = 0.0;
     for r in [10, 25, 50, 100, 200] {
-        let rec = mean_recall(|q| rerank(q, &data, &adc_topk(&pq, &codes, q, r), k), &queries, &truth);
+        let rec = mean_recall(
+            |q| rerank(q, &data, &adc_topk(&pq, &codes, q, r), k),
+            &queries,
+            &truth,
+        );
         println!("  R={r:>3}  recall@10={rec:.3}");
         assert!(rec + 0.01 >= prev, "bigger shortlist must not hurt");
         prev = rec;

@@ -70,7 +70,10 @@ impl ServiceBuilder<Identity> {
 }
 impl<L> ServiceBuilder<L> {
     fn layer<T>(self, t: T) -> ServiceBuilder<Stack<T, L>> {
-        ServiceBuilder(Stack { inner: t, outer: self.0 })
+        ServiceBuilder(Stack {
+            inner: t,
+            outer: self.0,
+        })
     }
     fn service<S>(&self, s: S) -> L::Service
     where
@@ -114,7 +117,12 @@ struct Mock {
 }
 impl Mock {
     fn new(script: Vec<Step>) -> Self {
-        Mock { script: Arc::new(script), calls: Default::default(), in_flight: Default::default(), peak: Default::default() }
+        Mock {
+            script: Arc::new(script),
+            calls: Default::default(),
+            in_flight: Default::default(),
+            peak: Default::default(),
+        }
     }
     fn calls(&self) -> usize {
         self.calls.load(SeqCst)
@@ -151,7 +159,11 @@ struct Trace<S> {
 impl<S> Layer<S> for TraceLayer {
     type Service = Trace<S>;
     fn layer(&self, inner: S) -> Trace<S> {
-        Trace { name: self.0, log: self.1.clone(), inner }
+        Trace {
+            name: self.0,
+            log: self.1.clone(),
+            inner,
+        }
     }
 }
 impl<S: Service<Req>, Req: Send> Service<Req> for Trace<S> {
@@ -161,7 +173,10 @@ impl<S: Service<Req>, Req: Send> Service<Req> for Trace<S> {
         let t = Instant::now();
         let r = self.inner.call(req).await;
         let verdict = if r.is_ok() { "ok" } else { "err" };
-        self.log.lock().unwrap().push(format!("{}:out:{verdict}", self.name));
+        self.log
+            .lock()
+            .unwrap()
+            .push(format!("{}:out:{verdict}", self.name));
         let _elapsed = t.elapsed(); // a real layer would emit a metric/log line with this
         r
     }
@@ -183,7 +198,9 @@ impl<S: Service<Req>, Req: Send> Service<Req> for Timeout<S> {
     type Response = S::Response;
     async fn call(&self, req: Req) -> Result<S::Response, Error> {
         // dropping the inner future on timeout CANCELS it at its next await point
-        tokio::time::timeout(self.dur, self.inner.call(req)).await.map_err(|_| Error::Timeout)?
+        tokio::time::timeout(self.dur, self.inner.call(req))
+            .await
+            .map_err(|_| Error::Timeout)?
     }
 }
 
@@ -217,7 +234,10 @@ struct Retry<S, P> {
 impl<S, P: Policy> Layer<S> for RetryLayer<P> {
     type Service = Retry<S, P>;
     fn layer(&self, inner: S) -> Retry<S, P> {
-        Retry { inner, policy: self.0.clone() }
+        Retry {
+            inner,
+            policy: self.0.clone(),
+        }
     }
 }
 impl<S: Service<Req>, P: Policy, Req: Clone + Send> Service<Req> for Retry<S, P> {
@@ -253,7 +273,10 @@ impl ConcurrencyLimitLayer {
 impl<S> Layer<S> for ConcurrencyLimitLayer {
     type Service = ConcurrencyLimit<S>;
     fn layer(&self, inner: S) -> ConcurrencyLimit<S> {
-        ConcurrencyLimit { inner, sem: self.0.clone() }
+        ConcurrencyLimit {
+            inner,
+            sem: self.0.clone(),
+        }
     }
 }
 impl<S: Service<Req>, Req: Send> Service<Req> for ConcurrencyLimit<S> {
@@ -295,13 +318,21 @@ struct RateLimit<S> {
 impl RateLimitLayer {
     fn new(capacity: u64, refill_per_sec: u64, clock: Arc<dyn Clock>) -> Self {
         let state = Mutex::new((capacity * 1000, clock.now()));
-        Self(Arc::new(Bucket { capacity, refill_per_sec, state, clock }))
+        Self(Arc::new(Bucket {
+            capacity,
+            refill_per_sec,
+            state,
+            clock,
+        }))
     }
 }
 impl<S> Layer<S> for RateLimitLayer {
     type Service = RateLimit<S>;
     fn layer(&self, inner: S) -> RateLimit<S> {
-        RateLimit { inner, bucket: self.0.clone() }
+        RateLimit {
+            inner,
+            bucket: self.0.clone(),
+        }
     }
 }
 impl<S: Service<Req>, Req: Send> Service<Req> for RateLimit<S> {
@@ -337,7 +368,12 @@ struct CircuitBreaker<S> {
 }
 impl CircuitBreakerLayer {
     fn new(threshold: u32, cooldown: Duration, clock: Arc<dyn Clock>) -> Self {
-        Self { threshold, cooldown, clock, state: Arc::new(Mutex::new(Breaker::Closed { failures: 0 })) }
+        Self {
+            threshold,
+            cooldown,
+            clock,
+            state: Arc::new(Mutex::new(Breaker::Closed { failures: 0 })),
+        }
     }
     fn state(&self) -> Breaker {
         *self.state.lock().unwrap()
@@ -371,11 +407,17 @@ impl<S: Service<Req>, Req: Send> Service<Req> for CircuitBreaker<S> {
         let mut st = self.state.lock().unwrap();
         *st = match (&r, *st) {
             (Ok(_), _) => Breaker::Closed { failures: 0 },
-            (Err(_), Breaker::HalfOpen) => Breaker::Open { until: self.clock.now() + self.cooldown },
+            (Err(_), Breaker::HalfOpen) => Breaker::Open {
+                until: self.clock.now() + self.cooldown,
+            },
             (Err(_), Breaker::Closed { failures }) if failures + 1 >= self.threshold => {
-                Breaker::Open { until: self.clock.now() + self.cooldown }
+                Breaker::Open {
+                    until: self.clock.now() + self.cooldown,
+                }
             }
-            (Err(_), Breaker::Closed { failures }) => Breaker::Closed { failures: failures + 1 },
+            (Err(_), Breaker::Closed { failures }) => Breaker::Closed {
+                failures: failures + 1,
+            },
             (Err(_), s) => s,
         };
         r
@@ -384,7 +426,11 @@ impl<S: Service<Req>, Req: Send> Service<Req> for CircuitBreaker<S> {
 
 // ------------------------------------------------------------------- the tests
 fn backoff(max: u32) -> ExpBackoff {
-    ExpBackoff { max_attempts: max, base: Duration::from_millis(2), cap: Duration::from_millis(20) }
+    ExpBackoff {
+        max_attempts: max,
+        base: Duration::from_millis(2),
+        cap: Duration::from_millis(20),
+    }
 }
 fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
@@ -392,44 +438,71 @@ fn ms(n: u64) -> Duration {
 
 async fn test_retry() {
     let mock = Mock::new(vec![Step::Fail, Step::Fail, Step::Ok]);
-    let svc = ServiceBuilder::new().layer(RetryLayer(backoff(5))).service(mock.clone());
+    let svc = ServiceBuilder::new()
+        .layer(RetryLayer(backoff(5)))
+        .service(mock.clone());
     assert_eq!(svc.call(7).await, Ok("ok:7".into()));
     assert_eq!(mock.calls(), 3, "two failures then success");
 
     let always = Mock::new(vec![Step::Fail; 10]);
-    let svc = ServiceBuilder::new().layer(RetryLayer(backoff(4))).service(always.clone());
+    let svc = ServiceBuilder::new()
+        .layer(RetryLayer(backoff(4)))
+        .service(always.clone());
     assert!(matches!(svc.call(1).await, Err(Error::Failed(_))));
     assert_eq!(always.calls(), 4, "max_attempts bounds total calls");
     // backoff schedule is a pure function, so it is asserted without sleeping
-    let b = ExpBackoff { max_attempts: 9, base: ms(10), cap: ms(100) };
+    let b = ExpBackoff {
+        max_attempts: 9,
+        base: ms(10),
+        cap: ms(100),
+    };
     let d: Vec<_> = (1..=6).map(|a| b.delay(a).as_millis()).collect();
     assert_eq!(d, [10, 20, 40, 80, 100, 100]);
 }
 async fn test_timeout() {
     let slow = Mock::new(vec![Step::SleepThenOk(ms(300))]);
-    let svc = ServiceBuilder::new().layer(TimeoutLayer(ms(20))).service(slow.clone());
+    let svc = ServiceBuilder::new()
+        .layer(TimeoutLayer(ms(20)))
+        .service(slow.clone());
     assert_eq!(svc.call(1).await, Err(Error::Timeout));
     assert_eq!(svc.call(2).await, Ok("ok:2".into()), "second call is fast");
 }
 async fn test_order() {
     // Retry OUTSIDE timeout: every attempt gets its own 20ms deadline, so a slow first attempt is retried and succeeds.
     let m = Mock::new(vec![Step::SleepThenOk(ms(300)), Step::Ok]);
-    let svc = ServiceBuilder::new().layer(RetryLayer(backoff(3))).layer(TimeoutLayer(ms(20))).service(m.clone());
+    let svc = ServiceBuilder::new()
+        .layer(RetryLayer(backoff(3)))
+        .layer(TimeoutLayer(ms(20)))
+        .service(m.clone());
     assert_eq!(svc.call(1).await, Ok("ok:1".into()));
     assert_eq!(m.calls(), 2);
 
     // always-slow service: per-attempt timeout => exactly max_attempts calls
     let m = Mock::new(vec![Step::SleepThenOk(ms(300)); 5]);
-    let svc = ServiceBuilder::new().layer(RetryLayer(backoff(3))).layer(TimeoutLayer(ms(10))).service(m.clone());
+    let svc = ServiceBuilder::new()
+        .layer(RetryLayer(backoff(3)))
+        .layer(TimeoutLayer(ms(10)))
+        .service(m.clone());
     assert_eq!(svc.call(1).await, Err(Error::Timeout));
     assert_eq!(m.calls(), 3);
 
     // Timeout OUTSIDE retry: one 60ms budget for ALL attempts and backoffs; the retry loop is cancelled mid-flight.
     let m = Mock::new(vec![Step::Fail; 100]);
-    let policy = ExpBackoff { max_attempts: 100, base: ms(20), cap: ms(20) };
-    let svc = ServiceBuilder::new().layer(TimeoutLayer(ms(60))).layer(RetryLayer(policy)).service(m.clone());
+    let policy = ExpBackoff {
+        max_attempts: 100,
+        base: ms(20),
+        cap: ms(20),
+    };
+    let svc = ServiceBuilder::new()
+        .layer(TimeoutLayer(ms(60)))
+        .layer(RetryLayer(policy))
+        .service(m.clone());
     assert_eq!(svc.call(1).await, Err(Error::Timeout));
-    assert!(m.calls() < 100 && m.calls() >= 1, "budget cut the retries short: {}", m.calls());
+    assert!(
+        m.calls() < 100 && m.calls() >= 1,
+        "budget cut the retries short: {}",
+        m.calls()
+    );
 
     // Layer order is also visible in a trace: first layer added is outermost.
     let log: Log = Default::default();
@@ -438,12 +511,19 @@ async fn test_order() {
         .layer(TraceLayer("inner", log.clone()))
         .service(Mock::new(vec![]));
     svc.call(1).await.unwrap();
-    assert_eq!(*log.lock().unwrap(), ["outer:in", "inner:in", "inner:out:ok", "outer:out:ok"]);
+    assert_eq!(
+        *log.lock().unwrap(),
+        ["outer:in", "inner:in", "inner:out:ok", "outer:out:ok"]
+    );
 }
 async fn test_concurrency() {
     // limited to 3: ten tasks, never more than 3 inside the mock at once
     let mock = Mock::new(vec![Step::SleepThenOk(ms(30)); 10]);
-    let svc = Arc::new(ServiceBuilder::new().layer(ConcurrencyLimitLayer::new(3)).service(mock.clone()));
+    let svc = Arc::new(
+        ServiceBuilder::new()
+            .layer(ConcurrencyLimitLayer::new(3))
+            .service(mock.clone()),
+    );
     let tasks: Vec<_> = (0..10u32)
         .map(|i| {
             let svc = svc.clone();
@@ -467,18 +547,32 @@ async fn test_concurrency() {
     for t in tasks {
         t.await.unwrap().unwrap();
     }
-    assert!(mock.peak.load(SeqCst) > 3, "without the layer concurrency is {}", mock.peak.load(SeqCst));
+    assert!(
+        mock.peak.load(SeqCst) > 3,
+        "without the layer concurrency is {}",
+        mock.peak.load(SeqCst)
+    );
 }
 async fn test_rate_limit() {
     let clock = Arc::new(ManualClock::default());
     let mock = Mock::new(vec![]);
-    let svc = ServiceBuilder::new().layer(RateLimitLayer::new(3, 2, clock.clone())).service(mock.clone());
+    let svc = ServiceBuilder::new()
+        .layer(RateLimitLayer::new(3, 2, clock.clone()))
+        .service(mock.clone());
     let mut verdicts = vec![];
     for i in 0..5 {
         verdicts.push(svc.call(i).await.is_ok());
     }
-    assert_eq!(verdicts, [true, true, true, false, false], "burst of 3 then shed");
-    assert_eq!(mock.calls(), 3, "rejected calls never reach the inner service");
+    assert_eq!(
+        verdicts,
+        [true, true, true, false, false],
+        "burst of 3 then shed"
+    );
+    assert_eq!(
+        mock.calls(),
+        3,
+        "rejected calls never reach the inner service"
+    );
     clock.advance(ms(1000)); // 2 tokens/s * 1s = 2 tokens
     assert!(svc.call(10).await.is_ok() && svc.call(11).await.is_ok());
     assert_eq!(svc.call(12).await, Err(Error::RateLimited));
@@ -500,13 +594,29 @@ async fn test_breaker() {
     for _ in 0..3 {
         assert!(matches!(svc.call(1).await, Err(Error::Failed(_))));
     }
-    assert_eq!(*state.lock().unwrap(), Breaker::Open { until: ms(1000) }, "opened after exactly 3 failures");
+    assert_eq!(
+        *state.lock().unwrap(),
+        Breaker::Open { until: ms(1000) },
+        "opened after exactly 3 failures"
+    );
     assert_eq!(svc.call(1).await, Err(Error::CircuitOpen));
-    assert_eq!(mock.calls(), 3, "open breaker fails fast without calling the dependency");
+    assert_eq!(
+        mock.calls(),
+        3,
+        "open breaker fails fast without calling the dependency"
+    );
     clock.advance(ms(999));
-    assert_eq!(svc.call(1).await, Err(Error::CircuitOpen), "still cooling down");
+    assert_eq!(
+        svc.call(1).await,
+        Err(Error::CircuitOpen),
+        "still cooling down"
+    );
     clock.advance(ms(1));
-    assert_eq!(svc.call(1).await, Ok("ok:1".into()), "half-open probe succeeds");
+    assert_eq!(
+        svc.call(1).await,
+        Ok("ok:1".into()),
+        "half-open probe succeeds"
+    );
     assert_eq!(*state.lock().unwrap(), Breaker::Closed { failures: 0 });
     assert_eq!(mock.calls(), 4);
 
@@ -517,7 +627,10 @@ async fn test_breaker() {
     let svc = ServiceBuilder::new().layer(breaker).service(mock.clone());
     assert!(svc.call(1).await.is_err());
     clock.advance(ms(500));
-    assert!(matches!(svc.call(1).await, Err(Error::Failed(_))), "probe reached the dependency and failed");
+    assert!(
+        matches!(svc.call(1).await, Err(Error::Failed(_))),
+        "probe reached the dependency and failed"
+    );
     assert!(matches!(*state.lock().unwrap(), Breaker::Open { .. }));
     assert_eq!(svc.call(1).await, Err(Error::CircuitOpen));
     assert_eq!(mock.calls(), 2);
@@ -535,7 +648,11 @@ async fn test_full_stack() {
         .service(mock.clone());
     assert_eq!(svc.call(42).await, Ok("ok:42".into()));
     assert_eq!(mock.calls(), 3, "fail, timeout, success");
-    assert_eq!(*log.lock().unwrap(), ["client:in", "client:out:ok"], "the trace sees ONE logical call");
+    assert_eq!(
+        *log.lock().unwrap(),
+        ["client:in", "client:out:ok"],
+        "the trace sees ONE logical call"
+    );
 }
 
 /// axum handlers ARE tower services; the real `tower` crate drives them without a socket.
@@ -543,12 +660,19 @@ async fn test_axum_is_a_service() {
     use axum::{Router, body::Body, http::Request, routing::get};
     use tower::ServiceExt;
     let app = Router::new().route("/hi", get(|| async { "hello" }));
-    let resp = app.oneshot(Request::get("/hi").body(Body::empty()).unwrap()).await.unwrap();
+    let resp = app
+        .oneshot(Request::get("/hi").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
     assert_eq!(resp.status(), 200);
 }
 
 fn main() {
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
     rt.block_on(async {
         let all = async {
             test_retry().await;
@@ -568,6 +692,8 @@ fn main() {
             test_axum_is_a_service().await;
             println!("axum:        Router::oneshot via tower::ServiceExt");
         };
-        tokio::time::timeout(Duration::from_secs(15), all).await.expect("example timed out");
+        tokio::time::timeout(Duration::from_secs(15), all)
+            .await
+            .expect("example timed out");
     });
 }

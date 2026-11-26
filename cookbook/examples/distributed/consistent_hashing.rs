@@ -25,7 +25,10 @@ struct Ring {
 
 impl Ring {
     fn new(vnodes: u32) -> Self {
-        Ring { points: BTreeMap::new(), vnodes }
+        Ring {
+            points: BTreeMap::new(),
+            vnodes,
+        }
     }
     fn add(&mut self, node: &str) {
         for v in 0..self.vnodes {
@@ -55,7 +58,14 @@ fn main() {
         println!("{n}: {c} keys");
     }
     ring.add("worker-d");
-    let moved = keys.iter().zip(&before).filter(|(k, old)| ring.owner(k) != old.as_str()).count();
-    println!("after adding worker-d, {moved}/10000 keys moved ({:.1}%, ideal 25%)", moved as f64 / 100.0);
+    let moved = keys
+        .iter()
+        .zip(&before)
+        .filter(|(k, old)| ring.owner(k) != old.as_str())
+        .count();
+    println!(
+        "after adding worker-d, {moved}/10000 keys moved ({:.1}%, ideal 25%)",
+        moved as f64 / 100.0
+    );
     assert!(moved < 4_000, "naive `hash % N` would move ~75%");
 }

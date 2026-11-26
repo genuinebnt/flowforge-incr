@@ -37,14 +37,25 @@ pub fn word_starts(name: &[char]) -> Vec<bool> {
                 return true;
             }
             let (p, c) = (name[i - 1], name[i]);
-            (p == '_' && c != '_') || (!p.is_alphanumeric() && c.is_alphanumeric()) || (c.is_uppercase() && (p.is_lowercase() || p.is_ascii_digit())) || (c.is_ascii_digit() && !p.is_ascii_digit())
+            (p == '_' && c != '_')
+                || (!p.is_alphanumeric() && c.is_alphanumeric())
+                || (c.is_uppercase() && (p.is_lowercase() || p.is_ascii_digit()))
+                || (c.is_ascii_digit() && !p.is_ascii_digit())
         })
         .collect()
 }
 
 /// Hump match: every query char matches at a word start or right after the previous match.
 fn hump(q: &[char], n: &[char], starts: &[bool]) -> bool {
-    fn go(q: &[char], n: &[char], starts: &[bool], qi: usize, ni: usize, adjacent: bool, memo: &mut std::collections::HashSet<(usize, usize, bool)>) -> bool {
+    fn go(
+        q: &[char],
+        n: &[char],
+        starts: &[bool],
+        qi: usize,
+        ni: usize,
+        adjacent: bool,
+        memo: &mut std::collections::HashSet<(usize, usize, bool)>,
+    ) -> bool {
         if qi == q.len() {
             return true;
         }
@@ -52,7 +63,10 @@ fn hump(q: &[char], n: &[char], starts: &[bool]) -> bool {
             return false;
         }
         // Match q[qi] at n[ni] (allowed at a word start, or when it continues the previous match).
-        if lower(n[ni]) == lower(q[qi]) && (starts[ni] || adjacent) && go(q, n, starts, qi + 1, ni + 1, true, memo) {
+        if lower(n[ni]) == lower(q[qi])
+            && (starts[ni] || adjacent)
+            && go(q, n, starts, qi + 1, ni + 1, true, memo)
+        {
             return true;
         }
         go(q, n, starts, qi, ni + 1, false, memo)
@@ -83,7 +97,10 @@ pub fn score(query: &str, name: &str) -> Option<Score> {
     let n: Vec<char> = name.chars().collect();
     let short = -(n.len() as i32);
     if q.is_empty() {
-        return Some(Score { tier: 0, bonus: short });
+        return Some(Score {
+            tier: 0,
+            bonus: short,
+        });
     }
     if query == name {
         return Some(Score { tier: 6, bonus: 0 });
@@ -93,10 +110,16 @@ pub fn score(query: &str, name: &str) -> Option<Score> {
         return Some(Score { tier: 5, bonus: 0 });
     }
     if name.starts_with(query) {
-        return Some(Score { tier: 4, bonus: short });
+        return Some(Score {
+            tier: 4,
+            bonus: short,
+        });
     }
     if q.len() <= n.len() && q.iter().zip(&n).all(|(a, b)| lower(*a) == lower(*b)) {
-        return Some(Score { tier: 3, bonus: short });
+        return Some(Score {
+            tier: 3,
+            bonus: short,
+        });
     }
     let at = subsequence(&q, &n)?;
     // Tightness: adjacent matched pairs count double, a late first match costs.

@@ -99,14 +99,30 @@ struct Db {
 /// `skew`: the first 1% of orders own ~300 lineitems each, so their morsels (and group sizes) are much heavier.
 fn gen_db(rng: &mut Rng, n_orders: usize, skew: bool) -> Db {
     let n_cust = (n_orders / 8).max(4);
-    let cust = Customer { seg: (0..n_cust).map(|_| rng.below(5) as u8).collect() };
-    let mut ord = Orders { cust: vec![], date: vec![] };
-    let mut li = Lineitem { orderkey: vec![], price: vec![], disc: vec![], flag: vec![], status: vec![], shipdate: vec![] };
+    let cust = Customer {
+        seg: (0..n_cust).map(|_| rng.below(5) as u8).collect(),
+    };
+    let mut ord = Orders {
+        cust: vec![],
+        date: vec![],
+    };
+    let mut li = Lineitem {
+        orderkey: vec![],
+        price: vec![],
+        disc: vec![],
+        flag: vec![],
+        status: vec![],
+        shipdate: vec![],
+    };
     for o in 0..n_orders {
         ord.cust.push(rng.below(n_cust as u64) as u32);
         let d = rng.below(2400) as u32;
         ord.date.push(d);
-        let lines = if skew && o < n_orders / 100 { 300 } else { 1 + rng.below(7) };
+        let lines = if skew && o < n_orders / 100 {
+            300
+        } else {
+            1 + rng.below(7)
+        };
         for _ in 0..lines {
             li.orderkey.push(o as u32);
             li.price.push(100 + rng.below(100_000));
@@ -128,7 +144,11 @@ struct Morsels {
 }
 impl Morsels {
     fn new(total: usize, size: usize) -> Self {
-        Morsels { next: AtomicUsize::new(0), total, size }
+        Morsels {
+            next: AtomicUsize::new(0),
+            total,
+            size,
+        }
     }
     fn take(&self) -> Option<Range<usize>> {
         let s = self.next.fetch_add(self.size, Relaxed);
@@ -146,7 +166,14 @@ impl StealQueues {
     fn new(workers: usize, total: usize, size: usize) -> Self {
         let n_morsels = total.div_ceil(size);
         let per = n_morsels.div_ceil(workers);
-        let lanes = (0..workers).map(|w| (AtomicUsize::new((w * per).min(n_morsels)), ((w + 1) * per).min(n_morsels))).collect();
+        let lanes = (0..workers)
+            .map(|w| {
+                (
+                    AtomicUsize::new((w * per).min(n_morsels)),
+                    ((w + 1) * per).min(n_morsels),
+                )
+            })
+            .collect();
         StealQueues { lanes, total, size }
     }
     /// Returns (rows, stolen?). Own lane first (cache/NUMA locality), then scan the other lanes round-robin.
@@ -165,7 +192,13 @@ impl StealQueues {
 
 /// Run one pipeline: every worker builds a thread-local state with `mk`, then repeatedly takes a morsel and calls `body`.
 /// The per-worker states are returned for the (serial or parallel) merge phase.
-fn run_pipeline<L: Send>(workers: usize, total: usize, morsel: usize, mk: impl Fn() -> L + Sync, body: impl Fn(&mut L, Range<usize>) + Sync) -> Vec<L> {
+fn run_pipeline<L: Send>(
+    workers: usize,
+    total: usize,
+    morsel: usize,
+    mk: impl Fn() -> L + Sync,
+    body: impl Fn(&mut L, Range<usize>) + Sync,
+) -> Vec<L> {
     let q = Morsels::new(total, morsel);
     thread::scope(|s| {
         let hs: Vec<_> = (0..workers)
@@ -210,13 +243,21 @@ const PARTS: usize = 16;
 
 /// Pipeline-breaker build. `scan` is the pipeline body: it turns a morsel into (key, value) rows via the `emit` callback.
 /// Returns the table and the SERIAL seconds spent (the Amdahl term).
-fn build_table<V: Copy + Send + Sync, F>(workers: usize, total: usize, morsel: usize, mode: Mode, scan: F) -> (PartTable<V>, f64)
+fn build_table<V: Copy + Send + Sync, F>(
+    workers: usize,
+    total: usize,
+    morsel: usize,
+    mode: Mode,
+    scan: F,
+) -> (PartTable<V>, f64)
 where
     F: Fn(Range<usize>, &mut dyn FnMut(u32, V)) + Sync,
 {
     match mode {
         Mode::Serial => {
-            let locals = run_pipeline(workers, total, morsel, Vec::<(u32, V)>::new, |l, r| scan(r, &mut |k, v| l.push((k, v))));
+            let locals = run_pipeline(workers, total, morsel, Vec::<(u32, V)>::new, |l, r| {
+                scan(r, &mut |k, v| l.push((k, v)))
+            });
             let t = Instant::now(); // everything below runs on a single thread
             let mut m = HashMap::with_capacity(locals.iter().map(Vec::len).sum());
             for (k, v) in locals.into_iter().flatten() {
@@ -225,19 +266,42 @@ where
             (PartTable { parts: vec![m] }, t.elapsed().as_secs_f64())
         }
         Mode::Striped => {
-            let stripes: Vec<Mutex<HashMap<u32, V>>> = (0..STRIPES).map(|_| Mutex::new(HashMap::new())).collect();
-            run_pipeline(workers, total, morsel, || (), |_, r| {
-                scan(r, &mut |k, v| {
-                    stripes[h(k) % STRIPES].lock().unwrap().insert(k, v);
-                })
-            });
-            (PartTable { parts: stripes.into_iter().map(|m| m.into_inner().unwrap()).collect() }, 0.0)
+            let stripes: Vec<Mutex<HashMap<u32, V>>> =
+                (0..STRIPES).map(|_| Mutex::new(HashMap::new())).collect();
+            run_pipeline(
+                workers,
+                total,
+                morsel,
+                || (),
+                |_, r| {
+                    scan(r, &mut |k, v| {
+                        stripes[h(k) % STRIPES].lock().unwrap().insert(k, v);
+                    })
+                },
+            );
+            (
+                PartTable {
+                    parts: stripes
+                        .into_iter()
+                        .map(|m| m.into_inner().unwrap())
+                        .collect(),
+                },
+                0.0,
+            )
         }
         Mode::Partitioned => {
             // Phase 1: thread-local partition buffers. Phase 2: one task per partition, built without any sharing.
-            let locals = run_pipeline(workers, total, morsel, || (0..PARTS).map(|_| Vec::<(u32, V)>::new()).collect::<Vec<_>>(), |l, r| {
-                scan(r, &mut |k, v| l[h(k) % PARTS].push((k, v)))
-            });
+            let locals = run_pipeline(
+                workers,
+                total,
+                morsel,
+                || {
+                    (0..PARTS)
+                        .map(|_| Vec::<(u32, V)>::new())
+                        .collect::<Vec<_>>()
+                },
+                |l, r| scan(r, &mut |k, v| l[h(k) % PARTS].push((k, v))),
+            );
             let tasks = Morsels::new(PARTS, 1);
             let built: Vec<Vec<(usize, HashMap<u32, V>)>> = thread::scope(|s| {
                 let hs: Vec<_> = (0..workers)
@@ -284,7 +348,13 @@ fn q1_scan(li: &Lineitem, r: Range<usize>, cut: u32, agg: &mut Q1Agg) {
 }
 
 fn q1_parallel(li: &Lineitem, cut: u32, workers: usize) -> (Q1Agg, f64) {
-    let locals = run_pipeline(workers, li.shipdate.len(), 1024, || [[[0u64; 4]; 2]; 3], |a, r| q1_scan(li, r, cut, a));
+    let locals = run_pipeline(
+        workers,
+        li.shipdate.len(),
+        1024,
+        || [[[0u64; 4]; 2]; 3],
+        |a, r| q1_scan(li, r, cut, a),
+    );
     let t = Instant::now(); // merging 6 groups per worker: trivial, but still serial
     let mut out = [[[0u64; 4]; 2]; 3];
     for l in locals {
@@ -303,7 +373,12 @@ fn q1_oracle(db: &Db, cut: u32) -> Q1Agg {
     for i in 0..db.li.shipdate.len() {
         if db.li.shipdate[i] <= cut {
             let e = m.entry((db.li.flag[i], db.li.status[i])).or_default();
-            *e = [e[0] + 1, e[1] + db.li.price[i], e[2] + db.li.price[i] * (100 - db.li.disc[i]), e[3] + 1];
+            *e = [
+                e[0] + 1,
+                e[1] + db.li.price[i],
+                e[2] + db.li.price[i] * (100 - db.li.disc[i]),
+                e[3] + 1,
+            ];
         }
     }
     let mut out = [[[0u64; 4]; 2]; 3];
@@ -360,9 +435,17 @@ fn q3_parallel(db: &Db, seg: u8, date: u32, mode: Mode, workers: usize) -> (Vec<
     let top: Vec<(u32, u64)> = if mode == Mode::Partitioned {
         // Partition-wise aggregation: rows go to the buffer of h(key)%PARTS, so each key lives in exactly one partition and the
         // merge phase is embarrassingly parallel; only the final top-10 of top-10s is serial (<= 10*PARTS rows).
-        let locals = run_pipeline(workers, n, 1024, || (0..PARTS).map(|_| Vec::<(u32, u64)>::new()).collect::<Vec<_>>(), |l, r| {
-            probe(r, &mut |k, v| l[h(k) % PARTS].push((k, v)))
-        });
+        let locals = run_pipeline(
+            workers,
+            n,
+            1024,
+            || {
+                (0..PARTS)
+                    .map(|_| Vec::<(u32, u64)>::new())
+                    .collect::<Vec<_>>()
+            },
+            |l, r| probe(r, &mut |k, v| l[h(k) % PARTS].push((k, v))),
+        );
         let tasks = Morsels::new(PARTS, 1);
         let tops: Vec<Vec<(u32, u64)>> = thread::scope(|s| {
             let hs: Vec<_> = (0..workers)
@@ -390,7 +473,9 @@ fn q3_parallel(db: &Db, seg: u8, date: u32, mode: Mode, workers: usize) -> (Vec<
         r
     } else {
         // Thread-local tables merged by ONE thread: the merge cost grows with groups x workers.
-        let locals = run_pipeline(workers, n, 1024, HashMap::<u32, u64>::new, |m, r| probe(r, &mut |k, v| *m.entry(k).or_insert(0) += v));
+        let locals = run_pipeline(workers, n, 1024, HashMap::<u32, u64>::new, |m, r| {
+            probe(r, &mut |k, v| *m.entry(k).or_insert(0) += v)
+        });
         let t = Instant::now();
         let mut all: HashMap<u32, u64> = HashMap::new();
         for l in locals {
@@ -402,19 +487,32 @@ fn q3_parallel(db: &Db, seg: u8, date: u32, mode: Mode, workers: usize) -> (Vec<
         ser.merge = t.elapsed().as_secs_f64();
         r
     };
-    (top.into_iter().map(|(k, rev)| (k, rev, otab.get(k).unwrap())).collect(), ser)
+    (
+        top.into_iter()
+            .map(|(k, rev)| (k, rev, otab.get(k).unwrap()))
+            .collect(),
+        ser,
+    )
 }
 
 fn q3_oracle(db: &Db, seg: u8, date: u32) -> Vec<Q3Row> {
-    let custs: HashSet<usize> = (0..db.cust.seg.len()).filter(|&c| db.cust.seg[c] == seg).collect();
+    let custs: HashSet<usize> = (0..db.cust.seg.len())
+        .filter(|&c| db.cust.seg[c] == seg)
+        .collect();
     let mut rev: BTreeMap<u32, u64> = BTreeMap::new();
     for i in 0..db.li.orderkey.len() {
         let o = db.li.orderkey[i] as usize;
-        if db.li.shipdate[i] > date && db.ord.date[o] < date && custs.contains(&(db.ord.cust[o] as usize)) {
+        if db.li.shipdate[i] > date
+            && db.ord.date[o] < date
+            && custs.contains(&(db.ord.cust[o] as usize))
+        {
             *rev.entry(o as u32).or_insert(0) += db.li.price[i] * (100 - db.li.disc[i]);
         }
     }
-    top10(rev.into_iter().collect()).into_iter().map(|(k, r)| (k, r, db.ord.date[k as usize])).collect()
+    top10(rev.into_iter().collect())
+        .into_iter()
+        .map(|(k, r)| (k, r, db.ord.date[k as usize]))
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -449,10 +547,16 @@ fn run_oracle(db: &Db, q: Query) -> Answer {
 
 fn random_query(rng: &mut Rng) -> Query {
     if rng.below(2) == 0 {
-        Query::Q1 { cut: rng.below(2700) as u32 }
+        Query::Q1 {
+            cut: rng.below(2700) as u32,
+        }
     } else {
         let mode = [Mode::Serial, Mode::Striped, Mode::Partitioned][rng.below(3) as usize];
-        Query::Q3 { seg: rng.below(5) as u8, date: 600 + rng.below(1500) as u32, mode }
+        Query::Q3 {
+            seg: rng.below(5) as u8,
+            date: 600 + rng.below(1500) as u32,
+            mode,
+        }
     }
 }
 
@@ -462,8 +566,14 @@ const BATCH: usize = 512;
 /// HASH-PARTITION exchange feeding an aggregation. Producers scan morsels and route (orderkey, revenue) by hash to consumer
 /// channels (bounded: a slow consumer back-pressures producers). Equal keys always reach the SAME consumer, so consumers
 /// aggregate privately and the final "merge" is a mere union of disjoint maps. Returns the result and rows moved.
-fn exchange_hash_agg(li: &Lineitem, producers: usize, consumers: usize) -> (BTreeMap<u32, u64>, usize) {
-    let (txs, rxs): (Vec<_>, Vec<_>) = (0..consumers).map(|_| mpsc::sync_channel::<Vec<(u32, u64)>>(4)).unzip();
+fn exchange_hash_agg(
+    li: &Lineitem,
+    producers: usize,
+    consumers: usize,
+) -> (BTreeMap<u32, u64>, usize) {
+    let (txs, rxs): (Vec<_>, Vec<_>) = (0..consumers)
+        .map(|_| mpsc::sync_channel::<Vec<(u32, u64)>>(4))
+        .unzip();
     let q = Morsels::new(li.orderkey.len(), 1024);
     let (qr, lr) = (&q, li);
     thread::scope(|s| {
@@ -512,7 +622,10 @@ fn exchange_hash_agg(li: &Lineitem, producers: usize, consumers: usize) -> (BTre
         let mut out = BTreeMap::new();
         for c in cons {
             for (k, v) in c.join().unwrap() {
-                assert!(out.insert(k, v).is_none(), "hash exchange must keep each key at a single consumer");
+                assert!(
+                    out.insert(k, v).is_none(),
+                    "hash exchange must keep each key at a single consumer"
+                );
             }
         }
         (out, moved)
@@ -522,7 +635,9 @@ fn exchange_hash_agg(li: &Lineitem, producers: usize, consumers: usize) -> (BTre
 /// BROADCAST exchange: the small side is copied to every consumer; the large side is NOT moved, each consumer probes its own
 /// morsels. Rows moved = |small| * consumers, versus |small| + |large| for a shuffle (hash both sides).
 fn broadcast_join_sum(li: &Lineitem, small: &[(u32, u32)], consumers: usize) -> (u64, usize) {
-    let (txs, rxs): (Vec<_>, Vec<_>) = (0..consumers).map(|_| mpsc::sync_channel::<Vec<(u32, u32)>>(4)).unzip();
+    let (txs, rxs): (Vec<_>, Vec<_>) = (0..consumers)
+        .map(|_| mpsc::sync_channel::<Vec<(u32, u32)>>(4))
+        .unzip();
     let q = Morsels::new(li.orderkey.len(), 1024);
     let qr = &q;
     thread::scope(|s| {
@@ -552,7 +667,10 @@ fn broadcast_join_sum(li: &Lineitem, small: &[(u32, u32)], consumers: usize) -> 
             }
         }
         drop(txs);
-        (cons.into_iter().map(|c| c.join().unwrap()).sum(), small.len() * consumers)
+        (
+            cons.into_iter().map(|c| c.join().unwrap()).sum(),
+            small.len() * consumers,
+        )
     })
 }
 
@@ -602,7 +720,9 @@ fn sample_sort(data: &[u64], workers: usize) -> Vec<u64> {
     let step = (data.len() / (workers * 32)).max(1);
     let mut sample: Vec<u64> = data.iter().step_by(step).copied().collect();
     sample.sort_unstable();
-    let splitters: Vec<u64> = (1..workers).map(|i| sample[i * sample.len() / workers]).collect();
+    let splitters: Vec<u64> = (1..workers)
+        .map(|i| sample[i * sample.len() / workers])
+        .collect();
     let bucket = |x: u64| splitters.partition_point(|&s| s <= x);
     let per = data.len().div_ceil(workers);
     // Phase 1: scatter. scattered[w][b] = rows of worker w's slice that belong to bucket b.
@@ -628,7 +748,10 @@ fn sample_sort(data: &[u64], workers: usize) -> Vec<u64> {
             .map(|b| {
                 let scattered = &scattered;
                 s.spawn(move || {
-                    let mut v: Vec<u64> = scattered.iter().flat_map(|w| w[b].iter().copied()).collect();
+                    let mut v: Vec<u64> = scattered
+                        .iter()
+                        .flat_map(|w| w[b].iter().copied())
+                        .collect();
                     v.sort_unstable();
                     v
                 })
@@ -645,7 +768,10 @@ fn row_cost(i: usize, n: usize) -> u64 {
     let rounds = if i < n / 16 { 200 } else { 2 };
     let mut x = i as u64 + 1;
     for _ in 0..rounds {
-        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) ^ (x >> 29);
+        x = x
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407)
+            ^ (x >> 29);
     }
     x
 }
@@ -667,7 +793,8 @@ fn skew_run(kind: &str, workers: usize, n: usize) -> SkewRun {
                 .map(|w| {
                     s.spawn(move || {
                         let t = Instant::now();
-                        let sum = (w * per..((w + 1) * per).min(n)).fold(0u64, |a, i| a.wrapping_add(row_cost(i, n)));
+                        let sum = (w * per..((w + 1) * per).min(n))
+                            .fold(0u64, |a, i| a.wrapping_add(row_cost(i, n)));
                         (sum, t.elapsed().as_secs_f64(), 0, 1)
                     })
                 })
@@ -739,7 +866,19 @@ fn differential_queries() {
             let (got, _) = run_parallel(db, q, workers);
             assert_eq!(got, want, "query {qi} {q:?} with {workers} workers");
         }
-        *counts.entry(match q { Query::Q1 { .. } => "Q1", Query::Q3 { mode: Mode::Serial, .. } => "Q3/serial", Query::Q3 { mode: Mode::Striped, .. } => "Q3/striped", _ => "Q3/partitioned" }).or_insert(0) += 1;
+        *counts
+            .entry(match q {
+                Query::Q1 { .. } => "Q1",
+                Query::Q3 {
+                    mode: Mode::Serial, ..
+                } => "Q3/serial",
+                Query::Q3 {
+                    mode: Mode::Striped,
+                    ..
+                } => "Q3/striped",
+                _ => "Q3/partitioned",
+            })
+            .or_insert(0) += 1;
     }
     let mut c: Vec<_> = counts.into_iter().collect();
     c.sort();
@@ -757,11 +896,21 @@ fn exchange_tests() {
     for (p, c) in [(1, 1), (2, 3), (4, 4), (3, 8)] {
         let (got, moved) = exchange_hash_agg(li, p, c);
         assert_eq!(got, want, "hash exchange {p}x{c}");
-        assert_eq!(moved, li.orderkey.len(), "every row crosses the exchange exactly once");
+        assert_eq!(
+            moved,
+            li.orderkey.len(),
+            "every row crosses the exchange exactly once"
+        );
     }
     // Broadcast join: orders with an even key are the "small side".
-    let small: Vec<(u32, u32)> = (0..db.ord.date.len() as u32).filter(|k| k % 7 == 0).map(|k| (k, db.ord.date[k as usize])).collect();
-    let want_sum: u64 = (0..li.orderkey.len()).filter(|&i| li.orderkey[i] % 7 == 0).map(|i| li.price[i] * (100 - li.disc[i])).sum();
+    let small: Vec<(u32, u32)> = (0..db.ord.date.len() as u32)
+        .filter(|k| k % 7 == 0)
+        .map(|k| (k, db.ord.date[k as usize]))
+        .collect();
+    let want_sum: u64 = (0..li.orderkey.len())
+        .filter(|&i| li.orderkey[i] % 7 == 0)
+        .map(|i| li.price[i] * (100 - li.disc[i]))
+        .sum();
     for c in [1, 2, 5] {
         let (got, moved) = broadcast_join_sum(li, &small, c);
         assert_eq!(got, want_sum, "broadcast join with {c} consumers");
@@ -775,16 +924,32 @@ fn exchange_tests() {
         let mut want = data.clone();
         want.sort_unstable();
         for w in [1, 2, 4, 8] {
-            assert_eq!(sample_sort(&data, w), want, "sample sort n={n} mod={modulus} w={w}");
-            assert_eq!(gather_merge_sort(&data, w), want, "gather-merge n={n} mod={modulus} w={w}");
+            assert_eq!(
+                sample_sort(&data, w),
+                want,
+                "sample sort n={n} mod={modulus} w={w}"
+            );
+            assert_eq!(
+                gather_merge_sort(&data, w),
+                want,
+                "gather-merge n={n} mod={modulus} w={w}"
+            );
         }
     }
-    println!("exchange: hash-agg, broadcast join, gather-merge and sample sort == serial for all shapes");
+    println!(
+        "exchange: hash-agg, broadcast join, gather-merge and sample sort == serial for all shapes"
+    );
 }
 
 fn stealing_tests() {
     // Every morsel is processed exactly once: no loss, no duplication, whatever the lane layout.
-    for (workers, total, size) in [(1, 10, 3), (4, 1000, 7), (8, 5, 1), (3, 0, 4), (8, 12345, 100)] {
+    for (workers, total, size) in [
+        (1, 10, 3),
+        (4, 1000, 7),
+        (8, 5, 1),
+        (3, 0, 4),
+        (8, 12345, 100),
+    ] {
         let q = StealQueues::new(workers, total, size);
         let hit: Vec<AtomicUsize> = (0..total).map(|_| AtomicUsize::new(0)).collect();
         thread::scope(|s| {
@@ -799,7 +964,10 @@ fn stealing_tests() {
                 });
             }
         });
-        assert!(hit.iter().all(|c| c.load(Relaxed) == 1), "w={workers} total={total} size={size}");
+        assert!(
+            hit.iter().all(|c| c.load(Relaxed) == 1),
+            "w={workers} total={total} size={size}"
+        );
     }
     println!("stealing dispatcher: every row processed exactly once");
 }
@@ -824,14 +992,43 @@ fn amdahl(s: f64, n: usize) -> f64 {
 fn scaling_tables() {
     let mut rng = Rng(0x5CA1_AB1E_0720_0003);
     let db = gen_db(&mut rng, 600_000, false);
-    println!("\nscaling on {} lineitem rows ({} orders), best of 3; serial = seconds spent single-threaded inside the run", db.li.orderkey.len(), db.ord.date.len());
-    let cores = thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
-    println!("available cores: {cores}  (speed-ups cap there; the oracle checks above do not depend on it)");
+    println!(
+        "\nscaling on {} lineitem rows ({} orders), best of 3; serial = seconds spent single-threaded inside the run",
+        db.li.orderkey.len(),
+        db.ord.date.len()
+    );
+    let cores = thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
+    println!(
+        "available cores: {cores}  (speed-ups cap there; the oracle checks above do not depend on it)"
+    );
     let cases = [
         ("Q1 scan+agg      ", Query::Q1 { cut: 2000 }),
-        ("Q3 build=serial  ", Query::Q3 { seg: 1, date: 1200, mode: Mode::Serial }),
-        ("Q3 build=striped ", Query::Q3 { seg: 1, date: 1200, mode: Mode::Striped }),
-        ("Q3 build=partitnd", Query::Q3 { seg: 1, date: 1200, mode: Mode::Partitioned }),
+        (
+            "Q3 build=serial  ",
+            Query::Q3 {
+                seg: 1,
+                date: 1200,
+                mode: Mode::Serial,
+            },
+        ),
+        (
+            "Q3 build=striped ",
+            Query::Q3 {
+                seg: 1,
+                date: 1200,
+                mode: Mode::Striped,
+            },
+        ),
+        (
+            "Q3 build=partitnd",
+            Query::Q3 {
+                seg: 1,
+                date: 1200,
+                mode: Mode::Partitioned,
+            },
+        ),
     ];
     for (name, q) in cases {
         let want = run_oracle(&db, q);
@@ -848,21 +1045,39 @@ fn scaling_tables() {
                 t1 = t;
                 s_frac = (ser / t).min(1.0); // serial fraction measured at 1 worker
             }
-            println!("{:>19}  {w:>5}  {:>7.1}  {:>6.2}x  {:>9.2}  {:>9.2}x", "", t * 1e3, t1 / t, ser * 1e3, amdahl(s_frac, w));
+            println!(
+                "{:>19}  {w:>5}  {:>7.1}  {:>6.2}x  {:>9.2}  {:>9.2}x",
+                "",
+                t * 1e3,
+                t1 / t,
+                ser * 1e3,
+                amdahl(s_frac, w)
+            );
         }
     }
 }
 
 fn skew_table() {
     let n = 400_000;
-    println!("\nskew: first 1/16 of rows cost 100x more; imbalance = max busy / mean busy per worker");
-    println!("{:<8} {:>7} {:>9} {:>10} {:>8} {:>8}", "kind", "workers", "wall_ms", "imbalance", "morsels", "steals");
+    println!(
+        "\nskew: first 1/16 of rows cost 100x more; imbalance = max busy / mean busy per worker"
+    );
+    println!(
+        "{:<8} {:>7} {:>9} {:>10} {:>8} {:>8}",
+        "kind", "workers", "wall_ms", "imbalance", "morsels", "steals"
+    );
     let want = skew_run("static", 1, n).result;
     for w in [4, 8] {
         for kind in ["static", "dynamic", "steal"] {
             let r = skew_run(kind, w, n);
             assert_eq!(r.result, want, "{kind} must compute the same answer");
-            println!("{kind:<8} {w:>7} {:>9.1} {:>10.2} {:>8} {:>8}", r.wall * 1e3, r.imbalance, r.morsels, r.steals);
+            println!(
+                "{kind:<8} {w:>7} {:>9.1} {:>10.2} {:>8} {:>8}",
+                r.wall * 1e3,
+                r.imbalance,
+                r.morsels,
+                r.steals
+            );
         }
     }
 }
@@ -873,10 +1088,17 @@ fn sort_and_exchange_demo() {
     let mut want = data.clone();
     let t = Instant::now();
     want.sort_unstable();
-    println!("\nparallel sort of {} u64 (serial sort_unstable {:.1} ms)", data.len(), t.elapsed().as_secs_f64() * 1e3);
+    println!(
+        "\nparallel sort of {} u64 (serial sort_unstable {:.1} ms)",
+        data.len(),
+        t.elapsed().as_secs_f64() * 1e3
+    );
     println!("{:<14} {:>7} {:>9}", "algorithm", "workers", "time_ms");
     for w in [2, 4, 8] {
-        for (name, f) in [("sample sort", sample_sort as fn(&[u64], usize) -> Vec<u64>), ("local+gather", gather_merge_sort)] {
+        for (name, f) in [
+            ("sample sort", sample_sort as fn(&[u64], usize) -> Vec<u64>),
+            ("local+gather", gather_merge_sort),
+        ] {
             let t = Instant::now();
             let got = f(&data, w);
             let el = t.elapsed().as_secs_f64();
@@ -889,9 +1111,19 @@ fn sort_and_exchange_demo() {
     let small: Vec<(u32, u32)> = (0..1000u32).map(|k| (k, 0)).collect();
     let consumers = 8;
     let (_, bm) = broadcast_join_sum(&db.li, &small, consumers);
-    println!("\nexchange traffic joining {} fact rows with {} dimension rows over {consumers} consumers:", db.li.orderkey.len(), small.len());
-    println!("  broadcast: {bm} rows moved   shuffle both sides: {} rows moved", small.len() + db.li.orderkey.len());
-    assert!(bm < small.len() + db.li.orderkey.len(), "broadcasting the small side must be cheaper here");
+    println!(
+        "\nexchange traffic joining {} fact rows with {} dimension rows over {consumers} consumers:",
+        db.li.orderkey.len(),
+        small.len()
+    );
+    println!(
+        "  broadcast: {bm} rows moved   shuffle both sides: {} rows moved",
+        small.len() + db.li.orderkey.len()
+    );
+    assert!(
+        bm < small.len() + db.li.orderkey.len(),
+        "broadcasting the small side must be cheaper here"
+    );
 }
 
 fn main() {
@@ -900,8 +1132,18 @@ fn main() {
     let db = gen_db(&mut rng, 50, false);
     let (q1, _) = q1_parallel(&db.li, 10_000, 4);
     let rows: u64 = q1.iter().flatten().map(|c| c[3]).sum();
-    assert_eq!(rows as usize, db.li.shipdate.len(), "a cutoff past every shipdate keeps every row");
-    println!("Q1 groups (flag,status) -> count: {:?}", q1.iter().enumerate().flat_map(|(f, r)| r.iter().enumerate().map(move |(s, c)| ((f, s), c[3]))).collect::<Vec<_>>());
+    assert_eq!(
+        rows as usize,
+        db.li.shipdate.len(),
+        "a cutoff past every shipdate keeps every row"
+    );
+    println!(
+        "Q1 groups (flag,status) -> count: {:?}",
+        q1.iter()
+            .enumerate()
+            .flat_map(|(f, r)| r.iter().enumerate().map(move |(s, c)| ((f, s), c[3])))
+            .collect::<Vec<_>>()
+    );
 
     differential_queries();
     exchange_tests();

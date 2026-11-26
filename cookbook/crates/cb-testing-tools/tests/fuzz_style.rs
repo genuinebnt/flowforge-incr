@@ -72,12 +72,19 @@ fn load_corpus() -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/corpus");
     let mut corpus = Vec::new();
     let mut dict = Vec::new();
-    let mut names: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+    let mut names: Vec<_> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
     names.sort(); // read_dir order is unspecified; sorted => deterministic
     for p in names {
         let bytes = fs::read(&p).unwrap();
         if p.file_name().unwrap() == "dict.txt" {
-            dict = bytes.split(|b| *b == b'\n').filter(|t| !t.is_empty()).map(<[u8]>::to_vec).collect();
+            dict = bytes
+                .split(|b| *b == b'\n')
+                .filter(|t| !t.is_empty())
+                .map(<[u8]>::to_vec)
+                .collect();
         } else {
             corpus.push(bytes);
         }
@@ -154,7 +161,11 @@ fn buggy_target(data: &[u8]) {
 #[test]
 fn real_target_survives_50k_mutations() {
     let crash = fuzz(&fuzz_target, 0xF00D, 50_000);
-    assert!(crash.is_none(), "fuzz_target crashed on {:?}", crash.map(|c| String::from_utf8_lossy(&c).into_owned()));
+    assert!(
+        crash.is_none(),
+        "fuzz_target crashed on {:?}",
+        crash.map(|c| String::from_utf8_lossy(&c).into_owned())
+    );
 }
 
 #[test]
@@ -163,20 +174,34 @@ fn fuzz_target_handles_adversarial_shapes() {
     let deep_parens = "(".repeat(10_000);
     let deep_neg = "-".repeat(10_000);
     let long_sum = "1+".repeat(50_000) + "1";
-    for input in [deep_parens.as_bytes(), deep_neg.as_bytes(), long_sum.as_bytes(), b"\xff\xfe(", b"99999999999999999999d"] {
-        assert!(!crashes(&fuzz_target, input), "crash on adversarial input of len {}", input.len());
+    for input in [
+        deep_parens.as_bytes(),
+        deep_neg.as_bytes(),
+        long_sum.as_bytes(),
+        b"\xff\xfe(",
+        b"99999999999999999999d",
+    ] {
+        assert!(
+            !crashes(&fuzz_target, input),
+            "crash on adversarial input of len {}",
+            input.len()
+        );
     }
 }
 
 #[test]
 fn fuzzer_finds_and_minimiser_shrinks_the_planted_bug() {
-    let found = fuzz(&buggy_target, 1234, 50_000).expect("mutation fuzzing should find the planted bug");
+    let found =
+        fuzz(&buggy_target, 1234, 50_000).expect("mutation fuzzing should find the planted bug");
     let min = minimise(&buggy_target, found);
     assert_eq!(min, b"((", "minimal reproducer is the two adjacent parens");
 }
 
 #[test]
 fn minimiser_on_a_padded_input() {
-    let min = minimise(&buggy_target, b"1 + 2 * (x - ((y))) / 99999 + zzzzzzzzz".to_vec());
+    let min = minimise(
+        &buggy_target,
+        b"1 + 2 * (x - ((y))) / 99999 + zzzzzzzzz".to_vec(),
+    );
     assert_eq!(min, b"((");
 }

@@ -109,7 +109,11 @@ const CRC_TABLE: [u32; 256] = {
         let mut c = i as u32;
         let mut k = 0;
         while k < 8 {
-            c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            c = if c & 1 == 1 {
+                0xEDB8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
             k += 1;
         }
         t[i] = c;
@@ -169,12 +173,22 @@ struct FileDevice {
 }
 impl FileDevice {
     fn create(path: &PathBuf, blocks: u64) -> R<FileDevice> {
-        let file = OpenOptions::new().read(true).write(true).create(true).truncate(true).open(path).map_err(io_err)?;
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(path)
+            .map_err(io_err)?;
         file.set_len(blocks * BS as u64).map_err(io_err)?;
         Ok(FileDevice { file, blocks })
     }
     fn open(path: &PathBuf) -> R<FileDevice> {
-        let file = OpenOptions::new().read(true).write(true).open(path).map_err(io_err)?;
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .map_err(io_err)?;
         let blocks = file.metadata().map_err(io_err)?.len() / BS as u64;
         Ok(FileDevice { file, blocks })
     }
@@ -209,7 +223,9 @@ struct MemDisk {
 }
 impl MemDisk {
     fn new(blocks: u64) -> MemDisk {
-        MemDisk { data: vec![0; blocks as usize * BS] }
+        MemDisk {
+            data: vec![0; blocks as usize * BS],
+        }
     }
     fn from_image(data: Vec<u8>) -> MemDisk {
         MemDisk { data }
@@ -220,12 +236,18 @@ impl BlockDevice for MemDisk {
         (self.data.len() / BS) as u64
     }
     fn read_block(&mut self, n: u64, buf: &mut Block) -> R<()> {
-        let o = (n as usize).checked_mul(BS).filter(|o| o + BS <= self.data.len()).ok_or_else(|| FsError::Io(format!("read past end: block {n}")))?;
+        let o = (n as usize)
+            .checked_mul(BS)
+            .filter(|o| o + BS <= self.data.len())
+            .ok_or_else(|| FsError::Io(format!("read past end: block {n}")))?;
         buf.copy_from_slice(&self.data[o..o + BS]);
         Ok(())
     }
     fn write_block(&mut self, n: u64, buf: &Block) -> R<()> {
-        let o = (n as usize).checked_mul(BS).filter(|o| o + BS <= self.data.len()).ok_or_else(|| FsError::Io(format!("write past end: block {n}")))?;
+        let o = (n as usize)
+            .checked_mul(BS)
+            .filter(|o| o + BS <= self.data.len())
+            .ok_or_else(|| FsError::Io(format!("write past end: block {n}")))?;
         self.data[o..o + BS].copy_from_slice(buf);
         Ok(())
     }
@@ -256,7 +278,13 @@ impl FaultDevice {
         FaultDevice::from_image(vec![0; blocks as usize * BS])
     }
     fn from_image(img: Vec<u8>) -> FaultDevice {
-        FaultDevice { durable: MemDisk::from_image(img), pending: Vec::new(), writes: 0, crash_after: None, crashed: false }
+        FaultDevice {
+            durable: MemDisk::from_image(img),
+            pending: Vec::new(),
+            writes: 0,
+            crash_after: None,
+            crashed: false,
+        }
     }
     fn arm(&mut self, k: Option<u64>) {
         self.writes = 0;
@@ -286,7 +314,8 @@ impl FaultDevice {
                         _ => {
                             for s in 0..BS / 512 {
                                 if rng.chance(50) {
-                                    img[base + s * 512..base + (s + 1) * 512].copy_from_slice(&b[s * 512..(s + 1) * 512]);
+                                    img[base + s * 512..base + (s + 1) * 512]
+                                        .copy_from_slice(&b[s * 512..(s + 1) * 512]);
                                 }
                             }
                         }
@@ -358,7 +387,15 @@ struct Cache<D> {
 }
 impl<D: BlockDevice> Cache<D> {
     fn new(dev: D, cap: usize) -> Self {
-        Cache { dev, cap, map: HashMap::new(), tick: 0, hits: 0, misses: 0, writebacks: 0 }
+        Cache {
+            dev,
+            cap,
+            map: HashMap::new(),
+            tick: 0,
+            hits: 0,
+            misses: 0,
+            writebacks: 0,
+        }
     }
     fn read(&mut self, n: u64) -> R<Box<Block>> {
         self.tick += 1;
@@ -370,18 +407,37 @@ impl<D: BlockDevice> Cache<D> {
         self.misses += 1;
         let mut b = zero_block();
         self.dev.read_block(n, &mut b)?;
-        self.map.insert(n, CEntry { data: b.clone(), dirty: false, stamp: self.tick });
+        self.map.insert(
+            n,
+            CEntry {
+                data: b.clone(),
+                dirty: false,
+                stamp: self.tick,
+            },
+        );
         self.evict();
         Ok(b)
     }
     fn write(&mut self, n: u64, b: &Block) {
         self.tick += 1;
-        self.map.insert(n, CEntry { data: Box::new(*b), dirty: true, stamp: self.tick });
+        self.map.insert(
+            n,
+            CEntry {
+                data: Box::new(*b),
+                dirty: true,
+                stamp: self.tick,
+            },
+        );
         self.evict();
     }
     fn evict(&mut self) {
         while self.map.len() > self.cap {
-            let victim = self.map.iter().filter(|(_, e)| !e.dirty).min_by_key(|(_, e)| e.stamp).map(|(k, _)| *k);
+            let victim = self
+                .map
+                .iter()
+                .filter(|(_, e)| !e.dirty)
+                .min_by_key(|(_, e)| e.stamp)
+                .map(|(k, _)| *k);
             match victim {
                 Some(k) => {
                     self.map.remove(&k);
@@ -391,13 +447,23 @@ impl<D: BlockDevice> Cache<D> {
         }
     }
     fn dirty_list(&self) -> Vec<(u64, Box<Block>)> {
-        let mut v: Vec<_> = self.map.iter().filter(|(_, e)| e.dirty).map(|(k, e)| (*k, e.data.clone())).collect();
+        let mut v: Vec<_> = self
+            .map
+            .iter()
+            .filter(|(_, e)| e.dirty)
+            .map(|(k, e)| (*k, e.data.clone()))
+            .collect();
         v.sort_by_key(|(k, _)| *k);
         v
     }
     /// write-back: push every dirty block to the device (home location) and mark it clean
     fn flush_dirty(&mut self) -> R<()> {
-        let mut keys: Vec<u64> = self.map.iter().filter(|(_, e)| e.dirty).map(|(k, _)| *k).collect();
+        let mut keys: Vec<u64> = self
+            .map
+            .iter()
+            .filter(|(_, e)| e.dirty)
+            .map(|(k, _)| *k)
+            .collect();
         keys.sort();
         for k in keys {
             let e = self.map.get_mut(&k).unwrap();
@@ -457,7 +523,9 @@ impl Super {
             return Err(FsError::BadGeometry("inode count must be 1..32767".into()));
         }
         if g.journal_blocks < 4 || g.journal_blocks > 1000 {
-            return Err(FsError::BadGeometry("journal must be 4..1000 blocks".into()));
+            return Err(FsError::BadGeometry(
+                "journal must be 4..1000 blocks".into(),
+            ));
         }
         let journal_start = 1;
         let ibm_start = journal_start + g.journal_blocks as u64;
@@ -467,9 +535,22 @@ impl Super {
         let itable_blocks = (g.inode_count as u64 + 1).div_ceil(INODES_PER_BLOCK);
         let data_start = itable_start + itable_blocks;
         if g.total_blocks < data_start + 8 || g.total_blocks > u32::MAX as u64 {
-            return Err(FsError::BadGeometry(format!("device too small: {} blocks, metadata needs {}", g.total_blocks, data_start + 8)));
+            return Err(FsError::BadGeometry(format!(
+                "device too small: {} blocks, metadata needs {}",
+                g.total_blocks,
+                data_start + 8
+            )));
         }
-        Ok(Super { total_blocks: g.total_blocks, inode_count: g.inode_count, journal_blocks: g.journal_blocks, journal_start, ibm_start, dbm_start, itable_start, data_start })
+        Ok(Super {
+            total_blocks: g.total_blocks,
+            inode_count: g.inode_count,
+            journal_blocks: g.journal_blocks,
+            journal_start,
+            ibm_start,
+            dbm_start,
+            itable_start,
+            data_start,
+        })
     }
     fn encode(&self) -> Box<Block> {
         let mut b = zero_block();
@@ -496,12 +577,20 @@ impl Super {
             return Err(FsError::BadChecksum);
         }
         if g32(b, 8) != VERSION || g32(b, 12) != BS as u32 {
-            return Err(FsError::BadGeometry("unsupported version or block size".into()));
+            return Err(FsError::BadGeometry(
+                "unsupported version or block size".into(),
+            ));
         }
-        let g = Geometry { total_blocks: g64(b, 16), inode_count: g32(b, 24), journal_blocks: g32(b, 28) };
+        let g = Geometry {
+            total_blocks: g64(b, 16),
+            inode_count: g32(b, 24),
+            journal_blocks: g32(b, 28),
+        };
         let sb = Super::layout(&g)?;
         if sb.encode()[..72] != b[..72] {
-            return Err(FsError::BadGeometry("stored layout disagrees with geometry".into()));
+            return Err(FsError::BadGeometry(
+                "stored layout disagrees with geometry".into(),
+            ));
         }
         Ok(sb)
     }
@@ -539,7 +628,17 @@ impl Inode {
         for (i, d) in direct.iter_mut().enumerate() {
             *d = g32(b, 32 + 4 * i);
         }
-        Inode { kind: b[0], nlink: g16(b, 2), mode: g16(b, 4), size: g64(b, 8), mtime: g64(b, 16), ctime: g64(b, 24), direct, ind: g32(b, 80), dind: g32(b, 84) }
+        Inode {
+            kind: b[0],
+            nlink: g16(b, 2),
+            mode: g16(b, 4),
+            size: g64(b, 8),
+            mtime: g64(b, 16),
+            ctime: g64(b, 24),
+            direct,
+            ind: g32(b, 80),
+            dind: g32(b, 84),
+        }
     }
 }
 
@@ -602,7 +701,9 @@ struct Fs<D: BlockDevice> {
 
 fn parse_dir(raw: &[u8]) -> R<Vec<(usize, u32, String)>> {
     if raw.len() % DIRENT != 0 {
-        return Err(FsError::Corrupt("directory size is not a multiple of the entry size".into()));
+        return Err(FsError::Corrupt(
+            "directory size is not a multiple of the entry size".into(),
+        ));
     }
     let mut v = Vec::new();
     for (i, e) in raw.chunks(DIRENT).enumerate() {
@@ -614,7 +715,8 @@ fn parse_dir(raw: &[u8]) -> R<Vec<(usize, u32, String)>> {
         if n == 0 || n > MAX_NAME {
             return Err(FsError::Corrupt("bad directory entry name length".into()));
         }
-        let name = std::str::from_utf8(&e[5..5 + n]).map_err(|_| FsError::Corrupt("directory name is not UTF-8".into()))?;
+        let name = std::str::from_utf8(&e[5..5 + n])
+            .map_err(|_| FsError::Corrupt("directory name is not UTF-8".into()))?;
         v.push((i * DIRENT, ino, name.to_string()));
     }
     Ok(v)
@@ -643,7 +745,9 @@ impl<D: BlockDevice> Fs<D> {
     fn format(mut dev: D, g: &Geometry) -> R<Fs<D>> {
         let sb = Super::layout(g)?;
         if dev.num_blocks() < sb.total_blocks {
-            return Err(FsError::BadGeometry("device smaller than the requested filesystem".into()));
+            return Err(FsError::BadGeometry(
+                "device smaller than the requested filesystem".into(),
+            ));
         }
         let z = zero_block();
         for n in 0..sb.data_start {
@@ -687,7 +791,9 @@ impl<D: BlockDevice> Fs<D> {
         dev.read_block(0, &mut b)?;
         let sb = Super::decode(&b)?;
         if dev.num_blocks() < sb.total_blocks {
-            return Err(FsError::BadGeometry("device is smaller than the superblock claims".into()));
+            return Err(FsError::BadGeometry(
+                "device is smaller than the superblock claims".into(),
+            ));
         }
         let j = sb.journal_start;
         let cap = sb.journal_blocks as u64 - 2;
@@ -714,8 +820,14 @@ impl<D: BlockDevice> Fs<D> {
                 images.push(img);
             }
             let valid = g32(&c[..], 0) == CMAGIC && g64(&c[..], 8) == seq && g32(&c[..], 16) == crc;
-            let targets: Vec<u64> = (0..count as usize).map(|i| g32(&h[..], 32 + 4 * i) as u64).collect();
-            if valid && targets.iter().all(|t| *t >= j + sb.journal_blocks as u64 && *t < sb.total_blocks) {
+            let targets: Vec<u64> = (0..count as usize)
+                .map(|i| g32(&h[..], 32 + 4 * i) as u64)
+                .collect();
+            if valid
+                && targets
+                    .iter()
+                    .all(|t| *t >= j + sb.journal_blocks as u64 && *t < sb.total_blocks)
+            {
                 for (t, img) in targets.iter().zip(images.iter()) {
                     dev.write_block(*t, img)?;
                 }
@@ -747,7 +859,10 @@ impl<D: BlockDevice> Fs<D> {
             in_tx: false,
             ino_cursor: 1,
             blk_cursor: sb.data_start,
-            stats: FsStats { replayed, ..Default::default() },
+            stats: FsStats {
+                replayed,
+                ..Default::default()
+            },
         };
         if !check_root {
             return Ok(fs);
@@ -892,12 +1007,16 @@ impl<D: BlockDevice> Fs<D> {
     }
     fn check_data_blk(&self, b: u32) -> R<u32> {
         if (b as u64) < self.sb.data_start || b as u64 >= self.sb.total_blocks {
-            return Err(FsError::Corrupt(format!("pointer to block {b} outside the data area")));
+            return Err(FsError::Corrupt(format!(
+                "pointer to block {b} outside the data area"
+            )));
         }
         Ok(b)
     }
     fn alloc_block(&mut self) -> R<u32> {
-        let b = self.alloc_bit(self.sb.dbm_start, self.sb.total_blocks, self.blk_cursor)?.ok_or(FsError::NoSpace)?;
+        let b = self
+            .alloc_bit(self.sb.dbm_start, self.sb.total_blocks, self.blk_cursor)?
+            .ok_or(FsError::NoSpace)?;
         self.blk_cursor = b + 1;
         self.wr(b, &zero_block()); // never expose stale bytes; costs nothing extra in the journal (one image per block)
         Ok(self.check_data_blk(b as u32)?)
@@ -914,7 +1033,9 @@ impl<D: BlockDevice> Fs<D> {
         for bi in 0..(self.sb.itable_start - self.sb.dbm_start) {
             let b = self.rd(self.sb.dbm_start + bi)?;
             let hi = ((bi + 1) * BITS).min(self.sb.total_blocks) - bi * BITS;
-            used += (0..hi as usize).filter(|o| b[o / 8] >> (o % 8) & 1 == 1).count() as u64;
+            used += (0..hi as usize)
+                .filter(|o| b[o / 8] >> (o % 8) & 1 == 1)
+                .count() as u64;
         }
         Ok(self.sb.total_blocks - used)
     }
@@ -923,7 +1044,10 @@ impl<D: BlockDevice> Fs<D> {
         if ino == 0 || ino > self.sb.inode_count {
             return Err(FsError::Corrupt(format!("inode number {ino} out of range")));
         }
-        Ok((self.sb.itable_start + ino as u64 / INODES_PER_BLOCK, (ino as u64 % INODES_PER_BLOCK) as usize * INODE_SIZE))
+        Ok((
+            self.sb.itable_start + ino as u64 / INODES_PER_BLOCK,
+            (ino as u64 % INODES_PER_BLOCK) as usize * INODE_SIZE,
+        ))
     }
     fn load_inode(&mut self, ino: u32) -> R<Inode> {
         let (blk, off) = self.inode_pos(ino)?;
@@ -943,9 +1067,18 @@ impl<D: BlockDevice> Fs<D> {
     }
     fn alloc_inode(&mut self, kind: u8, nlink: u16) -> R<u32> {
         let n = self.sb.inode_count as u64 + 1;
-        let ino = self.alloc_bit(self.sb.ibm_start, n, self.ino_cursor)?.ok_or(FsError::NoInodes)?;
+        let ino = self
+            .alloc_bit(self.sb.ibm_start, n, self.ino_cursor)?
+            .ok_or(FsError::NoInodes)?;
         self.ino_cursor = ino + 1;
-        let i = Inode { kind, nlink, mode: if kind == K_DIR { 0o755 } else { 0o644 }, mtime: self.now, ctime: self.now, ..Default::default() };
+        let i = Inode {
+            kind,
+            nlink,
+            mode: if kind == K_DIR { 0o755 } else { 0o644 },
+            mtime: self.now,
+            ctime: self.now,
+            ..Default::default()
+        };
         self.store_inode(ino as u32, &i)?;
         Ok(ino as u32)
     }
@@ -988,7 +1121,11 @@ impl<D: BlockDevice> Fs<D> {
             if p == 0 && alloc {
                 ino.direct[lbn as usize] = self.alloc_block()?;
             }
-            return if ino.direct[lbn as usize] == 0 { Ok(0) } else { self.check_data_blk(ino.direct[lbn as usize]) };
+            return if ino.direct[lbn as usize] == 0 {
+                Ok(0)
+            } else {
+                self.check_data_blk(ino.direct[lbn as usize])
+            };
         }
         let l = lbn - ND as u64;
         if l < PPB {
@@ -1126,7 +1263,9 @@ impl<D: BlockDevice> Fs<D> {
         Ok(out)
     }
     fn write_data(&mut self, num: u32, ino: &mut Inode, off: u64, data: &[u8]) -> R<()> {
-        let end = off.checked_add(data.len() as u64).ok_or(FsError::FileTooBig)?;
+        let end = off
+            .checked_add(data.len() as u64)
+            .ok_or(FsError::FileTooBig)?;
         if end > MAX_FILE_SIZE {
             return Err(FsError::FileTooBig);
         }
@@ -1165,22 +1304,40 @@ impl<D: BlockDevice> Fs<D> {
         parse_dir(&raw)
     }
     fn lookup(&mut self, dir: u32, name: &str) -> R<Option<u32>> {
-        Ok(self.dir_entries(dir)?.into_iter().find(|(_, _, n)| n == name).map(|(_, i, _)| i))
+        Ok(self
+            .dir_entries(dir)?
+            .into_iter()
+            .find(|(_, _, n)| n == name)
+            .map(|(_, i, _)| i))
     }
     fn add_entry(&mut self, dir: u32, name: &str, ino: u32) -> R<()> {
         check_name(name)?;
         let mut d = self.load_inode(dir)?;
         let raw = self.dir_raw(&d)?;
-        let slot = raw.chunks(DIRENT).position(|e| g32(e, 0) == 0).map(|s| s * DIRENT).unwrap_or(raw.len());
+        let slot = raw
+            .chunks(DIRENT)
+            .position(|e| g32(e, 0) == 0)
+            .map(|s| s * DIRENT)
+            .unwrap_or(raw.len());
         self.write_data(dir, &mut d, slot as u64, &encode_entry(ino, name))
     }
     fn remove_entry(&mut self, dir: u32, name: &str) -> R<()> {
-        let off = self.dir_entries(dir)?.into_iter().find(|(_, _, n)| n == name).map(|(o, _, _)| o).ok_or(FsError::NotFound)?;
+        let off = self
+            .dir_entries(dir)?
+            .into_iter()
+            .find(|(_, _, n)| n == name)
+            .map(|(o, _, _)| o)
+            .ok_or(FsError::NotFound)?;
         let mut d = self.load_inode(dir)?;
         self.write_data(dir, &mut d, off as u64, &[0u8; DIRENT])
     }
     fn set_entry(&mut self, dir: u32, name: &str, ino: u32) -> R<()> {
-        let off = self.dir_entries(dir)?.into_iter().find(|(_, _, n)| n == name).map(|(o, _, _)| o).ok_or(FsError::NotFound)?;
+        let off = self
+            .dir_entries(dir)?
+            .into_iter()
+            .find(|(_, _, n)| n == name)
+            .map(|(o, _, _)| o)
+            .ok_or(FsError::NotFound)?;
         let mut d = self.load_inode(dir)?;
         self.write_data(dir, &mut d, off as u64, &encode_entry(ino, name))
     }
@@ -1191,7 +1348,10 @@ impl<D: BlockDevice> Fs<D> {
         self.write_data(ino, &mut i, 0, &raw)
     }
     fn dir_is_empty(&mut self, dir: u32) -> R<bool> {
-        Ok(self.dir_entries(dir)?.iter().all(|(_, _, n)| n == "." || n == ".."))
+        Ok(self
+            .dir_entries(dir)?
+            .iter()
+            .all(|(_, _, n)| n == "." || n == ".."))
     }
 
     // ---------------------------------------------------------------------------------------------------------------------
@@ -1262,7 +1422,10 @@ impl<D: BlockDevice> Fs<D> {
         if st.kind == Kind::Dir {
             return Err(FsError::IsDir);
         }
-        if off.checked_add(data.len() as u64).is_none_or(|e| e > MAX_FILE_SIZE) {
+        if off
+            .checked_add(data.len() as u64)
+            .is_none_or(|e| e > MAX_FILE_SIZE)
+        {
             return Err(FsError::FileTooBig); // checked up front: no partial write
         }
         let mut pos = 0;
@@ -1322,7 +1485,11 @@ impl<D: BlockDevice> Fs<D> {
                 return Err(FsError::IsDir);
             }
             fs.remove_entry(p, &name)?;
-            if i.nlink <= 1 { fs.drop_inode(ino) } else { fs.adjust_nlink(ino, -1) }
+            if i.nlink <= 1 {
+                fs.drop_inode(ino)
+            } else {
+                fs.adjust_nlink(ino, -1)
+            }
         })
     }
     fn rmdir(&mut self, path: &str) -> R<()> {
@@ -1369,7 +1536,9 @@ impl<D: BlockDevice> Fs<D> {
                     if cur == ROOT {
                         break;
                     }
-                    cur = fs.lookup(cur, "..")?.ok_or_else(|| FsError::Corrupt("missing ..".into()))?;
+                    cur = fs
+                        .lookup(cur, "..")?
+                        .ok_or_else(|| FsError::Corrupt("missing ..".into()))?;
                 }
             }
             if let Some(dino) = fs.lookup(dp, &dn)? {
@@ -1391,7 +1560,11 @@ impl<D: BlockDevice> Fs<D> {
                     fs.drop_inode(dino)?;
                 } else {
                     fs.remove_entry(dp, &dn)?;
-                    if din.nlink <= 1 { fs.drop_inode(dino)? } else { fs.adjust_nlink(dino, -1)? }
+                    if din.nlink <= 1 {
+                        fs.drop_inode(dino)?
+                    } else {
+                        fs.adjust_nlink(dino, -1)?
+                    }
                 }
             }
             fs.remove_entry(sp, &sn)?;
@@ -1408,29 +1581,71 @@ impl<D: BlockDevice> Fs<D> {
         let ino = self.resolve(path)?;
         let i = self.load_inode(ino)?;
         let blocks = self.file_blocks(&i)?.len();
-        Ok(Stat { ino, kind: if i.kind == K_DIR { Kind::Dir } else { Kind::File }, size: i.size, nlink: i.nlink, blocks, mtime: i.mtime, ctime: i.ctime })
+        Ok(Stat {
+            ino,
+            kind: if i.kind == K_DIR {
+                Kind::Dir
+            } else {
+                Kind::File
+            },
+            size: i.size,
+            nlink: i.nlink,
+            blocks,
+            mtime: i.mtime,
+            ctime: i.ctime,
+        })
     }
     fn readdir(&mut self, path: &str) -> R<Vec<(String, u32)>> {
         let ino = self.resolve(path)?;
-        let mut v: Vec<_> = self.dir_entries(ino)?.into_iter().filter(|(_, _, n)| n != "." && n != "..").map(|(_, i, n)| (n, i)).collect();
+        let mut v: Vec<_> = self
+            .dir_entries(ino)?
+            .into_iter()
+            .filter(|(_, _, n)| n != "." && n != "..")
+            .map(|(_, i, n)| (n, i))
+            .collect();
         v.sort();
         Ok(v)
     }
     /// whole-tree snapshot: path -> (kind, content, link count)
     fn dump(&mut self) -> R<BTreeMap<String, Node>> {
         let mut out = BTreeMap::new();
-        out.insert("/".to_string(), Node { kind: Kind::Dir, data: Vec::new(), nlink: self.stat("/")?.nlink });
+        out.insert(
+            "/".to_string(),
+            Node {
+                kind: Kind::Dir,
+                data: Vec::new(),
+                nlink: self.stat("/")?.nlink,
+            },
+        );
         let mut stack = vec!["/".to_string()];
         while let Some(d) = stack.pop() {
             for (name, _) in self.readdir(&d)? {
-                let p = if d == "/" { format!("/{name}") } else { format!("{d}/{name}") };
+                let p = if d == "/" {
+                    format!("/{name}")
+                } else {
+                    format!("{d}/{name}")
+                };
                 let st = self.stat(&p)?;
                 if st.kind == Kind::Dir {
-                    out.insert(p.clone(), Node { kind: Kind::Dir, data: Vec::new(), nlink: st.nlink });
+                    out.insert(
+                        p.clone(),
+                        Node {
+                            kind: Kind::Dir,
+                            data: Vec::new(),
+                            nlink: st.nlink,
+                        },
+                    );
                     stack.push(p);
                 } else {
                     let data = self.read(&p, 0, st.size as usize)?;
-                    out.insert(p, Node { kind: Kind::File, data, nlink: st.nlink });
+                    out.insert(
+                        p,
+                        Node {
+                            kind: Kind::File,
+                            data,
+                            nlink: st.nlink,
+                        },
+                    );
                 }
             }
         }
@@ -1440,13 +1655,21 @@ impl<D: BlockDevice> Fs<D> {
     // ---------------------------------------------------------------------------------------------------------------------
     // 4b. FSCK
     // ---------------------------------------------------------------------------------------------------------------------
-    fn fsck_blocks(&mut self, ino: u32, i: &Inode, owner: &mut HashMap<u32, u32>, problems: &mut Vec<String>) {
+    fn fsck_blocks(
+        &mut self,
+        ino: u32,
+        i: &Inode,
+        owner: &mut HashMap<u32, u32>,
+        problems: &mut Vec<String>,
+    ) {
         match self.file_blocks(i) {
             Err(e) => problems.push(format!("inode {ino}: bad block tree ({e})")),
             Ok(bs) => {
                 for b in bs {
                     if let Some(prev) = owner.insert(b, ino) {
-                        problems.push(format!("block {b} is cross-linked between inodes {prev} and {ino}"));
+                        problems.push(format!(
+                            "block {b} is cross-linked between inodes {prev} and {ino}"
+                        ));
                     }
                 }
             }
@@ -1481,17 +1704,23 @@ impl<D: BlockDevice> Fs<D> {
             let (mut dot, mut dotdot) = (false, false);
             for (_, e, name) in entries {
                 if e == 0 || e > sb.inode_count {
-                    problems.push(format!("directory {d}: entry '{name}' has invalid inode {e}"));
+                    problems.push(format!(
+                        "directory {d}: entry '{name}' has invalid inode {e}"
+                    ));
                     continue;
                 }
                 if !self.bit_get(sb.ibm_start, e as u64)? {
-                    problems.push(format!("directory {d}: entry '{name}' points to unallocated inode {e}"));
+                    problems.push(format!(
+                        "directory {d}: entry '{name}' points to unallocated inode {e}"
+                    ));
                     continue;
                 }
                 let child = match self.load_inode(e) {
                     Ok(c) if c.kind != K_FREE => c,
                     _ => {
-                        problems.push(format!("directory {d}: entry '{name}' points to a free or damaged inode {e}"));
+                        problems.push(format!(
+                            "directory {d}: entry '{name}' points to a free or damaged inode {e}"
+                        ));
                         continue;
                     }
                 };
@@ -1504,7 +1733,9 @@ impl<D: BlockDevice> Fs<D> {
                 } else if name == ".." {
                     dotdot = true;
                     if e != parent {
-                        problems.push(format!("directory {d}: '..' points to {e}, expected {parent}"));
+                        problems.push(format!(
+                            "directory {d}: '..' points to {e}, expected {parent}"
+                        ));
                     }
                 } else if child.kind == K_DIR {
                     if seen_dirs.insert(e) {
@@ -1527,7 +1758,10 @@ impl<D: BlockDevice> Fs<D> {
             let i = self.load_inode(*ino)?;
             let want = refs.get(ino).copied().unwrap_or(0);
             if i.nlink as u32 != want {
-                problems.push(format!("inode {ino}: link count {} but {want} directory entries", i.nlink));
+                problems.push(format!(
+                    "inode {ino}: link count {} but {want} directory entries",
+                    i.nlink
+                ));
                 fixes.push(Fix::Nlink(*ino, want.min(u16::MAX as u32) as u16));
             }
         }
@@ -1539,7 +1773,9 @@ impl<D: BlockDevice> Fs<D> {
                 problems.push(format!("orphan inode {ino}: allocated but not reachable"));
                 fixes.push(Fix::FreeInode(ino));
             } else if !set && r {
-                problems.push(format!("inode {ino} is in use but not marked in the inode bitmap"));
+                problems.push(format!(
+                    "inode {ino} is in use but not marked in the inode bitmap"
+                ));
                 fixes.push(Fix::SetInodeBit(ino));
             }
         }
@@ -1584,7 +1820,12 @@ impl<D: BlockDevice> Fs<D> {
                 fixed += chunk.len();
             }
         }
-        Ok(FsckReport { problems, fixed, inodes: reached.len(), blocks: owner.len() })
+        Ok(FsckReport {
+            problems,
+            fixed,
+            inodes: reached.len(),
+            blocks: owner.len(),
+        })
     }
 }
 
@@ -1763,7 +2004,12 @@ impl Model {
         self.nodes.insert(b.to_string(), src.clone());
         if src == MNode::Dir {
             let pre = format!("{a}/");
-            let moved: Vec<String> = self.nodes.keys().filter(|k| k.starts_with(&pre)).cloned().collect();
+            let moved: Vec<String> = self
+                .nodes
+                .keys()
+                .filter(|k| k.starts_with(&pre))
+                .cloned()
+                .collect();
             for k in moved {
                 let v = self.nodes.remove(&k).unwrap();
                 self.nodes.insert(format!("{b}/{}", &k[pre.len()..]), v);
@@ -1774,16 +2020,44 @@ impl Model {
     fn dump(&self) -> BTreeMap<String, Node> {
         let mut out = BTreeMap::new();
         let subdirs = |p: &str| {
-            let pre = if p == "/" { "/".to_string() } else { format!("{p}/") };
-            self.nodes.iter().filter(|(k, v)| **v == MNode::Dir && k.starts_with(&pre) && !k[pre.len()..].contains('/')).count()
+            let pre = if p == "/" {
+                "/".to_string()
+            } else {
+                format!("{p}/")
+            };
+            self.nodes
+                .iter()
+                .filter(|(k, v)| {
+                    **v == MNode::Dir && k.starts_with(&pre) && !k[pre.len()..].contains('/')
+                })
+                .count()
         };
-        out.insert("/".to_string(), Node { kind: Kind::Dir, data: Vec::new(), nlink: 2 + subdirs("/") as u16 });
+        out.insert(
+            "/".to_string(),
+            Node {
+                kind: Kind::Dir,
+                data: Vec::new(),
+                nlink: 2 + subdirs("/") as u16,
+            },
+        );
         for (p, n) in &self.nodes {
             out.insert(
                 p.clone(),
                 match n {
-                    MNode::Dir => Node { kind: Kind::Dir, data: Vec::new(), nlink: 2 + subdirs(p) as u16 },
-                    MNode::File(id) => Node { kind: Kind::File, data: self.data[id].clone(), nlink: self.nodes.values().filter(|v| **v == MNode::File(*id)).count() as u16 },
+                    MNode::Dir => Node {
+                        kind: Kind::Dir,
+                        data: Vec::new(),
+                        nlink: 2 + subdirs(p) as u16,
+                    },
+                    MNode::File(id) => Node {
+                        kind: Kind::File,
+                        data: self.data[id].clone(),
+                        nlink: self
+                            .nodes
+                            .values()
+                            .filter(|v| **v == MNode::File(*id))
+                            .count() as u16,
+                    },
                 },
             );
         }
@@ -1806,15 +2080,23 @@ fn rand_path(rng: &mut Rng, m: &Model) -> String {
         5..=7 => {
             // a new name under an existing directory (or the root)
             let dirs: Vec<&&String> = keys.iter().filter(|k| m.nodes[**k] == MNode::Dir).collect();
-            let base = if dirs.is_empty() || rng.chance(30) { String::new() } else { (*dirs[rng.below(dirs.len() as u64) as usize]).clone() };
+            let base = if dirs.is_empty() || rng.chance(30) {
+                String::new()
+            } else {
+                (*dirs[rng.below(dirs.len() as u64) as usize]).clone()
+            };
             format!("{base}/{}", rand_name(rng))
         }
-        _ => (0..1 + rng.below(3)).map(|_| format!("/{}", rand_name(rng))).collect(),
+        _ => (0..1 + rng.below(3))
+            .map(|_| format!("/{}", rand_name(rng)))
+            .collect(),
     }
 }
 fn rand_bytes(rng: &mut Rng, n: usize) -> Vec<u8> {
     let tag = 1 + rng.below(250) as u8;
-    (0..n).map(|i| tag.wrapping_add((i * 7) as u8) | 1).collect()
+    (0..n)
+        .map(|i| tag.wrapping_add((i * 7) as u8) | 1)
+        .collect()
 }
 fn gen_op(rng: &mut Rng, m: &Model, cfg: &GenCfg, allow_read: bool) -> Op {
     loop {
@@ -1823,8 +2105,12 @@ fn gen_op(rng: &mut Rng, m: &Model, cfg: &GenCfg, allow_read: bool) -> Op {
         let off = |rng: &mut Rng| match rng.below(100) {
             0..=34 => 0,
             35..=79 => rng.below(cfg.max_off),
-            80..=94 => (rng.below(16) * BS as u64).saturating_sub(rng.below(3)).min(cfg.max_off),
-            _ if cfg.deep_offsets && rng.chance(50) => (ND as u64 + PPB) * BS as u64 + rng.below(3 * BS as u64),
+            80..=94 => (rng.below(16) * BS as u64)
+                .saturating_sub(rng.below(3))
+                .min(cfg.max_off),
+            _ if cfg.deep_offsets && rng.chance(50) => {
+                (ND as u64 + PPB) * BS as u64 + rng.below(3 * BS as u64)
+            }
             _ => rng.below(cfg.max_off),
         };
         return match r {
@@ -1832,7 +2118,11 @@ fn gen_op(rng: &mut Rng, m: &Model, cfg: &GenCfg, allow_read: bool) -> Op {
             18..=27 => Op::Mkdir(p),
             28..=52 => {
                 let o = off(rng);
-                let len = if rng.chance(70) { rng.below(cfg.max_len.min(2000)) } else { rng.below(cfg.max_len) } as usize;
+                let len = if rng.chance(70) {
+                    rng.below(cfg.max_len.min(2000))
+                } else {
+                    rng.below(cfg.max_len)
+                } as usize;
                 Op::Write(p, o, rand_bytes(rng, len))
             }
             53..=66 => {
@@ -1851,7 +2141,15 @@ fn gen_op(rng: &mut Rng, m: &Model, cfg: &GenCfg, allow_read: bool) -> Op {
 }
 
 fn new_mem_fs(total: u64, inodes: u32) -> Fs<MemDisk> {
-    Fs::format(MemDisk::new(total), &Geometry { total_blocks: total, inode_count: inodes, journal_blocks: 64 }).unwrap()
+    Fs::format(
+        MemDisk::new(total),
+        &Geometry {
+            total_blocks: total,
+            inode_count: inodes,
+            journal_blocks: 64,
+        },
+    )
+    .unwrap()
 }
 
 // ----- test: model comparison -----
@@ -1866,18 +2164,30 @@ fn model_test(n_ops: usize) -> (ModelStats, Fs<MemDisk>) {
     let mut fs = new_mem_fs(4096, 512);
     let mut model = Model::default();
     let mut rng = Rng::new(0xC0FFEE);
-    let cfg = GenCfg { max_len: 30_000, max_off: 60_000, deep_offsets: true };
+    let cfg = GenCfg {
+        max_len: 30_000,
+        max_off: 60_000,
+        deep_offsets: true,
+    };
     let mut st = ModelStats::default();
     for step in 0..n_ops {
         let op = gen_op(&mut rng, &model, &cfg, true);
         let (mr, mread) = model.apply(&op);
         let (fr, fread) = apply_op(&mut fs, &op);
-        assert_eq!(mr.is_ok(), fr.is_ok(), "step {step}: {op:?}: model {mr:?} vs fs {fr:?}");
+        assert_eq!(
+            mr.is_ok(),
+            fr.is_ok(),
+            "step {step}: {op:?}: model {mr:?} vs fs {fr:?}"
+        );
         assert_eq!(mread, fread.0, "read mismatch at step {step}: {op:?}");
         st.ops += 1;
         st.ok += mr.is_ok() as u64;
         if step % 100 == 99 {
-            assert_eq!(fs.dump().unwrap(), model.dump(), "tree mismatch at step {step}");
+            assert_eq!(
+                fs.dump().unwrap(),
+                model.dump(),
+                "tree mismatch at step {step}"
+            );
         }
         if step % 250 == 249 {
             let rep = fs.fsck(false).unwrap();
@@ -1885,7 +2195,12 @@ fn model_test(n_ops: usize) -> (ModelStats, Fs<MemDisk>) {
             st.fsck_runs += 1;
         }
         if step % 1500 == 1499 {
-            let (stats, hits, misses, wb) = (fs.stats.clone(), fs.cache.hits, fs.cache.misses, fs.cache.writebacks);
+            let (stats, hits, misses, wb) = (
+                fs.stats.clone(),
+                fs.cache.hits,
+                fs.cache.misses,
+                fs.cache.writebacks,
+            );
             fs = Fs::mount(fs.into_device()).unwrap(); // unmount + mount: everything must come back from disk
             fs.stats = stats;
             fs.cache.hits = hits;
@@ -1912,9 +2227,17 @@ struct CrashStats {
     replay_crashes: u64,
 }
 fn crash_test(seqs: u64) -> CrashStats {
-    let geo = Geometry { total_blocks: 256, inode_count: 64, journal_blocks: 64 };
+    let geo = Geometry {
+        total_blocks: 256,
+        inode_count: 64,
+        journal_blocks: 64,
+    };
     let mut cs = CrashStats::default();
-    let cfg = GenCfg { max_len: 9000, max_off: 70_000, deep_offsets: false };
+    let cfg = GenCfg {
+        max_len: 9000,
+        max_off: 70_000,
+        deep_offsets: false,
+    };
     for s in 0..seqs {
         let mut rng = Rng::new(7000 + s);
         let mut fs = Fs::format(FaultDevice::new(256), &geo).unwrap();
@@ -1953,25 +2276,37 @@ fn crash_test(seqs: u64) -> CrashStats {
                             d.arm(Some(rk));
                             let _ = Fs::<FaultDevice>::replay_journal(&mut d);
                             let img2 = d.post_crash_image(CrashMode::Prefix);
-                            let mut f4 = Fs::mount(FaultDevice::from_image(img2)).expect("mount after crash during replay");
+                            let mut f4 = Fs::mount(FaultDevice::from_image(img2))
+                                .expect("mount after crash during replay");
                             let st = f4.dump().unwrap();
-                            assert!(st == pre || st == post, "crash during replay broke atomicity: {op:?} k={k} rk={rk}");
+                            assert!(
+                                st == pre || st == post,
+                                "crash during replay broke atomicity: {op:?} k={k} rk={rk}"
+                            );
                             assert!(f4.fsck(false).unwrap().is_clean());
                             cs.replay_crashes += 1;
                             d = FaultDevice::from_image(img.clone());
                         }
                     }
-                    let mut f3 = Fs::mount(FaultDevice::from_image(img)).unwrap_or_else(|e| panic!("mount failed after crash: {e} ({op:?}, k={k}, {mode:?})"));
+                    let mut f3 = Fs::mount(FaultDevice::from_image(img)).unwrap_or_else(|e| {
+                        panic!("mount failed after crash: {e} ({op:?}, k={k}, {mode:?})")
+                    });
                     cs.replays += f3.stats.replayed;
                     let rep = f3.fsck(false).unwrap();
-                    assert!(rep.is_clean(), "fsck after crash {op:?} k={k} {mode:?}: {:?}", rep.problems);
+                    assert!(
+                        rep.is_clean(),
+                        "fsck after crash {op:?} k={k} {mode:?}: {:?}",
+                        rep.problems
+                    );
                     let st = f3.dump().unwrap();
                     if st == post && st != pre {
                         cs.recovered_post += 1;
                     } else if st == pre {
                         cs.recovered_pre += 1;
                     } else {
-                        panic!("ATOMICITY VIOLATION: {op:?} crash after {k}/{n} writes in {mode:?}: state is neither before nor after");
+                        panic!(
+                            "ATOMICITY VIOLATION: {op:?} crash after {k}/{n} writes in {mode:?}: state is neither before nor after"
+                        );
                     }
                 }
             }
@@ -1988,12 +2323,25 @@ fn feature_tests() {
     fs.mkdir("/usr/lib").unwrap();
     fs.create("/usr/lib/libc.so").unwrap();
     fs.write("/usr/lib/libc.so", 0, b"hello libc").unwrap();
-    assert_eq!(fs.read("/usr/lib/../lib/./libc.so", 0, 100).unwrap(), b"hello libc");
-    assert_eq!(fs.resolve("/usr/lib/..").unwrap(), fs.resolve("/usr").unwrap());
+    assert_eq!(
+        fs.read("/usr/lib/../lib/./libc.so", 0, 100).unwrap(),
+        b"hello libc"
+    );
+    assert_eq!(
+        fs.resolve("/usr/lib/..").unwrap(),
+        fs.resolve("/usr").unwrap()
+    );
     assert_eq!(fs.resolve("/..").unwrap(), ROOT, "root's parent is root");
     assert_eq!(fs.stat("/usr").unwrap().nlink, 3); // entry in /, own ".", and lib's ".."
     assert_eq!(fs.stat("/").unwrap().nlink, 3);
-    assert_eq!(fs.readdir("/usr").unwrap().iter().map(|e| e.0.as_str()).collect::<Vec<_>>(), vec!["lib"]);
+    assert_eq!(
+        fs.readdir("/usr")
+            .unwrap()
+            .iter()
+            .map(|e| e.0.as_str())
+            .collect::<Vec<_>>(),
+        vec!["lib"]
+    );
     // typed errors
     assert_eq!(fs.create("/usr/lib/libc.so"), Err(FsError::Exists));
     assert_eq!(fs.create("/nope/x"), Err(FsError::NotFound));
@@ -2001,27 +2349,56 @@ fn feature_tests() {
     assert_eq!(fs.rmdir("/usr"), Err(FsError::NotEmpty));
     assert_eq!(fs.unlink("/usr"), Err(FsError::IsDir));
     assert_eq!(fs.rmdir("/usr/lib/libc.so"), Err(FsError::NotDir));
-    assert_eq!(fs.create(&format!("/{}", "x".repeat(60))), Err(FsError::NameTooLong));
-    assert_eq!(fs.create("relative"), Err(FsError::Invalid("path must be absolute")));
-    assert_eq!(fs.rename("/usr", "/usr/lib/inner"), Err(FsError::Invalid("cannot move a directory into itself")));
+    assert_eq!(
+        fs.create(&format!("/{}", "x".repeat(60))),
+        Err(FsError::NameTooLong)
+    );
+    assert_eq!(
+        fs.create("relative"),
+        Err(FsError::Invalid("path must be absolute"))
+    );
+    assert_eq!(
+        fs.rename("/usr", "/usr/lib/inner"),
+        Err(FsError::Invalid("cannot move a directory into itself"))
+    );
     assert_eq!(fs.link("/usr", "/u2"), Err(FsError::IsDir));
     // hard links
     fs.link("/usr/lib/libc.so", "/libc-link").unwrap();
     assert_eq!(fs.stat("/libc-link").unwrap().nlink, 2);
-    assert_eq!(fs.stat("/libc-link").unwrap().ino, fs.stat("/usr/lib/libc.so").unwrap().ino);
+    assert_eq!(
+        fs.stat("/libc-link").unwrap().ino,
+        fs.stat("/usr/lib/libc.so").unwrap().ino
+    );
     fs.write("/libc-link", 5, b"LIBC").unwrap();
     assert_eq!(fs.read("/usr/lib/libc.so", 0, 100).unwrap(), b"helloLIBCc");
     let free_before = fs.free_blocks().unwrap();
     fs.unlink("/usr/lib/libc.so").unwrap();
     assert_eq!(fs.stat("/libc-link").unwrap().nlink, 1);
-    assert_eq!(fs.free_blocks().unwrap(), free_before, "data survives while a link remains");
+    assert_eq!(
+        fs.free_blocks().unwrap(),
+        free_before,
+        "data survives while a link remains"
+    );
     fs.unlink("/libc-link").unwrap();
-    assert_eq!(fs.free_blocks().unwrap(), free_before + 1, "last unlink frees the block");
+    assert_eq!(
+        fs.free_blocks().unwrap(),
+        free_before + 1,
+        "last unlink frees the block"
+    );
     // rename directory across parents fixes ".." and link counts
     fs.mkdir("/other").unwrap();
     fs.rename("/usr/lib", "/other/lib").unwrap();
-    assert_eq!(fs.resolve("/other/lib/..").unwrap(), fs.resolve("/other").unwrap());
-    assert_eq!((fs.stat("/usr").unwrap().nlink, fs.stat("/other").unwrap().nlink), (2, 3));
+    assert_eq!(
+        fs.resolve("/other/lib/..").unwrap(),
+        fs.resolve("/other").unwrap()
+    );
+    assert_eq!(
+        (
+            fs.stat("/usr").unwrap().nlink,
+            fs.stat("/other").unwrap().nlink
+        ),
+        (2, 3)
+    );
     fs.rmdir("/other/lib").unwrap();
     fs.rmdir("/other").unwrap();
     fs.rmdir("/usr").unwrap();
@@ -2030,8 +2407,17 @@ fn feature_tests() {
     fs.write("/sparse", 10 * BS as u64 + 5, b"X").unwrap();
     let s = fs.stat("/sparse").unwrap();
     assert_eq!((s.size, s.blocks), (10 * BS as u64 + 6, 1));
-    assert!(fs.read("/sparse", 0, 10 * BS).unwrap().iter().all(|b| *b == 0));
-    assert_eq!(fs.stat("/sparse").unwrap().blocks, 1, "reading holes allocates nothing");
+    assert!(
+        fs.read("/sparse", 0, 10 * BS)
+            .unwrap()
+            .iter()
+            .all(|b| *b == 0)
+    );
+    assert_eq!(
+        fs.stat("/sparse").unwrap().blocks,
+        1,
+        "reading holes allocates nothing"
+    );
     // truncate shrink then grow reads zeros (tail of the kept block was cleared)
     fs.create("/t").unwrap();
     fs.write("/t", 0, &vec![0xAB; 6000]).unwrap();
@@ -2071,18 +2457,39 @@ fn limits_test() {
     fs.write("/big", MAX_FILE_SIZE - 1, &[0x5A]).unwrap();
     assert_eq!(fs.read("/big", MAX_FILE_SIZE - 1, 10).unwrap(), vec![0x5A]);
     assert_eq!(fs.stat("/big").unwrap().size, MAX_FILE_SIZE);
-    assert_eq!(fs.write("/big", MAX_FILE_SIZE, &[1]), Err(FsError::FileTooBig));
-    assert_eq!(fs.write("/big", MAX_FILE_SIZE - 1, &[1, 2]), Err(FsError::FileTooBig));
-    assert_eq!(fs.truncate("/big", MAX_FILE_SIZE + 1), Err(FsError::FileTooBig));
-    assert_eq!(fs.read("/big", 0, 3).unwrap(), vec![0, 0, 0], "holes in between");
+    assert_eq!(
+        fs.write("/big", MAX_FILE_SIZE, &[1]),
+        Err(FsError::FileTooBig)
+    );
+    assert_eq!(
+        fs.write("/big", MAX_FILE_SIZE - 1, &[1, 2]),
+        Err(FsError::FileTooBig)
+    );
+    assert_eq!(
+        fs.truncate("/big", MAX_FILE_SIZE + 1),
+        Err(FsError::FileTooBig)
+    );
+    assert_eq!(
+        fs.read("/big", 0, 3).unwrap(),
+        vec![0, 0, 0],
+        "holes in between"
+    );
     assert!(fs.fsck(false).unwrap().is_clean());
     // shrinking into the double-indirect area frees the tail, truncating to 0 frees everything
     fs.truncate("/big", (12 + 1024 + 5) * BS as u64).unwrap();
     assert!(fs.fsck(false).unwrap().is_clean());
-    assert_eq!(fs.read("/big", (12 + 1024) as u64 * BS as u64 + 17, 3).unwrap(), vec![(12 + 1024) as u8 | 0x80; 3]);
+    assert_eq!(
+        fs.read("/big", (12 + 1024) as u64 * BS as u64 + 17, 3)
+            .unwrap(),
+        vec![(12 + 1024) as u8 | 0x80; 3]
+    );
     fs.truncate("/big", 0).unwrap();
     fs.unlink("/big").unwrap();
-    assert_eq!(fs.free_blocks().unwrap(), base, "every direct, indirect and double-indirect block returned");
+    assert_eq!(
+        fs.free_blocks().unwrap(),
+        base,
+        "every direct, indirect and double-indirect block returned"
+    );
     assert!(fs.fsck(false).unwrap().is_clean());
 }
 
@@ -2124,10 +2531,17 @@ fn enospc_test() {
     assert!(fs.fsck(false).unwrap().is_clean());
     // inode exhaustion is a different typed error
     let mut ifs = new_mem_fs(400, 8);
-    let e = (0..).map(|i| ifs.create(&format!("/n{i}"))).find_map(|r| r.err()).unwrap();
+    let e = (0..)
+        .map(|i| ifs.create(&format!("/n{i}")))
+        .find_map(|r| r.err())
+        .unwrap();
     assert_eq!(e, FsError::NoInodes);
     assert!(ifs.fsck(false).unwrap().is_clean());
-    println!("  ENOSPC: filled the device with {} files -> {:?}; fsck clean; space reusable after unlink", made.len(), err);
+    println!(
+        "  ENOSPC: filled the device with {} files -> {:?}; fsck clean; space reusable after unlink",
+        made.len(),
+        err
+    );
 }
 
 // ----- test: fsck detects and repairs -----
@@ -2136,7 +2550,8 @@ fn fsck_test() {
     fs.mkdir("/d").unwrap();
     for i in 0..4 {
         fs.create(&format!("/d/f{i}")).unwrap();
-        fs.write(&format!("/d/f{i}"), 0, &vec![i as u8 + 1; 5000]).unwrap();
+        fs.write(&format!("/d/f{i}"), 0, &vec![i as u8 + 1; 5000])
+            .unwrap();
     }
     assert!(fs.fsck(false).unwrap().is_clean());
     let v0 = fs.resolve("/d/f0").unwrap();
@@ -2171,8 +2586,14 @@ fn fsck_test() {
     ib.direct[0] = ia.direct[0];
     fs.tx(|fs| fs.store_inode(bnum, &ib)).unwrap();
     let rep = fs.fsck(false).unwrap();
-    assert!(rep.problems.iter().any(|p| p.contains("cross-linked")), "{:?}", rep.problems);
-    println!("  fsck: detected link-count, leak, orphan, free-but-used and cross-link problems; repaired {fixed} simple ones");
+    assert!(
+        rep.problems.iter().any(|p| p.contains("cross-linked")),
+        "{:?}",
+        rep.problems
+    );
+    println!(
+        "  fsck: detected link-count, leak, orphan, free-but-used and cross-link problems; repaired {fixed} simple ones"
+    );
 }
 
 // ----- test: garbage images never panic -----
@@ -2181,7 +2602,10 @@ fn garbage_test() {
     assert!(Fs::mount(MemDisk::new(0)).is_err());
     assert_eq!(Fs::mount(MemDisk::new(300)).err(), Some(FsError::BadMagic));
     let junk: Vec<u8> = (0..300 * BS).map(|_| rng.next() as u8).collect();
-    assert_eq!(Fs::mount(MemDisk::from_image(junk)).err(), Some(FsError::BadMagic));
+    assert_eq!(
+        Fs::mount(MemDisk::from_image(junk)).err(),
+        Some(FsError::BadMagic)
+    );
     let good = {
         let mut fs = new_mem_fs(300, 32);
         fs.mkdir("/x").unwrap();
@@ -2191,15 +2615,25 @@ fn garbage_test() {
     };
     let mut bad = good.clone();
     bad[20] ^= 1; // geometry byte flipped: checksum no longer matches
-    assert_eq!(Fs::mount(MemDisk::from_image(bad)).err(), Some(FsError::BadChecksum));
-    assert!(matches!(Fs::mount(MemDisk::from_image(good[..100 * BS].to_vec())).err(), Some(FsError::BadGeometry(_))));
+    assert_eq!(
+        Fs::mount(MemDisk::from_image(bad)).err(),
+        Some(FsError::BadChecksum)
+    );
+    assert!(matches!(
+        Fs::mount(MemDisk::from_image(good[..100 * BS].to_vec())).err(),
+        Some(FsError::BadGeometry(_))
+    ));
     // random corruption anywhere after the superblock: mount/fsck/dump may fail with errors, but must never panic
     let mut mounted = 0;
     for i in 0..300u64 {
         let mut img = good.clone();
         for _ in 0..1 + i % 6 {
             let blk = 1 + rng.below(299) as usize;
-            let region = if rng.chance(70) { rng.below(160) as usize } else { rng.below(BS as u64) as usize };
+            let region = if rng.chance(70) {
+                rng.below(160) as usize
+            } else {
+                rng.below(BS as u64) as usize
+            };
             img[blk * BS + region % BS] = rng.next() as u8;
         }
         if let Ok(mut fs) = Fs::mount(MemDisk::from_image(img)) {
@@ -2211,7 +2645,9 @@ fn garbage_test() {
             let _ = fs.rmdir("/x");
         }
     }
-    println!("  garbage images: rejected with typed errors; {mounted}/300 randomly corrupted images mounted and survived fsck/dump/ops without panics");
+    println!(
+        "  garbage images: rejected with typed errors; {mounted}/300 randomly corrupted images mounted and survived fsck/dump/ops without panics"
+    );
 }
 
 // ----- test: real file persistence -----
@@ -2223,7 +2659,11 @@ impl Drop for TempFile {
 }
 fn persistence_test() {
     let tmp = TempFile(std::env::temp_dir().join(format!("c11_toyfs_{}.img", std::process::id())));
-    let geo = Geometry { total_blocks: 1024, inode_count: 128, journal_blocks: 64 };
+    let geo = Geometry {
+        total_blocks: 1024,
+        inode_count: 128,
+        journal_blocks: 64,
+    };
     let big: Vec<u8> = (0..150_000u32).map(|i| (i * 31 % 251) as u8).collect();
     {
         let mut fs = Fs::format(FileDevice::create(&tmp.0, 1024).unwrap(), &geo).unwrap();
@@ -2240,23 +2680,41 @@ fn persistence_test() {
     assert_eq!(fs.read("/docs/sparse", 5_000_000, 10).unwrap(), b"tail");
     assert_eq!(fs.stat("/docs/sparse").unwrap().size, 5_000_004);
     assert!(fs.fsck(false).unwrap().is_clean());
-    println!("  persistence: {} bytes + sparse 5 MB file survived unmount/mount on a real file ({})", big.len(), tmp.0.file_name().unwrap().to_string_lossy());
+    println!(
+        "  persistence: {} bytes + sparse 5 MB file survived unmount/mount on a real file ({})",
+        big.len(),
+        tmp.0.file_name().unwrap().to_string_lossy()
+    );
 }
 
 fn main() {
-    println!("toy filesystem: block size {BS}, inode {INODE_SIZE} B, dirent {DIRENT} B, max file size {MAX_FILE_SIZE} bytes ({:.3} GiB, {MAX_BLOCKS} blocks)", MAX_FILE_SIZE as f64 / (1u64 << 30) as f64);
+    println!(
+        "toy filesystem: block size {BS}, inode {INODE_SIZE} B, dirent {DIRENT} B, max file size {MAX_FILE_SIZE} bytes ({:.3} GiB, {MAX_BLOCKS} blocks)",
+        MAX_FILE_SIZE as f64 / (1u64 << 30) as f64
+    );
     let t0 = std::time::Instant::now();
     feature_tests();
     println!("  features: paths, links, rename, sparse files, truncate, typed errors, clock: ok");
     limits_test();
-    println!("  limits: direct/indirect/double-indirect boundaries, max-size write, FileTooBig, full free on truncate: ok");
+    println!(
+        "  limits: direct/indirect/double-indirect boundaries, max-size write, FileTooBig, full free on truncate: ok"
+    );
     let (ms, mut fs) = model_test(6000);
-    println!("  model test: {} random ops ({} succeeded), {} fsck runs, {} remounts: filesystem == HashMap-style model", ms.ops, ms.ok, ms.fsck_runs, ms.remounts);
+    println!(
+        "  model test: {} random ops ({} succeeded), {} fsck runs, {} remounts: filesystem == HashMap-style model",
+        ms.ops, ms.ok, ms.fsck_runs, ms.remounts
+    );
     assert!(ms.ok > ms.ops / 5);
     let cs = crash_test(40);
     println!(
         "  crash test: {} sequences, {} ops, {} crash points (Prefix + torn/reordered Chaos), {} double-crashes in recovery; recovered pre-state {}, post-state {}, journal replays {}; never in between, fsck always clean",
-        cs.sequences, cs.ops, cs.crash_points, cs.replay_crashes, cs.recovered_pre, cs.recovered_post, cs.replays
+        cs.sequences,
+        cs.ops,
+        cs.crash_points,
+        cs.replay_crashes,
+        cs.recovered_pre,
+        cs.recovered_post,
+        cs.replays
     );
     assert!(cs.recovered_pre > 0 && cs.recovered_post > 0 && cs.replays > 0);
     persistence_test();

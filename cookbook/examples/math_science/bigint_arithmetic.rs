@@ -46,7 +46,12 @@ impl BigUint {
         BigUint { limbs: v }
     }
     fn to_u128(&self) -> Option<u128> {
-        (self.limbs.len() <= 4).then(|| self.limbs.iter().rev().fold(0u128, |acc, &l| acc << 32 | l as u128))
+        (self.limbs.len() <= 4).then(|| {
+            self.limbs
+                .iter()
+                .rev()
+                .fold(0u128, |acc, &l| acc << 32 | l as u128)
+        })
     }
     fn is_zero(&self) -> bool {
         self.limbs.is_empty()
@@ -59,7 +64,11 @@ impl BigUint {
         // Consume up to 9 digits at a time: n = n * 10^k + chunk.
         let first = s.len() % 9;
         let (head, rest) = s.split_at(first);
-        let chunks = std::iter::once(head).filter(|h| !h.is_empty()).chain(rest.as_bytes().chunks(9).map(|c| std::str::from_utf8(c).unwrap()));
+        let chunks = std::iter::once(head).filter(|h| !h.is_empty()).chain(
+            rest.as_bytes()
+                .chunks(9)
+                .map(|c| std::str::from_utf8(c).unwrap()),
+        );
         for chunk in chunks {
             n.mul_small_add(10u32.pow(chunk.len() as u32), chunk.parse().unwrap());
         }
@@ -78,7 +87,11 @@ impl BigUint {
     }
 
     fn add(&self, o: &BigUint) -> BigUint {
-        let (a, b) = if self.limbs.len() >= o.limbs.len() { (self, o) } else { (o, self) };
+        let (a, b) = if self.limbs.len() >= o.limbs.len() {
+            (self, o)
+        } else {
+            (o, self)
+        };
         let mut out = Vec::with_capacity(a.limbs.len() + 1);
         let mut carry = 0u64;
         for (i, &x) in a.limbs.iter().enumerate() {
@@ -139,12 +152,21 @@ impl BigUint {
         let m = n.max(k) / 2;
         let split = |x: &BigUint| {
             let cut = m.min(x.limbs.len());
-            (BigUint::from_limbs(x.limbs[..cut].to_vec()), BigUint::from_limbs(x.limbs[cut..].to_vec()))
+            (
+                BigUint::from_limbs(x.limbs[..cut].to_vec()),
+                BigUint::from_limbs(x.limbs[cut..].to_vec()),
+            )
         };
         let ((x0, x1), (y0, y1)) = (split(self), split(o));
         let z0 = x0.mul_karatsuba(&y0);
         let z2 = x1.mul_karatsuba(&y1);
-        let z1 = x0.add(&x1).mul_karatsuba(&y0.add(&y1)).checked_sub(&z0).unwrap().checked_sub(&z2).unwrap();
+        let z1 = x0
+            .add(&x1)
+            .mul_karatsuba(&y0.add(&y1))
+            .checked_sub(&z0)
+            .unwrap()
+            .checked_sub(&z2)
+            .unwrap();
         z0.add(&z1.shl_limbs(m)).add(&z2.shl_limbs(2 * m))
     }
 
@@ -211,7 +233,13 @@ impl BigUint {
             }
         }
         let rem: Vec<u32> = (0..n)
-            .map(|i| if s == 0 { un[i] } else { un[i] >> s | un[i + 1] << (32 - s) }) // undo the normalization shift
+            .map(|i| {
+                if s == 0 {
+                    un[i]
+                } else {
+                    un[i] >> s | un[i + 1] << (32 - s)
+                }
+            }) // undo the normalization shift
             .collect();
         Some((BigUint::from_limbs(q), BigUint::from_limbs(rem)))
     }
@@ -269,7 +297,10 @@ impl PartialOrd for BigUint {
 impl Ord for BigUint {
     fn cmp(&self, o: &Self) -> Ordering {
         // more limbs = bigger (canonical form); same length: compare from the most significant limb down
-        self.limbs.len().cmp(&o.limbs.len()).then_with(|| self.limbs.iter().rev().cmp(o.limbs.iter().rev()))
+        self.limbs
+            .len()
+            .cmp(&o.limbs.len())
+            .then_with(|| self.limbs.iter().rev().cmp(o.limbs.iter().rev()))
     }
 }
 impl std::ops::Add for &BigUint {
@@ -312,13 +343,27 @@ impl Rng {
     }
     fn u128(&mut self) -> u128 {
         let bits = self.next() % 129; // vary magnitude so small and huge operands both appear
-        if bits == 0 { 0 } else { ((self.next() as u128) << 64 | self.next() as u128) >> (128 - bits) }
+        if bits == 0 {
+            0
+        } else {
+            ((self.next() as u128) << 64 | self.next() as u128) >> (128 - bits)
+        }
     }
     /// Random limbs, biased toward 0 / 1 / 0x7FFFFFFF / 0x80000000 / 0xFFFFFFFF to stress carries and Algorithm D.
     fn big(&mut self, max_limbs: u64) -> BigUint {
         const SPICY: [u32; 5] = [0, 1, 0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFF];
         let n = self.next() % max_limbs + 1;
-        BigUint::from_limbs((0..n).map(|_| if self.next() % 3 == 0 { SPICY[(self.next() % 5) as usize] } else { self.next() as u32 }).collect())
+        BigUint::from_limbs(
+            (0..n)
+                .map(|_| {
+                    if self.next() % 3 == 0 {
+                        SPICY[(self.next() % 5) as usize]
+                    } else {
+                        self.next() as u32
+                    }
+                })
+                .collect(),
+        )
     }
 }
 
@@ -338,11 +383,17 @@ fn differential_vs_u128(rng: &mut Rng) {
         if x.checked_add(y).is_none() {
             assert_eq!(bx.add(&by).limbs.len(), 5);
         }
-        assert_eq!(bx.checked_sub(&by).map(|r| r.to_u128().unwrap()), x.checked_sub(y));
+        assert_eq!(
+            bx.checked_sub(&by).map(|r| r.to_u128().unwrap()),
+            x.checked_sub(y)
+        );
         let (xs, ys) = (x >> 64, y >> 64); // keep the product inside u128
         let prod = BigUint::from_u128(xs).mul_schoolbook(&BigUint::from_u128(ys));
         assert_eq!(prod.to_u128(), Some(xs * ys));
-        assert_eq!(BigUint::from_u128(xs).mul_karatsuba(&BigUint::from_u128(ys)), prod);
+        assert_eq!(
+            BigUint::from_u128(xs).mul_karatsuba(&BigUint::from_u128(ys)),
+            prod
+        );
         match (bx.divmod(&by), y) {
             (None, 0) => {}
             (Some((q, r)), _) => assert_eq!((q.to_u128(), r.to_u128()), (Some(x / y), Some(x % y))),
@@ -350,7 +401,10 @@ fn differential_vs_u128(rng: &mut Rng) {
         }
         let d = (rng.next() as u32).max(1);
         let (q, r) = bx.divmod_small(d);
-        assert_eq!((q.to_u128(), r as u128), (Some(x / d as u128), x % d as u128));
+        assert_eq!(
+            (q.to_u128(), r as u128),
+            (Some(x / d as u128), x % d as u128)
+        );
         assert_eq!(bx.gcd(&by).to_u128(), Some(gcd_u128(x, y)));
         let (base, e) = (rng.next() as u32 as u128 & 0xFFFF, (rng.next() % 8) as u32);
         assert_eq!(BigUint::from_u128(base).pow(e).to_u128(), Some(base.pow(e)));
@@ -374,10 +428,16 @@ fn identities_on_big_values(rng: &mut Rng) {
         }
         assert_eq!(BigUint::parse(&a.to_string()).unwrap(), a);
     }
-    assert_eq!(BigUint::default().divmod(&BigUint::from_u128(7)).unwrap().0, BigUint::default());
+    assert_eq!(
+        BigUint::default().divmod(&BigUint::from_u128(7)).unwrap().0,
+        BigUint::default()
+    );
     assert!(BigUint::from_u128(5).divmod(&BigUint::default()).is_none());
     assert!(BigUint::parse("12x").is_err() && BigUint::parse("").is_err());
-    assert_eq!(BigUint::parse("000000000000000000123").unwrap().to_u128(), Some(123));
+    assert_eq!(
+        BigUint::parse("000000000000000000123").unwrap().to_u128(),
+        Some(123)
+    );
     assert_eq!(BigUint::default().to_string(), "0");
 }
 
@@ -390,9 +450,21 @@ fn main() {
     println!("100! = {f100}");
     assert_eq!(f100.to_string().len(), 158);
     assert!(f100.to_string().starts_with("93326215443944152681699238856266700490715968264381621468592963895217599993229915608941463976156518286253697920827223758251185210916864"));
-    assert_eq!(f100.to_string().bytes().map(|b| (b - b'0') as u32).sum::<u32>(), 648); // known digit sum
-    assert_eq!(BigUint::factorial(25).to_string(), "15511210043330985984000000");
-    assert_eq!(BigUint::factorial(30).to_u128(), Some(265252859812191058636308480000000));
+    assert_eq!(
+        f100.to_string()
+            .bytes()
+            .map(|b| (b - b'0') as u32)
+            .sum::<u32>(),
+        648
+    ); // known digit sum
+    assert_eq!(
+        BigUint::factorial(25).to_string(),
+        "15511210043330985984000000"
+    );
+    assert_eq!(
+        BigUint::factorial(30).to_u128(),
+        Some(265252859812191058636308480000000)
+    );
 
     let f1000 = BigUint::fibonacci(1000);
     let s = f1000.to_string();
@@ -404,8 +476,14 @@ fn main() {
     let inner = f501.add(&f501).checked_sub(&f500).unwrap();
     assert_eq!(&f500 * &inner, f1000);
     // And the famous gcd property: gcd(F(m), F(n)) = F(gcd(m, n)).
-    assert_eq!(BigUint::fibonacci(300).gcd(&BigUint::fibonacci(450)), BigUint::fibonacci(150));
-    assert_eq!(BigUint::from_u128(2).pow(200).to_string(), "1606938044258990275541962092341162602522202993782792835301376");
+    assert_eq!(
+        BigUint::fibonacci(300).gcd(&BigUint::fibonacci(450)),
+        BigUint::fibonacci(150)
+    );
+    assert_eq!(
+        BigUint::from_u128(2).pow(200).to_string(),
+        "1606938044258990275541962092341162602522202993782792835301376"
+    );
 
     // Karatsuba pays off for big operands (timing is informational only).
     let (a, b) = (rng.big(1500), rng.big(1500));
@@ -418,6 +496,11 @@ fn main() {
     let fast = a.mul_karatsuba(&b);
     let t_kara = t.elapsed();
     assert_eq!(slow, fast);
-    println!("{}-limb multiply: schoolbook {:?}, karatsuba {:?}", a.limbs.len(), t_school, t_kara);
+    println!(
+        "{}-limb multiply: schoolbook {:?}, karatsuba {:?}",
+        a.limbs.len(),
+        t_school,
+        t_kara
+    );
     println!("ok");
 }

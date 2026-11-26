@@ -35,7 +35,12 @@ pub struct ShardedMap<K, V> {
 impl<K: Hash + Eq, V> ShardedMap<K, V> {
     pub fn new(shards: usize) -> Self {
         assert!(shards >= 1);
-        Self { shards: (0..shards).map(|_| Shard(RwLock::new(HashMap::new()))).collect(), hasher: RandomState::new() }
+        Self {
+            shards: (0..shards)
+                .map(|_| Shard(RwLock::new(HashMap::new())))
+                .collect(),
+            hasher: RandomState::new(),
+        }
     }
     fn shard(&self, k: &K) -> &RwLock<HashMap<K, V>> {
         &self.shards[(self.hasher.hash_one(k) as usize) % self.shards.len()].0
@@ -45,28 +50,53 @@ impl<K: Hash + Eq, V> ShardedMap<K, V> {
     where
         V: Clone,
     {
-        self.shard(k).read().unwrap_or_else(|e| e.into_inner()).get(k).cloned()
+        self.shard(k)
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(k)
+            .cloned()
     }
     pub fn insert(&self, k: K, v: V) -> Option<V> {
-        self.shard(&k).write().unwrap_or_else(|e| e.into_inner()).insert(k, v)
+        self.shard(&k)
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(k, v)
     }
     pub fn remove(&self, k: &K) -> Option<V> {
-        self.shard(k).write().unwrap_or_else(|e| e.into_inner()).remove(k)
+        self.shard(k)
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(k)
     }
     /// Mutate in place under the shard's write lock; None if the key is absent.
     pub fn update<R>(&self, k: &K, f: impl FnOnce(&mut V) -> R) -> Option<R> {
-        self.shard(k).write().unwrap_or_else(|e| e.into_inner()).get_mut(k).map(f)
+        self.shard(k)
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_mut(k)
+            .map(f)
     }
     /// Atomic "insert default if absent, then update": the entry API for a concurrent map.
-    pub fn update_or_insert<R>(&self, k: K, default: impl FnOnce() -> V, f: impl FnOnce(&mut V) -> R) -> R {
+    pub fn update_or_insert<R>(
+        &self,
+        k: K,
+        default: impl FnOnce() -> V,
+        f: impl FnOnce(&mut V) -> R,
+    ) -> R {
         let mut g = self.shard(&k).write().unwrap_or_else(|e| e.into_inner());
         f(g.entry(k).or_insert_with(default))
     }
     pub fn len(&self) -> usize {
-        self.shards.iter().map(|s| s.0.read().unwrap_or_else(|e| e.into_inner()).len()).sum()
+        self.shards
+            .iter()
+            .map(|s| s.0.read().unwrap_or_else(|e| e.into_inner()).len())
+            .sum()
     }
     pub fn into_map(self) -> HashMap<K, V> {
-        self.shards.into_iter().flat_map(|s| s.0.into_inner().unwrap_or_else(|e| e.into_inner())).collect()
+        self.shards
+            .into_iter()
+            .flat_map(|s| s.0.into_inner().unwrap_or_else(|e| e.into_inner()))
+            .collect()
     }
 }
 
@@ -172,13 +202,18 @@ fn correctness() {
     }
     assert_eq!(counters.len(), 16);
     assert_eq!(counters.into_map(), expected);
-    println!("correctness ok: disjoint inserts/removes and 400k contended increments match the sequential result");
+    println!(
+        "correctness ok: disjoint inserts/removes and 400k contended increments match the sequential result"
+    );
 }
 
 fn main() {
     correctness();
     println!("throughput, 8 threads, Mops/s (machine-dependent, not asserted)");
-    for (name, read_pct) in [("read-heavy 95% get", 95u64), ("write-heavy 90% update", 10)] {
+    for (name, read_pct) in [
+        ("read-heavy 95% get", 95u64),
+        ("write-heavy 90% update", 10),
+    ] {
         let base = Mutex::new(HashMap::new());
         print!("{name:24} Mutex<HashMap>: {:6.1}", bench(&base, read_pct));
         for n in [1, 4, 16, 64] {

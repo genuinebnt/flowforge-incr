@@ -71,7 +71,11 @@ struct Slab<T> {
 
 impl<T> Slab<T> {
     fn new() -> Self {
-        Slab { entries: Vec::new(), free_head: NIL, len: 0 }
+        Slab {
+            entries: Vec::new(),
+            free_head: NIL,
+            len: 0,
+        }
     }
     fn len(&self) -> usize {
         self.len
@@ -85,15 +89,25 @@ impl<T> Slab<T> {
         if self.free_head != NIL {
             let index = self.free_head;
             let slot = &mut self.entries[index as usize];
-            let Entry::Vacant { ver, next_free } = *slot else { unreachable!("free list points at an occupied slot") };
+            let Entry::Vacant { ver, next_free } = *slot else {
+                unreachable!("free list points at an occupied slot")
+            };
             self.free_head = next_free;
             *slot = Entry::Occupied { ver, val };
-            Handle { index, ver, _m: PhantomData }
+            Handle {
+                index,
+                ver,
+                _m: PhantomData,
+            }
         } else {
             assert!(self.entries.len() < NIL as usize, "slab full");
             let index = self.entries.len() as u32;
             self.entries.push(Entry::Occupied { ver: 0, val });
-            Handle { index, ver: 0, _m: PhantomData }
+            Handle {
+                index,
+                ver: 0,
+                _m: PhantomData,
+            }
         }
     }
 
@@ -117,7 +131,10 @@ impl<T> Slab<T> {
         if !self.contains(h) {
             return None; // stale or never valid: leave the slot alone
         }
-        let vacant = Entry::Vacant { ver: h.ver.wrapping_add(1), next_free: self.free_head };
+        let vacant = Entry::Vacant {
+            ver: h.ver.wrapping_add(1),
+            next_free: self.free_head,
+        };
         let old = std::mem::replace(&mut self.entries[h.index as usize], vacant);
         self.free_head = h.index;
         self.len -= 1;
@@ -128,28 +145,60 @@ impl<T> Slab<T> {
     }
 
     fn iter(&self) -> impl Iterator<Item = (Handle<T>, &T)> {
-        self.entries.iter().enumerate().filter_map(|(i, e)| match e {
-            Entry::Occupied { ver, val } => Some((Handle { index: i as u32, ver: *ver, _m: PhantomData }, val)),
-            Entry::Vacant { .. } => None,
-        })
+        self.entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| match e {
+                Entry::Occupied { ver, val } => Some((
+                    Handle {
+                        index: i as u32,
+                        ver: *ver,
+                        _m: PhantomData,
+                    },
+                    val,
+                )),
+                Entry::Vacant { .. } => None,
+            })
     }
     fn iter_mut(&mut self) -> impl Iterator<Item = (Handle<T>, &mut T)> {
-        self.entries.iter_mut().enumerate().filter_map(|(i, e)| match e {
-            Entry::Occupied { ver, val } => Some((Handle { index: i as u32, ver: *ver, _m: PhantomData }, val)),
-            Entry::Vacant { .. } => None,
-        })
+        self.entries
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(i, e)| match e {
+                Entry::Occupied { ver, val } => Some((
+                    Handle {
+                        index: i as u32,
+                        ver: *ver,
+                        _m: PhantomData,
+                    },
+                    val,
+                )),
+                Entry::Vacant { .. } => None,
+            })
     }
 
     /// Keep only entries for which `f` returns true; removed slots join the free list (and bump their generation).
     fn retain(&mut self, mut f: impl FnMut(Handle<T>, &mut T) -> bool) {
         for i in 0..self.entries.len() {
             let keep = match &mut self.entries[i] {
-                Entry::Occupied { ver, val } => f(Handle { index: i as u32, ver: *ver, _m: PhantomData }, val),
+                Entry::Occupied { ver, val } => f(
+                    Handle {
+                        index: i as u32,
+                        ver: *ver,
+                        _m: PhantomData,
+                    },
+                    val,
+                ),
                 Entry::Vacant { .. } => true,
             };
             if !keep {
-                let Entry::Occupied { ver, .. } = self.entries[i] else { unreachable!() };
-                self.entries[i] = Entry::Vacant { ver: ver.wrapping_add(1), next_free: self.free_head };
+                let Entry::Occupied { ver, .. } = self.entries[i] else {
+                    unreachable!()
+                };
+                self.entries[i] = Entry::Vacant {
+                    ver: ver.wrapping_add(1),
+                    next_free: self.free_head,
+                };
                 self.free_head = i as u32;
                 self.len -= 1;
             }
@@ -158,11 +207,17 @@ impl<T> Slab<T> {
 
     /// Internal consistency: free list visits every vacant slot exactly once, count matches.
     fn check_invariants(&self) {
-        let vacant = self.entries.iter().filter(|e| matches!(e, Entry::Vacant { .. })).count();
+        let vacant = self
+            .entries
+            .iter()
+            .filter(|e| matches!(e, Entry::Vacant { .. }))
+            .count();
         assert_eq!(self.len + vacant, self.entries.len());
         let (mut n, mut cur) = (0, self.free_head);
         while cur != NIL {
-            let Entry::Vacant { next_free, .. } = self.entries[cur as usize] else { panic!("free list hits occupied slot") };
+            let Entry::Vacant { next_free, .. } = self.entries[cur as usize] else {
+                panic!("free list hits occupied slot")
+            };
             cur = next_free;
             n += 1;
             assert!(n <= vacant, "free list cycle");
@@ -202,11 +257,16 @@ fn main() {
     assert_eq!(slab.get(c), Some(&"carol"));
     assert_eq!(slab.remove(a), None);
     assert_eq!(slab.get(b), Some(&"bob"));
-    println!("stale {a:?} -> None, fresh {c:?} -> carol (a plain index would have returned carol for alice's id)");
+    println!(
+        "stale {a:?} -> None, fresh {c:?} -> carol (a plain index would have returned carol for alice's id)"
+    );
 
     // 2. connection table: handle as token, iteration, retain
     let mut conns: Slab<Conn> = Slab::new();
-    let hs: Vec<_> = ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"].iter().map(|p| conns.insert(Conn { peer: p, bytes: 0 })).collect();
+    let hs: Vec<_> = ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"]
+        .iter()
+        .map(|p| conns.insert(Conn { peer: p, bytes: 0 }))
+        .collect();
     for (i, h) in hs.iter().enumerate() {
         conns.get_mut(*h).unwrap().bytes += 100 * (i as u64 + 1);
     }
@@ -232,7 +292,12 @@ fn main() {
                 let (id, v) = (next_id, rng.next());
                 next_id += 1;
                 let h = slab.insert((id, v));
-                if issued.iter().rev().take(64).any(|(o, _)| o.index == h.index) {
+                if issued
+                    .iter()
+                    .rev()
+                    .take(64)
+                    .any(|(o, _)| o.index == h.index)
+                {
                     reuse += 1;
                 }
                 model.insert(id, v);
@@ -287,11 +352,18 @@ fn main() {
     }
     slab.check_invariants();
     // final oracle sweep over every handle ever issued
-    let valid = issued.iter().filter(|(h, id)| slab.get(*h).is_some() == model.contains_key(id)).count();
+    let valid = issued
+        .iter()
+        .filter(|(h, id)| slab.get(*h).is_some() == model.contains_key(id))
+        .count();
     assert_eq!(valid, issued.len());
     println!(
         "model test: 50000 ops, {} handles issued, {} live, {} slots, {} slot reuses seen, {} stale lookups correctly None",
-        issued.len(), slab.len(), slab.capacity_slots(), reuse, stale_hits
+        issued.len(),
+        slab.len(),
+        slab.capacity_slots(),
+        reuse,
+        stale_hits
     );
     assert!(stale_hits > 100 && reuse > 100 && slab.capacity_slots() < issued.len());
     println!("ok");

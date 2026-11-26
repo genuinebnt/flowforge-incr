@@ -42,7 +42,11 @@ fn main() {
     std::fs::write(&empty, r#"{"tasks":[]}"#).unwrap();
 
     println!("{:?}", load(good.to_str().unwrap()));
-    for p in [bad_json.to_str().unwrap(), empty.to_str().unwrap(), "/no/such/file.json"] {
+    for p in [
+        bad_json.to_str().unwrap(),
+        empty.to_str().unwrap(),
+        "/no/such/file.json",
+    ] {
         let e = load(p).unwrap_err();
         println!("--- {{:#}} one line:   {e:#}");
         println!("    chain:");

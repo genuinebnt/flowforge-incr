@@ -47,7 +47,11 @@ impl<K: Hash + Eq, V, S: BuildHasher> OpenMap<K, V, S> {
     /// Capacity is rounded up to a power of two (at least 8).
     fn with_capacity_and_hasher(cap: usize, build: S) -> Self {
         let cap = cap.next_power_of_two().max(8);
-        OpenMap { slots: (0..cap).map(|_| None).collect(), len: 0, build }
+        OpenMap {
+            slots: (0..cap).map(|_| None).collect(),
+            len: 0,
+            build,
+        }
     }
     fn len(&self) -> usize {
         self.len
@@ -98,7 +102,10 @@ impl<K: Hash + Eq, V, S: BuildHasher> OpenMap<K, V, S> {
 
     fn insert(&mut self, key: K, val: V) -> Option<V> {
         if let Some(i) = self.find(&key) {
-            return Some(std::mem::replace(&mut self.slots[i].as_mut().unwrap().val, val));
+            return Some(std::mem::replace(
+                &mut self.slots[i].as_mut().unwrap().val,
+                val,
+            ));
         }
         self.insert_new(key, val);
         None
@@ -181,8 +188,16 @@ impl<K: Hash + Eq, V, S: BuildHasher> OpenMap<K, V, S> {
 
     /// (average, maximum) probe distance over all stored entries.
     fn probe_stats(&self) -> (f64, usize) {
-        let ds: Vec<usize> = self.slots.iter().enumerate().filter_map(|(i, s)| s.as_ref().map(|s| self.dist(i, s.hash))).collect();
-        (ds.iter().sum::<usize>() as f64 / ds.len().max(1) as f64, ds.into_iter().max().unwrap_or(0))
+        let ds: Vec<usize> = self
+            .slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| s.as_ref().map(|s| self.dist(i, s.hash)))
+            .collect();
+        (
+            ds.iter().sum::<usize>() as f64 / ds.len().max(1) as f64,
+            ds.into_iter().max().unwrap_or(0),
+        )
     }
 
     /// Robin Hood invariant: every entry is at most one farther from home than its predecessor, and findable.
@@ -193,9 +208,16 @@ impl<K: Hash + Eq, V, S: BuildHasher> OpenMap<K, V, S> {
                 count += 1;
                 let prev = (i + self.mask()) & self.mask();
                 if let Some(p) = &self.slots[prev] {
-                    assert!(self.dist(i, s.hash) <= self.dist(prev, p.hash) + 1, "robin hood invariant broken at {i}");
+                    assert!(
+                        self.dist(i, s.hash) <= self.dist(prev, p.hash) + 1,
+                        "robin hood invariant broken at {i}"
+                    );
                 } else {
-                    assert_eq!(self.dist(i, s.hash), 0, "entry after a hole must be at home");
+                    assert_eq!(
+                        self.dist(i, s.hash),
+                        0,
+                        "entry after a hole must be at home"
+                    );
                 }
                 assert_eq!(self.find(&s.key), Some(i));
             }
@@ -212,7 +234,8 @@ impl Hasher for Good {
         for c in bytes.chunks(8) {
             let mut b = [0u8; 8];
             b[..c.len()].copy_from_slice(c);
-            self.0 = (self.0.rotate_left(5) ^ u64::from_le_bytes(b)).wrapping_mul(0x517c_c1b7_2722_0a95);
+            self.0 =
+                (self.0.rotate_left(5) ^ u64::from_le_bytes(b)).wrapping_mul(0x517c_c1b7_2722_0a95);
         }
     }
     fn finish(&self) -> u64 {
@@ -254,7 +277,12 @@ impl Rng {
 }
 
 /// Run random operations on both maps; every return value and (periodically) the full contents must agree.
-fn differential<S: BuildHasher>(mut mine: OpenMap<u64, u64, S>, ops: usize, key_space: u64, seed: u64) {
+fn differential<S: BuildHasher>(
+    mut mine: OpenMap<u64, u64, S>,
+    ops: usize,
+    key_space: u64,
+    seed: u64,
+) {
     let mut oracle: HashMap<u64, u64> = HashMap::new();
     let mut rng = Rng(seed);
     for step in 0..ops {
@@ -264,7 +292,10 @@ fn differential<S: BuildHasher>(mut mine: OpenMap<u64, u64, S>, ops: usize, key_
             0 => assert_eq!(mine.insert(k, v), oracle.insert(k, v)),
             1 => assert_eq!(mine.remove(&k), oracle.remove(&k)),
             2 => assert_eq!(mine.get(&k), oracle.get(&k)),
-            _ => assert_eq!(*mine.get_or_insert_with(k, || v), *oracle.entry(k).or_insert(v)),
+            _ => assert_eq!(
+                *mine.get_or_insert_with(k, || v),
+                *oracle.entry(k).or_insert(v)
+            ),
         }
         assert_eq!(mine.len(), oracle.len());
         if step % 2_000 == 0 {
@@ -292,7 +323,10 @@ fn stats_at_load_factors<S: BuildHasher>(label: &str, build: S) -> Vec<(f64, f64
         }
         assert_eq!(m.capacity(), cap, "no resize expected below 7/8");
         let (avg, max) = m.probe_stats();
-        println!("  {:>20.2}{avg:>11.2}{max:>11}", m.len() as f64 / cap as f64);
+        println!(
+            "  {:>20.2}{avg:>11.2}{max:>11}",
+            m.len() as f64 / cap as f64
+        );
         out.push((target, avg, max));
     }
     out
@@ -308,24 +342,44 @@ fn main() {
     assert_eq!(words.len(), 9);
     assert_eq!(words.remove("the"), Some(3));
     assert!(!words.contains_key("the") && words.contains_key("fox"));
-    println!("word counts ok: {} distinct words, capacity {}", words.len(), words.capacity());
+    println!(
+        "word counts ok: {} distinct words, capacity {}",
+        words.len(),
+        words.capacity()
+    );
 
     differential(OpenMap::new(), 20_000, 3_000, 1);
-    differential(OpenMap::with_hasher(BuildHasherDefault::<Good>::default()), 20_000, 500, 2);
-    differential(OpenMap::with_hasher(BuildHasherDefault::<WeakFnv>::default()), 5_000, 400, 3);
+    differential(
+        OpenMap::with_hasher(BuildHasherDefault::<Good>::default()),
+        20_000,
+        500,
+        2,
+    );
+    differential(
+        OpenMap::with_hasher(BuildHasherDefault::<WeakFnv>::default()),
+        5_000,
+        400,
+        3,
+    );
     println!("differential tests vs std HashMap: 20k ops x2 + 5k ops with the weak hash all agree");
 
     let good = stats_at_load_factors("good hash", BuildHasherDefault::<Good>::default());
     // Same key stream, but only 64 distinct hashes: smaller map so the quadratic cluster cost stays tiny.
-    let mut weak: OpenMap<u64, u64, _> = OpenMap::with_capacity_and_hasher(4096, BuildHasherDefault::<WeakFnv>::default());
+    let mut weak: OpenMap<u64, u64, _> =
+        OpenMap::with_capacity_and_hasher(4096, BuildHasherDefault::<WeakFnv>::default());
     for i in 0..2_000u64 {
         weak.insert(i, i);
     }
     let (wavg, wmax) = weak.probe_stats();
-    println!("weak 6-bit FNV, 2000 keys in 4096 slots (load 0.49): avg probe {wavg:.1}, max {wmax}");
+    println!(
+        "weak 6-bit FNV, 2000 keys in 4096 slots (load 0.49): avg probe {wavg:.1}, max {wmax}"
+    );
 
     // Robin Hood keeps the mean near the linear-probing theory (~(1/(1-a))/2) and the max small with a good hash.
-    assert!(good[0].1 < 1.0 && good[3].1 < 8.0, "average probe too long: {good:?}");
+    assert!(
+        good[0].1 < 1.0 && good[3].1 < 8.0,
+        "average probe too long: {good:?}"
+    );
     assert!(good[3].2 < 100, "max probe too long: {good:?}");
     assert!(good[0].1 < good[3].1, "probe length grows with load");
     assert!(wavg > 5.0 * good[1].1.max(0.5), "weak hash must hurt");

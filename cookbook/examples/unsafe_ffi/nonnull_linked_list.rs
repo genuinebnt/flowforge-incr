@@ -44,7 +44,12 @@ unsafe impl<T: Sync> Sync for Deque<T> {}
 
 impl<T> Deque<T> {
     fn new() -> Self {
-        Self { head: None, tail: None, len: 0, _owns: PhantomData }
+        Self {
+            head: None,
+            tail: None,
+            len: 0,
+            _owns: PhantomData,
+        }
     }
     fn len(&self) -> usize {
         self.len
@@ -103,10 +108,20 @@ impl<T> Deque<T> {
         })
     }
     fn iter(&self) -> Iter<'_, T> {
-        Iter { front: self.head, back: self.tail, len: self.len, _m: PhantomData }
+        Iter {
+            front: self.head,
+            back: self.tail,
+            len: self.len,
+            _m: PhantomData,
+        }
     }
     fn iter_mut(&mut self) -> IterMut<'_, T> {
-        IterMut { front: self.head, back: self.tail, len: self.len, _m: PhantomData }
+        IterMut {
+            front: self.head,
+            back: self.tail,
+            len: self.len,
+            _m: PhantomData,
+        }
     }
 }
 impl<T> Drop for Deque<T> {
@@ -206,7 +221,10 @@ fn main() {
     assert_eq!(d.iter().copied().collect::<Vec<_>>(), [1, 2, 3]);
     assert_eq!(d.iter().rev().copied().collect::<Vec<_>>(), [3, 2, 1]);
     d.iter_mut().for_each(|x| *x *= 10);
-    assert_eq!((d.pop_front(), d.pop_back(), d.pop_back(), d.pop_back()), (Some(10), Some(30), Some(20), None));
+    assert_eq!(
+        (d.pop_front(), d.pop_back(), d.pop_back(), d.pop_back()),
+        (Some(10), Some(30), Some(20), None)
+    );
     assert_eq!(d.len(), 0);
     println!("basic deque ok");
 
@@ -232,7 +250,12 @@ fn main() {
             assert_eq!(mine.len(), model.len());
             if step % 50 == 0 {
                 assert!(mine.iter().map(|t| t.0).eq(model.iter().copied()));
-                assert!(mine.iter().rev().map(|t| t.0).eq(model.iter().rev().copied()));
+                assert!(
+                    mine.iter()
+                        .rev()
+                        .map(|t| t.0)
+                        .eq(model.iter().rev().copied())
+                );
                 mine.iter_mut().for_each(|t| t.0 += 1);
                 model.iter_mut().for_each(|x| *x += 1);
             }

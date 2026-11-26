@@ -40,7 +40,7 @@
 
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Instant;
 
@@ -74,7 +74,11 @@ struct Grid {
 
 impl Grid {
     fn random(n: usize, m: usize, rng: &mut Rng) -> Grid {
-        Grid { n, m, v: (0..n * m).map(|_| rng.f64() * 100.0).collect() }
+        Grid {
+            n,
+            m,
+            v: (0..n * m).map(|_| rng.f64() * 100.0).collect(),
+        }
     }
     /// Classic heat problem: top edge hot, everything else cold.
     fn heat(n: usize, m: usize) -> Grid {
@@ -83,7 +87,13 @@ impl Grid {
         Grid { n, m, v }
     }
     fn bits_equal(&self, o: &Grid) -> bool {
-        self.n == o.n && self.m == o.m && self.v.iter().zip(&o.v).all(|(a, b)| a.to_bits() == b.to_bits())
+        self.n == o.n
+            && self.m == o.m
+            && self
+                .v
+                .iter()
+                .zip(&o.v)
+                .all(|(a, b)| a.to_bits() == b.to_bits())
     }
 }
 
@@ -215,10 +225,19 @@ fn strips(n: usize, p: usize) -> Vec<(usize, usize)> {
 
 /// Distributed Jacobi. `mode`: Some(steps) = fixed number of steps; None = until tol. Returns (grid, steps, messages sent).
 /// Each rank only ever touches its own local array of (owned + 2 ghost) rows: no shared grid at all.
-fn halo_run(g: &Grid, p: usize, fixed_steps: Option<usize>, tol: f64, max_steps: usize) -> (Grid, usize, usize) {
+fn halo_run(
+    g: &Grid,
+    p: usize,
+    fixed_steps: Option<usize>,
+    tol: f64,
+    max_steps: usize,
+) -> (Grid, usize, usize) {
     let (n, m) = (g.n, g.m);
     let ranges = strips(n, p);
-    assert!(ranges.iter().all(|&(a, b)| b > a), "need at least one interior row per rank");
+    assert!(
+        ranges.iter().all(|&(a, b)| b > a),
+        "need at least one interior row per rank"
+    );
     let msgs = AtomicUsize::new(0);
 
     // channel plumbing: for each adjacent pair (r, r+1) two channels, one per direction
@@ -347,13 +366,19 @@ fn check_tiling_and_rayon(rng: &mut Rng) {
         let want = run_steps(&g, steps, &|a, b| sweep_naive(a, b));
         let (bi, bj) = (1 + rng.below(9) as usize, 1 + rng.below(9) as usize);
         let tiled = run_steps(&g, steps, &move |a, b| sweep_tiled(a, b, bi, bj));
-        assert!(tiled.bits_equal(&want), "tiled != naive (case {case}: {n}x{m} tile {bi}x{bj})");
+        assert!(
+            tiled.bits_equal(&want),
+            "tiled != naive (case {case}: {n}x{m} tile {bi}x{bj})"
+        );
         let par = run_steps(&g, steps, &|a, b| sweep_rayon(a, b));
         assert!(par.bits_equal(&want), "rayon != serial (case {case})");
         // boundary must never change
         for j in 0..m {
             assert_eq!(want.v[j].to_bits(), g.v[j].to_bits());
-            assert_eq!(want.v[(n - 1) * m + j].to_bits(), g.v[(n - 1) * m + j].to_bits());
+            assert_eq!(
+                want.v[(n - 1) * m + j].to_bits(),
+                g.v[(n - 1) * m + j].to_bits()
+            );
         }
         // max delta equal across variants
         let mut a = g.clone();
@@ -363,7 +388,9 @@ fn check_tiling_and_rayon(rng: &mut Rng) {
         assert_eq!(d0.to_bits(), sweep_tiled(&g, &mut b, bi, bj).to_bits());
         assert_eq!(d0.to_bits(), sweep_rayon(&g, &mut c).to_bits());
     }
-    println!("tiled == naive and rayon == serial, bit-exact, on 300 random grids (3..42 per side, random tiles, 1-4 sweeps)");
+    println!(
+        "tiled == naive and rayon == serial, bit-exact, on 300 random grids (3..42 per side, random tiles, 1-4 sweeps)"
+    );
 }
 
 fn check_halo(rng: &mut Rng) {
@@ -376,13 +403,18 @@ fn check_halo(rng: &mut Rng) {
         let steps = 1 + rng.below(6) as usize;
         let want = run_steps(&g, steps, &|a, b| sweep_naive(a, b));
         let (got, taken, msgs) = halo_run(&g, p, Some(steps), 0.0, 0);
-        assert!(got.bits_equal(&want), "halo != global (p={p}, {n}x{m}, {steps} steps)");
+        assert!(
+            got.bits_equal(&want),
+            "halo != global (p={p}, {n}x{m}, {steps} steps)"
+        );
         assert_eq!(taken, steps);
         // each step every adjacent pair exchanges one row in each direction: 2*(p-1) messages
         assert_eq!(msgs, steps * 2 * (p - 1), "message count");
         checked += 1;
     }
-    println!("halo exchange == global grid, bit-exact, on {checked} random decompositions; messages == steps*2*(P-1)");
+    println!(
+        "halo exchange == global grid, bit-exact, on {checked} random decompositions; messages == steps*2*(P-1)"
+    );
 }
 
 fn check_convergence() {
@@ -394,13 +426,18 @@ fn check_convergence() {
     assert!(s_grid.bits_equal(&r_grid));
     for p in [1, 2, 3, 5] {
         let (h_grid, h_steps, _) = halo_run(&g, p, None, tol, 100_000);
-        assert_eq!(h_steps, s_steps, "distributed convergence step count (p={p})");
+        assert_eq!(
+            h_steps, s_steps,
+            "distributed convergence step count (p={p})"
+        );
         assert!(h_grid.bits_equal(&s_grid), "distributed result (p={p})");
     }
     // physical sanity: maximum principle, all values within boundary extremes; interior near top is hotter than bottom
     assert!(s_grid.v.iter().all(|&x| (0.0..=100.0).contains(&x)));
     assert!(s_grid.v[24 + 12] > s_grid.v[21 * 24 + 12]);
-    println!("convergence: tol {tol:e} reached in {s_steps} sweeps; serial, rayon and halo(P=1,2,3,5) agree bit-exactly");
+    println!(
+        "convergence: tol {tol:e} reached in {s_steps} sweeps; serial, rayon and halo(P=1,2,3,5) agree bit-exactly"
+    );
 }
 
 // ---------------------------------------------------------------- performance (printed only)
@@ -413,17 +450,28 @@ fn bench() {
     let sweeps = 20;
     let g = Grid::heat(n, m);
     let pts = (n - 2) * (m - 2);
-    println!("\nperformance, {n}x{m} grid, {sweeps} sweeps (printed only; ideal traffic 16 B/point):");
+    println!(
+        "\nperformance, {n}x{m} grid, {sweeps} sweeps (printed only; ideal traffic 16 B/point):"
+    );
     let t = Instant::now();
     let want = run_steps(&g, sweeps, &|a, b| sweep_naive(a, b));
     let tn = t.elapsed().as_secs_f64();
-    println!("  naive           {:>8.1} ms  {:>6.2} GB/s", tn * 1e3, gbps(pts, sweeps, tn));
+    println!(
+        "  naive           {:>8.1} ms  {:>6.2} GB/s",
+        tn * 1e3,
+        gbps(pts, sweeps, tn)
+    );
     for (bi, bj) in [(16, 256), (64, 512), (8, 2046)] {
         let t = Instant::now();
         let got = run_steps(&g, sweeps, &move |a, b| sweep_tiled(a, b, bi, bj));
         let tt = t.elapsed().as_secs_f64();
         assert!(got.bits_equal(&want));
-        println!("  tiled {bi:>3}x{bj:<4} {:>8.1} ms  {:>6.2} GB/s  speedup {:.2}x", tt * 1e3, gbps(pts, sweeps, tt), tn / tt);
+        println!(
+            "  tiled {bi:>3}x{bj:<4} {:>8.1} ms  {:>6.2} GB/s  speedup {:.2}x",
+            tt * 1e3,
+            gbps(pts, sweeps, tt),
+            tn / tt
+        );
     }
     let t = Instant::now();
     let got = run_steps(&g, sweeps, &|a, b| sweep_rayon(a, b));
@@ -441,7 +489,12 @@ fn bench() {
         let (got, _, msgs) = halo_run(&g, p, Some(sweeps), 0.0, 0);
         let th = t.elapsed().as_secs_f64();
         assert!(got.bits_equal(&want));
-        println!("  halo P={p}        {:>8.1} ms  {:>6.2} GB/s  speedup {:.2}x  ({msgs} row messages)", th * 1e3, gbps(pts, sweeps, th), tn / th);
+        println!(
+            "  halo P={p}        {:>8.1} ms  {:>6.2} GB/s  speedup {:.2}x  ({msgs} row messages)",
+            th * 1e3,
+            gbps(pts, sweeps, th),
+            tn / th
+        );
     }
 }
 

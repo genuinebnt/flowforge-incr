@@ -87,32 +87,91 @@ enum BoxedVariant {
 
 fn main() {
     println!("{:<22} size  align", "type");
-    println!("{:<22} {:>4}  {:>4}", "repr(Rust) u8,u64,u8", size_of::<Rust>(), align_of::<Rust>());
-    println!("{:<22} {:>4}  {:>4}", "repr(C)   u8,u64,u8", size_of::<C>(), align_of::<C>());
-    println!("{:<22} {:>4}  {:>4}", "repr(C) sorted u64 first", size_of::<CSorted>(), align_of::<CSorted>());
-    println!("{:<22} {:>4}  {:>4}", "repr(packed)", size_of::<Packed>(), align_of::<Packed>());
-    println!("{:<22} {:>4}  {:>4}", "repr(align(64))", size_of::<CacheLine>(), align_of::<CacheLine>());
+    println!(
+        "{:<22} {:>4}  {:>4}",
+        "repr(Rust) u8,u64,u8",
+        size_of::<Rust>(),
+        align_of::<Rust>()
+    );
+    println!(
+        "{:<22} {:>4}  {:>4}",
+        "repr(C)   u8,u64,u8",
+        size_of::<C>(),
+        align_of::<C>()
+    );
+    println!(
+        "{:<22} {:>4}  {:>4}",
+        "repr(C) sorted u64 first",
+        size_of::<CSorted>(),
+        align_of::<CSorted>()
+    );
+    println!(
+        "{:<22} {:>4}  {:>4}",
+        "repr(packed)",
+        size_of::<Packed>(),
+        align_of::<Packed>()
+    );
+    println!(
+        "{:<22} {:>4}  {:>4}",
+        "repr(align(64))",
+        size_of::<CacheLine>(),
+        align_of::<CacheLine>()
+    );
     println!("rule of thumb: declare fields largest-alignment first (or let repr(Rust) do it)");
 
-    let p = Packed { a: 1, b: 0xdead_beef, c: 2 };
+    let p = Packed {
+        a: 1,
+        b: 0xdead_beef,
+        c: 2,
+    };
     // println!("{}", p.b);  // ERROR: reference to packed field is unaligned (E0793). Copy it out instead:
     let b = { p.b };
     let c = unsafe { std::ptr::addr_of!(p.c).read_unaligned() };
     println!("packed field copied out: {b:#x} {c}");
 
     println!("\nniches (the compiler hides the Option tag inside unused bit patterns):");
-    println!("  Option<NonZeroU32>={} Option<u32>={} Option<Box<u8>>={} Option<&u8>={}", size_of::<Option<NonZeroU32>>(), size_of::<Option<u32>>(), size_of::<Option<Box<u8>>>(), size_of::<Option<&u8>>());
-    println!("  bool={} Option<bool>={} char={} Option<char>={}", size_of::<bool>(), size_of::<Option<bool>>(), size_of::<char>(), size_of::<Option<char>>());
+    println!(
+        "  Option<NonZeroU32>={} Option<u32>={} Option<Box<u8>>={} Option<&u8>={}",
+        size_of::<Option<NonZeroU32>>(),
+        size_of::<Option<u32>>(),
+        size_of::<Option<Box<u8>>>(),
+        size_of::<Option<&u8>>()
+    );
+    println!(
+        "  bool={} Option<bool>={} char={} Option<char>={}",
+        size_of::<bool>(),
+        size_of::<Option<bool>>(),
+        size_of::<char>(),
+        size_of::<Option<char>>()
+    );
 
     println!("\nlarge enum variants make EVERY value that big:");
-    println!("  enum with [u8;1000] variant = {} bytes; with Box<[u8;1000]> = {} bytes", size_of::<BigVariant>(), size_of::<BoxedVariant>());
+    println!(
+        "  enum with [u8;1000] variant = {} bytes; with Box<[u8;1000]> = {} bytes",
+        size_of::<BigVariant>(),
+        size_of::<BoxedVariant>()
+    );
 
-    println!("\nindex width: 1M edges as (usize,usize) = {} MB; as (u32,u32) = {} MB", 1_000_000 * size_of::<(usize, usize)>() / 1_000_000, 1_000_000 * size_of::<(u32, u32)>() / 1_000_000);
+    println!(
+        "\nindex width: 1M edges as (usize,usize) = {} MB; as (u32,u32) = {} MB",
+        1_000_000 * size_of::<(usize, usize)>() / 1_000_000,
+        1_000_000 * size_of::<(u32, u32)>() / 1_000_000
+    );
 
     let t = Tag::new(5, 17);
-    println!("\nTag packs kind={} priority={} into {} byte(s)", t.kind(), t.priority(), size_of::<Tag>());
+    println!(
+        "\nTag packs kind={} priority={} into {} byte(s)",
+        t.kind(),
+        t.priority(),
+        size_of::<Tag>()
+    );
     assert_eq!((t.kind(), t.priority()), (5, 17));
     let rw = Perm::READ.with(Perm::WRITE);
-    println!("rw has write: {}, exec: {}, after removing write: {:?}", rw.has(Perm::WRITE), rw.has(Perm::EXEC), rw.without(Perm::WRITE));
+    println!(
+        "rw has write: {}, exec: {}, after removing write: {:?}",
+        rw.has(Perm::WRITE),
+        rw.has(Perm::EXEC),
+        rw.without(Perm::WRITE)
+    );
     assert!(size_of::<Rust>() < size_of::<C>() && size_of::<Packed>() == 10);
 }

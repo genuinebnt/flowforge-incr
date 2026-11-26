@@ -30,7 +30,9 @@ fn shout(s: impl AsRef<str>) -> String {
 }
 // AsRef<Path>: accept &str, String, PathBuf, &Path...
 fn extension(p: impl AsRef<Path>) -> Option<String> {
-    p.as_ref().extension().map(|e| e.to_string_lossy().into_owned())
+    p.as_ref()
+        .extension()
+        .map(|e| e.to_string_lossy().into_owned())
 }
 
 // TryFrom: validated construction
@@ -39,7 +41,11 @@ struct Percent(u8);
 impl TryFrom<i64> for Percent {
     type Error = String;
     fn try_from(v: i64) -> Result<Self, String> {
-        if (0..=100).contains(&v) { Ok(Percent(v as u8)) } else { Err(format!("{v} is not a percentage")) }
+        if (0..=100).contains(&v) {
+            Ok(Percent(v as u8))
+        } else {
+            Err(format!("{v} is not a percentage"))
+        }
     }
 }
 
@@ -62,7 +68,11 @@ fn main() {
     let b = Task::new(String::from("owned"));
     println!("{} {}", a.name, b.name);
     println!("{} {}", shout("abc"), shout(String::from("xyz")));
-    println!("{:?} {:?}", extension("video.mp4"), extension(std::path::PathBuf::from("noext")));
+    println!(
+        "{:?} {:?}",
+        extension("video.mp4"),
+        extension(std::path::PathBuf::from("noext"))
+    );
     println!("{:?} {:?}", Percent::try_from(50), Percent::try_from(500));
     let p: Result<Percent, _> = 7i64.try_into(); // TryInto comes free
     println!("{p:?} {:?} {:?}", parse_double("21"), parse_double("x"));
@@ -77,7 +87,11 @@ fn main() {
 
     // `as` pitfalls
     let big: u64 = 5_000_000_000;
-    println!("as u32 = {} (silent truncation!), try_from = {:?}", big as u32, u32::try_from(big));
+    println!(
+        "as u32 = {} (silent truncation!), try_from = {:?}",
+        big as u32,
+        u32::try_from(big)
+    );
     println!("{} {} {}", -1i32 as u32, 300i32 as u8, 3.99f64 as i32);
     println!("{} {}", 42.to_string(), format!("{:?}", "quoted"));
 }

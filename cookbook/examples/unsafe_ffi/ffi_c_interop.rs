@@ -40,7 +40,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 unsafe extern "C" {
     fn strlen(s: *const c_char) -> usize;
     fn getenv(name: *const c_char) -> *const c_char;
-    fn qsort(base: *mut c_void, n: usize, size: usize, cmp: Option<extern "C" fn(*const c_void, *const c_void) -> c_int>);
+    fn qsort(
+        base: *mut c_void,
+        n: usize,
+        size: usize,
+        cmp: Option<extern "C" fn(*const c_void, *const c_void) -> c_int>,
+    );
     fn snprintf(buf: *mut c_char, n: usize, fmt: *const c_char, ...) -> c_int;
 }
 
@@ -72,7 +77,14 @@ extern "C" fn cmp_i32(a: *const c_void, b: *const c_void) -> c_int {
 
 fn c_qsort(v: &mut [i32]) {
     // SAFETY: pointer/len/size describe exactly the live, exclusively borrowed slice; cmp_i32 reads only i32 elements.
-    unsafe { qsort(v.as_mut_ptr().cast(), v.len(), size_of::<i32>(), Some(cmp_i32)) };
+    unsafe {
+        qsort(
+            v.as_mut_ptr().cast(),
+            v.len(),
+            size_of::<i32>(),
+            Some(cmp_i32),
+        )
+    };
 }
 
 fn c_format(n: i32, word: &CStr, x: f64) -> String {
@@ -80,13 +92,31 @@ fn c_format(n: i32, word: &CStr, x: f64) -> String {
     let fmt = c"%d-%s-%.2f";
     // SAFETY: buf is writable for 64 bytes and we pass its length (snprintf never writes more, always NUL-terminates);
     // the format consumes int, const char*, double, which match the variadic arguments exactly.
-    let written = unsafe { snprintf(buf.as_mut_ptr().cast(), buf.len(), fmt.as_ptr(), n, word.as_ptr(), x) };
-    assert!(written >= 0 && (written as usize) < buf.len(), "truncated or failed");
-    CStr::from_bytes_until_nul(&buf).unwrap().to_string_lossy().into_owned()
+    let written = unsafe {
+        snprintf(
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+            fmt.as_ptr(),
+            n,
+            word.as_ptr(),
+            x,
+        )
+    };
+    assert!(
+        written >= 0 && (written as usize) < buf.len(),
+        "truncated or failed"
+    );
+    CStr::from_bytes_until_nul(&buf)
+        .unwrap()
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn now_micros() -> i64 {
-    let mut tv = libc::timeval { tv_sec: 0, tv_usec: 0 };
+    let mut tv = libc::timeval {
+        tv_sec: 0,
+        tv_usec: 0,
+    };
     // SAFETY: tv is a valid repr(C) timeval to write into; the timezone argument may be NULL.
     let rc = unsafe { libc::gettimeofday(&mut tv, ptr::null_mut()) };
     assert_eq!(rc, 0);
@@ -136,9 +166,15 @@ pub extern "C" fn ff_counter_push(h: *mut Counter, v: i64) -> c_int {
 
 /// Calls `cb(ctx, item)` per item; stops at the first nonzero return and passes it back. `cb` is nullable.
 #[unsafe(no_mangle)]
-pub extern "C" fn ff_counter_visit(h: *const Counter, cb: Option<VisitCb>, ctx: *mut c_void) -> c_int {
+pub extern "C" fn ff_counter_visit(
+    h: *const Counter,
+    cb: Option<VisitCb>,
+    ctx: *mut c_void,
+) -> c_int {
     // SAFETY: caller contract as above (shared access only here).
-    let Some(c) = (unsafe { h.as_ref() }) else { return FF_NULL };
+    let Some(c) = (unsafe { h.as_ref() }) else {
+        return FF_NULL;
+    };
     let Some(cb) = cb else { return FF_NULL };
     for &v in &c.items {
         let rc = cb(ctx, v);
@@ -174,7 +210,9 @@ pub extern "C" fn ff_greeting(name: *const c_char) -> *mut c_char {
     }
     // SAFETY: caller guarantees a valid NUL-terminated string.
     let name = unsafe { CStr::from_ptr(name) }.to_string_lossy();
-    CString::new(format!("hello, {name}!")).map(CString::into_raw).unwrap_or(ptr::null_mut())
+    CString::new(format!("hello, {name}!"))
+        .map(CString::into_raw)
+        .unwrap_or(ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]
@@ -264,14 +302,20 @@ extern "C" fn accumulate_cb(ctx: *mut c_void, v: i64) -> c_int {
 struct SafeCounter(NonNull<Counter>);
 impl SafeCounter {
     fn new() -> Self {
-        NonNull::new((API.new)()).map(SafeCounter).expect("allocation failed")
+        NonNull::new((API.new)())
+            .map(SafeCounter)
+            .expect("allocation failed")
     }
     fn push(&mut self, v: i64) {
         assert_eq!((API.push)(self.0.as_ptr(), v), FF_OK);
     }
     fn sum_via_callback(&self) -> Result<i64, c_int> {
         let mut acc: i64 = 0;
-        let rc = (API.visit)(self.0.as_ptr(), Some(accumulate_cb), (&mut acc as *mut i64).cast());
+        let rc = (API.visit)(
+            self.0.as_ptr(),
+            Some(accumulate_cb),
+            (&mut acc as *mut i64).cast(),
+        );
         if rc == FF_OK { Ok(acc) } else { Err(rc) }
     }
 }
@@ -285,7 +329,10 @@ fn main() {
     // --- Rust -> C
     let cs = CString::new("flowforge").unwrap();
     assert_eq!(c_strlen(&cs), 9);
-    assert!(CString::new("a\0b").is_err(), "interior NUL is rejected, not truncated");
+    assert!(
+        CString::new("a\0b").is_err(),
+        "interior NUL is rejected, not truncated"
+    );
     assert!(c_getenv("FF_233_SURELY_UNSET").is_none());
     assert!(c_getenv("PATH").is_some());
 
@@ -293,7 +340,10 @@ fn main() {
     c_qsort(&mut v);
     assert_eq!(v, [-8, -3, 0, 2, 2, 5, 7, 9]);
     assert!(COMPARISONS.load(Ordering::Relaxed) >= v.len() - 1);
-    println!("qsort ok after {} comparator calls: {v:?}", COMPARISONS.load(Ordering::Relaxed));
+    println!(
+        "qsort ok after {} comparator calls: {v:?}",
+        COMPARISONS.load(Ordering::Relaxed)
+    );
 
     let s = c_format(42, c"answer", 3.14159);
     assert_eq!(s, "42-answer-3.14");

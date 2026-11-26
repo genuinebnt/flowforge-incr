@@ -74,7 +74,12 @@ struct Zipf(Vec<f64>);
 impl Zipf {
     fn new(n: usize, s: f64) -> Self {
         let mut acc = 0.0;
-        let mut cdf: Vec<f64> = (1..=n).map(|k| { acc += 1.0 / (k as f64).powf(s); acc }).collect();
+        let mut cdf: Vec<f64> = (1..=n)
+            .map(|k| {
+                acc += 1.0 / (k as f64).powf(s);
+                acc
+            })
+            .collect();
         cdf.iter_mut().for_each(|c| *c /= acc);
         Zipf(cdf)
     }
@@ -106,13 +111,36 @@ const COMPANY: usize = 3;
 const MCOMP: usize = 4;
 const MKEY: usize = 5;
 const NT: usize = 6;
-const TNAMES: [&str; NT] = ["title", "person", "cast_info", "company", "movie_company", "movie_keyword"];
+const TNAMES: [&str; NT] = [
+    "title",
+    "person",
+    "cast_info",
+    "company",
+    "movie_company",
+    "movie_keyword",
+];
 
 /// (child table, fk column, parent table, pk column): every join in the workload is one of these FK/PK equi-joins.
-const EDGES: [(usize, usize, usize, usize); 5] = [(CAST, 0, TITLE, 0), (CAST, 1, PERSON, 0), (MCOMP, 0, TITLE, 0), (MCOMP, 1, COMPANY, 0), (MKEY, 0, TITLE, 0)];
+const EDGES: [(usize, usize, usize, usize); 5] = [
+    (CAST, 0, TITLE, 0),
+    (CAST, 1, PERSON, 0),
+    (MCOMP, 0, TITLE, 0),
+    (MCOMP, 1, COMPANY, 0),
+    (MKEY, 0, TITLE, 0),
+];
 /// Columns that queries may filter on: (table, column). title(id,kind,year,genre) person(id,gender,birth) cast(movie,person,role)
 /// company(id,country) movie_company(movie,company,ctype) movie_keyword(movie,kw)
-const FCOLS: [(usize, usize); 9] = [(TITLE, 1), (TITLE, 2), (TITLE, 3), (PERSON, 1), (PERSON, 2), (CAST, 2), (COMPANY, 1), (MCOMP, 2), (MKEY, 1)];
+const FCOLS: [(usize, usize); 9] = [
+    (TITLE, 1),
+    (TITLE, 2),
+    (TITLE, 3),
+    (PERSON, 1),
+    (PERSON, 2),
+    (CAST, 2),
+    (COMPANY, 1),
+    (MCOMP, 2),
+    (MKEY, 1),
+];
 
 struct Db {
     t: Vec<Vec<Vec<i64>>>,
@@ -126,20 +154,39 @@ impl Db {
 
 fn gen_db(seed: u64) -> Db {
     let mut r = Rng(seed);
-    let (nt, np, nc, ncast, nmc, nmk) = (3000usize, 3000usize, 300usize, 20_000usize, 8000usize, 12_000usize);
+    let (nt, np, nc, ncast, nmc, nmk) = (
+        3000usize,
+        3000usize,
+        300usize,
+        20_000usize,
+        8000usize,
+        12_000usize,
+    );
     let zt = Zipf::new(nt, 0.9); // popularity of titles: low id = blockbuster
     let zkind = Zipf::new(7, 0.8);
     // title: kind correlates with popularity (hot titles are kind 0) and genre correlates with kind.
     let (mut kind, mut year, mut genre) = (vec![], vec![], vec![]);
     for id in 0..nt {
-        let k = if id < 150 && r.chance(0.7) { 0 } else { zkind.sample(&mut r) };
+        let k = if id < 150 && r.chance(0.7) {
+            0
+        } else {
+            zkind.sample(&mut r)
+        };
         kind.push(k);
         year.push(1950 + (70.0 * r.unit().sqrt()) as i64); // recent years more frequent
-        genre.push(if r.chance(0.85) { (k * 3 + r.below(2) as i64) % 20 } else { r.below(20) as i64 });
+        genre.push(if r.chance(0.85) {
+            (k * 3 + r.below(2) as i64) % 20
+        } else {
+            r.below(20) as i64
+        });
     }
     let title = vec![(0..nt as i64).collect(), kind, year, genre];
     let gender: Vec<i64> = (0..np).map(|_| r.below(2) as i64).collect();
-    let person = vec![(0..np as i64).collect(), gender.clone(), (0..np).map(|_| 1900 + r.below(100) as i64).collect()];
+    let person = vec![
+        (0..np as i64).collect(),
+        gender.clone(),
+        (0..np).map(|_| 1900 + r.below(100) as i64).collect(),
+    ];
     let zp = Zipf::new(np, 0.7);
     let (mut c0, mut c1, mut c2) = (vec![], vec![], vec![]);
     for _ in 0..ncast {
@@ -147,10 +194,17 @@ fn gen_db(seed: u64) -> Db {
         c0.push(zt.sample(&mut r));
         c1.push(p);
         // role depends on the gender of the person it joins to: a correlation that spans the cast-person join.
-        c2.push(if r.chance(0.9) { gender[p as usize] * 6 + r.below(6) as i64 } else { r.below(12) as i64 });
+        c2.push(if r.chance(0.9) {
+            gender[p as usize] * 6 + r.below(6) as i64
+        } else {
+            r.below(12) as i64
+        });
     }
     let zc = Zipf::new(30, 1.0);
-    let company = vec![(0..nc as i64).collect(), (0..nc).map(|_| zc.sample(&mut r)).collect()];
+    let company = vec![
+        (0..nc as i64).collect(),
+        (0..nc).map(|_| zc.sample(&mut r)).collect(),
+    ];
     let zco = Zipf::new(nc, 0.9);
     let mcomp = vec![
         (0..nmc).map(|_| zt.sample(&mut r)).collect(),
@@ -158,8 +212,13 @@ fn gen_db(seed: u64) -> Db {
         (0..nmc).map(|_| r.below(4) as i64).collect(),
     ];
     let zk = Zipf::new(800, 1.0);
-    let mkey = vec![(0..nmk).map(|_| zt.sample(&mut r)).collect(), (0..nmk).map(|_| zk.sample(&mut r)).collect()];
-    Db { t: vec![title, person, vec![c0, c1, c2], company, mcomp, mkey] }
+    let mkey = vec![
+        (0..nmk).map(|_| zt.sample(&mut r)).collect(),
+        (0..nmk).map(|_| zk.sample(&mut r)).collect(),
+    ];
+    Db {
+        t: vec![title, person, vec![c0, c1, c2], company, mcomp, mkey],
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -188,19 +247,32 @@ impl Query {
         (0..NT).filter(|&t| self.has(t)).collect()
     }
     fn edges(&self) -> Vec<usize> {
-        (0..EDGES.len()).filter(|&e| self.has(EDGES[e].0) && self.has(EDGES[e].2)).collect()
+        (0..EDGES.len())
+            .filter(|&e| self.has(EDGES[e].0) && self.has(EDGES[e].2))
+            .collect()
     }
     fn pred(&self, t: usize, c: usize) -> Option<&Pred> {
         self.preds.iter().find(|p| p.t == t && p.c == c)
     }
     /// The same predicates restricted to a subset of the tables (a sub-plan of the query).
     fn restrict(&self, mask: u32) -> Query {
-        Query { mask, preds: self.preds.iter().filter(|p| mask >> p.t & 1 == 1).cloned().collect() }
+        Query {
+            mask,
+            preds: self
+                .preds
+                .iter()
+                .filter(|p| mask >> p.t & 1 == 1)
+                .cloned()
+                .collect(),
+        }
     }
 }
 
 fn passes(db: &Db, q: &Query, t: usize, r: usize) -> bool {
-    q.preds.iter().filter(|p| p.t == t).all(|p| (p.lo..=p.hi).contains(&db.t[t][p.c][r]))
+    q.preds
+        .iter()
+        .filter(|p| p.t == t)
+        .all(|p| (p.lo..=p.hi).contains(&db.t[t][p.c][r]))
 }
 
 /// The edges of the query touching table `t`, as (edge id, my column, other table, other column), excluding the way back to `from`.
@@ -209,7 +281,13 @@ fn incident(q: &Query, t: usize, from: Option<usize>) -> Vec<(usize, usize, usiz
         .into_iter()
         .filter_map(|e| {
             let (ct, cc, pt, pc) = EDGES[e];
-            let (mine, o, oc) = if ct == t { (cc, pt, pc) } else if pt == t { (pc, ct, cc) } else { return None };
+            let (mine, o, oc) = if ct == t {
+                (cc, pt, pc)
+            } else if pt == t {
+                (pc, ct, cc)
+            } else {
+                return None;
+            };
             (Some(o) != from).then_some((e, mine, o, oc))
         })
         .collect()
@@ -218,7 +296,9 @@ fn incident(q: &Query, t: usize, from: Option<usize>) -> Vec<(usize, usize, usiz
 /// Exact row weights of `t`: the number of join results of t's subtree that each surviving row participates in. The join graph of
 /// every query is a tree, so a bottom-up pass multiplies per-key sums of the children into the parent rows.
 fn weights(db: &Db, q: &Query, t: usize, from: Option<usize>) -> Vec<f64> {
-    let mut w: Vec<f64> = (0..db.rows(t)).map(|r| passes(db, q, t, r) as u8 as f64).collect();
+    let mut w: Vec<f64> = (0..db.rows(t))
+        .map(|r| passes(db, q, t, r) as u8 as f64)
+        .collect();
     for (_, mine, o, oc) in incident(q, t, from) {
         let ow = weights(db, q, o, Some(t));
         let max_key = *db.t[o][oc].iter().max().unwrap() as usize;
@@ -247,7 +327,11 @@ fn true_card(db: &Db, q: &Query) -> f64 {
 fn neighbours(mask: u32) -> Vec<usize> {
     (0..NT)
         .filter(|&t| mask >> t & 1 == 0)
-        .filter(|&t| EDGES.iter().any(|&(c, _, p, _)| (c == t && mask >> p & 1 == 1) || (p == t && mask >> c & 1 == 1)))
+        .filter(|&t| {
+            EDGES.iter().any(|&(c, _, p, _)| {
+                (c == t && mask >> p & 1 == 1) || (p == t && mask >> c & 1 == 1)
+            })
+        })
         .collect()
 }
 
@@ -263,8 +347,17 @@ fn random_mask(r: &mut Rng, k: usize) -> u32 {
 
 fn random_pred(db: &Db, r: &mut Rng, t: usize, c: usize) -> Pred {
     let v = db.t[t][c][r.below(db.rows(t) as u64) as usize]; // value taken from a real row: filters hit existing data
-    let width = if (t, c) == (TITLE, 2) || (t, c) == (PERSON, 2) { r.below(20) as i64 } else { 0 };
-    Pred { t, c, lo: v - width, hi: v + width }
+    let width = if (t, c) == (TITLE, 2) || (t, c) == (PERSON, 2) {
+        r.below(20) as i64
+    } else {
+        0
+    };
+    Pred {
+        t,
+        c,
+        lo: v - width,
+        hi: v + width,
+    }
 }
 
 fn random_query(db: &Db, r: &mut Rng, k: usize) -> Query {
@@ -281,20 +374,41 @@ fn random_query(db: &Db, r: &mut Rng, k: usize) -> Query {
     if mask & 1 == 1 && r.chance(0.4) {
         let k = r.below(7) as i64;
         preds.retain(|p| !(p.t == TITLE && (p.c == 1 || p.c == 3)));
-        preds.push(Pred { t: TITLE, c: 1, lo: k, hi: k });
-        preds.push(Pred { t: TITLE, c: 3, lo: k * 3 % 20, hi: k * 3 % 20 });
+        preds.push(Pred {
+            t: TITLE,
+            c: 1,
+            lo: k,
+            hi: k,
+        });
+        preds.push(Pred {
+            t: TITLE,
+            c: 3,
+            lo: k * 3 % 20,
+            hi: k * 3 % 20,
+        });
     }
     if mask >> PERSON & 1 == 1 && mask >> CAST & 1 == 1 && r.chance(0.4) {
         let g = r.below(2) as i64;
         preds.retain(|p| !((p.t == PERSON && p.c == 1) || (p.t == CAST && p.c == 2)));
-        preds.push(Pred { t: PERSON, c: 1, lo: g, hi: g });
-        preds.push(Pred { t: CAST, c: 2, lo: g * 6, hi: g * 6 + 5 });
+        preds.push(Pred {
+            t: PERSON,
+            c: 1,
+            lo: g,
+            hi: g,
+        });
+        preds.push(Pred {
+            t: CAST,
+            c: 2,
+            lo: g * 6,
+            hi: g * 6 + 5,
+        });
     }
     Query { mask, preds }
 }
 
 fn correlated(q: &Query) -> bool {
-    (q.pred(TITLE, 1).is_some() && q.pred(TITLE, 3).is_some()) || (q.pred(PERSON, 1).is_some() && q.pred(CAST, 2).is_some())
+    (q.pred(TITLE, 1).is_some() && q.pred(TITLE, 3).is_some())
+        || (q.pred(PERSON, 1).is_some() && q.pred(CAST, 2).is_some())
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -307,14 +421,21 @@ struct Stats {
     rows: Vec<f64>,
     freq: Vec<Vec<BTreeMap<i64, u64>>>, // exact per-column marginals: the best possible single-column statistics
     edge_ndv: Vec<f64>,                 // max(ndv(fk), ndv(pk)) per edge
-    children: Vec<Vec<Vec<u32>>>,       // per edge: parent key -> child rows (the index wander join walks)
+    children: Vec<Vec<Vec<u32>>>, // per edge: parent key -> child rows (the index wander join walks)
 }
 
 fn build_stats(db: &Db) -> Stats {
     let rows = (0..NT).map(|t| db.rows(t) as f64).collect();
     let freq = (0..NT)
         .map(|t| {
-            db.t[t].iter().map(|col| { let mut m = BTreeMap::new(); col.iter().for_each(|&v| *m.entry(v).or_default() += 1); m }).collect()
+            db.t[t]
+                .iter()
+                .map(|col| {
+                    let mut m = BTreeMap::new();
+                    col.iter().for_each(|&v| *m.entry(v).or_default() += 1);
+                    m
+                })
+                .collect()
         })
         .collect::<Vec<Vec<BTreeMap<i64, u64>>>>();
     let (mut edge_ndv, mut children) = (vec![], vec![]);
@@ -326,17 +447,28 @@ fn build_stats(db: &Db) -> Stats {
         }
         children.push(idx);
     }
-    Stats { rows, freq, edge_ndv, children }
+    Stats {
+        rows,
+        freq,
+        edge_ndv,
+        children,
+    }
 }
 
 impl Stats {
     fn sel(&self, p: &Pred) -> f64 {
-        let hit: u64 = self.freq[p.t][p.c].range(p.lo..=p.hi).map(|(_, &c)| c).sum();
+        let hit: u64 = self.freq[p.t][p.c]
+            .range(p.lo..=p.hi)
+            .map(|(_, &c)| c)
+            .sum();
         hit as f64 / self.rows[p.t]
     }
     /// Filtered cardinality of table t assuming its predicates are independent.
     fn base(&self, q: &Query, t: usize) -> f64 {
-        q.preds.iter().filter(|p| p.t == t).fold(self.rows[t], |acc, p| acc * self.sel(p))
+        q.preds
+            .iter()
+            .filter(|p| p.t == t)
+            .fold(self.rows[t], |acc, p| acc * self.sel(p))
     }
 }
 
@@ -365,13 +497,20 @@ fn est_histjoin(db: &Db, s: &Stats, q: &Query) -> f64 {
                 seen[b].insert(k);
                 n += 1.0;
             }
-            (cnt, seen.iter().map(|x| x.len() as f64).collect::<Vec<f64>>(), n)
+            (
+                cnt,
+                seen.iter().map(|x| x.len() as f64).collect::<Vec<f64>>(),
+                n,
+            )
         };
         let ((ca, na, n1), (cb, nb, n2)) = (side(ct, cc), side(pt, pc));
         if n1 == 0.0 || n2 == 0.0 {
             return 0.0;
         }
-        let size: f64 = (0..BKT).filter(|&b| na[b].max(nb[b]) > 0.0).map(|b| ca[b] * cb[b] / na[b].max(nb[b])).sum();
+        let size: f64 = (0..BKT)
+            .filter(|&b| na[b].max(nb[b]) > 0.0)
+            .map(|b| ca[b] * cb[b] / na[b].max(nb[b]))
+            .sum();
         est *= size / (n1 * n2);
     }
     est
@@ -382,7 +521,15 @@ fn est_histjoin(db: &Db, s: &Stats, q: &Query) -> f64 {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// One random walk from `row` of table `t` through its subtree; returns the Horvitz-Thompson weight (0 when the walk dies).
-fn walk(db: &Db, s: &Stats, q: &Query, t: usize, row: usize, from: Option<usize>, r: &mut Rng) -> f64 {
+fn walk(
+    db: &Db,
+    s: &Stats,
+    q: &Query,
+    t: usize,
+    row: usize,
+    from: Option<usize>,
+    r: &mut Rng,
+) -> f64 {
     let mut w = 1.0;
     for (e, mine, o, _) in incident(q, t, from) {
         let next = if EDGES[e].2 == t {
@@ -409,12 +556,30 @@ fn walk(db: &Db, s: &Stats, q: &Query, t: usize, row: usize, from: Option<usize>
 
 fn est_wander(db: &Db, s: &Stats, q: &Query, walks: usize, r: &mut Rng) -> f64 {
     // Root = the table with the smallest estimated filtered size; its filtered rows are enumerated once (a cheap scan).
-    let root = *q.tables().iter().min_by(|&&a, &&b| s.base(q, a).partial_cmp(&s.base(q, b)).unwrap()).unwrap();
-    let rows: Vec<usize> = (0..db.rows(root)).filter(|&i| passes(db, q, root, i)).collect();
+    let root = *q
+        .tables()
+        .iter()
+        .min_by(|&&a, &&b| s.base(q, a).partial_cmp(&s.base(q, b)).unwrap())
+        .unwrap();
+    let rows: Vec<usize> = (0..db.rows(root))
+        .filter(|&i| passes(db, q, root, i))
+        .collect();
     if rows.is_empty() {
         return 0.0;
     }
-    let total: f64 = (0..walks).map(|_| walk(db, s, q, root, rows[r.below(rows.len() as u64) as usize], None, r)).sum();
+    let total: f64 = (0..walks)
+        .map(|_| {
+            walk(
+                db,
+                s,
+                q,
+                root,
+                rows[r.below(rows.len() as u64) as usize],
+                None,
+                r,
+            )
+        })
+        .sum();
     rows.len() as f64 * total / walks as f64
 }
 
@@ -438,7 +603,9 @@ impl Agms {
     }
     /// Median over rows of the bucket-wise dot product: an unbiased estimate of sum_k fa(k) * fb(k).
     fn join(&self, o: &Agms) -> f64 {
-        let mut v: Vec<f64> = (0..SD).map(|d| self.0[d].iter().zip(&o.0[d]).map(|(a, b)| a * b).sum()).collect();
+        let mut v: Vec<f64> = (0..SD)
+            .map(|d| self.0[d].iter().zip(&o.0[d]).map(|(a, b)| a * b).sum())
+            .collect();
         v.sort_by(|a, b| a.partial_cmp(b).unwrap());
         v[SD / 2]
     }
@@ -451,8 +618,18 @@ fn est_sketch(db: &Db, s: &Stats, q: &Query) -> f64 {
         let (ct, cc, pt, pc) = EDGES[e];
         let (mut a, mut b) = (Agms::new(), Agms::new());
         let (mut na, mut nb) = (0.0, 0.0);
-        (0..db.rows(ct)).filter(|&r| passes(db, q, ct, r)).for_each(|r| { a.add(db.t[ct][cc][r]); na += 1.0 });
-        (0..db.rows(pt)).filter(|&r| passes(db, q, pt, r)).for_each(|r| { b.add(db.t[pt][pc][r]); nb += 1.0 });
+        (0..db.rows(ct))
+            .filter(|&r| passes(db, q, ct, r))
+            .for_each(|r| {
+                a.add(db.t[ct][cc][r]);
+                na += 1.0
+            });
+        (0..db.rows(pt))
+            .filter(|&r| passes(db, q, pt, r))
+            .for_each(|r| {
+                b.add(db.t[pt][pc][r]);
+                nb += 1.0
+            });
         if na == 0.0 || nb == 0.0 {
             return 0.0;
         }
@@ -471,18 +648,33 @@ fn features(db: &Db, s: &Stats, q: &Query) -> Vec<f64> {
     f.push(q.edges().len() as f64);
     f.push((est_independence(s, q) + 1.0).ln());
     f.push((est_histjoin(db, s, q) + 1.0).ln());
-    f.extend(FCOLS.iter().map(|&(t, c)| q.pred(t, c).map_or(0.0, |p| s.sel(p).max(1e-9).ln())));
+    f.extend(
+        FCOLS
+            .iter()
+            .map(|&(t, c)| q.pred(t, c).map_or(0.0, |p| s.sel(p).max(1e-9).ln())),
+    );
     // Interaction features (hand-written hidden units): does the predicate pair follow the correlation in the data?
     let kg = match (q.pred(TITLE, 1), q.pred(TITLE, 3)) {
         (Some(k), Some(g)) => (k.lo == k.hi && g.lo == g.hi && g.lo == k.lo * 3 % 20) as u8 as f64,
         _ => 0.0,
     };
     let rg = match (q.pred(PERSON, 1), q.pred(CAST, 2)) {
-        (Some(g), Some(r)) => (g.lo == g.hi && r.lo >= g.lo * 6 && r.hi <= g.lo * 6 + 5) as u8 as f64,
+        (Some(g), Some(r)) => {
+            (g.lo == g.hi && r.lo >= g.lo * 6 && r.hi <= g.lo * 6 + 5) as u8 as f64
+        }
         _ => 0.0,
     };
-    let k0 = q.pred(TITLE, 1).map_or(0.0, |p| (p.lo <= 0 && p.hi >= 0) as u8 as f64);
-    f.extend([kg, rg, k0, k0 * q.has(CAST) as u8 as f64, k0 * q.has(MCOMP) as u8 as f64, k0 * q.has(MKEY) as u8 as f64]);
+    let k0 = q
+        .pred(TITLE, 1)
+        .map_or(0.0, |p| (p.lo <= 0 && p.hi >= 0) as u8 as f64);
+    f.extend([
+        kg,
+        rg,
+        k0,
+        k0 * q.has(CAST) as u8 as f64,
+        k0 * q.has(MCOMP) as u8 as f64,
+        k0 * q.has(MKEY) as u8 as f64,
+    ]);
     f
 }
 
@@ -500,7 +692,9 @@ fn ridge(xs: &[Vec<f64>], ys: &[f64], lambda: f64) -> Vec<f64> {
     }
     (1..n).for_each(|i| a[i][i] += lambda);
     for c in 0..n {
-        let p = (c..n).max_by(|&i, &j| a[i][c].abs().partial_cmp(&a[j][c].abs()).unwrap()).unwrap();
+        let p = (c..n)
+            .max_by(|&i, &j| a[i][c].abs().partial_cmp(&a[j][c].abs()).unwrap())
+            .unwrap();
         a.swap(c, p);
         for r in 0..n {
             if r != c && a[c][c].abs() > 1e-12 {
@@ -511,13 +705,25 @@ fn ridge(xs: &[Vec<f64>], ys: &[f64], lambda: f64) -> Vec<f64> {
             }
         }
     }
-    (0..n).map(|i| if a[i][i].abs() > 1e-12 { a[i][n] / a[i][i] } else { 0.0 }).collect()
+    (0..n)
+        .map(|i| {
+            if a[i][i].abs() > 1e-12 {
+                a[i][n] / a[i][i]
+            } else {
+                0.0
+            }
+        })
+        .collect()
 }
 
 struct Model(Vec<f64>);
 impl Model {
     fn est(&self, db: &Db, s: &Stats, q: &Query) -> f64 {
-        let z: f64 = features(db, s, q).iter().zip(&self.0).map(|(x, w)| x * w).sum();
+        let z: f64 = features(db, s, q)
+            .iter()
+            .zip(&self.0)
+            .map(|(x, w)| x * w)
+            .sum();
         (z.exp() - 1.0).max(0.0)
     }
 }
@@ -540,9 +746,19 @@ fn check_wander_unbiased(db: &Db, s: &Stats, r: &mut Rng) {
         ratios.push(est / truth);
     }
     let mean = ratios.iter().sum::<f64>() / ratios.len() as f64;
-    println!("  est/true ratios: {}", ratios.iter().map(|x| format!("{x:.3}")).collect::<Vec<_>>().join(" "));
+    println!(
+        "  est/true ratios: {}",
+        ratios
+            .iter()
+            .map(|x| format!("{x:.3}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
     println!("  mean ratio {mean:.3} (candidates drawn: {n})");
-    assert!((mean - 1.0).abs() < 0.1, "wander join must be unbiased, mean ratio {mean}");
+    assert!(
+        (mean - 1.0).abs() < 0.1,
+        "wander join must be unbiased, mean ratio {mean}"
+    );
 }
 
 type EstFn<'a> = Box<dyn FnMut(&Query) -> f64 + 'a>;
@@ -566,7 +782,12 @@ fn connected(mask: u32) -> bool {
     while grew {
         grew = false;
         for t in 0..NT {
-            if mask >> t & 1 == 1 && seen >> t & 1 == 0 && EDGES.iter().any(|&(c, _, p, _)| (c == t && seen >> p & 1 == 1) || (p == t && seen >> c & 1 == 1)) {
+            if mask >> t & 1 == 1
+                && seen >> t & 1 == 0
+                && EDGES.iter().any(|&(c, _, p, _)| {
+                    (c == t && seen >> p & 1 == 1) || (p == t && seen >> c & 1 == 1)
+                })
+            {
                 seen |= 1 << t;
                 grew = true;
             }
@@ -583,7 +804,8 @@ fn orders(mask: u32) -> Vec<Vec<usize>> {
             return;
         }
         for t in 0..NT {
-            if mask >> t & 1 == 1 && set >> t & 1 == 0 && (set == 0 || neighbours(set).contains(&t)) {
+            if mask >> t & 1 == 1 && set >> t & 1 == 0 && (set == 0 || neighbours(set).contains(&t))
+            {
                 cur.push(t);
                 go(mask, cur, set | 1 << t, out);
                 cur.pop();
@@ -597,7 +819,13 @@ fn orders(mask: u32) -> Vec<Vec<usize>> {
 
 fn order_cost(order: &[usize], cards: &HashMap<u32, f64>) -> f64 {
     let mut set = 1u32 << order[0];
-    order[1..].iter().map(|&t| { set |= 1 << t; cards[&set] }).sum()
+    order[1..]
+        .iter()
+        .map(|&t| {
+            set |= 1 << t;
+            cards[&set]
+        })
+        .sum()
 }
 
 fn main() {
@@ -605,40 +833,88 @@ fn main() {
     let stats = build_stats(&db);
     println!("== synthetic IMDB-like schema ==");
     for t in 0..NT {
-        println!("  {:<14} {:>6} rows, {} columns", TNAMES[t], db.rows(t), db.t[t].len());
+        println!(
+            "  {:<14} {:>6} rows, {} columns",
+            TNAMES[t],
+            db.rows(t),
+            db.t[t].len()
+        );
     }
     let mut rq = Rng(100);
     check_wander_unbiased(&db, &stats, &mut rq);
 
     // Train the learned model on 1200 queries; test everything on 500 fresh ones.
     let mut tr = Rng(1);
-    let train: Vec<Query> = (0..1200).map(|i| random_query(&db, &mut tr, 1 + i % 4)).collect();
+    let train: Vec<Query> = (0..1200)
+        .map(|i| random_query(&db, &mut tr, 1 + i % 4))
+        .collect();
     let xs: Vec<Vec<f64>> = train.iter().map(|q| features(&db, &stats, q)).collect();
-    let ys: Vec<f64> = train.iter().map(|q| (true_card(&db, q) + 1.0).ln()).collect();
+    let ys: Vec<f64> = train
+        .iter()
+        .map(|q| (true_card(&db, q) + 1.0).ln())
+        .collect();
     let model = Model(ridge(&xs, &ys, 1.0));
     let mut te = Rng(2);
-    let test: Vec<Query> = (0..500).map(|i| random_query(&db, &mut te, 1 + i % 4)).collect();
+    let test: Vec<Query> = (0..500)
+        .map(|i| random_query(&db, &mut te, 1 + i % 4))
+        .collect();
     let truth: Vec<f64> = test.iter().map(|q| true_card(&db, q)).collect();
 
     let mut rs = Rng(3);
     type Method<'a> = (&'a str, Vec<f64>);
     let methods: Vec<Method> = vec![
-        ("independence", test.iter().map(|q| est_independence(&stats, q)).collect()),
-        ("histogram-join", test.iter().map(|q| est_histjoin(&db, &stats, q)).collect()),
-        ("wander (1000)", test.iter().map(|q| est_wander(&db, &stats, q, 1000, &mut rs)).collect()),
-        ("fast-agms", test.iter().map(|q| est_sketch(&db, &stats, q)).collect()),
-        ("learned ridge", test.iter().map(|q| model.est(&db, &stats, q)).collect()),
+        (
+            "independence",
+            test.iter().map(|q| est_independence(&stats, q)).collect(),
+        ),
+        (
+            "histogram-join",
+            test.iter().map(|q| est_histjoin(&db, &stats, q)).collect(),
+        ),
+        (
+            "wander (1000)",
+            test.iter()
+                .map(|q| est_wander(&db, &stats, q, 1000, &mut rs))
+                .collect(),
+        ),
+        (
+            "fast-agms",
+            test.iter().map(|q| est_sketch(&db, &stats, q)).collect(),
+        ),
+        (
+            "learned ridge",
+            test.iter().map(|q| model.est(&db, &stats, q)).collect(),
+        ),
     ];
-    let qe = |m: &Vec<f64>, pick: &dyn Fn(usize) -> bool| -> Vec<f64> { (0..test.len()).filter(|&i| pick(i)).map(|i| qerr(m[i], truth[i])).collect() };
-    println!("\n== q-error over 500 unseen queries with 1-4 tables ({} correlated-predicate queries) ==", test.iter().filter(|q| correlated(q)).count());
-    println!("{:<16} {:>8} {:>8} {:>8} {:>10} | {:>12}", "method", "median", "p90", "p99", "max", "median(corr)");
+    let qe = |m: &Vec<f64>, pick: &dyn Fn(usize) -> bool| -> Vec<f64> {
+        (0..test.len())
+            .filter(|&i| pick(i))
+            .map(|i| qerr(m[i], truth[i]))
+            .collect()
+    };
+    println!(
+        "\n== q-error over 500 unseen queries with 1-4 tables ({} correlated-predicate queries) ==",
+        test.iter().filter(|q| correlated(q)).count()
+    );
+    println!(
+        "{:<16} {:>8} {:>8} {:>8} {:>10} | {:>12}",
+        "method", "median", "p90", "p99", "max", "median(corr)"
+    );
     let mut med_corr: HashMap<&str, f64> = HashMap::new();
     for (name, m) in &methods {
         let all = qe(m, &|_| true);
         let c = qe(m, &|i| correlated(&test[i]));
         let mc = pct(&c, 0.5);
         med_corr.insert(name, mc);
-        println!("{:<16} {:>8.2} {:>8.1} {:>8.1} {:>10.1} | {:>12.2}", name, pct(&all, 0.5), pct(&all, 0.9), pct(&all, 0.99), pct(&all, 1.0), mc);
+        println!(
+            "{:<16} {:>8.2} {:>8.1} {:>8.1} {:>10.1} | {:>12.2}",
+            name,
+            pct(&all, 0.5),
+            pct(&all, 0.9),
+            pct(&all, 0.99),
+            pct(&all, 1.0),
+            mc
+        );
     }
     println!("\nindependence q-error by number of tables (errors compound with joins):");
     let indep = &methods[0].1;
@@ -646,19 +922,44 @@ fn main() {
     for n in 1..=4u32 {
         let v = qe(indep, &|i| test[i].mask.count_ones() == n);
         let (m, p90) = (pct(&v, 0.5), pct(&v, 0.9));
-        println!("  {n} table(s): n={:>3} median {:>7.2} p90 {:>9.1}", v.len(), m, p90);
+        println!(
+            "  {n} table(s): n={:>3} median {:>7.2} p90 {:>9.1}",
+            v.len(),
+            m,
+            p90
+        );
         by_n.push(m);
     }
-    assert!(med_corr["independence"] > med_corr["wander (1000)"], "independence must lose to sampling on correlated queries");
-    assert!(med_corr["independence"] > med_corr["learned ridge"], "independence must lose to the learned model on correlated queries");
-    assert!(by_n[3] > by_n[0], "independence error must compound with the number of joins");
+    assert!(
+        med_corr["independence"] > med_corr["wander (1000)"],
+        "independence must lose to sampling on correlated queries"
+    );
+    assert!(
+        med_corr["independence"] > med_corr["learned ridge"],
+        "independence must lose to the learned model on correlated queries"
+    );
+    assert!(
+        by_n[3] > by_n[0],
+        "independence error must compound with the number of joins"
+    );
 
     // Plan choice: true best left-deep order vs the order chosen with each estimator's cardinalities.
     println!("\n== plan regret: 100 queries over 3-5 tables, C_out = sum of intermediate sizes ==");
     let mut rp = Rng(4);
-    let plan_qs: Vec<Query> = (0..100).map(|i| random_query(&db, &mut rp, 3 + i % 3)).collect();
+    let plan_qs: Vec<Query> = (0..100)
+        .map(|i| random_query(&db, &mut rp, 3 + i % 3))
+        .collect();
     let mut rw = Rng(5);
-    let mut regrets: Vec<(&str, Vec<f64>)> = ["truth", "independence", "histogram-join", "wander (300)", "learned ridge"].iter().map(|&n| (n, vec![])).collect();
+    let mut regrets: Vec<(&str, Vec<f64>)> = [
+        "truth",
+        "independence",
+        "histogram-join",
+        "wander (300)",
+        "learned ridge",
+    ]
+    .iter()
+    .map(|&n| (n, vec![]))
+    .collect();
     for q in &plan_qs {
         let mut estimators: Vec<EstFn> = vec![
             Box::new(|s: &Query| true_card(&db, s)),
@@ -667,21 +968,45 @@ fn main() {
             Box::new(|s: &Query| est_wander(&db, &stats, s, 300, &mut rw)),
             Box::new(|s: &Query| model.est(&db, &stats, s)),
         ];
-        let cards: Vec<HashMap<u32, f64>> = estimators.iter_mut().map(|e| all_cards(e, q)).collect();
+        let cards: Vec<HashMap<u32, f64>> =
+            estimators.iter_mut().map(|e| all_cards(e, q)).collect();
         let ords = orders(q.mask);
         let true_cost = |o: &Vec<usize>| order_cost(o, &cards[0]);
         let best = ords.iter().map(&true_cost).fold(f64::INFINITY, f64::min);
         for (i, (_, v)) in regrets.iter_mut().enumerate() {
-            let pick = ords.iter().min_by(|a, b| order_cost(a, &cards[i]).partial_cmp(&order_cost(b, &cards[i])).unwrap()).unwrap();
+            let pick = ords
+                .iter()
+                .min_by(|a, b| {
+                    order_cost(a, &cards[i])
+                        .partial_cmp(&order_cost(b, &cards[i]))
+                        .unwrap()
+                })
+                .unwrap();
             v.push((true_cost(pick) + 1.0) / (best + 1.0)); // +1: a plan costing 0 rows is still 'optimal'
         }
     }
-    println!("{:<16} {:>10} {:>10} {:>10} {:>12}", "estimator", "mean", "p90", "max", "plans optimal");
+    println!(
+        "{:<16} {:>10} {:>10} {:>10} {:>12}",
+        "estimator", "mean", "p90", "max", "plans optimal"
+    );
     for (name, v) in &regrets {
         let opt = v.iter().filter(|&&x| x < 1.0 + 1e-9).count();
-        println!("{:<16} {:>10.3} {:>10.3} {:>10.2} {:>10}/100", name, v.iter().sum::<f64>() / v.len() as f64, pct(v, 0.9), pct(v, 1.0), opt);
-        assert!(v.iter().all(|&x| x >= 1.0 - 1e-9), "{name}: regret below 1 is impossible");
+        println!(
+            "{:<16} {:>10.3} {:>10.3} {:>10.2} {:>10}/100",
+            name,
+            v.iter().sum::<f64>() / v.len() as f64,
+            pct(v, 0.9),
+            pct(v, 1.0),
+            opt
+        );
+        assert!(
+            v.iter().all(|&x| x >= 1.0 - 1e-9),
+            "{name}: regret below 1 is impossible"
+        );
     }
-    assert!(regrets[0].1.iter().all(|&x| (x - 1.0).abs() < 1e-9), "the planner fed true cardinalities must be optimal");
+    assert!(
+        regrets[0].1.iter().all(|&x| (x - 1.0).abs() < 1e-9),
+        "the planner fed true cardinalities must be optimal"
+    );
     println!("\nall cardinality lab checks passed");
 }

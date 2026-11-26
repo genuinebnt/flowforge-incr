@@ -74,17 +74,30 @@ fn main() {
     // function items and method paths are values too
     let fp: fn(i32) -> i32 = double;
     println!("{:?}", [1, 2, 3].map(fp));
-    println!("{:?}", ["a", "bb"].iter().map(|s| s.len()).collect::<Vec<_>>());
+    println!(
+        "{:?}",
+        ["a", "bb"].iter().map(|s| s.len()).collect::<Vec<_>>()
+    );
     println!("{:?}", ["a", "bb"].map(str::to_uppercase));
 
-    let mut reg = Registry { handlers: HashMap::new() };
+    let mut reg = Registry {
+        handlers: HashMap::new(),
+    };
     let prefix = String::from(">> ");
     reg.on("greet", move |n| format!("{prefix}hello {n}"));
     reg.on("len", |n| n.len().to_string());
-    println!("{:?} {:?} {:?}", reg.fire("greet", "ana"), reg.fire("len", "ana"), reg.fire("nope", ""));
+    println!(
+        "{:?} {:?} {:?}",
+        reg.fire("greet", "ana"),
+        reg.fire("len", "ana"),
+        reg.fire("nope", "")
+    );
 
     // closures as sort keys / predicates / defaults
     let mut words = vec!["pear", "fig", "banana"];
     words.sort_by_key(|w| std::cmp::Reverse(w.len()));
-    println!("{words:?} {}", None::<i32>.map_or_else(|| "lazy default".to_string(), |v| v.to_string()));
+    println!(
+        "{words:?} {}",
+        None::<i32>.map_or_else(|| "lazy default".to_string(), |v| v.to_string())
+    );
 }

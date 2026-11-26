@@ -23,7 +23,11 @@ fn diff<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<Op<'a>> {
     let mut l = vec![vec![0usize; m + 1]; n + 1];
     for i in 1..=n {
         for j in 1..=m {
-            l[i][j] = if old[i - 1] == new[j - 1] { l[i - 1][j - 1] + 1 } else { l[i - 1][j].max(l[i][j - 1]) };
+            l[i][j] = if old[i - 1] == new[j - 1] {
+                l[i - 1][j - 1] + 1
+            } else {
+                l[i - 1][j].max(l[i][j - 1])
+            };
         }
     }
     let (mut i, mut j, mut ops) = (n, m, vec![]);
@@ -46,7 +50,14 @@ fn diff<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<Op<'a>> {
 
 fn main() {
     let v1 = ["upload", "validate", "transcode", "publish"];
-    let v2 = ["upload", "validate", "thumbnail", "transcode", "notify", "publish"];
+    let v2 = [
+        "upload",
+        "validate",
+        "thumbnail",
+        "transcode",
+        "notify",
+        "publish",
+    ];
     let ops = diff(&v1, &v2);
     for op in &ops {
         match op {
@@ -60,12 +71,24 @@ fn main() {
     assert_eq!((added, removed), (2, 0));
 
     // invariant: applying the diff to `old` reproduces `new`, and keeps+removes reproduce `old`
-    let rebuilt: Vec<&str> = ops.iter().filter_map(|o| match o { Op::Keep(s) | Op::Add(s) => Some(*s), Op::Remove(_) => None }).collect();
+    let rebuilt: Vec<&str> = ops
+        .iter()
+        .filter_map(|o| match o {
+            Op::Keep(s) | Op::Add(s) => Some(*s),
+            Op::Remove(_) => None,
+        })
+        .collect();
     assert_eq!(rebuilt, v2);
     let a = ["a", "b", "c", "d"];
     let b = ["b", "x", "d", "a"];
     let ops = diff(&a, &b);
-    let old_again: Vec<&str> = ops.iter().filter_map(|o| match o { Op::Keep(s) | Op::Remove(s) => Some(*s), Op::Add(_) => None }).collect();
+    let old_again: Vec<&str> = ops
+        .iter()
+        .filter_map(|o| match o {
+            Op::Keep(s) | Op::Remove(s) => Some(*s),
+            Op::Add(_) => None,
+        })
+        .collect();
     assert_eq!(old_again, a);
     println!("{ops:?}");
 }

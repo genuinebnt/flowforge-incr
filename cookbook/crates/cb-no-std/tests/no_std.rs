@@ -1,4 +1,4 @@
-use cb_no_std::{arena::Bump, fmtbuf::FmtBuf, parse::*, ring::Ring, stack::Stack, CapacityError};
+use cb_no_std::{CapacityError, arena::Bump, fmtbuf::FmtBuf, parse::*, ring::Ring, stack::Stack};
 use core::fmt::Write;
 use std::{cell::Cell, rc::Rc};
 
@@ -16,7 +16,11 @@ fn stack_basic_and_overflow() {
 }
 
 struct D(Rc<Cell<u32>>);
-impl Drop for D { fn drop(&mut self) { self.0.set(self.0.get() + 1); } }
+impl Drop for D {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+    }
+}
 
 #[test]
 fn containers_drop_exactly_once() {
@@ -24,7 +28,10 @@ fn containers_drop_exactly_once() {
     {
         let mut s = Stack::<D, 4>::new();
         let mut r = Ring::<D, 4>::new();
-        for _ in 0..3 { s.push(D(n.clone())).ok().unwrap(); r.push_back(D(n.clone())).ok().unwrap(); }
+        for _ in 0..3 {
+            s.push(D(n.clone())).ok().unwrap();
+            r.push_back(D(n.clone())).ok().unwrap();
+        }
         drop(s.pop()); // one drop now
         assert_eq!(n.get(), 1);
     }
@@ -34,7 +41,9 @@ fn containers_drop_exactly_once() {
 #[test]
 fn ring_wraps_and_overwrites() {
     let mut r = Ring::<u32, 3>::new();
-    for i in 1..=3 { r.push_back(i).unwrap(); }
+    for i in 1..=3 {
+        r.push_back(i).unwrap();
+    }
     assert!(r.is_full());
     assert_eq!(r.push_back(4), Err(4));
     assert_eq!(r.pop_front(), Some(1));
@@ -80,7 +89,10 @@ fn parsing() {
     assert_eq!(parse_u64(b"12345"), Ok(12345));
     assert_eq!(parse_u64(b""), Err(ParseError::Empty));
     assert_eq!(parse_u64(b"1x"), Err(ParseError::InvalidDigit));
-    assert_eq!(parse_u64(b"18446744073709551616"), Err(ParseError::Overflow));
+    assert_eq!(
+        parse_u64(b"18446744073709551616"),
+        Err(ParseError::Overflow)
+    );
     assert_eq!(parse_i64(b"-9223372036854775808"), Ok(i64::MIN));
     assert_eq!(parse_i64(b"9223372036854775808"), Err(ParseError::Overflow));
     assert_eq!(parse_i64(b"+42"), Ok(42));
@@ -93,13 +105,35 @@ fn parsing() {
 fn builds_for_bare_metal_if_target_installed() {
     use std::process::Command;
     let target = "thumbv7em-none-eabihf";
-    let installed = Command::new("rustup").args(["target", "list", "--installed"]).output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).contains(target)).unwrap_or(false);
-    if !installed { eprintln!("skipping: {target} not installed"); return; }
+    let installed = Command::new("rustup")
+        .args(["target", "list", "--installed"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains(target))
+        .unwrap_or(false);
+    if !installed {
+        eprintln!("skipping: {target} not installed");
+        return;
+    }
     let out = Command::new(env!("CARGO"))
-        .args(["check", "-q", "--release", "--no-default-features", "--target", target, "--manifest-path",
-               concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")])
-        .env("CARGO_TARGET_DIR", std::env::temp_dir().join("cb_no_std_target"))
-        .output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        .args([
+            "check",
+            "-q",
+            "--release",
+            "--no-default-features",
+            "--target",
+            target,
+            "--manifest-path",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"),
+        ])
+        .env(
+            "CARGO_TARGET_DIR",
+            std::env::temp_dir().join("cb_no_std_target"),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }

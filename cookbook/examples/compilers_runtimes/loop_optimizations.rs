@@ -40,7 +40,7 @@
 //! https://en.wikipedia.org/wiki/Loop_optimization ; https://en.wikipedia.org/wiki/Loop-invariant_code_motion ;
 //! https://en.wikipedia.org/wiki/Loop_interchange ; https://en.wikipedia.org/wiki/Strength_reduction
 //! TRY NEXT:
-//!   - [S] Change the unroll factor `U` from 4 to 8 and predict the new weighted-cost saving before running; why does a bigger factor stop paying?
+//!   - [S] Change the unroll factor `UNROLL` from 4 to 8 and predict the new weighted-cost saving before running; why does a bigger factor stop paying?
 //!   - [S] Remove the `dominates all exits` test for `Load` in `licm_loop` and run: which assertion fires first and on what program shape?
 //!   - [M] Add `Op::Shl` and teach `strength_reduce` that `x*8` becomes a shift; add a cost of 1 and predict the weighted saving.
 //!   - [M] Extend `solve` to subscripts with coefficient 2 (A[2i]) using the GCD test as the filter before the distance solver.
@@ -83,7 +83,7 @@ enum BOp {
     Lt,
     Eq,
 }
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Ins {
     Const(Reg, i64),
     Bin(Reg, BOp, Reg, Reg),
@@ -181,15 +181,18 @@ impl Func {
         for (i, b) in self.blocks.iter().enumerate() {
             s += &format!("  b{i}:\n");
             for ins in &b.ins {
-                s += &format!("      {}\n", match ins {
-                    Ins::Const(d, c) => format!("r{d} = {c}"),
-                    Ins::Bin(d, op, a, b) => format!("r{d} = r{a} {op:?} r{b}"),
-                    Ins::Mov(d, a) => format!("r{d} = r{a}"),
-                    Ins::Load(d, a, i) => format!("r{d} = A{a}[r{i}]"),
-                    Ins::Store(a, i, v) => format!("A{a}[r{i}] = r{v}"),
-                    Ins::Check(i, a) => format!("check r{i} < len(A{a})"),
-                    Ins::CheckRange(l, h, a) => format!("checkrange [r{l}, r{h}) in A{a}"),
-                });
+                s += &format!(
+                    "      {}\n",
+                    match ins {
+                        Ins::Const(d, c) => format!("r{d} = {c}"),
+                        Ins::Bin(d, op, a, b) => format!("r{d} = r{a} {op:?} r{b}"),
+                        Ins::Mov(d, a) => format!("r{d} = r{a}"),
+                        Ins::Load(d, a, i) => format!("r{d} = A{a}[r{i}]"),
+                        Ins::Store(a, i, v) => format!("A{a}[r{i}] = r{v}"),
+                        Ins::Check(i, a) => format!("check r{i} < len(A{a})"),
+                        Ins::CheckRange(l, h, a) => format!("checkrange [r{l}, r{h}) in A{a}"),
+                    }
+                );
             }
             s += &format!("      {:?}\n", b.term);
         }
@@ -326,7 +329,11 @@ fn dom_info(succs: &[Vec<usize>]) -> Cfg {
                 if idom[p] == usize::MAX {
                     continue;
                 }
-                new = if new == usize::MAX { p } else { intersect(&idom, &num, p, new) };
+                new = if new == usize::MAX {
+                    p
+                } else {
+                    intersect(&idom, &num, p, new)
+                };
             }
             if idom[b] != new {
                 idom[b] = new;
@@ -334,7 +341,12 @@ fn dom_info(succs: &[Vec<usize>]) -> Cfg {
             }
         }
     }
-    Cfg { preds, rpo, num, idom }
+    Cfg {
+        preds,
+        rpo,
+        num,
+        idom,
+    }
 }
 /// The two-finger walk up the dominator tree: the finger with the larger rpo number is deeper, so move it up.
 fn intersect(idom: &[usize], num: &[usize], mut a: usize, mut b: usize) -> usize {
@@ -371,7 +383,9 @@ impl Cfg {
 fn naive_dom(succs: &[Vec<usize>], c: &Cfg) -> Vec<BTreeSet<usize>> {
     let n = succs.len();
     let all: BTreeSet<usize> = (0..n).filter(|&b| c.reachable(b)).collect();
-    let mut dom: Vec<BTreeSet<usize>> = (0..n).map(|b| if b == 0 { [0].into() } else { all.clone() }).collect();
+    let mut dom: Vec<BTreeSet<usize>> = (0..n)
+        .map(|b| if b == 0 { [0].into() } else { all.clone() })
+        .collect();
     let mut changed = true;
     while changed {
         changed = false;
@@ -419,7 +433,11 @@ fn find_loops(f: &Func, c: &Cfg) -> Vec<Loop> {
                 work.extend(c.preds[x].iter().copied());
             }
         }
-        loops.push(Loop { header: h, body, latches });
+        loops.push(Loop {
+            header: h,
+            body,
+            latches,
+        });
     }
     loops.sort_by_key(|l| l.body.len()); // inner loops first
     loops
@@ -484,7 +502,11 @@ fn const_regs(f: &Func) -> HashMap<Reg, i64> {
 /// Returns a block that runs exactly once per loop entry and falls into the header (creating one if needed).
 fn ensure_preheader(f: &mut Func, c: &Cfg, lp: &Loop) -> Option<usize> {
     let h = lp.header;
-    let outside: Vec<usize> = c.preds[h].iter().copied().filter(|p| !lp.body.contains(p) && c.reachable(*p)).collect();
+    let outside: Vec<usize> = c.preds[h]
+        .iter()
+        .copied()
+        .filter(|p| !lp.body.contains(p) && c.reachable(*p))
+        .collect();
     if h == 0 || outside.is_empty() {
         return None;
     }
@@ -492,7 +514,10 @@ fn ensure_preheader(f: &mut Func, c: &Cfg, lp: &Loop) -> Option<usize> {
         return Some(outside[0]);
     }
     let nb = f.blocks.len();
-    f.blocks.push(Block { ins: vec![], term: Term::Jmp(h) });
+    f.blocks.push(Block {
+        ins: vec![],
+        term: Term::Jmp(h),
+    });
     for p in outside {
         f.blocks[p].term.retarget(h, nb);
     }
@@ -504,7 +529,9 @@ fn for_each_loop(f: &mut Func, mut step: impl FnMut(&mut Func, &Cfg, &Loop) -> u
     loop {
         let cfg = dom_info(&f.succ_lists());
         let loops = find_loops(f, &cfg);
-        let Some(lp) = loops.iter().find(|l| !done.contains(&l.header)) else { return total };
+        let Some(lp) = loops.iter().find(|l| !done.contains(&l.header)) else {
+            return total;
+        };
         done.insert(lp.header);
         total += step(f, &cfg, lp);
     }
@@ -514,7 +541,10 @@ fn for_each_loop(f: &mut Func, mut step: impl FnMut(&mut Func, &Cfg, &Loop) -> u
 fn uses_dominated_by(f: &Func, c: &Cfg, lp: &Loop, d: Reg, at: (usize, usize)) -> bool {
     for &b in &lp.body {
         for (j, ins) in f.blocks[b].ins.iter().enumerate() {
-            if (b, j) != at && ins.uses().contains(&d) && !((b == at.0 && j > at.1) || (b != at.0 && c.dominates(at.0, b))) {
+            if (b, j) != at
+                && ins.uses().contains(&d)
+                && !((b == at.0 && j > at.1) || (b != at.0 && c.dominates(at.0, b)))
+            {
                 return false;
             }
         }
@@ -544,7 +574,12 @@ fn licm_loop(f: &mut Func, c: &Cfg, lp: &Loop) -> usize {
             }
         }
     }
-    let order: Vec<usize> = c.rpo.iter().copied().filter(|b| lp.body.contains(b)).collect();
+    let order: Vec<usize> = c
+        .rpo
+        .iter()
+        .copied()
+        .filter(|b| lp.body.contains(b))
+        .collect();
     let (mut hoisted, mut hoisted_set, mut hoisted_defs) = (vec![], HashSet::new(), HashSet::new());
     let mut changed = true;
     while changed {
@@ -595,8 +630,13 @@ fn licm_loop(f: &mut Func, c: &Cfg, lp: &Loop) -> usize {
     if hoisted.is_empty() {
         return 0;
     }
-    let Some(ph) = ensure_preheader(f, c, lp) else { return 0 };
-    let moved: Vec<Ins> = hoisted.iter().map(|&(b, k)| f.blocks[b].ins[k].clone()).collect();
+    let Some(ph) = ensure_preheader(f, c, lp) else {
+        return 0;
+    };
+    let moved: Vec<Ins> = hoisted
+        .iter()
+        .map(|&(b, k)| f.blocks[b].ins[k].clone())
+        .collect();
     let mut rm = hoisted.clone();
     rm.sort_by(|a, b| b.cmp(a));
     for (b, k) in rm {
@@ -620,7 +660,13 @@ fn strength_reduce(f: &mut Func) -> usize {
         for &b in &lp.body {
             for (k, ins) in f.blocks[b].ins.iter().enumerate() {
                 if let Ins::Bin(d, BOp::Add, x, y) = *ins {
-                    let other = if x == d { y } else if y == d { x } else { continue };
+                    let other = if x == d {
+                        y
+                    } else if y == d {
+                        x
+                    } else {
+                        continue;
+                    };
                     if defs[&d] == 1 && consts.get(&other).is_some_and(|&s| s > 0) {
                         ivs.insert(d, (consts[&other], b, k));
                     }
@@ -642,14 +688,20 @@ fn strength_reduce(f: &mut Func) -> usize {
         if found.is_empty() {
             return 0;
         }
-        let Some(ph) = ensure_preheader(f, c, lp) else { return 0 };
+        let Some(ph) = ensure_preheader(f, c, lp) else {
+            return 0;
+        };
         let mut shadow: HashMap<(Reg, i64), Reg> = HashMap::new();
         let mut inserts: Vec<(usize, usize, Ins)> = vec![];
         for &(b, k, j, iv, kv) in &found {
             let s = *shadow.entry((iv, kv)).or_insert_with(|| {
                 let (kk, s, dc) = (f.fresh(), f.fresh(), f.fresh());
                 let (step, ib, ik) = ivs[&iv];
-                f.blocks[ph].ins.extend([Ins::Const(kk, kv), Ins::Bin(s, BOp::Mul, iv, kk), Ins::Const(dc, step * kv)]);
+                f.blocks[ph].ins.extend([
+                    Ins::Const(kk, kv),
+                    Ins::Bin(s, BOp::Mul, iv, kk),
+                    Ins::Const(dc, step * kv),
+                ]);
                 inserts.push((ib, ik, Ins::Bin(s, BOp::Add, s, dc)));
                 s
             });
@@ -707,9 +759,20 @@ fn unroll(f: &mut Func) -> usize {
         let h = lp.header;
         let b = *lp.body.iter().find(|&&x| x != h).unwrap();
         let (livein, _) = liveness(f);
-        let [Ins::Bin(cmp, BOp::Lt, i, n)] = f.blocks[h].ins[..] else { return 0 };
-        let Term::Br(cc, t, x) = f.blocks[h].term else { return 0 };
-        if cc != cmp || t != b || lp.body.contains(&x) || f.blocks[b].term != Term::Jmp(h) || livein[x].contains(&cmp) {
+        let [Ins::Bin(cmp, BOp::Lt, i, n)] = f.blocks[h].ins[..] else {
+            return 0;
+        };
+        let Term::Br(cc, t, x) = f.blocks[h].term else {
+            return 0;
+        };
+        // the fast loop never writes `cmp`, so neither the body nor the code after the loop may read the header's value
+        if cc != cmp
+            || t != b
+            || lp.body.contains(&x)
+            || f.blocks[b].term != Term::Jmp(h)
+            || livein[x].contains(&cmp)
+            || livein[b].contains(&cmp)
+        {
             return 0;
         }
         let defs = loop_defs(f, &lp.body);
@@ -717,19 +780,30 @@ fn unroll(f: &mut Func) -> usize {
             return 0;
         }
         let step = f.blocks[b].ins.iter().find_map(|ins| match *ins {
-            Ins::Bin(d, BOp::Add, p, q) if d == i && (p == i || q == i) => consts.get(if p == i { &q } else { &p }).copied(),
+            Ins::Bin(d, BOp::Add, p, q) if d == i && (p == i || q == i) => {
+                consts.get(if p == i { &q } else { &p }).copied()
+            }
             _ => None,
         });
-        let Some(step) = step.filter(|s| *s > 0) else { return 0 };
+        let Some(step) = step.filter(|s| *s > 0) else {
+            return 0;
+        };
         let (kr, t1, c2) = (f.fresh(), f.fresh(), f.fresh());
         let body = f.blocks[b].ins.clone();
         let h2 = f.blocks.len();
         let b2 = h2 + 1;
         f.blocks.push(Block {
-            ins: vec![Ins::Const(kr, (UNROLL as i64 - 1) * step), Ins::Bin(t1, BOp::Add, i, kr), Ins::Bin(c2, BOp::Lt, t1, n)],
+            ins: vec![
+                Ins::Const(kr, (UNROLL as i64 - 1) * step),
+                Ins::Bin(t1, BOp::Add, i, kr),
+                Ins::Bin(c2, BOp::Lt, t1, n),
+            ],
             term: Term::Br(c2, b2, h),
         });
-        f.blocks.push(Block { ins: body.repeat(UNROLL), term: Term::Jmp(h2) });
+        f.blocks.push(Block {
+            ins: body.repeat(UNROLL),
+            term: Term::Jmp(h2),
+        });
         for &p in c.preds[h].iter().filter(|p| !lp.body.contains(p)) {
             f.blocks[p].term.retarget(h, h2);
         }
@@ -746,7 +820,9 @@ fn hoist_checks(f: &mut Func) -> usize {
             return 0;
         }
         let latch = lp.latches[0];
-        let Some(&Ins::Bin(cmp, BOp::Lt, i, n)) = f.blocks[h].ins.last() else { return 0 };
+        let Some(&Ins::Bin(cmp, BOp::Lt, i, n)) = f.blocks[h].ins.last() else {
+            return 0;
+        };
         match f.blocks[h].term {
             Term::Br(cc, t, x) if cc == cmp && lp.body.contains(&t) && !lp.body.contains(&x) => {}
             _ => return 0,
@@ -756,7 +832,9 @@ fn hoist_checks(f: &mut Func) -> usize {
             return 0;
         }
         let inc = f.blocks[latch].ins.iter().position(|ins| match *ins {
-            Ins::Bin(d, BOp::Add, p, q) if d == i && (p == i || q == i) => consts.get(if p == i { &q } else { &p }) == Some(&1),
+            Ins::Bin(d, BOp::Add, p, q) if d == i && (p == i || q == i) => {
+                consts.get(if p == i { &q } else { &p }) == Some(&1)
+            }
             _ => false,
         });
         let Some(ip) = inc else { return 0 };
@@ -774,7 +852,9 @@ fn hoist_checks(f: &mut Func) -> usize {
                     Some(0)
                 } else if defs.get(&idx) == Some(&1) {
                     f.blocks[b].ins[..k].iter().find_map(|d| match *d {
-                        Ins::Bin(r, BOp::Add, p, q) if r == idx && (p == i || q == i) => consts.get(if p == i { &q } else { &p }).copied(),
+                        Ins::Bin(r, BOp::Add, p, q) if r == idx && (p == i || q == i) => {
+                            consts.get(if p == i { &q } else { &p }).copied()
+                        }
                         _ => None,
                     })
                 } else {
@@ -788,7 +868,9 @@ fn hoist_checks(f: &mut Func) -> usize {
         if hits.is_empty() {
             return 0;
         }
-        let Some(ph) = ensure_preheader(f, c, lp) else { return 0 };
+        let Some(ph) = ensure_preheader(f, c, lp) else {
+            return 0;
+        };
         let wanted: BTreeSet<(usize, i64)> = hits.iter().map(|&(_, _, a, o)| (a, o)).collect();
         hits.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
         for &(b, k, ..) in &hits {
@@ -799,7 +881,12 @@ fn hoist_checks(f: &mut Func) -> usize {
                 f.blocks[ph].ins.push(Ins::CheckRange(i, n, arr));
             } else {
                 let (kk, lo, hi) = (f.fresh(), f.fresh(), f.fresh());
-                f.blocks[ph].ins.extend([Ins::Const(kk, off), Ins::Bin(lo, BOp::Add, i, kk), Ins::Bin(hi, BOp::Add, n, kk), Ins::CheckRange(lo, hi, arr)]);
+                f.blocks[ph].ins.extend([
+                    Ins::Const(kk, off),
+                    Ins::Bin(lo, BOp::Add, i, kk),
+                    Ins::Bin(hi, BOp::Add, n, kk),
+                    Ins::CheckRange(lo, hi, arr),
+                ]);
             }
         }
         hits.len()
@@ -818,8 +905,18 @@ enum E {
 enum S {
     Assign(usize, E),
     Store(usize, E, bool, E),
-    For { iv: usize, lo: i64, hi: E, step: i64, body: Vec<S> },
-    DoWhile { iv: usize, n: E, body: Vec<S> },
+    For {
+        iv: usize,
+        lo: i64,
+        hi: E,
+        step: i64,
+        body: Vec<S>,
+    },
+    DoWhile {
+        iv: usize,
+        n: E,
+        body: Vec<S>,
+    },
     If(E, Vec<S>, Vec<S>),
 }
 const NVARS: usize = 10; // v0 = n, v1 = m (inputs), v2..v7 data, v8/v9 loop counters
@@ -830,7 +927,10 @@ struct Lower {
 }
 impl Lower {
     fn block(&mut self) -> usize {
-        self.f.blocks.push(Block { ins: vec![], term: Term::Ret(0) });
+        self.f.blocks.push(Block {
+            ins: vec![],
+            term: Term::Ret(0),
+        });
         self.f.blocks.len() - 1
     }
     fn emit(&mut self, i: Ins) {
@@ -889,7 +989,13 @@ impl Lower {
                 let v = self.expr(val);
                 self.emit(Ins::Store(*arr, r, v));
             }
-            S::For { iv, lo, hi, step, body } => {
+            S::For {
+                iv,
+                lo,
+                hi,
+                step,
+                body,
+            } => {
                 let hr = self.expr(hi);
                 let th = self.f.fresh();
                 self.emit(Ins::Mov(th, hr)); // the bound is evaluated once
@@ -939,7 +1045,13 @@ impl Lower {
     }
 }
 fn lower(body: &[S]) -> Func {
-    let mut l = Lower { f: Func { blocks: vec![], nregs: NVARS }, cur: 0 };
+    let mut l = Lower {
+        f: Func {
+            blocks: vec![],
+            nregs: NVARS,
+        },
+        cur: 0,
+    };
     l.block();
     l.stmts(body);
     l.end(Term::Ret(2));
@@ -955,10 +1067,19 @@ fn gen_expr(r: &mut Rng, ivs: &[usize], depth: usize) -> E {
         };
     }
     match r.below(10) {
-        0 if !ivs.is_empty() => E::Bin(BOp::Mul, Box::new(E::V(ivs[0])), Box::new(E::C(r.range(2, 8)))),
+        0 if !ivs.is_empty() => E::Bin(
+            BOp::Mul,
+            Box::new(E::V(ivs[0])),
+            Box::new(E::C(r.range(2, 8))),
+        ),
         0..=6 => {
-            let op = [BOp::Add, BOp::Sub, BOp::Mul, BOp::And, BOp::Lt, BOp::Eq][r.below(6) as usize];
-            E::Bin(op, Box::new(gen_expr(r, ivs, depth - 1)), Box::new(gen_expr(r, ivs, depth - 1)))
+            let op =
+                [BOp::Add, BOp::Sub, BOp::Mul, BOp::And, BOp::Lt, BOp::Eq][r.below(6) as usize];
+            E::Bin(
+                op,
+                Box::new(gen_expr(r, ivs, depth - 1)),
+                Box::new(gen_expr(r, ivs, depth - 1)),
+            )
         }
         _ => {
             let (ix, m) = gen_idx(r, ivs);
@@ -970,7 +1091,10 @@ fn gen_expr(r: &mut Rng, ivs: &[usize], depth: usize) -> E {
 fn gen_idx(r: &mut Rng, ivs: &[usize]) -> (E, bool) {
     if !ivs.is_empty() && r.chance(60) {
         let iv = ivs[r.below(ivs.len() as u64) as usize];
-        (E::Bin(BOp::Add, Box::new(E::V(iv)), Box::new(E::C(r.range(0, 3)))), false)
+        (
+            E::Bin(BOp::Add, Box::new(E::V(iv)), Box::new(E::C(r.range(0, 3)))),
+            false,
+        )
     } else {
         (gen_expr(r, ivs, 1), true)
     }
@@ -990,17 +1114,36 @@ fn gen_body(r: &mut Rng, ivs: &[usize], n: usize, depth: usize) -> Vec<S> {
                 let mut inner = ivs.to_vec();
                 inner.push(iv);
                 let cnt = 1 + r.below(3) as usize;
-                let hi = if r.chance(70) { E::V(0) } else { E::C(r.range(2, 9)) };
-                S::For { iv, lo: r.range(0, 1), hi, step: if r.chance(85) { 1 } else { 2 }, body: gen_body(r, &inner, cnt, depth + 1) }
+                let hi = if r.chance(70) {
+                    E::V(0)
+                } else {
+                    E::C(r.range(2, 9))
+                };
+                S::For {
+                    iv,
+                    lo: r.range(0, 1),
+                    hi,
+                    step: if r.chance(85) { 1 } else { 2 },
+                    body: gen_body(r, &inner, cnt, depth + 1),
+                }
             }
             78..=84 if depth < 2 => {
                 let iv = if depth == 0 { 8 } else { 9 };
                 let mut inner = ivs.to_vec();
                 inner.push(iv);
                 let cnt = 1 + r.below(3) as usize;
-                S::DoWhile { iv, n: E::V(r.below(2) as usize), body: gen_body(r, &inner, cnt, depth + 1) }
+                S::DoWhile {
+                    iv,
+                    n: E::V(r.below(2) as usize),
+                    body: gen_body(r, &inner, cnt, depth + 1),
+                }
             }
-            85..=92 if depth < 2 => S::If(gen_expr(r, ivs, 1), gen_body(r, ivs, 1 + r.below(2) as usize, depth + 1), gen_body(r, ivs, 1, depth + 1)),
+            85..=92 if depth < 2 => {
+                let cond = gen_expr(r, ivs, 1);
+                let then_len = 1 + r.below(2) as usize;
+                let then_body = gen_body(r, ivs, then_len, depth + 1);
+                S::If(cond, then_body, gen_body(r, ivs, 1, depth + 1))
+            }
             _ => S::Assign(2 + r.below(6) as usize, gen_expr(r, ivs, 1)),
         };
         out.push(s);
@@ -1008,8 +1151,19 @@ fn gen_body(r: &mut Rng, ivs: &[usize], n: usize, depth: usize) -> Vec<S> {
     out
 }
 fn random_inputs(r: &mut Rng) -> (Vec<i64>, Vec<Vec<i64>>) {
-    let regs = vec![r.range(0, 13), r.range(0, 13), r.range(0, 5), r.range(0, 5), 0, 1, 2, 3];
-    let mem = (0..NARR).map(|_| (0..ALEN).map(|_| r.range(-5, 20)).collect()).collect();
+    // Counter-based subscripts reach `bound - 1 + 3`: bounds up to 13 stay inside the 16 cells, larger ones can trap.
+    // Both matter: without trapping runs "a trap must stay a trap" would be checked on nothing.
+    let bound = |r: &mut Rng| {
+        if r.chance(15) {
+            r.range(14, 18)
+        } else {
+            r.range(0, 13)
+        }
+    };
+    let regs = vec![bound(r), bound(r), r.range(0, 5), r.range(0, 5), 0, 1, 2, 3];
+    let mem = (0..NARR)
+        .map(|_| (0..ALEN).map(|_| r.range(-5, 20)).collect())
+        .collect();
     (regs, mem)
 }
 
@@ -1049,7 +1203,10 @@ fn eval_nest(n: &Nest, mem: &mut Mem2, size: i64) {
             iv[n.order[0]] = a;
             iv[n.order[1]] = b;
             for s in &n.stmts {
-                let v = s.reads.iter().fold(s.k, |acc, r| acc.wrapping_add(mem[r.arr][cell(r, iv, d)]));
+                let v = s
+                    .reads
+                    .iter()
+                    .fold(s.k, |acc, r| acc.wrapping_add(mem[r.arr][cell(r, iv, d)]));
                 mem[s.w.arr][cell(&s.w, iv, d)] = v;
             }
         }
@@ -1145,7 +1302,15 @@ fn in_order(d: [Option<i64>; 2], order: [usize; 2]) -> [Option<i64>; 2] {
     [d[order[0]], d[order[1]]]
 }
 fn accesses(n: &Nest) -> Vec<(Acc, bool)> {
-    n.stmts.iter().flat_map(|s| s.reads.iter().map(|r| (*r, false)).chain(std::iter::once((s.w, true)))).collect()
+    n.stmts
+        .iter()
+        .flat_map(|s| {
+            s.reads
+                .iter()
+                .map(|r| (*r, false))
+                .chain(std::iter::once((s.w, true)))
+        })
+        .collect()
 }
 fn interchange_legal(n: &Nest) -> bool {
     let acc = accesses(n);
@@ -1208,19 +1373,41 @@ fn brute_dependent(a1: i64, c1: i64, a2: i64, c2: i64, trip: i64) -> bool {
 
 fn rand_sub(r: &mut Rng, pref: usize, size: i64) -> Sub {
     match r.below(100) {
-        0..=59 => Sub { var: Some(pref), off: r.range(-1, 1) },
-        60..=84 => Sub { var: Some(1 - pref), off: r.range(-1, 1) },
-        _ => Sub { var: None, off: r.range(1, size) },
+        0..=59 => Sub {
+            var: Some(pref),
+            off: r.range(-1, 1),
+        },
+        60..=84 => Sub {
+            var: Some(1 - pref),
+            off: r.range(-1, 1),
+        },
+        _ => Sub {
+            var: None,
+            off: r.range(1, size),
+        },
     }
 }
 fn rand_acc(r: &mut Rng, size: i64) -> Acc {
-    Acc { arr: r.below(2) as usize, sub: [rand_sub(r, 0, size), rand_sub(r, 1, size)] }
+    Acc {
+        arr: r.below(2) as usize,
+        sub: [rand_sub(r, 0, size), rand_sub(r, 1, size)],
+    }
 }
 fn rand_stmt(r: &mut Rng, size: i64) -> AStmt {
-    AStmt { w: rand_acc(r, size), reads: (0..1 + r.below(2)).map(|_| rand_acc(r, size)).collect(), k: r.range(0, 9) }
+    AStmt {
+        w: rand_acc(r, size),
+        reads: (0..1 + r.below(2)).map(|_| rand_acc(r, size)).collect(),
+        k: r.range(0, 9),
+    }
 }
 fn rand_mem(r: &mut Rng, size: i64) -> Mem2 {
-    (0..2).map(|_| (0..(size + 2) * (size + 2)).map(|_| r.range(-9, 9)).collect()).collect()
+    (0..2)
+        .map(|_| {
+            (0..(size + 2) * (size + 2))
+                .map(|_| r.range(-9, 9))
+                .collect()
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------- harness
@@ -1228,13 +1415,32 @@ fn demo_licm_shapes() {
     println!("-- LICM safety: an invariant load in a top-tested for versus a do-while");
     let load = |arr| E::Ld(arr, Box::new(E::C(3)), false);
     let acc = S::Assign(2, E::Bin(BOp::Add, Box::new(E::V(2)), Box::new(load(1))));
-    let for_loop = lower(&[S::For { iv: 8, lo: 0, hi: E::V(0), step: 1, body: vec![acc.clone()] }]);
-    let do_loop = lower(&[S::DoWhile { iv: 8, n: E::V(0), body: vec![acc] }]);
+    let for_loop = lower(&[S::For {
+        iv: 8,
+        lo: 0,
+        hi: E::V(0),
+        step: 1,
+        body: vec![acc.clone()],
+    }]);
+    let do_loop = lower(&[S::DoWhile {
+        iv: 8,
+        n: E::V(0),
+        body: vec![acc],
+    }]);
     for (name, f) in [("for", for_loop), ("do-while", do_loop)] {
         let mut g = f.clone();
         let n = licm(&mut g);
-        let loads_in_loop = g.blocks.iter().enumerate().filter(|(i, _)| *i > 0).flat_map(|(_, b)| &b.ins).filter(|i| matches!(i, Ins::Load(..))).count();
-        println!("   {name:<9} hoisted {n} instructions, loads left in blocks 1..: {loads_in_loop}");
+        let loads_in_loop = g
+            .blocks
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i > 0)
+            .flat_map(|(_, b)| &b.ins)
+            .filter(|i| matches!(i, Ins::Load(..)))
+            .count();
+        println!(
+            "   {name:<9} hoisted {n} instructions, loads left in blocks 1..: {loads_in_loop}"
+        );
         let (mut rng, mut ok) = (Rng(5), 0);
         for _ in 0..50 {
             let (regs, mem) = random_inputs(&mut rng);
@@ -1243,32 +1449,93 @@ fn demo_licm_shapes() {
         }
         println!("   {ok} inputs agree before/after");
         if name == "for" {
-            assert!(loads_in_loop >= 1, "the body of a top-tested loop may run zero times: the (non-speculable) load must stay");
+            assert!(
+                loads_in_loop >= 1,
+                "the body of a top-tested loop may run zero times: the (non-speculable) load must stay"
+            );
         } else {
             println!("{}", g.dump());
-            assert_eq!(loads_in_loop, 0, "do-while body always runs: its load dominates the exit and can be hoisted");
+            assert_eq!(
+                loads_in_loop, 0,
+                "do-while body always runs: its load dominates the exit and can be hoisted"
+            );
         }
     }
 }
 
+/// Directed counterexample (random programs rarely build this shape): a check that does not run on every iteration must stay.
+fn demo_conditional_check() {
+    let guard = E::Bin(BOp::Lt, Box::new(E::V(8)), Box::new(E::C(3)));
+    let body = vec![S::If(
+        guard,
+        vec![S::Store(0, E::V(8), false, E::C(7))],
+        vec![],
+    )];
+    let f0 = lower(&[S::For {
+        iv: 8,
+        lo: 0,
+        hi: E::V(0),
+        step: 1,
+        body,
+    }]);
+    let mut f = f0.clone();
+    assert_eq!(hoist_checks(&mut f), 0, "a conditional check was hoisted");
+    let mut regs = vec![0; 8];
+    regs[0] = ALEN + 4; // the loop counts past the array, but only i < 3 is ever used as an index
+    let mem: Mem2 = vec![vec![0; ALEN as usize]; NARR];
+    let (a, b) = (interp(&f0, &regs, &mem).0, interp(&f, &regs, &mem).0);
+    assert!(a.is_ok() && same(&a, &b));
+    println!(
+        "-- bounds hoist: `for i in 0..20 {{ if i < 3 {{ a[i] = 7 }} }}` keeps its check (hoisting it would trap a valid run)"
+    );
+}
+
 fn demo_strength() {
-    println!("-- strength reduction + unroll + bounds hoist on `for i in 0..n {{ a[i] = i*4 + a[i+1] }}`");
+    println!(
+        "-- strength reduction + unroll + bounds hoist on `for i in 0..n {{ a[i] = i*4 + a[i+1] }}`"
+    );
     let body = vec![S::Store(
         0,
         E::V(8),
         false,
-        E::Bin(BOp::Add, Box::new(E::Bin(BOp::Mul, Box::new(E::V(8)), Box::new(E::C(4)))), Box::new(E::Ld(0, Box::new(E::Bin(BOp::Add, Box::new(E::V(8)), Box::new(E::C(1)))), false))),
+        E::Bin(
+            BOp::Add,
+            Box::new(E::Bin(BOp::Mul, Box::new(E::V(8)), Box::new(E::C(4)))),
+            Box::new(E::Ld(
+                0,
+                Box::new(E::Bin(BOp::Add, Box::new(E::V(8)), Box::new(E::C(1)))),
+                false,
+            )),
+        ),
     )];
-    let f0 = lower(&[S::For { iv: 8, lo: 0, hi: E::V(0), step: 1, body }]);
+    let f0 = lower(&[S::For {
+        iv: 8,
+        lo: 0,
+        hi: E::V(0),
+        step: 1,
+        body,
+    }]);
     let mut f = f0.clone();
-    let counts = (strength_reduce(&mut f), hoist_checks(&mut f), unroll(&mut f), licm(&mut f), dce(&mut f));
+    let counts = (
+        strength_reduce(&mut f),
+        hoist_checks(&mut f),
+        unroll(&mut f),
+        licm(&mut f),
+        dce(&mut f),
+    );
     println!("   rewrites (sr, checks, unroll, licm, dce removed) = {counts:?}");
     let mut rng = Rng(9);
     let (mut c0, mut c1, mut w0, mut w1) = (0, 0, 0, 0);
     for n in 0..=11 {
         let mut regs = vec![0; 8];
         regs[0] = n;
-        let mem: Mem2 = (0..NARR).map(|a| (0..ALEN).map(|i| i * (a as i64 + 1) + rng.range(0, 3)).collect()).collect();
+        let mem: Mem2 = (0..NARR)
+            .map(|a| {
+                (0..ALEN)
+                    .map(|i| i * (a as i64 + 1) + rng.range(0, 3))
+                    .collect()
+            })
+            .collect();
         let (a, ia, ca) = interp(&f0, &regs, &mem);
         let (b, ib, cb) = interp(&f, &regs, &mem);
         assert!(same(&a, &b), "n={n}: {a:?} vs {b:?}");
@@ -1287,7 +1554,13 @@ fn verify_dominators() {
     let (mut graphs, mut irreducible) = (0, 0);
     for _ in 0..800 {
         let n = 2 + r.below(10) as usize;
-        let succs: Vec<Vec<usize>> = (0..n).map(|_| (0..r.below(3)).map(|_| r.below(n as u64) as usize).collect()).collect();
+        let succs: Vec<Vec<usize>> = (0..n)
+            .map(|_| {
+                (0..r.below(3))
+                    .map(|_| r.below(n as u64) as usize)
+                    .collect()
+            })
+            .collect();
         let c = dom_info(&succs);
         let nd = naive_dom(&succs, &c);
         for b in 0..n {
@@ -1295,15 +1568,26 @@ fn verify_dominators() {
                 continue;
             }
             for a in 0..n {
-                assert_eq!(c.dominates(a, b), nd[b].contains(&a), "dominates({a},{b}) disagrees with the set definition");
+                assert_eq!(
+                    c.dominates(a, b),
+                    nd[b].contains(&a),
+                    "dominates({a},{b}) disagrees with the set definition"
+                );
             }
         }
         // a back edge u->h must have h dominating u; a retreating edge whose target does NOT dominate means irreducible
-        let retreating = (0..n).any(|u| c.reachable(u) && succs[u].iter().any(|&s| c.num[s] <= c.num[u] && !c.dominates(s, u)));
+        let retreating = (0..n).any(|u| {
+            c.reachable(u)
+                && succs[u]
+                    .iter()
+                    .any(|&s| c.num[s] <= c.num[u] && !c.dominates(s, u))
+        });
         irreducible += retreating as usize;
         graphs += 1;
     }
-    println!("-- dominators: CHK == set-intersection definition on {graphs} random graphs ({irreducible} irreducible ones, loops there are not 'natural')");
+    println!(
+        "-- dominators: CHK == set-intersection definition on {graphs} random graphs ({irreducible} irreducible ones, loops there are not 'natural')"
+    );
 }
 
 #[derive(Default)]
@@ -1327,9 +1611,17 @@ fn verify_passes() {
     fn unroll_dce(f: &mut Func) -> usize {
         unroll(f) + dce(f)
     }
-    let passes: [(&str, Pass); 6] = [("licm", licm), ("strength reduce", sr_dce), ("bounds hoist", hoist_checks), ("unroll x4", unroll_dce), ("pipeline", pipeline), ("dce only", dce)];
+    let passes: [(&str, Pass); 6] = [
+        ("licm", licm),
+        ("strength reduce", sr_dce),
+        ("bounds hoist", hoist_checks),
+        ("unroll x4", unroll_dce),
+        ("pipeline", pipeline),
+        ("dce only", dce),
+    ];
     let mut tot: Vec<Totals> = passes.iter().map(|_| Totals::default()).collect();
-    let (mut base, mut loops_seen, mut traps, mut multi_loops) = (Totals::default(), 0usize, 0usize, 0usize);
+    let (mut base, mut loops_seen, mut traps, mut multi_loops) =
+        (Totals::default(), 0usize, 0usize, 0usize);
     for seed in 0..1500u64 {
         let mut r = Rng(0xFACE_FEED ^ (seed + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let n = 2 + r.below(3) as usize;
@@ -1341,15 +1633,28 @@ fn verify_passes() {
         }
         let loops = find_loops(&f0, &cfg);
         for l in &loops {
-            assert!(l.body.iter().all(|&b| cfg.dominates(l.header, b)), "header must dominate its natural loop");
+            assert!(
+                l.body.iter().all(|&b| cfg.dominates(l.header, b)),
+                "header must dominate its natural loop"
+            );
         }
         loops_seen += loops.len();
         multi_loops += (loops.len() > 1) as usize;
-        let transformed: Vec<(Func, usize)> = passes.iter().map(|(_, p)| { let mut g = f0.clone(); let k = p(&mut g); (g, k) }).collect();
+        let transformed: Vec<(Func, usize)> = passes
+            .iter()
+            .map(|(_, p)| {
+                let mut g = f0.clone();
+                let k = p(&mut g);
+                (g, k)
+            })
+            .collect();
         for _ in 0..3 {
             let (regs, mem) = random_inputs(&mut r);
             let (o0, i0, c0) = interp(&f0, &regs, &mem);
-            assert!(!matches!(o0, Err(Fail::Ub | Fail::Fuel)), "generated program must not hit UB or run out of fuel: {o0:?}");
+            assert!(
+                !matches!(o0, Err(Fail::Ub | Fail::Fuel)),
+                "generated program must not hit UB or run out of fuel: {o0:?}"
+            );
             let trapped = o0.is_err();
             traps += trapped as usize;
             if !trapped {
@@ -1359,7 +1664,11 @@ fn verify_passes() {
             }
             for (t, (g, k)) in tot.iter_mut().zip(&transformed) {
                 let (o1, i1, c1) = interp(g, &regs, &mem);
-                assert!(same(&o0, &o1), "behaviour changed (seed {seed})\n original: {o0:?}\n transformed: {o1:?}\n{}", g.dump());
+                assert!(
+                    same(&o0, &o1),
+                    "behaviour changed (seed {seed})\n original: {o0:?}\n transformed: {o1:?}\n{}",
+                    g.dump()
+                );
                 if !trapped {
                     t.insns += i1;
                     t.cost += c1;
@@ -1369,20 +1678,39 @@ fn verify_passes() {
             }
         }
     }
-    println!("   {loops_seen} natural loops found ({multi_loops} programs with several), {traps} trapping runs (traps must stay traps)");
-    println!("   {:<16} {:>9} {:>14} {:>14} {:>9}", "pass", "rewrites", "dyn insns", "weighted cost", "saved");
-    println!("   {:<16} {:>9} {:>14} {:>14}", "baseline", "-", base.insns, base.cost);
+    println!(
+        "   {loops_seen} natural loops found ({multi_loops} programs with several), {traps} trapping runs (traps must stay traps)"
+    );
+    println!(
+        "   {:<16} {:>9} {:>14} {:>14} {:>9}",
+        "pass", "rewrites", "dyn insns", "weighted cost", "saved"
+    );
+    println!(
+        "   {:<16} {:>9} {:>14} {:>14}",
+        "baseline", "-", base.insns, base.cost
+    );
     for ((name, _), t) in passes.iter().zip(&tot) {
         // only non-trapping runs are summed, so the baseline for the saving is the same set
         let pct = 100.0 * (base.cost as f64 - t.cost as f64) / base.cost as f64;
-        println!("   {:<16} {:>9} {:>14} {:>14} {:>8.1}%", name, t.applied, t.insns, t.cost, pct);
+        println!(
+            "   {:<16} {:>9} {:>14} {:>14} {:>8.1}%",
+            name, t.applied, t.insns, t.cost, pct
+        );
         assert!(t.runs == base.runs);
     }
+    assert!(
+        traps > 100 && base.runs > 2000,
+        "need both trapping and non-trapping runs, got {traps} and {}",
+        base.runs
+    );
     for ((name, _), t) in passes.iter().zip(&tot) {
         if *name != "dce only" {
             assert!(t.applied > 0, "{name} never fired: generator too weak");
         }
-        assert!(t.cost <= base.cost + base.cost / 50, "{name} made programs slower");
+        assert!(
+            t.cost <= base.cost + base.cost / 50,
+            "{name} made programs slower"
+        );
     }
     let p = &tot[4];
     assert!(p.cost < base.cost && p.insns < base.insns);
@@ -1400,40 +1728,67 @@ fn verify_nests() {
         let dep = brute_dependent(a1, c1, a2, c2, 12);
         if gcd_independent(a1, c1, a2, c2) {
             indep += 1;
-            assert!(!dep, "GCD test claimed independence of A[{a1}x+{c1}] / A[{a2}y+{c2}] but a collision exists");
+            assert!(
+                !dep,
+                "GCD test claimed independence of A[{a1}x+{c1}] / A[{a2}y+{c2}] but a collision exists"
+            );
         } else if !dep {
             maybe_but_none += 1; // GCD is conservative: ignores the loop bounds
         }
     }
-    println!("   GCD test: {indep} proven independent, never wrong; {maybe_but_none} 'maybe' answers that bounds would have refuted");
+    println!(
+        "   GCD test: {indep} proven independent, never wrong; {maybe_but_none} 'maybe' answers that bounds would have refuted"
+    );
     assert!(gcd_independent(2, 0, 2, 1) && !gcd_independent(2, 0, 4, 2));
 
     // interchange
     let (mut legal, mut illegal, mut witnessed) = (0, 0, 0);
     for _ in 0..1500 {
-        let n = Nest { order: [0, 1], stmts: (0..1 + r.below(2)).map(|_| rand_stmt(&mut r, size)).collect() };
-        let sw = Nest { order: [1, 0], ..n.clone() };
+        let n = Nest {
+            order: [0, 1],
+            stmts: (0..1 + r.below(2))
+                .map(|_| rand_stmt(&mut r, size))
+                .collect(),
+        };
+        let sw = Nest {
+            order: [1, 0],
+            ..n.clone()
+        };
         let (mut m1, mut m2) = (rand_mem(&mut r, size), vec![]);
         m2.clone_from(&m1);
         eval_nest(&n, &mut m1, size);
         eval_nest(&sw, &mut m2, size);
         if interchange_legal(&n) {
             legal += 1;
-            assert_eq!(m1, m2, "interchange declared legal but results differ: {n:?}");
+            assert_eq!(
+                m1, m2,
+                "interchange declared legal but results differ: {n:?}"
+            );
         } else {
             illegal += 1;
             witnessed += (m1 != m2) as usize;
         }
     }
-    println!("   interchange: {legal} legal (all verified equal), {illegal} refused ({witnessed} of them really change results)");
+    println!(
+        "   interchange: {legal} legal (all verified equal), {illegal} refused ({witnessed} of them really change results)"
+    );
     assert!(legal > 100 && witnessed > 20);
 
     // fusion
     let (mut ok, mut blocked, mut wit) = (0, 0, 0);
     for _ in 0..1500 {
-        let a = Nest { order: [0, 1], stmts: vec![rand_stmt(&mut r, size)] };
-        let b = Nest { order: [0, 1], stmts: vec![rand_stmt(&mut r, size)] };
-        let fused = Nest { order: [0, 1], stmts: vec![a.stmts[0].clone(), b.stmts[0].clone()] };
+        let a = Nest {
+            order: [0, 1],
+            stmts: vec![rand_stmt(&mut r, size)],
+        };
+        let b = Nest {
+            order: [0, 1],
+            stmts: vec![rand_stmt(&mut r, size)],
+        };
+        let fused = Nest {
+            order: [0, 1],
+            stmts: vec![a.stmts[0].clone(), b.stmts[0].clone()],
+        };
         let mut m1 = rand_mem(&mut r, size);
         let mut m2 = m1.clone();
         eval_nest(&a, &mut m1, size);
@@ -1447,27 +1802,79 @@ fn verify_nests() {
             wit += (m1 != m2) as usize;
         }
     }
-    println!("   fusion/fission: {ok} legal (all verified equal), {blocked} prevented ({wit} witnessed); the fission test is the same function");
+    println!(
+        "   fusion/fission: {ok} legal (all verified equal), {blocked} prevented ({wit} witnessed); the fission test is the same function"
+    );
     assert!(ok > 50 && wit > 20);
 
     // locality demo: A[j][i] = A[j][i] + 1 walks a column per inner iteration
-    let col = |arr| Acc { arr, sub: [Sub { var: Some(1), off: 0 }, Sub { var: Some(0), off: 0 }] };
-    let nest = Nest { order: [0, 1], stmts: vec![AStmt { w: col(0), reads: vec![col(0)], k: 1 }] };
-    let swapped = Nest { order: [1, 0], ..nest.clone() };
+    let col = |arr| Acc {
+        arr,
+        sub: [
+            Sub {
+                var: Some(1),
+                off: 0,
+            },
+            Sub {
+                var: Some(0),
+                off: 0,
+            },
+        ],
+    };
+    let nest = Nest {
+        order: [0, 1],
+        stmts: vec![AStmt {
+            w: col(0),
+            reads: vec![col(0)],
+            k: 1,
+        }],
+    };
+    let swapped = Nest {
+        order: [1, 0],
+        ..nest.clone()
+    };
     assert!(interchange_legal(&nest));
-    let (before, after) = (misses(&trace(&nest, 64), 32), misses(&trace(&swapped, 64), 32));
-    println!("   locality: A[j][i] += 1 on 64x64 (LRU cache of 32 lines x 8 cells): {before} misses -> {after} after interchange");
+    let (before, after) = (
+        misses(&trace(&nest, 64), 32),
+        misses(&trace(&swapped, 64), 32),
+    );
+    println!(
+        "   locality: A[j][i] += 1 on 64x64 (LRU cache of 32 lines x 8 cells): {before} misses -> {after} after interchange"
+    );
     assert!(after * 4 < before);
     // loop-carried flow dependence A[i][j] = A[i-1][j+1] has distance (1,-1): interchange would make it (-1,1)
-    let acc = |di, dj| Acc { arr: 0, sub: [Sub { var: Some(0), off: di }, Sub { var: Some(1), off: dj }] };
-    let skew = Nest { order: [0, 1], stmts: vec![AStmt { w: acc(0, 0), reads: vec![acc(-1, 1)], k: 0 }] };
-    println!("   A[i][j] = A[i-1][j+1] interchange legal? {} (distance (1,-1) would become (-1,1))", interchange_legal(&skew));
+    let acc = |di, dj| Acc {
+        arr: 0,
+        sub: [
+            Sub {
+                var: Some(0),
+                off: di,
+            },
+            Sub {
+                var: Some(1),
+                off: dj,
+            },
+        ],
+    };
+    let skew = Nest {
+        order: [0, 1],
+        stmts: vec![AStmt {
+            w: acc(0, 0),
+            reads: vec![acc(-1, 1)],
+            k: 0,
+        }],
+    };
+    println!(
+        "   A[i][j] = A[i-1][j+1] interchange legal? {} (distance (1,-1) would become (-1,1))",
+        interchange_legal(&skew)
+    );
     assert!(!interchange_legal(&skew));
 }
 
 fn main() {
     verify_dominators();
     demo_licm_shapes();
+    demo_conditional_check();
     demo_strength();
     verify_passes();
     verify_nests();

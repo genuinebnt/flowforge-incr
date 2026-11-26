@@ -9,6 +9,7 @@
 //! METHODS: RefCell::replace, RefCell::take, RefCell::into_inner, OnceCell::get_or_init, OnceCell::set, OnceCell::get, LazyCell::new, LazyCell::force, OnceLock::get_or_init,
 //! METHODS: OnceLock::set, LazyLock::new, LazyLock::force, Mutex::lock, Mutex::into_inner, Arc::from, Rc::from, Pin::new, Box::pin, Weak::new, Weak::strong_count
 //! DOCS: https://doc.rust-lang.org/std/boxed/struct.Box.html , https://doc.rust-lang.org/std/rc/struct.Rc.html , https://doc.rust-lang.org/std/sync/struct.Arc.html , https://doc.rust-lang.org/std/cell/index.html
+//! DEFINED IN: Box/Rc/Weak/Arc alloc; Cell/RefCell/OnceCell/LazyCell/Pin core; OnceLock/LazyLock/Mutex std (`std::sync`).
 //! NOT COVERED (and why): Rc::new_cyclic / Arc::new_cyclic beyond mention, UniqueRc and allocator-aware APIs (nightly), RefCell::map/Ref::map projections, Rc::into_raw/from_raw (unsafe, same shape as Box).
 #![allow(dead_code)]
 //!
@@ -36,10 +37,40 @@ use std::rc::{Rc, Weak};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 const COVERED: &[&str] = &[
-    "Box::new", "Rc::new", "Rc::clone", "strong_count", "Arc::new", "RefCell::borrow", "borrow_mut", "Cell::get", "Cell::set",
-    "downgrade", "upgrade", "weak_count", "ptr_eq", "try_unwrap", "get_mut", "make_mut", "Box::leak", "into_raw", "from_raw",
-    "into_boxed_slice", "Cell::replace", "Cell::take", "try_borrow", "try_borrow_mut", "RefCell::replace", "RefCell::take",
-    "into_inner", "OnceCell::get_or_init", "OnceCell::set", "LazyCell", "OnceLock", "LazyLock", "Mutex::lock", "Box::pin",
+    "Box::new",
+    "Rc::new",
+    "Rc::clone",
+    "strong_count",
+    "Arc::new",
+    "RefCell::borrow",
+    "borrow_mut",
+    "Cell::get",
+    "Cell::set",
+    "downgrade",
+    "upgrade",
+    "weak_count",
+    "ptr_eq",
+    "try_unwrap",
+    "get_mut",
+    "make_mut",
+    "Box::leak",
+    "into_raw",
+    "from_raw",
+    "into_boxed_slice",
+    "Cell::replace",
+    "Cell::take",
+    "try_borrow",
+    "try_borrow_mut",
+    "RefCell::replace",
+    "RefCell::take",
+    "into_inner",
+    "OnceCell::get_or_init",
+    "OnceCell::set",
+    "LazyCell",
+    "OnceLock",
+    "LazyLock",
+    "Mutex::lock",
+    "Box::pin",
 ];
 
 // ---- 0. Everyday core: Box --------------------------------------------------------------------------------
@@ -62,14 +93,21 @@ trait Shape {
 struct Sq(f64);
 struct Circ(f64);
 impl Shape for Sq {
-    fn area(&self) -> f64 { self.0 * self.0 }
+    fn area(&self) -> f64 {
+        self.0 * self.0
+    }
 }
 impl Shape for Circ {
-    fn area(&self) -> f64 { 3.0 * self.0 * self.0 }
+    fn area(&self) -> f64 {
+        3.0 * self.0 * self.0
+    }
 }
 
 fn section_box() {
-    let e = Expr::Add(Box::new(Expr::Num(2)), Box::new(Expr::Neg(Box::new(Expr::Num(5)))));
+    let e = Expr::Add(
+        Box::new(Expr::Num(2)),
+        Box::new(Expr::Neg(Box::new(Expr::Num(5)))),
+    );
     assert_eq!(eval(&e), -3);
     // Trait objects: different concrete types in one Vec.
     let shapes: Vec<Box<dyn Shape>> = vec![Box::new(Sq(2.0)), Box::new(Circ(1.0))];
@@ -80,7 +118,10 @@ fn section_box() {
     assert_eq!(moved.len(), 1 << 20);
     // Box<[T]> / Box<str>: fixed-size owned slice, drops the Vec's capacity word.
     let bs: Box<[i32]> = vec![1, 2, 3].into_boxed_slice();
-    assert_eq!((bs.len(), size_of::<Box<[i32]>>()), (3, 2 * size_of::<usize>()));
+    assert_eq!(
+        (bs.len(), size_of::<Box<[i32]>>()),
+        (3, 2 * size_of::<usize>())
+    );
     // Box::leak: &'static mut for process-lifetime data (config loaded once). Never free.
     let cfg: &'static mut String = Box::leak(Box::new(String::from("cfg")));
     cfg.push('!');
@@ -97,8 +138,8 @@ fn section_box() {
 // ---- 1. Rc / Weak: tree with parent pointers, cycles ----------------------------------------------------------
 struct TreeNode {
     name: String,
-    parent: RefCell<Weak<TreeNode>>,          // weak up: no cycle
-    children: RefCell<Vec<Rc<TreeNode>>>,     // strong down: parent owns children
+    parent: RefCell<Weak<TreeNode>>,      // weak up: no cycle
+    children: RefCell<Vec<Rc<TreeNode>>>, // strong down: parent owns children
     drops: Rc<Cell<u32>>,
 }
 impl Drop for TreeNode {
@@ -107,7 +148,12 @@ impl Drop for TreeNode {
     }
 }
 fn node(name: &str, drops: &Rc<Cell<u32>>) -> Rc<TreeNode> {
-    Rc::new(TreeNode { name: name.into(), parent: RefCell::new(Weak::new()), children: RefCell::new(vec![]), drops: drops.clone() })
+    Rc::new(TreeNode {
+        name: name.into(),
+        parent: RefCell::new(Weak::new()),
+        children: RefCell::new(vec![]),
+        drops: drops.clone(),
+    })
 }
 fn add_child(p: &Rc<TreeNode>, c: Rc<TreeNode>) {
     *c.parent.borrow_mut() = Rc::downgrade(p);
@@ -132,14 +178,31 @@ fn section_rc_weak() {
         drop(root); // leaf survives (we hold a clone) but its parent is gone
         assert!(leaf.parent.borrow().upgrade().is_none());
     }
-    assert_eq!(drops.get(), 2, "both nodes freed: no leak with Weak parents");
+    assert_eq!(
+        drops.get(),
+        2,
+        "both nodes freed: no leak with Weak parents"
+    );
     // Cycle leak demo: A -> B -> A with strong pointers never drops.
-    struct Leaky { next: RefCell<Option<Rc<Leaky>>>, drops: Rc<Cell<u32>> }
-    impl Drop for Leaky { fn drop(&mut self) { self.drops.set(self.drops.get() + 1); } }
+    struct Leaky {
+        next: RefCell<Option<Rc<Leaky>>>,
+        drops: Rc<Cell<u32>>,
+    }
+    impl Drop for Leaky {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+        }
+    }
     let d = Rc::new(Cell::new(0));
     {
-        let a = Rc::new(Leaky { next: RefCell::new(None), drops: d.clone() });
-        let b = Rc::new(Leaky { next: RefCell::new(Some(a.clone())), drops: d.clone() });
+        let a = Rc::new(Leaky {
+            next: RefCell::new(None),
+            drops: d.clone(),
+        });
+        let b = Rc::new(Leaky {
+            next: RefCell::new(Some(a.clone())),
+            drops: d.clone(),
+        });
         *a.next.borrow_mut() = Some(b.clone());
     }
     assert_eq!(d.get(), 0, "leaked: strong cycle keeps both alive");
@@ -164,7 +227,9 @@ trait Observer {
 }
 struct Recorder(Vec<String>);
 impl Observer for Recorder {
-    fn notify(&mut self, ev: &str) { self.0.push(ev.to_string()); }
+    fn notify(&mut self, ev: &str) {
+        self.0.push(ev.to_string());
+    }
 }
 struct Subject {
     observers: Vec<Weak<RefCell<dyn Observer>>>,
@@ -173,7 +238,10 @@ impl Subject {
     fn emit(&mut self, ev: &str) -> usize {
         // retain + upgrade: prune dead observers while notifying.
         self.observers.retain(|w| match w.upgrade() {
-            Some(o) => { o.borrow_mut().notify(ev); true }
+            Some(o) => {
+                o.borrow_mut().notify(ev);
+                true
+            }
             None => false,
         });
         self.observers.len()
@@ -185,7 +253,8 @@ fn section_observers() {
     let mut s = Subject { observers: vec![] };
     let wa: Weak<RefCell<dyn Observer>> = Rc::downgrade(&(a.clone() as Rc<RefCell<dyn Observer>>));
     s.observers.push(wa);
-    s.observers.push(Rc::downgrade(&(b.clone() as Rc<RefCell<dyn Observer>>)));
+    s.observers
+        .push(Rc::downgrade(&(b.clone() as Rc<RefCell<dyn Observer>>)));
     assert_eq!(s.emit("one"), 2);
     drop(b);
     assert_eq!(s.emit("two"), 1, "dead observer pruned");
@@ -201,7 +270,10 @@ struct Config {
 }
 fn section_arc() {
     // Pattern: readers clone the Arc (cheap), writers publish a new Arc. Readers keep a consistent snapshot.
-    let current = Mutex::new(Arc::new(Config { retries: 1, name: "a".into() }));
+    let current = Mutex::new(Arc::new(Config {
+        retries: 1,
+        name: "a".into(),
+    }));
     let snapshot = current.lock().unwrap().clone(); // lock held only for the clone
     {
         let mut guard = current.lock().unwrap();
@@ -212,7 +284,10 @@ fn section_arc() {
     assert_eq!(snapshot.retries, 1, "old reader unaffected");
     assert_eq!(current.lock().unwrap().retries, 5);
     // Arc::make_mut: copy-on-write only if shared.
-    let mut a = Arc::new(Config { retries: 0, name: "x".into() });
+    let mut a = Arc::new(Config {
+        retries: 0,
+        name: "x".into(),
+    });
     let b = a.clone();
     Arc::make_mut(&mut a).retries = 9;
     assert_eq!((a.retries, b.retries, Arc::strong_count(&b)), (9, 0, 1));
@@ -221,7 +296,10 @@ fn section_arc() {
     let n2 = Arc::clone(&name);
     assert_eq!((Arc::strong_count(&name), &*n2), (2, "shared-name"));
     let items: Arc<[u32]> = Arc::from(vec![1, 2, 3]);
-    let t = { let items = items.clone(); std::thread::spawn(move || items.iter().sum::<u32>()) };
+    let t = {
+        let items = items.clone();
+        std::thread::spawn(move || items.iter().sum::<u32>())
+    };
     assert_eq!(t.join().unwrap(), 6);
     // Arc::try_unwrap after all threads finished: get the inner value back.
     let solo = Arc::new(String::from("solo"));
@@ -239,7 +317,9 @@ impl Counter {
     // &self but mutates: interior mutability. Cell for Copy values, RefCell when you need references into it.
     fn fib(&self, n: u64) -> u64 {
         self.calls.set(self.calls.get() + 1);
-        if n < 2 { return n; }
+        if n < 2 {
+            return n;
+        }
         if let Some(&v) = self.memo.borrow().get(&n) {
             self.hits.set(self.hits.get() + 1);
             return v;
@@ -251,7 +331,11 @@ impl Counter {
     }
 }
 fn section_cells() {
-    let c = Counter { hits: Cell::new(0), memo: RefCell::new(HashMap::new()), calls: Cell::new(0) };
+    let c = Counter {
+        hits: Cell::new(0),
+        memo: RefCell::new(HashMap::new()),
+        calls: Cell::new(0),
+    };
     assert_eq!(c.fib(50), 12_586_269_025);
     assert!(c.calls.get() < 200, "memoised: linear, not exponential");
     // Cell: get/set/replace/take. take needs Default.
@@ -286,8 +370,12 @@ fn section_cells() {
     assert!(once.set("third".into()).is_err());
     // LazyCell: init closure stored with the cell; runs on first deref.
     let ran = Cell::new(0);
-    let lazy = LazyCell::new(|| { ran.set(ran.get() + 1); 40 + 2 });
+    let lazy = LazyCell::new(|| {
+        ran.set(ran.get() + 1);
+        40 + 2
+    });
     assert_eq!(ran.get(), 0);
+    assert_eq!(*LazyCell::force(&lazy), 42); // explicit initialisation; deref does the same implicitly
     assert_eq!((*lazy, *lazy, ran.get()), (42, 42, 1));
     println!("4. cells ok");
 }
@@ -309,10 +397,22 @@ fn section_statics_and_threads() {
     assert_eq!(SETTINGS.get_or_init(|| "ignored".into()), "prod");
     // Mutex<T> vs RefCell<T>: both give runtime-checked exclusive access; Mutex is Sync (threads), blocks instead of panicking.
     let counter = Arc::new(Mutex::new(0u32));
-    let hs: Vec<_> = (0..4).map(|_| { let c = counter.clone(); std::thread::spawn(move || { for _ in 0..1000 { *c.lock().unwrap() += 1; } }) }).collect();
+    let hs: Vec<_> = (0..4)
+        .map(|_| {
+            let c = counter.clone();
+            std::thread::spawn(move || {
+                for _ in 0..1000 {
+                    *c.lock().unwrap() += 1;
+                }
+            })
+        })
+        .collect();
     hs.into_iter().for_each(|h| h.join().unwrap());
     assert_eq!(*counter.lock().unwrap(), 4000);
-    assert_eq!(Arc::try_unwrap(counter).unwrap().into_inner().unwrap(), 4000);
+    assert_eq!(
+        Arc::try_unwrap(counter).unwrap().into_inner().unwrap(),
+        4000
+    );
     // Rc<RefCell<_>> is !Send: `thread::spawn(move || rc)` does not compile (see std_any_error_marker_traits).
     println!("5. statics/Mutex ok");
 }
@@ -325,7 +425,11 @@ struct SelfRef {
     _pin: std::marker::PhantomPinned,
 }
 fn section_pin() {
-    let mut b = Box::pin(SelfRef { data: "pinned".into(), ptr: std::ptr::null(), _pin: std::marker::PhantomPinned });
+    let mut b = Box::pin(SelfRef {
+        data: "pinned".into(),
+        ptr: std::ptr::null(),
+        _pin: std::marker::PhantomPinned,
+    });
     let p: *const String = &b.data;
     // SAFETY: we only set a field; we do not move the pinned struct.
     unsafe { b.as_mut().get_unchecked_mut().ptr = p };
@@ -351,7 +455,11 @@ fn section_production_tips() {
     // 4. A poisoned Mutex returns Err; services usually `lock().unwrap_or_else(|e| e.into_inner())` to keep going.
     let m2 = Arc::new(Mutex::new(0));
     let m3 = m2.clone();
-    let _ = std::thread::spawn(move || { let _g = m3.lock().unwrap(); panic!("poison") }).join();
+    let _ = std::thread::spawn(move || {
+        let _g = m3.lock().unwrap();
+        panic!("poison")
+    })
+    .join();
     assert!(m2.is_poisoned());
     let v = *m2.lock().unwrap_or_else(|e| e.into_inner());
     assert_eq!(v, 0);
@@ -359,7 +467,12 @@ fn section_production_tips() {
     // 6. RefCell: never keep a `Ref` across a call that might borrow_mut the same cell; copy values out early.
     // 7. Box<dyn Trait> needs `+ Send` to cross threads; spell `Box<dyn Fn() + Send + 'static>` in job queues.
     let jobs: Vec<Box<dyn FnOnce() -> u32 + Send + 'static>> = vec![Box::new(|| 1), Box::new(|| 2)];
-    assert_eq!(jobs.into_iter().map(|j| std::thread::spawn(j).join().unwrap()).sum::<u32>(), 3);
+    assert_eq!(
+        jobs.into_iter()
+            .map(|j| std::thread::spawn(j).join().unwrap())
+            .sum::<u32>(),
+        3
+    );
     // 8. Replace lazy_static/once_cell with LazyLock/OnceLock; use LazyLock for regexes/tables built once.
     // 9. Arc<str> beats String in structs cloned often (cache keys, log fields): clone = refcount bump.
     let key: Arc<str> = "tenant-1".into();
@@ -373,14 +486,20 @@ fn section_production_tips() {
     drop(strong);
     assert!(weak.upgrade().is_none());
     // 11. `Box<T>` field in a hot enum shrinks the enum (clippy::large_enum_variant): box the rare big variant.
-    enum Msg { Small(u8), Big(Box<[u8; 1024]>) }
+    enum Msg {
+        Small(u8),
+        Big(Box<[u8; 1024]>),
+    }
     assert!(size_of::<Msg>() <= 16);
     println!("7. production tips ok");
 }
 
 fn main() {
     let mut seen = std::collections::HashSet::new();
-    assert!(COVERED.iter().all(|m| seen.insert(*m)), "COVERED has duplicates");
+    assert!(
+        COVERED.iter().all(|m| seen.insert(*m)),
+        "COVERED has duplicates"
+    );
     section_box();
     section_rc_weak();
     section_observers();

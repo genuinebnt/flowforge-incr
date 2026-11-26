@@ -69,7 +69,10 @@ pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() && let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2]))
+        {
             out.push(h * 16 + l);
             i += 3;
         } else {
@@ -133,7 +136,10 @@ impl Workspace {
         found.dedup();
         let mut files = BTreeMap::new();
         for p in found {
-            let entry = self.files.remove(&p).unwrap_or(FileEntry { stamp: None, symbols: None });
+            let entry = self.files.remove(&p).unwrap_or(FileEntry {
+                stamp: None,
+                symbols: None,
+            });
             files.insert(p, entry);
         }
         self.files = files;
@@ -144,7 +150,9 @@ impl Workspace {
             self.truncated |= out.len() >= MAX_FILES;
             return;
         }
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
         let mut entries: Vec<_> = rd.filter_map(|e| e.ok()).collect();
         entries.sort_by_key(|e| e.file_name());
         for e in entries {
@@ -184,8 +192,15 @@ impl Workspace {
                 self.files.remove(&p);
             }
             1 | 2 => {
-                if self.inside(&p) && (self.files.len() < MAX_FILES || self.files.contains_key(&p)) {
-                    self.files.insert(p, FileEntry { stamp: None, symbols: None });
+                if self.inside(&p) && (self.files.len() < MAX_FILES || self.files.contains_key(&p))
+                {
+                    self.files.insert(
+                        p,
+                        FileEntry {
+                            stamp: None,
+                            symbols: None,
+                        },
+                    );
                 }
             }
             _ => {}
@@ -218,7 +233,11 @@ impl Workspace {
     /// Symbols of every workspace file not in `open` (a set of URIs served from memory).
     pub fn closed_symbols(&mut self, open: &dyn Fn(&str) -> bool) -> Vec<Rc<Vec<WsSymbol>>> {
         let paths: Vec<PathBuf> = self.files.keys().cloned().collect();
-        paths.iter().filter(|p| !open(&path_to_uri(p))).filter_map(|p| self.disk_symbols(p)).collect()
+        paths
+            .iter()
+            .filter(|p| !open(&path_to_uri(p)))
+            .filter_map(|p| self.disk_symbols(p))
+            .collect()
     }
 }
 
@@ -241,7 +260,10 @@ pub fn symbols_of(s: &Snapshot) -> Vec<WsSymbol> {
         if sym.span.is_empty() || sym.name.chars().all(|c| c.is_ascii_digit()) {
             continue; // tuple-variant fields are named `0`, `1`
         }
-        let container = sym.container.map(|c| s.an.index.def(c).name.clone()).filter(|n| !n.is_empty());
+        let container = sym
+            .container
+            .map(|c| s.an.index.def(c).name.clone())
+            .filter(|n| !n.is_empty());
         let start = s.lines.line_col_utf16(&s.src, sym.span.start as usize);
         out.push(WsSymbol {
             name: sym.name.clone(),
@@ -291,7 +313,11 @@ pub fn folders_from_initialize(p: &Value) -> Vec<PathBuf> {
         .filter_map(|f| f.get("uri").and_then(Value::as_str).and_then(uri_to_path))
         .collect();
     if out.is_empty() {
-        if let Some(p) = p.get("rootUri").and_then(Value::as_str).and_then(uri_to_path) {
+        if let Some(p) = p
+            .get("rootUri")
+            .and_then(Value::as_str)
+            .and_then(uri_to_path)
+        {
             out.push(p);
         } else if let Some(p) = p.get("rootPath").and_then(Value::as_str) {
             out.push(PathBuf::from(p));
@@ -299,4 +325,3 @@ pub fn folders_from_initialize(p: &Value) -> Vec<PathBuf> {
     }
     out
 }
-

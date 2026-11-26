@@ -9,10 +9,16 @@
 //! WHAT/HOW, section by section (each is verified, then printed as a table):
 //! * DOWNSAMPLING FOR CHARTS: LTTB (Largest Triangle Three Buckets) keeps first and last point and, per bucket, the point forming the largest triangle with the
 //!   previously chosen point and the AVERAGE of the next bucket: it preserves visual shape. MIN/MAX-per-bucket keeps both extremes of every bucket (<= 2 points
-//!   per bucket), so spikes can never disappear; asserted: global and per-bucket extrema survive. Error = linear-interpolation reconstruction vs the original.
+//!   per bucket), so the tallest spike of a bucket can never disappear (a second one in the same bucket can); asserted: global and per-bucket extrema survive. Error = linear-interpolation reconstruction vs the original.
+//!   WHAT LTTB DOES NOT PROMISE: it does not minimise reconstruction error. The triangle's third corners (previous pick, next-bucket average) are fixed while a bucket
+//!   is scanned, so area = 1/2 * |their x distance| * |candidate's vertical distance from the chord between them|: LTTB picks the point FARTHEST from that chord.
+//!   On white noise those are the outliers, so its mean error is clearly WORSE than blind every-nth decimation (asserted, as the counterexample). What it buys is
+//!   shape: the drawn line fills much more of each column's true [min, max] range ("envelope" column in the table; asserted on the noisy shapes). Asserted exactly:
+//!   every pick is the farthest-from-chord point of its bucket (separate formula as oracle), and a lone spike on a flat line is always kept.
 //! * DDSKETCH: log-spaced buckets with ratio gamma = (1+a)/(1-a); a value goes to bucket ceil(log_gamma x) and the bucket answers 2 gamma^i/(gamma+1), which is within
 //!   RELATIVE error a of every value in it. Hence any quantile is within a (asserted against exact quantiles). Sketches MERGE by adding bucket counts, so shards combine exactly.
-//!   Negative values use a mirrored store; zeros a counter; a bucket cap collapses the lowest buckets (upper quantiles stay accurate).
+//!   Negative values use a mirrored store; zeros a counter; a bucket cap collapses the lowest buckets: a quantile stays
+//!   accurate only while it is within `cap` bucket indices of the maximum (asserted both ways).
 //! * T-DIGEST: centroids (mean, weight) whose allowed size shrinks toward the tails by the scale function k(q) = delta/(2 pi) asin(2q-1) (a cluster may span at most one
 //!   unit of k), so tail quantiles are very accurate in RANK error; merge = concatenate centroids and recompress. Asserted: bounded rank error and centroid count.
 //! * EWMA with irregular spacing: alpha_t = 1 - exp(-dt / tau), so the filter depends on elapsed time, not on how many samples arrived (asserted: step response is
@@ -32,8 +38,8 @@
 //!
 //! TRY NEXT:
 //!   - [S] Run the DDSketch tests with `alpha = 0.05` and then `0.001`. Predict the bucket count for the lognormal data in each case, then print `buckets()` to check.
-//!   - [S] In `lttb`, choose the point of the bucket with the LARGEST vertical deviation instead of the largest triangle. Predict which row of the downsampling table
-//!     gets worse (spikes, noise or sine) and measure.
+//!   - [S] In `lttb`, choose the candidate CLOSEST to the chord instead of farthest from it. Predict which way "mean err" and "envelope" move on the noise rows, then
+//!     measure (the optimality assertion will fail, as it should: comment it out for the experiment).
 //!   - [M] Add `TDigest::cdf(x)` and use it to build a two-sample comparison (max CDF gap) that flags a latency distribution shift between two shards' merged digests.
 //!   - [M] Make CUSUM self-calibrating: estimate mu0 and sigma from the first 100 samples with the median/MAD functions here, and measure how the false-alarm rate changes
 //!     when the calibration window itself contains a spike.
@@ -66,7 +72,11 @@ fn median(v: &[f64]) -> f64 {
     let mut s = v.to_vec();
     s.sort_by(|a, b| a.total_cmp(b));
     let n = s.len();
-    if n % 2 == 1 { s[n / 2] } else { (s[n / 2 - 1] + s[n / 2]) / 2.0 }
+    if n % 2 == 1 {
+        s[n / 2]
+    } else {
+        (s[n / 2 - 1] + s[n / 2]) / 2.0
+    }
 }
 fn mean(v: &[f64]) -> f64 {
     v.iter().sum::<f64>() / v.len() as f64
@@ -76,29 +86,34 @@ fn mae(a: &[f64], b: &[f64]) -> f64 {
 }
 
 // ---------------------------------------------------------------- downsampling
+/// Index range of LTTB bucket `i`: the n-2 interior points split into threshold-2 buckets. Integer arithmetic, so no float rounding can drop a point.
+fn lttb_bucket(i: usize, n: usize, threshold: usize) -> (usize, usize) {
+    let edge = |j: usize| (j * (n - 2) / (threshold - 2) + 1).min(n);
+    (edge(i), edge(i + 1))
+}
 /// Largest-Triangle-Three-Buckets. Returns indices of the kept points (length == threshold, increasing, includes first and last).
 fn lttb(data: &[(f64, f64)], threshold: usize) -> Vec<usize> {
     let n = data.len();
     if threshold >= n || threshold < 3 {
         return (0..n).collect();
     }
-    let every = (n - 2) as f64 / (threshold - 2) as f64;
     let mut out = vec![0];
     let mut a = 0usize;
     for i in 0..threshold - 2 {
-        // average of the NEXT bucket
-        let avg_lo = ((i + 1) as f64 * every).floor() as usize + 1;
-        let avg_hi = (((i + 2) as f64 * every).floor() as usize + 1).min(n);
+        // average of the NEXT bucket (after the last real bucket that is just the final point)
+        let (avg_lo, avg_hi) = lttb_bucket(i + 1, n, threshold);
         let cnt = (avg_hi - avg_lo) as f64;
-        let (ax, ay) = data[avg_lo..avg_hi].iter().fold((0.0, 0.0), |s, p| (s.0 + p.0, s.1 + p.1));
+        let (ax, ay) = data[avg_lo..avg_hi]
+            .iter()
+            .fold((0.0, 0.0), |s, p| (s.0 + p.0, s.1 + p.1));
         let (avg_x, avg_y) = (ax / cnt, ay / cnt);
         // current bucket: pick the point with the largest triangle area (a, candidate, avg)
-        let lo = (i as f64 * every).floor() as usize + 1;
-        let hi = (((i + 1) as f64 * every).floor() as usize + 1).min(n);
+        let (lo, hi) = lttb_bucket(i, n, threshold);
         let (px, py) = data[a];
         let mut best = (-1.0, lo);
         for j in lo..hi {
-            let area = ((px - avg_x) * (data[j].1 - py) - (px - data[j].0) * (avg_y - py)).abs() * 0.5;
+            let area =
+                ((px - avg_x) * (data[j].1 - py) - (px - data[j].0) * (avg_y - py)).abs() * 0.5;
             if area > best.0 {
                 best = (area, j);
             }
@@ -140,53 +155,226 @@ fn reconstruction_error(data: &[(f64, f64)], kept: &[usize]) -> (f64, f64) {
             k += 1;
         }
         let (p, q) = (data[kept[k]], data[kept[(k + 1).min(kept.len() - 1)]]);
-        let est = if q.0 == p.0 { p.1 } else { p.1 + (q.1 - p.1) * (x - p.0) / (q.0 - p.0) };
+        let est = if q.0 == p.0 {
+            p.1
+        } else {
+            p.1 + (q.1 - p.1) * (x - p.0) / (q.0 - p.0)
+        };
         let e = (est - y).abs();
         linf = linf.max(e);
         sum += e;
     }
     (linf, sum / data.len() as f64)
 }
+/// Mean over `cols` pixel columns of the share of the true [min, max] range that the drawn polyline covers inside that column (1.0 = same vertical extent).
+fn envelope_coverage(ys: &[f64], kept: &[usize], cols: usize) -> f64 {
+    let n = ys.len();
+    let mut k = 0;
+    let mut sum = 0.0;
+    for c in 0..cols {
+        let (lo, hi) = (c * n / cols, (c + 1) * n / cols);
+        let (mut tmin, mut tmax, mut dmin, mut dmax) = (
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        );
+        for i in lo..hi {
+            while k + 2 < kept.len() && kept[k + 1] < i {
+                k += 1;
+            }
+            let (p, q) = (kept[k], kept[k + 1]);
+            // exact at the kept points themselves, interpolated in between
+            let drawn = if i == q {
+                ys[q]
+            } else {
+                ys[p] + (ys[q] - ys[p]) * (i as f64 - p as f64) / (q - p) as f64
+            };
+            (tmin, tmax) = (tmin.min(ys[i]), tmax.max(ys[i]));
+            (dmin, dmax) = (dmin.min(drawn), dmax.max(drawn));
+        }
+        sum += if tmax > tmin {
+            (dmax.min(tmax) - dmin.max(tmin)).max(0.0) / (tmax - tmin)
+        } else {
+            1.0
+        };
+    }
+    sum / cols as f64
+}
+/// Oracle for LTTB's greedy rule, phrased as vertical distance from the chord (not as a triangle area): each pick lies in its bucket and no other
+/// point of that bucket is farther from the line joining the previous pick to the average of the next bucket.
+fn assert_lttb_greedy(data: &[(f64, f64)], kept: &[usize], threshold: usize) {
+    let n = data.len();
+    assert_eq!(kept.len(), threshold);
+    assert!(
+        kept[0] == 0 && kept[threshold - 1] == n - 1 && kept.windows(2).all(|w| w[0] < w[1]),
+        "lttb invariants"
+    );
+    for i in 0..threshold - 2 {
+        let (lo, hi) = lttb_bucket(i, n, threshold);
+        let (nlo, nhi) = lttb_bucket(i + 1, n, threshold);
+        let next = &data[nlo..nhi];
+        let (cx, cy) = (
+            next.iter().map(|p| p.0).sum::<f64>() / next.len() as f64,
+            next.iter().map(|p| p.1).sum::<f64>() / next.len() as f64,
+        );
+        let (ax, ay) = data[kept[i]];
+        let dist = |j: usize| (data[j].1 - (ay + (cy - ay) * (data[j].0 - ax) / (cx - ax))).abs();
+        let pick = kept[i + 1];
+        let farthest = (lo..hi).map(dist).fold(0.0, f64::max);
+        assert!(
+            (lo..hi).contains(&pick),
+            "pick {pick} outside bucket {lo}..{hi}"
+        );
+        assert!(
+            dist(pick) >= farthest - 1e-9 * (1.0 + farthest),
+            "bucket {i}: picked distance {} but {farthest} was available",
+            dist(pick)
+        );
+    }
+}
+fn test_lttb_properties(rng: &mut Rng) {
+    // greedy rule on small random inputs with IRREGULAR x spacing and awkward n/threshold ratios
+    for _ in 0..2000 {
+        let n = 4 + rng.below(200) as usize;
+        let threshold = 3 + rng.below(n as u64 - 3) as usize;
+        let mut x = 0.0;
+        let data: Vec<(f64, f64)> = (0..n)
+            .map(|_| {
+                x += 0.01 + rng.f64() * 5.0;
+                (x, rng.gauss() * 10.0)
+            })
+            .collect();
+        assert_lttb_greedy(&data, &lttb(&data, threshold), threshold);
+    }
+    // a lone spike (either sign) on a flat line is always kept: in its own bucket it is the only point off the chord
+    let mut nth_hits = 0;
+    for _ in 0..2000 {
+        let n = 50 + rng.below(2000) as usize;
+        let threshold = 3 + rng.below(40) as usize;
+        let at = rng.below(n as u64) as usize;
+        let mut data: Vec<(f64, f64)> = (0..n).map(|i| (i as f64, 0.0)).collect();
+        data[at].1 = if rng.chance(0.5) { 40.0 } else { -40.0 };
+        assert!(
+            lttb(&data, threshold).contains(&at),
+            "lone spike at {at} lost (n={n}, threshold={threshold})"
+        );
+        nth_hits += every_nth(n, threshold).contains(&at) as usize;
+    }
+    assert!(nth_hits < 400, "decimation only keeps a spike by luck");
+    println!(
+        "LTTB: farthest-from-chord rule on 2000 irregular inputs ok; lone spike kept 2000/2000 (every-nth: {nth_hits}/2000)\n"
+    );
+}
 fn test_downsampling(rng: &mut Rng) {
     let n = 20_000;
     let shapes: [(&str, Box<dyn Fn(usize, &mut Rng) -> f64>); 3] = [
         ("sine", Box::new(|i, _| (i as f64 / 400.0).sin() * 10.0)),
         ("noise", Box::new(|_, r| r.gauss())),
-        ("spiky", Box::new(|i, r| (i as f64 / 700.0).sin() * 5.0 + r.gauss() * 0.3 + if r.chance(0.002) { 40.0 } else { 0.0 })),
+        (
+            "spiky",
+            Box::new(|i, r| {
+                (i as f64 / 700.0).sin() * 5.0
+                    + r.gauss() * 0.3
+                    + if r.chance(0.002) { 40.0 } else { 0.0 }
+            }),
+        ),
     ];
-    println!("downsampling {n} points to ~200 (error = polyline reconstruction vs original; peaks = share of the 20 largest points kept)");
-    println!("  {:<6} {:<10} {:>7} {:>9} {:>9} {:>7}", "shape", "method", "points", "max err", "mean err", "peaks");
+    println!(
+        "downsampling {n} points to ~200 (error = polyline reconstruction vs original; peaks = share of the 20 largest points kept)"
+    );
+    println!(
+        "  {:<6} {:<10} {:>7} {:>9} {:>9} {:>7} {:>9}",
+        "shape", "method", "points", "max err", "mean err", "peaks", "envelope"
+    );
     for (name, f) in &shapes {
         let ys: Vec<f64> = (0..n).map(|i| f(i, rng)).collect();
         let data: Vec<(f64, f64)> = ys.iter().enumerate().map(|(i, &y)| (i as f64, y)).collect();
         let mut top: Vec<usize> = (0..n).collect();
         top.sort_by(|&a, &b| ys[b].abs().total_cmp(&ys[a].abs()));
         top.truncate(20);
-        let methods: [(&str, Vec<usize>); 3] = [("lttb", lttb(&data, 200)), ("minmax", minmax(&ys, 100)), ("every-nth", every_nth(n, 200))];
+        let methods: [(&str, Vec<usize>); 3] = [
+            ("lttb", lttb(&data, 200)),
+            ("minmax", minmax(&ys, 100)),
+            ("every-nth", every_nth(n, 200)),
+        ];
         let mut errs = vec![];
         for (m, kept) in &methods {
             let (linf, l1) = reconstruction_error(&data, kept);
             let peaks = top.iter().filter(|i| kept.binary_search(i).is_ok()).count();
-            println!("  {name:<6} {m:<10} {:>7} {linf:>9.3} {l1:>9.3} {:>6}/20", kept.len(), peaks);
-            errs.push((linf, l1, peaks));
+            let envelope = envelope_coverage(&ys, kept, 100);
+            println!(
+                "  {name:<6} {m:<10} {:>7} {linf:>9.3} {l1:>9.3} {:>4}/20 {envelope:>9.3}",
+                kept.len(),
+                peaks
+            );
+            errs.push((linf, l1, peaks, envelope));
         }
         let kept = &methods[0].1;
-        assert_eq!(kept.len(), 200);
-        assert!(kept[0] == 0 && *kept.last().unwrap() == n - 1 && kept.windows(2).all(|w| w[0] < w[1]), "lttb invariants");
+        assert_lttb_greedy(&data, kept, 200);
         // min/max keeps every bucket's extremes, hence the global extremes
         let mm = &methods[1].1;
-        let (gmin, gmax) = (ys.iter().cloned().fold(f64::INFINITY, f64::min), ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max));
-        assert!(mm.iter().any(|&i| ys[i] == gmin) && mm.iter().any(|&i| ys[i] == gmax), "{name}: global extrema must survive min/max");
+        assert!(
+            (errs[1].3 - 1.0).abs() < 1e-12,
+            "{name}: min/max covers each of its 100 columns completely"
+        );
+        let (gmin, gmax) = (
+            ys.iter().cloned().fold(f64::INFINITY, f64::min),
+            ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max),
+        );
+        assert!(
+            mm.iter().any(|&i| ys[i] == gmin) && mm.iter().any(|&i| ys[i] == gmax),
+            "{name}: global extrema must survive min/max"
+        );
         for b in 0..100 {
             let (lo, hi) = (b * n / 100, (b + 1) * n / 100);
             let bmax = ys[lo..hi].iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            assert!(mm.iter().any(|&i| i >= lo && i < hi && ys[i] == bmax), "bucket {b} max lost");
+            assert!(
+                mm.iter().any(|&i| i >= lo && i < hi && ys[i] == bmax),
+                "bucket {b} max lost"
+            );
         }
         if *name == "spiky" {
-            assert_eq!(errs[1].2, 20, "min/max keeps every spike");
-            assert!(errs[1].0 < errs[2].0, "min/max max-error must beat naive decimation on spikes");
+            // NOT "every spike": a bucket keeps one maximum, so a second spike in the same bucket can be dropped. The exact guarantee is that
+            // a large positive peak is missing only if its bucket already shows one at least as tall. (Max error does not separate the methods
+            // here: one dropped spike, under any method, costs about the full spike height.)
+            for &i in top.iter().filter(|&&i| ys[i] > 0.0) {
+                assert!(
+                    mm.iter()
+                        .any(|&j| j * 100 / n == i * 100 / n && ys[j] >= ys[i]),
+                    "peak at {i} lost without a taller one in its bucket"
+                );
+            }
+            assert!(
+                errs[1].2 > errs[2].2,
+                "min/max keeps more of the largest peaks than decimation"
+            );
         }
-        assert!(errs[0].1 <= errs[2].1 * 1.05, "{name}: lttb mean error should not lose to every-nth");
+        if *name != "sine" {
+            assert!(
+                errs[0].3 > 1.5 * errs[2].3,
+                "{name}: lttb must draw far more of each column's range than every-nth"
+            );
+        }
+        if *name == "spiky" {
+            assert!(
+                errs[0].2 > errs[2].2,
+                "lttb keeps more of the largest peaks than decimation"
+            );
+        }
+        if *name == "noise" {
+            // The counterexample to "LTTB is more accurate": it selects outliers, and a line through outliers is far from the typical sample.
+            let mean_abs =
+                |kept: &[usize]| kept.iter().map(|&i| ys[i].abs()).sum::<f64>() / kept.len() as f64;
+            assert!(
+                mean_abs(kept) > 2.0 * mean_abs(&methods[2].1),
+                "lttb picks are biased towards extremes"
+            );
+            assert!(
+                errs[0].1 > 1.15 * errs[2].1,
+                "on white noise lttb has WORSE mean error than every-nth"
+            );
+        }
     }
 }
 
@@ -207,7 +395,17 @@ struct DdSketch {
 impl DdSketch {
     fn new(alpha: f64, max_buckets: usize) -> Self {
         let gamma = (1.0 + alpha) / (1.0 - alpha);
-        DdSketch { alpha, gamma, ln_gamma: gamma.ln(), pos: BTreeMap::new(), neg: BTreeMap::new(), zeros: 0, count: 0, max_buckets, collapsed: false }
+        DdSketch {
+            alpha,
+            gamma,
+            ln_gamma: gamma.ln(),
+            pos: BTreeMap::new(),
+            neg: BTreeMap::new(),
+            zeros: 0,
+            count: 0,
+            max_buckets,
+            collapsed: false,
+        }
     }
     fn index(&self, x: f64) -> i32 {
         (x.ln() / self.ln_gamma).ceil() as i32
@@ -230,7 +428,11 @@ impl DdSketch {
     fn enforce_cap(&mut self) {
         while self.pos.len() + self.neg.len() > self.max_buckets {
             // collapse the smallest-magnitude positive bucket into its neighbour (accuracy is sacrificed for the LOWEST quantiles)
-            let store = if self.pos.len() >= 2 { &mut self.pos } else { &mut self.neg };
+            let store = if self.pos.len() >= 2 {
+                &mut self.pos
+            } else {
+                &mut self.neg
+            };
             let (&lo, &c) = store.iter().next().unwrap();
             store.remove(&lo);
             let (&next, _) = store.iter().next().expect("cap too small");
@@ -239,7 +441,10 @@ impl DdSketch {
         }
     }
     fn merge(&mut self, other: &DdSketch) {
-        assert_eq!(self.alpha, other.alpha, "sketches must share the mapping to merge");
+        assert_eq!(
+            self.alpha, other.alpha,
+            "sketches must share the mapping to merge"
+        );
         for (&i, &c) in &other.pos {
             *self.pos.entry(i).or_default() += c;
         }
@@ -284,14 +489,39 @@ fn exact_quantile(sorted: &[f64], q: f64) -> f64 {
     sorted[(q * (sorted.len() - 1) as f64).floor() as usize]
 }
 fn test_ddsketch(rng: &mut Rng) {
-    println!("\nDDSketch relative error vs exact quantiles (alpha = 1%), 200k values per distribution");
-    println!("  {:<12} {:>8} {:>10} {:>12}", "data", "buckets", "max rel.err", "merged==single");
-    let qs = [0.0, 0.001, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999, 1.0];
+    println!(
+        "\nDDSketch relative error vs exact quantiles (alpha = 1%), 200k values per distribution"
+    );
+    println!(
+        "  {:<12} {:>8} {:>10} {:>12}",
+        "data", "buckets", "max rel.err", "merged==single"
+    );
+    let qs = [
+        0.0, 0.001, 0.01, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999, 1.0,
+    ];
     let dists: [(&str, Box<dyn Fn(&mut Rng) -> f64>); 4] = [
         ("lognormal", Box::new(|r| (r.gauss() * 1.5 + 3.0).exp())),
         ("uniform", Box::new(|r| r.f64() * 1000.0)),
-        ("mixed signs", Box::new(|r| if r.chance(0.5) { r.gauss() * 50.0 } else { -(r.gauss().abs() * 10.0) })),
-        ("with zeros", Box::new(|r| if r.chance(0.3) { 0.0 } else { r.f64().powi(3) * 1e4 })),
+        (
+            "mixed signs",
+            Box::new(|r| {
+                if r.chance(0.5) {
+                    r.gauss() * 50.0
+                } else {
+                    -(r.gauss().abs() * 10.0)
+                }
+            }),
+        ),
+        (
+            "with zeros",
+            Box::new(|r| {
+                if r.chance(0.3) {
+                    0.0
+                } else {
+                    r.f64().powi(3) * 1e4
+                }
+            }),
+        ),
     ];
     for (name, f) in &dists {
         let data: Vec<f64> = (0..200_000).map(|_| f(rng)).collect();
@@ -308,30 +538,76 @@ fn test_ddsketch(rng: &mut Rng) {
         let mut worst = 0.0f64;
         for &q in &qs {
             let (truth, est) = (exact_quantile(&sorted, q), single.quantile(q).unwrap());
-            let rel = if truth == 0.0 { est.abs() } else { (est - truth).abs() / truth.abs() };
+            let rel = if truth == 0.0 {
+                est.abs()
+            } else {
+                (est - truth).abs() / truth.abs()
+            };
             worst = worst.max(rel);
-            assert!(rel <= 0.01 * (1.0 + 1e-9), "{name} q={q}: est {est} truth {truth} rel {rel}");
+            assert!(
+                rel <= 0.01 * (1.0 + 1e-9),
+                "{name} q={q}: est {est} truth {truth} rel {rel}"
+            );
         }
-        assert!(single.pos == merged.pos && single.neg == merged.neg && single.zeros == merged.zeros, "{name}: merge must equal the single sketch exactly");
-        println!("  {name:<12} {:>8} {worst:>10.5} {:>12}", single.buckets(), "yes");
+        assert!(
+            single.pos == merged.pos && single.neg == merged.neg && single.zeros == merged.zeros,
+            "{name}: merge must equal the single sketch exactly"
+        );
+        println!(
+            "  {name:<12} {:>8} {worst:>10.5} {:>12}",
+            single.buckets(),
+            "yes"
+        );
     }
-    // bucket cap: lowest buckets collapse, upper quantiles keep the guarantee
-    let data: Vec<f64> = (0..200_000).map(|_| (rng.gauss() * 2.0 + 3.0).exp()).collect();
-    let mut capped = DdSketch::new(0.01, 150);
-    data.iter().for_each(|&x| capped.add(x));
+    // bucket cap: the LOWEST buckets collapse. A positive quantile x_q keeps its guarantee while it is within `cap` bucket indices of the maximum,
+    // index(max) - index(x_q) < cap: then there can never be `cap` occupied buckets above its own, so it is never merged upwards. This is a limit on
+    // the VALUE RANGE max/x_q (about gamma^cap), not on q: too small a cap for heavy-tailed data loses even the median.
+    let data: Vec<f64> = (0..200_000)
+        .map(|_| (rng.gauss() * 2.0 + 3.0).exp())
+        .collect();
     let mut sorted = data.clone();
     sorted.sort_by(|a, b| a.total_cmp(b));
-    assert!(capped.collapsed && capped.buckets() <= 150);
-    for q in [0.5, 0.9, 0.99, 0.999] {
-        let (t, e) = (exact_quantile(&sorted, q), capped.quantile(q).unwrap());
-        assert!((e - t).abs() / t <= 0.01 * (1.0 + 1e-9), "capped q={q}");
-    }
-    let (t, e) = (exact_quantile(&sorted, 0.0001), capped.quantile(0.0001).unwrap());
-    println!("  capped at 150 buckets (uncapped needs ~{}): p50..p99.9 still within 1%; p0.01 is {:.1}% off (collapsed side)", {
-        let mut full = DdSketch::new(0.01, usize::MAX);
-        data.iter().for_each(|&x| full.add(x));
+    let mut full = DdSketch::new(0.01, usize::MAX);
+    data.iter().for_each(|&x| full.add(x));
+    println!(
+        "  bucket cap on heavy-tailed data (uncapped uses {} buckets):",
         full.buckets()
-    }, 100.0 * (e - t).abs() / t);
+    );
+    for cap in [150usize, 600] {
+        let mut capped = DdSketch::new(0.01, cap);
+        data.iter().for_each(|&x| capped.add(x));
+        assert!(capped.collapsed && capped.buckets() <= cap);
+        let top = capped.index(sorted[sorted.len() - 1]);
+        let mut line = format!("    cap {cap:>4}:");
+        for q in [0.0001, 0.5, 0.9, 0.99, 0.999] {
+            let (t, e) = (exact_quantile(&sorted, q), capped.quantile(q).unwrap());
+            let rel = (e - t).abs() / t;
+            let covered = ((top - capped.index(t)) as usize) < cap;
+            assert!(
+                !covered || rel <= 0.01 * (1.0 + 1e-9),
+                "cap {cap} q={q}: inside the covered range but off by {rel}"
+            );
+            line += &format!(
+                "  p{} {:.1}%{}",
+                q * 100.0,
+                100.0 * rel,
+                if covered { "" } else { " (collapsed)" }
+            );
+        }
+        println!("{line}");
+        if cap == 150 {
+            let (t, e) = (exact_quantile(&sorted, 0.5), capped.quantile(0.5).unwrap());
+            assert!(
+                (e - t).abs() / t > 0.01,
+                "150 buckets cannot span median..max here, so the median is lost"
+            );
+        } else {
+            assert!(
+                ((top - capped.index(exact_quantile(&sorted, 0.5))) as usize) < cap,
+                "600 buckets reach down to the median (so the check above is not vacuous)"
+            );
+        }
+    }
 }
 
 // ---------------------------------------------------------------- t-digest
@@ -346,7 +622,14 @@ struct TDigest {
 }
 impl TDigest {
     fn new(delta: f64) -> Self {
-        TDigest { delta, cents: vec![], buf: vec![], total: 0.0, min: f64::INFINITY, max: f64::NEG_INFINITY }
+        TDigest {
+            delta,
+            cents: vec![],
+            buf: vec![],
+            total: 0.0,
+            min: f64::INFINITY,
+            max: f64::NEG_INFINITY,
+        }
     }
     fn k(&self, q: f64) -> f64 {
         self.delta / (2.0 * std::f64::consts::PI) * (2.0 * q - 1.0).clamp(-1.0, 1.0).asin()
@@ -408,28 +691,46 @@ impl TDigest {
             if i + 1 < c.len() {
                 let next_center = cum + c[i].1 + c[i + 1].1 / 2.0;
                 if target < next_center {
-                    return c[i].0 + (c[i + 1].0 - c[i].0) * (target - center) / (next_center - center);
+                    return c[i].0
+                        + (c[i + 1].0 - c[i].0) * (target - center) / (next_center - center);
                 }
             }
             cum += c[i].1;
         }
         let last_half = c[c.len() - 1].1 / 2.0;
-        let start = self.total - last_half;
-        self.max + (c[c.len() - 1].0 - self.max) * ((self.total - target) / last_half).min(1.0) * if target > start { 1.0 } else { 0.0 }
+        // upper tail (target >= last centre): interpolate from the last centroid (at its centre) to the exact max (at q = 1)
+        self.max
+            + (c[c.len() - 1].0 - self.max) * ((self.total - target) / last_half).clamp(0.0, 1.0)
     }
 }
 fn rank_error(sorted: &[f64], est: f64, q: f64) -> f64 {
     let le = sorted.partition_point(|&x| x <= est) as f64 / sorted.len() as f64;
     let lt = sorted.partition_point(|&x| x < est) as f64 / sorted.len() as f64;
-    if q >= lt && q <= le { 0.0 } else { (q - lt).abs().min((q - le).abs()) }
+    if q >= lt && q <= le {
+        0.0
+    } else {
+        (q - lt).abs().min((q - le).abs())
+    }
 }
 fn test_tdigest(rng: &mut Rng) {
     println!("\nt-digest rank error (delta = 100), 200k values");
-    println!("  {:<10} {:>9} {:>14} {:>14} {:>10}", "data", "centroids", "max err (mid)", "max err (tail)", "merged (8)");
+    println!(
+        "  {:<10} {:>9} {:>14} {:>14} {:>10}",
+        "data", "centroids", "max err (mid)", "max err (tail)", "merged (8)"
+    );
     let dists: [(&str, Box<dyn Fn(&mut Rng) -> f64>); 3] = [
         ("lognormal", Box::new(|r| (r.gauss() * 1.5).exp())),
         ("uniform", Box::new(|r| r.f64())),
-        ("bimodal", Box::new(|r| if r.chance(0.5) { r.gauss() } else { 100.0 + r.gauss() * 5.0 })),
+        (
+            "bimodal",
+            Box::new(|r| {
+                if r.chance(0.5) {
+                    r.gauss()
+                } else {
+                    100.0 + r.gauss() * 5.0
+                }
+            }),
+        ),
     ];
     for (name, f) in &dists {
         let data: Vec<f64> = (0..200_000).map(|_| f(rng)).collect();
@@ -445,7 +746,10 @@ fn test_tdigest(rng: &mut Rng) {
         sorted.sort_by(|a, b| a.total_cmp(b));
         let (mut mid, mut tail, mut mid_m, mut tail_m) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
         for q in [0.001, 0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99, 0.999] {
-            let (e1, e2) = (rank_error(&sorted, td.quantile(q), q), rank_error(&sorted, merged.quantile(q), q));
+            let (e1, e2) = (
+                rank_error(&sorted, td.quantile(q), q),
+                rank_error(&sorted, merged.quantile(q), q),
+            );
             if (0.05..=0.95).contains(&q) {
                 mid = mid.max(e1);
                 mid_m = mid_m.max(e2);
@@ -456,10 +760,23 @@ fn test_tdigest(rng: &mut Rng) {
         }
         td.compress();
         merged.compress();
-        println!("  {name:<10} {:>9} {mid:>14.5} {tail:>14.5} {:>10.5}", td.cents.len(), mid_m.max(tail_m));
-        assert!(td.cents.len() < 200 && merged.cents.len() < 300, "centroid count stays O(delta)");
-        assert!(mid < 0.01 && tail < 0.002, "{name}: single digest rank errors {mid} {tail}");
-        assert!(mid_m < 0.012 && tail_m < 0.003, "{name}: merged digest rank errors {mid_m} {tail_m}");
+        println!(
+            "  {name:<10} {:>9} {mid:>14.5} {tail:>14.5} {:>10.5}",
+            td.cents.len(),
+            mid_m.max(tail_m)
+        );
+        assert!(
+            td.cents.len() < 200 && merged.cents.len() < 300,
+            "centroid count stays O(delta)"
+        );
+        assert!(
+            mid < 0.01 && tail < 0.002,
+            "{name}: single digest rank errors {mid} {tail}"
+        );
+        assert!(
+            mid_m < 0.012 && tail_m < 0.003,
+            "{name}: merged digest rank errors {mid_m} {tail_m}"
+        );
     }
 }
 
@@ -485,7 +802,10 @@ fn test_ewma(rng: &mut Rng) {
         }
         let e = ewma_irregular(&ts, &xs, tau);
         let analytic = c + (e0 - c) * (-(t) / tau).exp();
-        assert!((e.last().unwrap() - analytic).abs() < 1e-9, "split-independence");
+        assert!(
+            (e.last().unwrap() - analytic).abs() < 1e-9,
+            "split-independence"
+        );
     }
     // zero gap: a repeated timestamp has alpha = 0 and changes nothing
     let e = ewma_irregular(&[0.0, 1.0, 1.0, 2.0], &[0.0, 10.0, 999.0, 10.0], 3.0);
@@ -496,9 +816,16 @@ fn test_ewma(rng: &mut Rng) {
     let ts: Vec<f64> = (0..50).map(|i| i as f64 * 2.0).collect();
     let a = 1.0 - (-2.0f64 / tau).exp();
     let mut s = xs[0];
-    let fixed: Vec<f64> = std::iter::once(s).chain(xs[1..].iter().map(|&x| { s = a * x + (1.0 - a) * s; s })).collect();
+    let fixed: Vec<f64> = std::iter::once(s)
+        .chain(xs[1..].iter().map(|&x| {
+            s = a * x + (1.0 - a) * s;
+            s
+        }))
+        .collect();
     assert!(mae(&ewma_irregular(&ts, &xs, tau), &fixed) < 1e-12);
-    println!("\nirregular EWMA: split-independent step response, zero-gap no-op, regular == fixed alpha: ok");
+    println!(
+        "\nirregular EWMA: split-independent step response, zero-gap no-op, regular == fixed alpha: ok"
+    );
 }
 
 fn seasonal_decompose(x: &[f64], m: usize) -> (Vec<Option<f64>>, Vec<f64>, Vec<Option<f64>>) {
@@ -513,7 +840,8 @@ fn seasonal_decompose(x: &[f64], m: usize) -> (Vec<Option<f64>>, Vec<f64>, Vec<O
             Some(if m % 2 == 1 {
                 mean(&x[i - h..=i + h])
             } else {
-                (x[i - h] / 2.0 + x[i - h + 1..i + h].iter().sum::<f64>() + x[i + h] / 2.0) / m as f64
+                (x[i - h] / 2.0 + x[i - h + 1..i + h].iter().sum::<f64>() + x[i + h] / 2.0)
+                    / m as f64
             })
         })
         .collect();
@@ -527,7 +855,9 @@ fn seasonal_decompose(x: &[f64], m: usize) -> (Vec<Option<f64>>, Vec<f64>, Vec<O
     let raw: Vec<f64> = sums.iter().map(|&(s, c)| s / c as f64).collect();
     let centre = mean(&raw);
     let seasonal: Vec<f64> = raw.iter().map(|s| s - centre).collect();
-    let resid = (0..n).map(|i| trend[i].map(|t| x[i] - t - seasonal[i % m])).collect();
+    let resid = (0..n)
+        .map(|i| trend[i].map(|t| x[i] - t - seasonal[i % m]))
+        .collect();
     (trend, seasonal, resid)
 }
 struct HoltWinters {
@@ -543,7 +873,15 @@ impl HoltWinters {
     fn init(x: &[f64], m: usize, (a, b, g): (f64, f64, f64)) -> Self {
         let l0 = mean(&x[..m]);
         let trend = (mean(&x[m..2 * m]) - l0) / m as f64;
-        HoltWinters { level: l0, trend, season: x[..m].iter().map(|v| v - l0).collect(), t: 0, a, b, g }
+        HoltWinters {
+            level: l0,
+            trend,
+            season: x[..m].iter().map(|v| v - l0).collect(),
+            t: 0,
+            a,
+            b,
+            g,
+        }
     }
     fn forecast1(&self) -> f64 {
         self.level + self.trend + self.season[self.t % self.season.len()]
@@ -560,14 +898,24 @@ impl HoltWinters {
 }
 fn test_decomposition(rng: &mut Rng) {
     let m = 12;
-    let pattern: Vec<f64> = (0..m).map(|i| 5.0 * (i as f64 / m as f64 * 6.2832).sin()).collect();
-    let x: Vec<f64> = (0..240).map(|i| 0.05 * i as f64 + pattern[i % m] + 0.3 * rng.gauss()).collect();
+    let pattern: Vec<f64> = (0..m)
+        .map(|i| 5.0 * (i as f64 / m as f64 * 6.2832).sin())
+        .collect();
+    let x: Vec<f64> = (0..240)
+        .map(|i| 0.05 * i as f64 + pattern[i % m] + 0.3 * rng.gauss())
+        .collect();
     let (trend, seasonal, resid) = seasonal_decompose(&x, m);
     let centred_pattern: Vec<f64> = pattern.iter().map(|p| p - mean(&pattern)).collect();
-    let err = seasonal.iter().zip(&centred_pattern).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+    let err = seasonal
+        .iter()
+        .zip(&centred_pattern)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f64::max);
     let rs: Vec<f64> = resid.iter().flatten().copied().collect();
     let rstd = (rs.iter().map(|r| r * r).sum::<f64>() / rs.len() as f64).sqrt();
-    println!("\ndecomposition-lite (period 12, slope 0.05, noise 0.3): max seasonal error {err:.3}, residual std {rstd:.3}");
+    println!(
+        "\ndecomposition-lite (period 12, slope 0.05, noise 0.3): max seasonal error {err:.3}, residual std {rstd:.3}"
+    );
     assert!(err < 0.2 && rstd < 0.45 && trend.iter().flatten().count() == 240 - m);
 }
 
@@ -622,20 +970,37 @@ fn test_anomaly(rng: &mut Rng) {
         fe += ewma_chart_alarms(&x, 0.0, 1.0, 0.2, 3.0).len();
     }
     let per = (trials * len) as f64;
-    println!("\nanomaly detectors on {trials} null series of {len} samples: false alarms per 1000 samples");
-    println!("  robust z (w=50, 3.5): {:.2}   CUSUM (k=.5, h=5): {:.2}   EWMA chart (l=.2, L=3): {:.2}", fz as f64 / per * 1000.0, fc as f64 / per * 1000.0, fe as f64 / per * 1000.0);
-    assert!((fz as f64 / per) < 0.01 && (fc as f64 / per) < 0.01 && (fe as f64 / per) < 0.01, "bounded false-positive rate");
+    println!(
+        "\nanomaly detectors on {trials} null series of {len} samples: false alarms per 1000 samples"
+    );
+    println!(
+        "  robust z (w=50, 3.5): {:.2}   CUSUM (k=.5, h=5): {:.2}   EWMA chart (l=.2, L=3): {:.2}",
+        fz as f64 / per * 1000.0,
+        fc as f64 / per * 1000.0,
+        fe as f64 / per * 1000.0
+    );
+    assert!(
+        (fz as f64 / per) < 0.01 && (fc as f64 / per) < 0.01 && (fe as f64 / per) < 0.01,
+        "bounded false-positive rate"
+    );
 
     // 2. detection delay after a mean shift at t0
-    println!("  detection delay (samples after a shift at t=100; mean over 400 runs; missed in parentheses)");
-    println!("  {:>6} {:>14} {:>14} {:>14}", "shift", "robust z", "CUSUM", "EWMA chart");
+    println!(
+        "  detection delay (samples after a shift at t=100; mean over 400 runs; missed in parentheses)"
+    );
+    println!(
+        "  {:>6} {:>14} {:>14} {:>14}",
+        "shift", "robust z", "CUSUM", "EWMA chart"
+    );
     let t0 = 100;
     for shift in [0.5, 1.0, 2.0, 3.0, 5.0] {
         let mut cols = vec![];
         for det in 0..3 {
             let (mut sum, mut hit, mut miss) = (0usize, 0usize, 0usize);
             for _ in 0..400 {
-                let x: Vec<f64> = (0..400).map(|i| rng.gauss() + if i >= t0 { shift } else { 0.0 }).collect();
+                let x: Vec<f64> = (0..400)
+                    .map(|i| rng.gauss() + if i >= t0 { shift } else { 0.0 })
+                    .collect();
                 let alarms = match det {
                     0 => robust_z_alarms(&x, 50, 3.5),
                     1 => cusum_alarms(&x, 0.0, 1.0, 0.5, 5.0),
@@ -651,15 +1016,27 @@ fn test_anomaly(rng: &mut Rng) {
             }
             cols.push((sum as f64 / hit.max(1) as f64, miss));
         }
-        println!("  {shift:>5.1}σ {:>9.1} ({:>3}) {:>9.1} ({:>3}) {:>9.1} ({:>3})", cols[0].0, cols[0].1, cols[1].0, cols[1].1, cols[2].0, cols[2].1);
+        println!(
+            "  {shift:>5.1}σ {:>9.1} ({:>3}) {:>9.1} ({:>3}) {:>9.1} ({:>3})",
+            cols[0].0, cols[0].1, cols[1].0, cols[1].1, cols[2].0, cols[2].1
+        );
         if shift == 2.0 {
-            assert!(cols[1].0 < 10.0 && cols[2].0 < 12.0 && cols[1].1 == 0 && cols[2].1 == 0, "CUSUM/EWMA must catch a 2σ shift fast");
+            assert!(
+                cols[1].0 < 10.0 && cols[2].0 < 12.0 && cols[1].1 == 0 && cols[2].1 == 0,
+                "CUSUM/EWMA must catch a 2σ shift fast"
+            );
         }
         if shift == 1.0 {
-            assert!(cols[1].0 < 25.0 && cols[2].0 < 25.0 && cols[1].1 == 0, "and a 1σ shift within bounded delay");
+            assert!(
+                cols[1].0 < 25.0 && cols[2].0 < 25.0 && cols[1].1 == 0,
+                "and a 1σ shift within bounded delay"
+            );
         }
         if shift == 5.0 {
-            assert!(cols[0].0 < 5.0 && cols[0].1 == 0, "a 5σ shift trips even the single-point z-score at once");
+            assert!(
+                cols[0].0 < 5.0 && cols[0].1 == 0,
+                "a 5σ shift trips even the single-point z-score at once"
+            );
         }
     }
 
@@ -680,7 +1057,9 @@ fn test_anomaly(rng: &mut Rng) {
         fnn += truth.iter().filter(|t| !alarms.contains(t)).count();
     }
     let (prec, rec) = (tp as f64 / (tp + fp) as f64, tp as f64 / (tp + fnn) as f64);
-    println!("  injected ±9σ spikes (2% of samples): precision {prec:.3}, recall {rec:.3} (robust window ignores earlier spikes)");
+    println!(
+        "  injected ±9σ spikes (2% of samples): precision {prec:.3}, recall {rec:.3} (robust window ignores earlier spikes)"
+    );
     assert!(rec > 0.95 && prec > 0.9);
 }
 
@@ -706,7 +1085,10 @@ fn pelt(x: &[f64], beta: f64) -> (f64, Vec<usize>) {
     let mut last = vec![0usize; n + 1];
     let mut cand = vec![0usize];
     for t in 1..=n {
-        let (best, arg) = cand.iter().map(|&s| (f[s] + l2_cost(&p, s, t) + beta, s)).fold((f64::INFINITY, 0), |a, b| if b.0 < a.0 { b } else { a });
+        let (best, arg) = cand
+            .iter()
+            .map(|&s| (f[s] + l2_cost(&p, s, t) + beta, s))
+            .fold((f64::INFINITY, 0), |a, b| if b.0 < a.0 { b } else { a });
         f[t] = best;
         last[t] = arg;
         cand.retain(|&s| f[s] + l2_cost(&p, s, t) <= f[t]); // pruning rule (valid because cost is additive: K = 0)
@@ -727,19 +1109,30 @@ fn optimal_partition_quadratic(x: &[f64], beta: f64) -> f64 {
     let mut f = vec![0.0; n + 1];
     f[0] = -beta;
     for t in 1..=n {
-        f[t] = (0..t).map(|s| f[s] + l2_cost(&p, s, t) + beta).fold(f64::INFINITY, f64::min);
+        f[t] = (0..t)
+            .map(|s| f[s] + l2_cost(&p, s, t) + beta)
+            .fold(f64::INFINITY, f64::min);
     }
     f[n]
 }
 fn binseg(x: &[f64], beta: f64, min_size: usize) -> Vec<usize> {
     let p = prefix(x);
     let mut out = vec![];
-    fn rec(p: &(Vec<f64>, Vec<f64>), lo: usize, hi: usize, beta: f64, min_size: usize, out: &mut Vec<usize>) {
+    fn rec(
+        p: &(Vec<f64>, Vec<f64>),
+        lo: usize,
+        hi: usize,
+        beta: f64,
+        min_size: usize,
+        out: &mut Vec<usize>,
+    ) {
         if hi - lo < 2 * min_size {
             return;
         }
         let whole = l2_cost(p, lo, hi);
-        let (gain, t) = (lo + min_size..=hi - min_size).map(|t| (whole - l2_cost(p, lo, t) - l2_cost(p, t, hi), t)).fold((f64::NEG_INFINITY, 0), |a, b| if b.0 > a.0 { b } else { a });
+        let (gain, t) = (lo + min_size..=hi - min_size)
+            .map(|t| (whole - l2_cost(p, lo, t) - l2_cost(p, t, hi), t))
+            .fold((f64::NEG_INFINITY, 0), |a, b| if b.0 > a.0 { b } else { a });
         if gain > beta {
             out.push(t);
             rec(p, lo, t, beta, min_size, out);
@@ -755,47 +1148,84 @@ fn objective(x: &[f64], cps: &[usize], beta: f64) -> f64 {
     let mut bounds = vec![0];
     bounds.extend_from_slice(cps);
     bounds.push(x.len());
-    bounds.windows(2).map(|w| l2_cost(&p, w[0], w[1])).sum::<f64>() + beta * cps.len() as f64
+    bounds
+        .windows(2)
+        .map(|w| l2_cost(&p, w[0], w[1]))
+        .sum::<f64>()
+        + beta * cps.len() as f64
 }
 fn test_changepoints(rng: &mut Rng) {
     // PELT is exact: same objective as the O(n^2) dynamic program
     for _ in 0..300 {
         let n = 10 + rng.below(70) as usize;
         let mut level = 0.0;
-        let x: Vec<f64> = (0..n).map(|_| {
-            if rng.chance(0.06) {
-                level = rng.gauss() * 3.0;
-            }
-            level + rng.gauss() * 0.5
-        }).collect();
+        let x: Vec<f64> = (0..n)
+            .map(|_| {
+                if rng.chance(0.06) {
+                    level = rng.gauss() * 3.0;
+                }
+                level + rng.gauss() * 0.5
+            })
+            .collect();
         let beta = 1.0 + rng.f64() * 10.0;
         let (fp, cps) = pelt(&x, beta);
         let fq = optimal_partition_quadratic(&x, beta);
-        assert!((fp - fq).abs() < 1e-7 * (1.0 + fq.abs()), "PELT {fp} vs DP {fq}");
-        assert!((objective(&x, &cps, beta) - fp).abs() < 1e-6 * (1.0 + fp.abs()), "reported changepoints match the objective");
+        assert!(
+            (fp - fq).abs() < 1e-7 * (1.0 + fq.abs()),
+            "PELT {fp} vs DP {fq}"
+        );
+        assert!(
+            (objective(&x, &cps, beta) - fp).abs() < 1e-6 * (1.0 + fp.abs()),
+            "reported changepoints match the objective"
+        );
     }
     // piecewise-constant signal with known change points
     let truth = [150usize, 300, 420, 800];
     let means = [0.0, 3.0, -1.0, 2.5, 0.5];
     let n = 1000;
-    let x: Vec<f64> = (0..n).map(|i| means[truth.iter().filter(|&&c| i >= c).count()] + rng.gauss()).collect();
+    let x: Vec<f64> = (0..n)
+        .map(|i| means[truth.iter().filter(|&&c| i >= c).count()] + rng.gauss())
+        .collect();
     let beta = 3.0 * (n as f64).ln();
     let (obj, cps) = pelt(&x, beta);
     let bs = binseg(&x, beta, 5);
     println!("\nchange points (n = {n}, noise sigma 1, penalty beta = {beta:.1}):");
-    println!("  true     {truth:?}\n  PELT     {cps:?}  objective {obj:.1}\n  bin.seg. {bs:?}  objective {:.1}", objective(&x, &bs, beta));
-    assert_eq!(cps.len(), truth.len(), "no missed or spurious change points");
-    assert!(cps.iter().zip(&truth).all(|(&c, &t)| (c as i64 - t as i64).abs() <= 6), "locations within ±6 samples");
-    assert!(obj <= objective(&x, &bs, beta) + 1e-9, "PELT is optimal, so never worse than greedy binary segmentation");
+    println!(
+        "  true     {truth:?}\n  PELT     {cps:?}  objective {obj:.1}\n  bin.seg. {bs:?}  objective {:.1}",
+        objective(&x, &bs, beta)
+    );
+    assert_eq!(
+        cps.len(),
+        truth.len(),
+        "no missed or spurious change points"
+    );
+    assert!(
+        cps.iter()
+            .zip(&truth)
+            .all(|(&c, &t)| (c as i64 - t as i64).abs() <= 6),
+        "locations within ±6 samples"
+    );
+    assert!(
+        obj <= objective(&x, &bs, beta) + 1e-9,
+        "PELT is optimal, so never worse than greedy binary segmentation"
+    );
     // pure noise: no changes at this penalty
     let noise: Vec<f64> = (0..1000).map(|_| rng.gauss()).collect();
-    assert!(pelt(&noise, beta).1.is_empty(), "pure noise must give no change point");
+    assert!(
+        pelt(&noise, beta).1.is_empty(),
+        "pure noise must give no change point"
+    );
 }
 
 // ---------------------------------------------------------------- forecasting
 fn ar1_fit(x: &[f64]) -> (f64, f64) {
     let mu = mean(x);
-    let (num, den) = (1..x.len()).fold((0.0, 0.0), |(n, d), i| (n + (x[i] - mu) * (x[i - 1] - mu), d + (x[i - 1] - mu).powi(2)));
+    let (num, den) = (1..x.len()).fold((0.0, 0.0), |(n, d), i| {
+        (
+            n + (x[i] - mu) * (x[i - 1] - mu),
+            d + (x[i - 1] - mu).powi(2),
+        )
+    });
     (mu, num / den)
 }
 fn test_forecasting(rng: &mut Rng) {
@@ -806,15 +1236,24 @@ fn test_forecasting(rng: &mut Rng) {
     for i in 1..n {
         ar[i] = 0.8 * ar[i - 1] + rng.gauss();
     }
-    let seasonal: Vec<f64> = (0..n).map(|i| 0.01 * i as f64 + 8.0 * (i as f64 / m as f64 * 6.2832).sin() + 0.5 * rng.gauss()).collect();
+    let seasonal: Vec<f64> = (0..n)
+        .map(|i| 0.01 * i as f64 + 8.0 * (i as f64 / m as f64 * 6.2832).sin() + 0.5 * rng.gauss())
+        .collect();
     let mut walk = vec![0.0f64; n];
     for i in 1..n {
         walk[i] = walk[i - 1] + rng.gauss();
     }
     println!("\none-step-ahead forecasting MAE on the last 30% (fit/initialise on the first 70%)");
-    println!("  {:<14} {:>8} {:>8} {:>10} {:>13}", "series", "naive", "AR(1)", "seas.naive", "Holt-Winters");
+    println!(
+        "  {:<14} {:>8} {:>8} {:>10} {:>13}",
+        "series", "naive", "AR(1)", "seas.naive", "Holt-Winters"
+    );
     let mut rows = vec![];
-    for (name, x) in [("AR(1) phi=.8", &ar), ("trend+seasonal", &seasonal), ("random walk", &walk)] {
+    for (name, x) in [
+        ("AR(1) phi=.8", &ar),
+        ("trend+seasonal", &seasonal),
+        ("random walk", &walk),
+    ] {
         let split = n * 7 / 10;
         let (mu, phi) = ar1_fit(&x[..split]);
         let mut hw = HoltWinters::init(&x[..split], m, (0.2, 0.02, 0.1));
@@ -825,19 +1264,46 @@ fn test_forecasting(rng: &mut Rng) {
         let naive: Vec<f64> = (split..n).map(|i| x[i - 1]).collect();
         let ar_f: Vec<f64> = (split..n).map(|i| mu + phi * (x[i - 1] - mu)).collect();
         let sn: Vec<f64> = (split..n).map(|i| x[i - m]).collect();
-        let hwf: Vec<f64> = (split..n).map(|i| { let f = hw.forecast1(); hw.update(x[i]); f }).collect();
-        let r = [mae(&naive, truth), mae(&ar_f, truth), mae(&sn, truth), mae(&hwf, truth)];
-        println!("  {name:<14} {:>8.3} {:>8.3} {:>10.3} {:>13.3}", r[0], r[1], r[2], r[3]);
+        let hwf: Vec<f64> = (split..n)
+            .map(|i| {
+                let f = hw.forecast1();
+                hw.update(x[i]);
+                f
+            })
+            .collect();
+        let r = [
+            mae(&naive, truth),
+            mae(&ar_f, truth),
+            mae(&sn, truth),
+            mae(&hwf, truth),
+        ];
+        println!(
+            "  {name:<14} {:>8.3} {:>8.3} {:>10.3} {:>13.3}",
+            r[0], r[1], r[2], r[3]
+        );
         rows.push(r);
     }
-    assert!(rows[0][1] < rows[0][0] && rows[0][1] < rows[0][2], "AR(1) wins on an AR(1) process");
-    assert!(rows[1][3] < rows[1][2] && rows[1][3] < rows[1][0] && rows[1][3] < rows[1][1], "Holt-Winters wins on trend + seasonality");
-    assert!(rows[2][0] <= rows[2][2] && rows[2][0] < rows[2][3], "naive beats seasonal-naive and HW on a random walk");
-    assert!(rows[2][1] < rows[2][0] * 1.05, "AR(1) fitted on a random walk degenerates to ~naive (phi near 1)");
+    assert!(
+        rows[0][1] < rows[0][0] && rows[0][1] < rows[0][2],
+        "AR(1) wins on an AR(1) process"
+    );
+    assert!(
+        rows[1][3] < rows[1][2] && rows[1][3] < rows[1][0] && rows[1][3] < rows[1][1],
+        "Holt-Winters wins on trend + seasonality"
+    );
+    assert!(
+        rows[2][0] <= rows[2][2] && rows[2][0] < rows[2][3],
+        "naive beats seasonal-naive and HW on a random walk"
+    );
+    assert!(
+        rows[2][1] < rows[2][0] * 1.05,
+        "AR(1) fitted on a random walk degenerates to ~naive (phi near 1)"
+    );
 }
 
 fn main() {
     let mut rng = Rng(0x5E7C_41D5_0864);
+    test_lttb_properties(&mut rng);
     test_downsampling(&mut rng);
     test_ddsketch(&mut rng);
     test_tdigest(&mut rng);

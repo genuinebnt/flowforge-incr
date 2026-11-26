@@ -26,7 +26,10 @@ struct FixedVec<T, const N: usize> {
 
 impl<T, const N: usize> FixedVec<T, N> {
     fn new() -> Self {
-        Self { data: [const { MaybeUninit::uninit() }; N], len: 0 }
+        Self {
+            data: [const { MaybeUninit::uninit() }; N],
+            len: 0,
+        }
     }
     fn len(&self) -> usize {
         self.len
@@ -67,7 +70,12 @@ impl<T, const N: usize> Drop for FixedVec<T, N> {
         self.len = 0; // keep the invariant even if an element's drop panics
         // SAFETY: the first `n` slots are initialised and are dropped exactly once here; the array of
         // MaybeUninit fields that follows is a no-op to drop. A slice drop continues past a panicking element.
-        unsafe { ptr::drop_in_place(ptr::slice_from_raw_parts_mut(self.data.as_mut_ptr().cast::<T>(), n)) }
+        unsafe {
+            ptr::drop_in_place(ptr::slice_from_raw_parts_mut(
+                self.data.as_mut_ptr().cast::<T>(),
+                n,
+            ))
+        }
     }
 }
 
@@ -81,7 +89,10 @@ struct Tracked {
 impl Tracked {
     fn new(id: u64) -> Self {
         CREATED.fetch_add(1, SeqCst);
-        Tracked { id, panic_on_drop: false }
+        Tracked {
+            id,
+            panic_on_drop: false,
+        }
     }
 }
 impl Drop for Tracked {
@@ -109,7 +120,10 @@ impl Drop for Handle {
     fn drop(&mut self) {
         // SAFETY: Drop runs once and `inner` is not touched afterwards (the field's own drop is suppressed).
         let t = unsafe { ManuallyDrop::take(&mut self.inner) };
-        println!("  Handle::drop took ownership of {} and drops it explicitly", t.id);
+        println!(
+            "  Handle::drop took ownership of {} and drops it explicitly",
+            t.id
+        );
     }
 }
 
@@ -152,10 +166,14 @@ fn main() {
     drop(fv);
 
     // ManuallyDrop and forget
-    let h = Handle { inner: ManuallyDrop::new(Tracked::new(1)) };
+    let h = Handle {
+        inner: ManuallyDrop::new(Tracked::new(1)),
+    };
     let t = h.into_inner(); // no Handle::drop output
     drop(t);
-    drop(Handle { inner: ManuallyDrop::new(Tracked::new(2)) });
+    drop(Handle {
+        inner: ManuallyDrop::new(Tracked::new(2)),
+    });
     assert!(balanced());
     mem::forget(Tracked::new(3)); // leaked on purpose: created but never dropped
     assert_eq!(CREATED.load(SeqCst), DROPPED.load(SeqCst) + 1);
@@ -185,7 +203,12 @@ fn main() {
         }
         // fv dropped here with elements still inside
     }
-    assert!(balanced(), "created {} vs dropped {}", CREATED.load(SeqCst), DROPPED.load(SeqCst));
+    assert!(
+        balanced(),
+        "created {} vs dropped {}",
+        CREATED.load(SeqCst),
+        DROPPED.load(SeqCst)
+    );
 
     // Panic safety: the middle element's drop panics; the others must still be dropped once.
     std::panic::set_hook(Box::new(|_| {})); // silence expected panic output
@@ -201,6 +224,13 @@ fn main() {
     let _ = std::panic::take_hook();
     assert!(res.is_err());
     assert_eq!(CREATED.load(SeqCst) - c0, 5);
-    assert_eq!(DROPPED.load(SeqCst) - d0, 5, "all five dropped despite the panic");
-    println!("random push/pop/drop and panic-in-drop: created == dropped == {}", DROPPED.load(SeqCst));
+    assert_eq!(
+        DROPPED.load(SeqCst) - d0,
+        5,
+        "all five dropped despite the panic"
+    );
+    println!(
+        "random push/pop/drop and panic-in-drop: created == dropped == {}",
+        DROPPED.load(SeqCst)
+    );
 }

@@ -98,7 +98,8 @@ impl IntoResponse for ApiError {
             Self::Validation(d) => json!(d),
             _ => json!([]),
         };
-        let body = json!({"error": {"code": code, "message": self.to_string(), "details": details}});
+        let body =
+            json!({"error": {"code": code, "message": self.to_string(), "details": details}});
         (status, Json(body)).into_response()
     }
 }
@@ -138,12 +139,19 @@ impl Spec {
             }
         }
         if !["png", "jpg", "webp"].contains(&self.format.as_str()) {
-            problems.push(format!("format must be png, jpg or webp, got {}", self.format));
+            problems.push(format!(
+                "format must be png, jpg or webp, got {}",
+                self.format
+            ));
         }
         if self.work_ms > 10_000 {
             problems.push("work_ms must be at most 10000".to_string());
         }
-        if problems.is_empty() { Ok(()) } else { Err(problems) }
+        if problems.is_empty() {
+            Ok(())
+        } else {
+            Err(problems)
+        }
     }
 }
 
@@ -263,7 +271,9 @@ impl App {
             in_flight: AtomicUsize::new(0),
             max_in_flight: AtomicUsize::new(0),
         };
-        App { inner: Arc::new(inner) }
+        App {
+            inner: Arc::new(inner),
+        }
     }
 
     /// A poisoned lock only means some thread panicked while holding it; our updates are single-step, so keep going.
@@ -284,15 +294,26 @@ impl App {
         let mut store = self.store();
         if let Some(id) = store.keys.get(key).copied() {
             let job = &store.jobs[&id];
-            return if job.spec == spec { Ok((job.view(), false)) } else { Err(ApiError::KeyReuse) };
+            return if job.spec == spec {
+                Ok((job.view(), false))
+            } else {
+                Err(ApiError::KeyReuse)
+            };
         }
         store.next_id += 1;
         let id = store.next_id;
         let (cancel, cancel_rx) = watch::channel(false);
         let now = self.tick();
         let mut job = Job {
-            id, spec, status: Status::Queued, created_at: now, updated_at: now,
-            output: None, error: None, events: vec![], cancel,
+            id,
+            spec,
+            status: Status::Queued,
+            created_at: now,
+            updated_at: now,
+            output: None,
+            error: None,
+            events: vec![],
+            cancel,
         };
         job.record(Status::Queued, "job.queued", now);
         let view = job.view();
@@ -341,11 +362,16 @@ impl App {
     /// Stop accepting, wait for every worker (queued and running), then count outcomes.
     async fn shutdown(&self) -> ShutdownReport {
         self.inner.accepting.store(false, SeqCst);
-        let mut tasks = std::mem::take(&mut *self.inner.tasks.lock().unwrap_or_else(|e| e.into_inner()));
+        let mut tasks =
+            std::mem::take(&mut *self.inner.tasks.lock().unwrap_or_else(|e| e.into_inner()));
         while tasks.join_next().await.is_some() {}
         let store = self.store();
         let count = |s: Status| store.jobs.values().filter(|j| j.status == s).count();
-        let unfinished = store.jobs.values().filter(|j| !j.status.is_terminal()).count();
+        let unfinished = store
+            .jobs
+            .values()
+            .filter(|j| !j.status.is_terminal())
+            .count();
         ShutdownReport {
             total: store.jobs.len(),
             succeeded: count(Status::Succeeded),
@@ -411,7 +437,10 @@ async fn resize(spec: Spec) -> Result<String, String> {
     if spec.source.ends_with(".corrupt") {
         return Err(format!("{} is not a valid image", spec.source));
     }
-    Ok(format!("{}_{}x{}.{}", spec.source, spec.width, spec.height, spec.format))
+    Ok(format!(
+        "{}_{}x{}.{}",
+        spec.source, spec.width, spec.height, spec.format
+    ))
 }
 
 // ---------------------------------------------------------------- HTTP layer
@@ -439,21 +468,37 @@ async fn request_id(req: Request, next: Next) -> Response {
     let span = tracing::info_span!("request", request_id = %id, method = %req.method(), path = %req.uri().path());
     let mut resp = next.run(req).instrument(span.clone()).await;
     span.in_scope(|| tracing::info!(status = resp.status().as_u16(), "request done"));
-    resp.headers_mut().insert("x-request-id", HeaderValue::from_str(&id).expect("validated ascii"));
+    resp.headers_mut().insert(
+        "x-request-id",
+        HeaderValue::from_str(&id).expect("validated ascii"),
+    );
     resp
 }
 
-async fn create_job(State(app): State<App>, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {
-    let key = headers.get("idempotency-key").and_then(|v| v.to_str().ok()).filter(|k| !k.is_empty());
+async fn create_job(
+    State(app): State<App>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let key = headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .filter(|k| !k.is_empty());
     let key = key.ok_or(ApiError::MissingKey)?;
-    let spec: Spec = serde_json::from_slice(&body).map_err(|e| ApiError::InvalidJson(e.to_string()))?;
+    let spec: Spec =
+        serde_json::from_slice(&body).map_err(|e| ApiError::InvalidJson(e.to_string()))?;
     spec.validate().map_err(ApiError::Validation)?;
     let (view, created) = app.submit(key, spec)?;
     if created {
         let location = format!("/v1/jobs/{}", view["id"]);
         Ok((StatusCode::CREATED, [("location", location)], Json(view)).into_response())
     } else {
-        Ok((StatusCode::OK, [("idempotent-replayed", "true")], Json(view)).into_response())
+        Ok((
+            StatusCode::OK,
+            [("idempotent-replayed", "true")],
+            Json(view),
+        )
+            .into_response())
     }
 }
 
@@ -464,25 +509,49 @@ fn parse_id(raw: &str) -> Result<u64, ApiError> {
 async fn get_job(State(app): State<App>, Path(raw): Path<String>) -> Result<Json<Value>, ApiError> {
     let id = parse_id(&raw)?;
     let store = app.store();
-    store.jobs.get(&id).map(|j| Json(j.view())).ok_or(ApiError::NotFound(raw))
+    store
+        .jobs
+        .get(&id)
+        .map(|j| Json(j.view()))
+        .ok_or(ApiError::NotFound(raw))
 }
 
 /// Cursor pagination: `after` is the last id the client has seen. Unlike offsets, it stays correct while new jobs arrive.
-async fn list_jobs(State(app): State<App>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Value>, ApiError> {
+async fn list_jobs(
+    State(app): State<App>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
     let num = |name: &str, default: u64| -> Result<u64, ApiError> {
-        q.get(name).map_or(Ok(default), |v| v.parse().map_err(|_| ApiError::BadQuery(format!("{name}={v}"))))
+        q.get(name).map_or(Ok(default), |v| {
+            v.parse()
+                .map_err(|_| ApiError::BadQuery(format!("{name}={v}")))
+        })
     };
     let limit = num("limit", 10)?.clamp(1, 100) as usize;
     let after = num("after", 0)?;
     let store = app.store();
-    let mut page: Vec<&Job> = store.jobs.range(after + 1..).map(|(_, j)| j).take(limit + 1).collect();
+    let mut page: Vec<&Job> = store
+        .jobs
+        .range(after + 1..)
+        .map(|(_, j)| j)
+        .take(limit + 1)
+        .collect();
     let has_more = page.len() > limit;
     page.truncate(limit); // we fetched one extra row just to learn whether another page exists
-    let next_after = if has_more { page.last().map(|j| j.id) } else { None };
-    Ok(Json(json!({"items": page.iter().map(|j| j.view()).collect::<Vec<_>>(), "next_after": next_after})))
+    let next_after = if has_more {
+        page.last().map(|j| j.id)
+    } else {
+        None
+    };
+    Ok(Json(
+        json!({"items": page.iter().map(|j| j.view()).collect::<Vec<_>>(), "next_after": next_after}),
+    ))
 }
 
-async fn cancel_job(State(app): State<App>, Path(raw): Path<String>) -> Result<(StatusCode, Json<Value>), ApiError> {
+async fn cancel_job(
+    State(app): State<App>,
+    Path(raw): Path<String>,
+) -> Result<(StatusCode, Json<Value>), ApiError> {
     let id = parse_id(&raw)?;
     let store = app.store();
     let job = store.jobs.get(&id).ok_or(ApiError::NotFound(raw))?;
@@ -511,7 +580,12 @@ async fn job_events(
         .events
         .iter()
         .filter(|e| e.id > last)
-        .map(|e| Ok(Event::default().id(e.id.to_string()).event(e.name).data(e.data.clone())))
+        .map(|e| {
+            Ok(Event::default()
+                .id(e.id.to_string())
+                .event(e.name)
+                .data(e.data.clone()))
+        })
         .collect();
     Ok(Sse::new(stream::iter(replay)).keep_alive(KeepAlive::default()))
 }
@@ -529,11 +603,20 @@ impl Reply {
         serde_json::from_str(&self.body).expect("JSON body")
     }
     fn error_code(&self) -> String {
-        self.json()["error"]["code"].as_str().expect("error code").to_string()
+        self.json()["error"]["code"]
+            .as_str()
+            .expect("error code")
+            .to_string()
     }
 }
 
-async fn call(app: &Router, method: &str, uri: &str, headers: &[(&str, &str)], body: &str) -> Reply {
+async fn call(
+    app: &Router,
+    method: &str,
+    uri: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> Reply {
     let mut b = axum::http::Request::builder().method(method).uri(uri);
     for (k, v) in headers {
         b = b.header(*k, *v);
@@ -541,16 +624,33 @@ async fn call(app: &Router, method: &str, uri: &str, headers: &[(&str, &str)], b
     if !body.is_empty() {
         b = b.header("content-type", "application/json");
     }
-    let resp = app.clone().oneshot(b.body(Body::from(body.to_string())).unwrap()).await.unwrap();
+    let resp = app
+        .clone()
+        .oneshot(b.body(Body::from(body.to_string())).unwrap())
+        .await
+        .unwrap();
     let (status, headers) = (resp.status(), resp.headers().clone());
-    let body = String::from_utf8(resp.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    let body = String::from_utf8(
+        resp.into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
     let shown: String = body.replace('\n', " | ").chars().take(110).collect();
     println!("  {method:<4} {uri:<24} -> {status} {shown}");
-    Reply { status, headers, body }
+    Reply {
+        status,
+        headers,
+        body,
+    }
 }
 
 fn spec_json(source: &str, work_ms: u64) -> String {
-    json!({"source": source, "width": 640, "height": 480, "format": "webp", "work_ms": work_ms}).to_string()
+    json!({"source": source, "width": 640, "height": 480, "format": "webp", "work_ms": work_ms})
+        .to_string()
 }
 
 async fn create(app: &Router, key: &str, body: &str) -> Reply {
@@ -560,7 +660,11 @@ async fn create(app: &Router, key: &str, body: &str) -> Reply {
 /// Poll until the job reaches `want` (generous 10 s margin; normally takes milliseconds).
 async fn wait_status(app: &Router, id: u64, want: &str) -> Value {
     for _ in 0..1000 {
-        let resp = app.clone().oneshot(get_req(&format!("/v1/jobs/{id}"))).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(get_req(&format!("/v1/jobs/{id}")))
+            .await
+            .unwrap();
         let bytes = resp.into_body().collect().await.unwrap().to_bytes();
         let v: Value = serde_json::from_slice(&bytes).unwrap();
         if v["status"] == want {
@@ -572,7 +676,10 @@ async fn wait_status(app: &Router, id: u64, want: &str) -> Value {
 }
 
 fn get_req(uri: &str) -> axum::http::Request<Body> {
-    axum::http::Request::builder().uri(uri).body(Body::empty()).unwrap()
+    axum::http::Request::builder()
+        .uri(uri)
+        .body(Body::empty())
+        .unwrap()
 }
 
 async fn wait_all_terminal(app: &App) {
@@ -590,9 +697,14 @@ async fn wait_all_terminal(app: &App) {
 #[tokio::main]
 async fn main() {
     // Logs go to stderr so the stdout transcript stays readable; try_init because a host may have set one already.
-    let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_writer(std::io::stderr).try_init();
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::INFO)
+        .with_writer(std::io::stderr)
+        .try_init();
     // Deliberate panics are part of the demo; report them through tracing instead of the default noisy hook.
-    std::panic::set_hook(Box::new(|info| tracing::warn!("panic caught by worker isolation: {info}")));
+    std::panic::set_hook(Box::new(|info| {
+        tracing::warn!("panic caught by worker isolation: {info}")
+    }));
 
     let state = App::new(3);
     let app = router(state.clone());
@@ -601,41 +713,93 @@ async fn main() {
     let first = create(&app, "key-1", &spec_json("cat.png", 30)).await;
     assert_eq!(first.status, StatusCode::CREATED);
     let id1 = first.json()["id"].as_u64().unwrap();
-    assert_eq!(first.headers["location"], format!("/v1/jobs/{id1}").as_str());
+    assert_eq!(
+        first.headers["location"],
+        format!("/v1/jobs/{id1}").as_str()
+    );
     let replay = create(&app, "key-1", &spec_json("cat.png", 30)).await;
     assert_eq!(replay.status, StatusCode::OK);
     assert_eq!(replay.headers["idempotent-replayed"], "true");
     assert_eq!(replay.json()["id"].as_u64(), Some(id1));
-    assert_eq!(state.store().jobs.len(), 1, "a retry must not create a second job");
+    assert_eq!(
+        state.store().jobs.len(),
+        1,
+        "a retry must not create a second job"
+    );
     let reuse = create(&app, "key-1", &spec_json("dog.png", 30)).await;
-    assert_eq!((reuse.status, reuse.error_code().as_str()), (StatusCode::CONFLICT, "idempotency_key_reuse"));
+    assert_eq!(
+        (reuse.status, reuse.error_code().as_str()),
+        (StatusCode::CONFLICT, "idempotency_key_reuse")
+    );
     let nokey = call(&app, "POST", "/v1/jobs", &[], &spec_json("cat.png", 30)).await;
-    assert_eq!((nokey.status, nokey.error_code().as_str()), (StatusCode::BAD_REQUEST, "missing_idempotency_key"));
-    let bad = create(&app, "key-bad", r#"{"source":"","width":0,"height":9000,"format":"gif"}"#).await;
-    assert_eq!((bad.status, bad.error_code().as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "validation_failed"));
-    assert_eq!(bad.json()["error"]["details"].as_array().unwrap().len(), 4, "all problems reported at once");
+    assert_eq!(
+        (nokey.status, nokey.error_code().as_str()),
+        (StatusCode::BAD_REQUEST, "missing_idempotency_key")
+    );
+    let bad = create(
+        &app,
+        "key-bad",
+        r#"{"source":"","width":0,"height":9000,"format":"gif"}"#,
+    )
+    .await;
+    assert_eq!(
+        (bad.status, bad.error_code().as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "validation_failed")
+    );
+    assert_eq!(
+        bad.json()["error"]["details"].as_array().unwrap().len(),
+        4,
+        "all problems reported at once"
+    );
     let junk = create(&app, "key-junk", "{not json").await;
-    assert_eq!((junk.status, junk.error_code().as_str()), (StatusCode::UNPROCESSABLE_ENTITY, "invalid_json"));
-    assert_eq!(state.store().jobs.len(), 1, "invalid requests must not leave jobs behind");
+    assert_eq!(
+        (junk.status, junk.error_code().as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, "invalid_json")
+    );
+    assert_eq!(
+        state.store().jobs.len(),
+        1,
+        "invalid requests must not leave jobs behind"
+    );
 
     println!("== request ids");
-    let echoed = call(&app, "GET", "/v1/jobs/999", &[("x-request-id", "trace-abc")], "").await;
+    let echoed = call(
+        &app,
+        "GET",
+        "/v1/jobs/999",
+        &[("x-request-id", "trace-abc")],
+        "",
+    )
+    .await;
     assert_eq!(echoed.headers["x-request-id"], "trace-abc");
     assert_eq!(echoed.error_code(), "job_not_found");
     assert!(echoed.headers["x-request-id"] != "", "echoed");
     let generated = call(&app, "GET", "/v1/jobs/not-a-number", &[], "").await;
-    assert!(generated.headers["x-request-id"].to_str().unwrap().starts_with("req-"));
+    assert!(
+        generated.headers["x-request-id"]
+            .to_str()
+            .unwrap()
+            .starts_with("req-")
+    );
 
     println!("== get a job through its lifecycle");
     let done = wait_status(&app, id1, "succeeded").await;
     assert_eq!(done["output"], "cat.png_640x480.webp");
-    assert!(done["created_at"].as_u64() < done["updated_at"].as_u64(), "logical clock moves forward");
+    assert!(
+        done["created_at"].as_u64() < done["updated_at"].as_u64(),
+        "logical clock moves forward"
+    );
     let got = call(&app, "GET", &format!("/v1/jobs/{id1}"), &[], "").await;
     assert_eq!(got.json()["status"], "succeeded");
 
     println!("== pagination across pages (stable order)");
     for n in 0..6 {
-        let r = create(&app, &format!("page-{n}"), &spec_json(&format!("img{n}.png"), 5)).await;
+        let r = create(
+            &app,
+            &format!("page-{n}"),
+            &spec_json(&format!("img{n}.png"), 5),
+        )
+        .await;
         assert_eq!(r.status, StatusCode::CREATED);
     }
     let (mut seen, mut after, mut pages) = (vec![], 0u64, 0);
@@ -643,48 +807,99 @@ async fn main() {
         let uri = format!("/v1/jobs?limit=3&after={after}");
         let page = call(&app, "GET", &uri, &[], "").await.json();
         pages += 1;
-        seen.extend(page["items"].as_array().unwrap().iter().map(|j| j["id"].as_u64().unwrap()));
+        seen.extend(
+            page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|j| j["id"].as_u64().unwrap()),
+        );
         match page["next_after"].as_u64() {
             Some(next) => after = next,
             None => break,
         }
     }
     assert_eq!((pages, seen.len()), (3, 7), "7 jobs, 3 per page");
-    assert!(seen.windows(2).all(|w| w[0] < w[1]), "ids strictly increasing, no duplicates, no gaps");
+    assert!(
+        seen.windows(2).all(|w| w[0] < w[1]),
+        "ids strictly increasing, no duplicates, no gaps"
+    );
     let badq = call(&app, "GET", "/v1/jobs?limit=abc", &[], "").await;
     assert_eq!(badq.error_code(), "bad_query");
     wait_all_terminal(&state).await;
 
     println!("== cancel a running job, then cancel a finished one");
-    let long = create(&app, "long", &spec_json("huge.png", 5_000)).await.json()["id"].as_u64().unwrap();
+    let long = create(&app, "long", &spec_json("huge.png", 5_000))
+        .await
+        .json()["id"]
+        .as_u64()
+        .unwrap();
     wait_status(&app, long, "running").await;
     let cancel = call(&app, "POST", &format!("/v1/jobs/{long}/cancel"), &[], "").await;
     assert_eq!(cancel.status, StatusCode::ACCEPTED);
     wait_status(&app, long, "cancelled").await;
     let again = call(&app, "POST", &format!("/v1/jobs/{long}/cancel"), &[], "").await;
-    assert_eq!((again.status, again.error_code().as_str()), (StatusCode::CONFLICT, "not_cancellable"));
+    assert_eq!(
+        (again.status, again.error_code().as_str()),
+        (StatusCode::CONFLICT, "not_cancellable")
+    );
     let finished = call(&app, "POST", &format!("/v1/jobs/{id1}/cancel"), &[], "").await;
-    assert_eq!((finished.status, finished.error_code().as_str()), (StatusCode::CONFLICT, "not_cancellable"));
-    assert_eq!(state.inner.in_flight.load(SeqCst), 0, "cancelled job released its slot");
+    assert_eq!(
+        (finished.status, finished.error_code().as_str()),
+        (StatusCode::CONFLICT, "not_cancellable")
+    );
+    assert_eq!(
+        state.inner.in_flight.load(SeqCst),
+        0,
+        "cancelled job released its slot"
+    );
 
     println!("== SSE replay with and without Last-Event-ID");
     let full = call(&app, "GET", &format!("/v1/jobs/{id1}/events"), &[], "").await;
     assert_eq!(full.headers["content-type"], "text/event-stream");
-    for needle in ["id: 1", "event: job.queued", "id: 2", "event: job.started", "id: 3", "event: job.succeeded"] {
+    for needle in [
+        "id: 1",
+        "event: job.queued",
+        "id: 2",
+        "event: job.started",
+        "id: 3",
+        "event: job.succeeded",
+    ] {
         assert!(full.body.contains(needle), "missing {needle}");
     }
-    let resumed = call(&app, "GET", &format!("/v1/jobs/{id1}/events"), &[("last-event-id", "2")], "").await;
+    let resumed = call(
+        &app,
+        "GET",
+        &format!("/v1/jobs/{id1}/events"),
+        &[("last-event-id", "2")],
+        "",
+    )
+    .await;
     assert!(!resumed.body.contains("id: 1") && !resumed.body.contains("id: 2"));
     assert!(resumed.body.contains("id: 3") && resumed.body.contains("job.succeeded"));
     let cancelled_log = call(&app, "GET", &format!("/v1/jobs/{long}/events"), &[], "").await;
     assert!(cancelled_log.body.contains("event: job.cancelled"));
-    assert_eq!(call(&app, "GET", "/v1/jobs/4242/events", &[], "").await.error_code(), "job_not_found");
+    assert_eq!(
+        call(&app, "GET", "/v1/jobs/4242/events", &[], "")
+            .await
+            .error_code(),
+        "job_not_found"
+    );
 
     println!("== a panicking job fails; the others still succeed");
     let ids: Vec<u64> = {
         let mut v = vec![];
-        for (k, src) in [("p-a", "ok-a.png"), ("p-b", "panic-me.png"), ("p-c", "ok-c.png"), ("p-d", "bad.corrupt")] {
-            v.push(create(&app, k, &spec_json(src, 10)).await.json()["id"].as_u64().unwrap());
+        for (k, src) in [
+            ("p-a", "ok-a.png"),
+            ("p-b", "panic-me.png"),
+            ("p-c", "ok-c.png"),
+            ("p-d", "bad.corrupt"),
+        ] {
+            v.push(
+                create(&app, k, &spec_json(src, 10)).await.json()["id"]
+                    .as_u64()
+                    .unwrap(),
+            );
         }
         v
     };
@@ -694,36 +909,83 @@ async fn main() {
         wait_status(&app, ids[2], "succeeded").await,
         wait_status(&app, ids[3], "failed").await,
     ];
-    assert!(outcomes[1]["error"].as_str().unwrap().contains("decoder crashed on panic-me.png"));
-    assert!(outcomes[3]["error"].as_str().unwrap().contains("not a valid image"));
-    let after_panic = create(&app, "after-panic", &spec_json("fine.png", 5)).await.json()["id"].as_u64().unwrap();
+    assert!(
+        outcomes[1]["error"]
+            .as_str()
+            .unwrap()
+            .contains("decoder crashed on panic-me.png")
+    );
+    assert!(
+        outcomes[3]["error"]
+            .as_str()
+            .unwrap()
+            .contains("not a valid image")
+    );
+    let after_panic = create(&app, "after-panic", &spec_json("fine.png", 5))
+        .await
+        .json()["id"]
+        .as_u64()
+        .unwrap();
     wait_status(&app, after_panic, "succeeded").await; // the service (and its permits) survived
 
     println!("== concurrency never exceeds the limit (limit = 2, 8 jobs)");
     let limited = App::new(2);
     let limited_router = router(limited.clone());
     for n in 0..8 {
-        create(&limited_router, &format!("c-{n}"), &spec_json("burst.png", 60)).await;
+        create(
+            &limited_router,
+            &format!("c-{n}"),
+            &spec_json("burst.png", 60),
+        )
+        .await;
     }
     wait_all_terminal(&limited).await;
     let peak = limited.inner.max_in_flight.load(SeqCst);
     println!("  peak in flight: {peak}");
-    assert!((1..=2).contains(&peak), "peak {peak} exceeded the limit of 2");
-    assert_eq!(limited.inner.permits.available_permits(), 2, "all permits returned");
+    assert!(
+        (1..=2).contains(&peak),
+        "peak {peak} exceeded the limit of 2"
+    );
+    assert_eq!(
+        limited.inner.permits.available_permits(),
+        2,
+        "all permits returned"
+    );
 
     println!("== graceful shutdown drains running jobs");
     let draining = App::new(2);
     let draining_router = router(draining.clone());
     for n in 0..4 {
-        create(&draining_router, &format!("d-{n}"), &spec_json("last.png", 80)).await;
+        create(
+            &draining_router,
+            &format!("d-{n}"),
+            &spec_json("last.png", 80),
+        )
+        .await;
     }
     let report = draining.shutdown().await; // returns only after queued + running jobs finished
     println!("  report: {report:?}");
-    assert_eq!(report, ShutdownReport { total: 4, succeeded: 4, failed: 0, cancelled: 0, unfinished: 0 });
+    assert_eq!(
+        report,
+        ShutdownReport {
+            total: 4,
+            succeeded: 4,
+            failed: 0,
+            cancelled: 0,
+            unfinished: 0
+        }
+    );
     let late = create(&draining_router, "late", &spec_json("late.png", 5)).await;
-    assert_eq!((late.status, late.error_code().as_str()), (StatusCode::SERVICE_UNAVAILABLE, "shutting_down"));
+    assert_eq!(
+        (late.status, late.error_code().as_str()),
+        (StatusCode::SERVICE_UNAVAILABLE, "shutting_down")
+    );
     let read_after = call(&draining_router, "GET", "/v1/jobs", &[], "").await;
-    assert_eq!(read_after.status, StatusCode::OK, "reads still work while draining");
+    assert_eq!(
+        read_after.status,
+        StatusCode::OK,
+        "reads still work while draining"
+    );
 
     let main_report = state.shutdown().await;
     assert_eq!(main_report.unfinished, 0);

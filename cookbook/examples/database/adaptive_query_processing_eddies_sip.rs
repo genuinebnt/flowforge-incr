@@ -89,7 +89,11 @@ fn rank(pass: f64, cost: f64) -> f64 {
 
 fn best_order(pass: &[f64; NOPS]) -> Vec<usize> {
     let mut o: Vec<usize> = (0..NOPS).collect();
-    o.sort_by(|&a, &b| rank(pass[b], COST[b]).partial_cmp(&rank(pass[a], COST[a])).unwrap());
+    o.sort_by(|&a, &b| {
+        rank(pass[b], COST[b])
+            .partial_cmp(&rank(pass[a], COST[a]))
+            .unwrap()
+    });
     o
 }
 
@@ -110,15 +114,25 @@ fn run_stream(stream: &[[f64; NOPS]], policy: &Policy, seed: u64) -> (Vec<u32>, 
     for (id, t) in stream.iter().enumerate() {
         let mut remaining: Vec<usize> = (0..NOPS).collect();
         let mut alive = true;
-        let fixed = if let Policy::Fixed(o) = policy { Some(o.clone()) } else { None };
+        let fixed = if let Policy::Fixed(o) = policy {
+            Some(o.clone())
+        } else {
+            None
+        };
         let mut step = 0;
         while alive && !remaining.is_empty() {
             let op = match &fixed {
                 Some(o) => o[step],
                 None => {
                     // lottery: weight = (rank / best rank)^6, plus a small floor so that no operator starves (exploration)
-                    let top = remaining.iter().map(|&i| rank(st.pass[i], COST[i])).fold(1e-9, f64::max);
-                    let w: Vec<f64> = remaining.iter().map(|&i| (rank(st.pass[i], COST[i]).max(0.0) / top).powi(6) + 0.01).collect();
+                    let top = remaining
+                        .iter()
+                        .map(|&i| rank(st.pass[i], COST[i]))
+                        .fold(1e-9, f64::max);
+                    let w: Vec<f64> = remaining
+                        .iter()
+                        .map(|&i| (rank(st.pass[i], COST[i]).max(0.0) / top).powi(6) + 0.01)
+                        .collect();
                     let mut x = r.unit() * w.iter().sum::<f64>();
                     let mut k = 0;
                     while k + 1 < w.len() && x >= w[k] {
@@ -157,31 +171,77 @@ fn expected_work(order: &[usize], pass: &[f64; NOPS]) -> f64 {
 }
 
 fn section_eddy() {
-    println!("== 1. eddy with lottery routing vs static order ({N} tuples, 4 filters with costs {COST:?}) ==");
+    println!(
+        "== 1. eddy with lottery routing vs static order ({N} tuples, 4 filters with costs {COST:?}) =="
+    );
     let p1 = [0.2, 0.8, 0.5, 0.9];
     let p2 = [0.9, 0.2, 0.8, 0.1]; // after the drift the cheap filter is useless and the expensive ones are selective
     let (o1, o2) = (best_order(&p1), best_order(&p2));
-    println!("  phase 1 pass rates {p1:?}, optimal order {o1:?} ({:.3} work/tuple)", expected_work(&o1, &p1));
-    println!("  phase 2 pass rates {p2:?}, optimal order {o2:?} ({:.3} work/tuple)", expected_work(&o2, &p2));
-    for (name, phases) in [("stable (phase 1 throughout)", vec![(N, p1)]), ("drifting (phase 2 from tuple 50000)", vec![(N / 2, p1), (N / 2, p2)])] {
+    println!(
+        "  phase 1 pass rates {p1:?}, optimal order {o1:?} ({:.3} work/tuple)",
+        expected_work(&o1, &p1)
+    );
+    println!(
+        "  phase 2 pass rates {p2:?}, optimal order {o2:?} ({:.3} work/tuple)",
+        expected_work(&o2, &p2)
+    );
+    for (name, phases) in [
+        ("stable (phase 1 throughout)", vec![(N, p1)]),
+        (
+            "drifting (phase 2 from tuple 50000)",
+            vec![(N / 2, p1), (N / 2, p2)],
+        ),
+    ] {
         let mut r = Rng(764);
         let stream = gen_stream(&mut r, &phases);
-        let reference: Vec<u32> = (0..stream.len() as u32).filter(|&i| stream[i as usize].iter().all(|&x| x < 0.5)).collect();
+        let reference: Vec<u32> = (0..stream.len() as u32)
+            .filter(|&i| stream[i as usize].iter().all(|&x| x < 0.5))
+            .collect();
         let (os, ws, wins_s) = run_stream(&stream, &Policy::Fixed(o1.clone()), 1);
         let (oe, we, wins_e) = run_stream(&stream, &Policy::Eddy, 2);
         // Hindsight optimum: the best order of each phase, applied to that phase only (not realisable without foresight).
-        let hind: f64 = phases.iter().map(|&(n, p)| n as f64 * expected_work(&best_order(&p), &p)).sum();
+        let hind: f64 = phases
+            .iter()
+            .map(|&(n, p)| n as f64 * expected_work(&best_order(&p), &p))
+            .sum();
         assert_eq!(os, reference, "static plan changed the result");
         assert_eq!(oe, reference, "eddy changed the result");
-        println!("  {name}: static {ws:.0}, eddy {we:.0}, hindsight optimum {hind:.0}   (eddy/static {:.2}, eddy/optimum {:.2})", we / ws, we / hind);
-        println!("    work per tuple by 10k window  static: {}", wins_s.iter().map(|x| format!("{x:.2}")).collect::<Vec<_>>().join(" "));
-        println!("                                  eddy:   {}", wins_e.iter().map(|x| format!("{x:.2}")).collect::<Vec<_>>().join(" "));
+        println!(
+            "  {name}: static {ws:.0}, eddy {we:.0}, hindsight optimum {hind:.0}   (eddy/static {:.2}, eddy/optimum {:.2})",
+            we / ws,
+            we / hind
+        );
+        println!(
+            "    work per tuple by 10k window  static: {}",
+            wins_s
+                .iter()
+                .map(|x| format!("{x:.2}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        println!(
+            "                                  eddy:   {}",
+            wins_e
+                .iter()
+                .map(|x| format!("{x:.2}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
         if phases.len() == 1 {
-            assert!(we <= hind * 1.25, "on stable data the eddy may cost at most 25% over the optimum (exploration tax)");
+            assert!(
+                we <= hind * 1.25,
+                "on stable data the eddy may cost at most 25% over the optimum (exploration tax)"
+            );
         } else {
-            assert!(we < ws, "the eddy must beat the stale static order after the drift");
+            assert!(
+                we < ws,
+                "the eddy must beat the stale static order after the drift"
+            );
             let tail = wins_e[8..].iter().sum::<f64>() / 2.0;
-            assert!(tail <= expected_work(&o2, &p2) * 1.15, "eddy must converge to within 15% of the phase-2 optimum, got {tail}");
+            assert!(
+                tail <= expected_work(&o2, &p2) * 1.15,
+                "eddy must converge to within 15% of the phase-2 optimum, got {tail}"
+            );
         }
     }
 }
@@ -199,7 +259,11 @@ struct Bloom {
 impl Bloom {
     fn new(keys: usize, bits_per_key: usize) -> Bloom {
         let m = (keys * bits_per_key).max(64) as u64;
-        Bloom { bits: vec![0; (m as usize + 63) / 64], m, k: 3 }
+        Bloom {
+            bits: vec![0; (m as usize + 63) / 64],
+            m,
+            k: 3,
+        }
     }
     fn slots(&self, key: u64) -> impl Iterator<Item = u64> + '_ {
         let (h1, h2) = (mix(key), mix(key ^ 0xDEAD_BEEF) | 1);
@@ -207,10 +271,12 @@ impl Bloom {
     }
     fn add(&mut self, key: u64) {
         let s: Vec<u64> = self.slots(key).collect();
-        s.into_iter().for_each(|b| self.bits[(b / 64) as usize] |= 1 << (b % 64));
+        s.into_iter()
+            .for_each(|b| self.bits[(b / 64) as usize] |= 1 << (b % 64));
     }
     fn may_contain(&self, key: u64) -> bool {
-        self.slots(key).all(|b| self.bits[(b / 64) as usize] >> (b % 64) & 1 == 1)
+        self.slots(key)
+            .all(|b| self.bits[(b / 64) as usize] >> (b % 64) & 1 == 1)
     }
 }
 
@@ -222,8 +288,17 @@ struct JoinRun {
 }
 
 /// Hash join of fact keys against the build side; `pre` is an optional runtime filter applied at the scan (cost per row given).
-fn hash_join(fact: &[u64], build: &HashSet<u64>, pre: Option<(&dyn Fn(u64) -> bool, f64)>) -> JoinRun {
-    let mut run = JoinRun { survivors: 0, work: build.len() as f64, matches: 0, checksum: 0 }; // building costs 1 per build row
+fn hash_join(
+    fact: &[u64],
+    build: &HashSet<u64>,
+    pre: Option<(&dyn Fn(u64) -> bool, f64)>,
+) -> JoinRun {
+    let mut run = JoinRun {
+        survivors: 0,
+        work: build.len() as f64,
+        matches: 0,
+        checksum: 0,
+    }; // building costs 1 per build row
     for (rid, &k) in fact.iter().enumerate() {
         if let Some((f, c)) = &pre {
             run.work += c;
@@ -235,21 +310,39 @@ fn hash_join(fact: &[u64], build: &HashSet<u64>, pre: Option<(&dyn Fn(u64) -> bo
         run.work += 1.0; // hash probe
         if build.contains(&k) {
             run.matches += 1;
-            run.checksum = run.checksum.wrapping_add(mix(rid as u64 ^ k.rotate_left(32)));
+            run.checksum = run
+                .checksum
+                .wrapping_add(mix(rid as u64 ^ k.rotate_left(32)));
         }
     }
     run
 }
 
 fn section_runtime_filters() {
-    println!("\n== 2. runtime filters (min/max, Bloom 10 bits/key) pushed to the probe scan: 200000 fact rows ==");
+    println!(
+        "\n== 2. runtime filters (min/max, Bloom 10 bits/key) pushed to the probe scan: 200000 fact rows =="
+    );
     let mut r = Rng(2);
     let fact: Vec<u64> = (0..200_000).map(|_| r.below(50_000)).collect();
     let scenarios: [(&str, Vec<u64>); 2] = [
-        ("clustered build keys (a key range)", (10_000..12_000).collect()),
-        ("scattered build keys (random subset)", { let mut s: HashSet<u64> = HashSet::new(); while s.len() < 2000 { s.insert(r.below(50_000)); } let mut v: Vec<u64> = s.into_iter().collect(); v.sort(); v }),
+        (
+            "clustered build keys (a key range)",
+            (10_000..12_000).collect(),
+        ),
+        ("scattered build keys (random subset)", {
+            let mut s: HashSet<u64> = HashSet::new();
+            while s.len() < 2000 {
+                s.insert(r.below(50_000));
+            }
+            let mut v: Vec<u64> = s.into_iter().collect();
+            v.sort();
+            v
+        }),
     ];
-    println!("  {:<38} {:<12} {:>10} {:>9} {:>10}", "scenario", "variant", "rows->join", "saved", "work");
+    println!(
+        "  {:<38} {:<12} {:>10} {:>9} {:>10}",
+        "scenario", "variant", "rows->join", "saved", "work"
+    );
     for (name, keys) in &scenarios {
         let build: HashSet<u64> = keys.iter().copied().collect();
         let (lo, hi) = (*keys.iter().min().unwrap(), *keys.iter().max().unwrap());
@@ -264,23 +357,56 @@ fn section_runtime_filters() {
             ("none", base),
             ("min/max", hash_join(&fact, &build, Some((&mm, 0.05)))),
             ("bloom", hash_join(&fact, &build, Some((&bl, 0.3)))),
-            ("min/max+bloom", hash_join(&fact, &build, Some((&both, 0.3)))),
+            (
+                "min/max+bloom",
+                hash_join(&fact, &build, Some((&both, 0.3))),
+            ),
             ("exact semijoin", hash_join(&fact, &build, Some((&ex, 1.0)))),
         ];
-        let (m0, c0, s0) = (variants[0].1.matches, variants[0].1.checksum, variants[0].1.survivors);
+        let (m0, c0, s0) = (
+            variants[0].1.matches,
+            variants[0].1.checksum,
+            variants[0].1.survivors,
+        );
         for (v, run) in &variants {
-            println!("  {:<38} {:<12} {:>10} {:>8.1}% {:>10.0}", name, v, run.survivors, (1.0 - run.survivors as f64 / s0 as f64) * 100.0, run.work);
-            assert_eq!((run.matches, run.checksum), (m0, c0), "{v}: a runtime filter changed the join result");
-            assert!(run.survivors >= m0, "{v}: filter lost matching rows (false negative)");
+            println!(
+                "  {:<38} {:<12} {:>10} {:>8.1}% {:>10.0}",
+                name,
+                v,
+                run.survivors,
+                (1.0 - run.survivors as f64 / s0 as f64) * 100.0,
+                run.work
+            );
+            assert_eq!(
+                (run.matches, run.checksum),
+                (m0, c0),
+                "{v}: a runtime filter changed the join result"
+            );
+            assert!(
+                run.survivors >= m0,
+                "{v}: filter lost matching rows (false negative)"
+            );
         }
         let fp = (variants[2].1.survivors - m0) as f64 / (fact.len() - m0) as f64;
-        println!("    bloom false-positive rate {:.2}% (theory for 10 bits/key, k=3: ~1.7%)", fp * 100.0);
+        println!(
+            "    bloom false-positive rate {:.2}% (theory for 10 bits/key, k=3: ~1.7%)",
+            fp * 100.0
+        );
         assert!(fp < 0.03);
         if name.starts_with("clustered") {
-            assert!(variants[1].1.survivors < fact.len() / 15, "min/max must prune clustered keys");
+            assert!(
+                variants[1].1.survivors < fact.len() / 15,
+                "min/max must prune clustered keys"
+            );
         } else {
-            assert!(variants[1].1.survivors > fact.len() * 9 / 10, "min/max is useless for scattered keys");
-            assert!(variants[2].1.survivors < fact.len() / 15, "Bloom must prune scattered keys");
+            assert!(
+                variants[1].1.survivors > fact.len() * 9 / 10,
+                "min/max is useless for scattered keys"
+            );
+            assert!(
+                variants[2].1.survivors < fact.len() / 15,
+                "Bloom must prune scattered keys"
+            );
         }
     }
 }
@@ -300,7 +426,12 @@ enum Strategy {
 }
 
 /// Join `outer` keys with the inner table (key -> payload). Returns (matches, checksum, work, switched at outer row).
-fn join_outer(inner: &[(u64, u64)], sorted_index: &[(u64, u64)], outer: &[u64], s: Strategy) -> (usize, u64, f64, Option<usize>) {
+fn join_outer(
+    inner: &[(u64, u64)],
+    sorted_index: &[(u64, u64)],
+    outer: &[u64],
+    s: Strategy,
+) -> (usize, u64, f64, Option<usize>) {
     let build_cost = INNER as f64;
     let (mut m, mut sum, mut work, mut switched) = (0usize, 0u64, 0.0, None);
     let mut ht: Option<HashMap<u64, u64>> = if let Strategy::Hash = s {
@@ -321,10 +452,16 @@ fn join_outer(inner: &[(u64, u64)], sorted_index: &[(u64, u64)], outer: &[u64], 
             }
         }
         let hit = match &ht {
-            Some(h) => { work += HASH_PER_ROW; h.get(&k).copied() }
+            Some(h) => {
+                work += HASH_PER_ROW;
+                h.get(&k).copied()
+            }
             None => {
                 work += INL_PER_ROW; // one index descent per outer row
-                sorted_index.binary_search_by_key(&k, |e| e.0).ok().map(|p| sorted_index[p].1)
+                sorted_index
+                    .binary_search_by_key(&k, |e| e.0)
+                    .ok()
+                    .map(|p| sorted_index[p].1)
             }
         };
         if let Some(p) = hit {
@@ -336,7 +473,9 @@ fn join_outer(inner: &[(u64, u64)], sorted_index: &[(u64, u64)], outer: &[u64], 
 }
 
 fn section_switch() {
-    println!("\n== 3. adaptive join: index nested loop, switch to hash once the work spent equals the build cost ==");
+    println!(
+        "\n== 3. adaptive join: index nested loop, switch to hash once the work spent equals the build cost =="
+    );
     let mut r = Rng(3);
     let inner: Vec<(u64, u64)> = (0..INNER as u64).map(|k| (k * 3, r.next())).collect(); // keys 0,3,6,...
     let mut sorted = inner.clone();
@@ -357,11 +496,22 @@ fn section_switch() {
         switches += c.3.is_some() as usize;
         (tot_inl, tot_hash, tot_ad) = (tot_inl + a.2, tot_hash + b.2, tot_ad + c.2);
     }
-    println!("  800 workloads, outer rows 10..200000 (break-even about {:.0} rows):", INNER as f64 / (INL_PER_ROW - HASH_PER_ROW));
-    println!("  total work: always-INL {tot_inl:.0}, always-hash {tot_hash:.0}, adaptive {tot_ad:.0}");
-    println!("  adaptive / hindsight-best: mean {:.3}, worst {worst:.3}; switched in {switches} workloads", sum_ratio / 800.0);
+    println!(
+        "  800 workloads, outer rows 10..200000 (break-even about {:.0} rows):",
+        INNER as f64 / (INL_PER_ROW - HASH_PER_ROW)
+    );
+    println!(
+        "  total work: always-INL {tot_inl:.0}, always-hash {tot_hash:.0}, adaptive {tot_ad:.0}"
+    );
+    println!(
+        "  adaptive / hindsight-best: mean {:.3}, worst {worst:.3}; switched in {switches} workloads",
+        sum_ratio / 800.0
+    );
     assert!(worst <= 2.0 + 1e-9, "ski-rental bound violated: {worst}");
-    assert!(tot_ad < tot_inl && tot_ad < tot_hash, "adaptive must beat both fixed strategies over a mixed workload");
+    assert!(
+        tot_ad < tot_inl && tot_ad < tot_hash,
+        "adaptive must beat both fixed strategies over a mixed workload"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -380,19 +530,33 @@ fn partition_count(stream: &[u64], adaptive: bool) -> (HashMap<u64, u64>, [usize
     let mut heavy: HashSet<u64> = HashSet::new();
     if adaptive {
         let mut c: HashMap<u64, usize> = HashMap::new();
-        stream[..sample].iter().for_each(|&k| *c.entry(k).or_default() += 1);
-        heavy = c.into_iter().filter(|&(_, n)| n * 8 * P > sample).map(|(k, _)| k).collect();
+        stream[..sample]
+            .iter()
+            .for_each(|&k| *c.entry(k).or_default() += 1);
+        heavy = c
+            .into_iter()
+            .filter(|&(_, n)| n * 8 * P > sample)
+            .map(|(k, _)| k)
+            .collect();
     }
     let mut loads = [0usize; P];
     let mut partial: Vec<HashMap<u64, u64>> = vec![HashMap::new(); P];
     let mut rr = 0;
     for (i, &k) in stream.iter().enumerate() {
-        let w = if i >= sample && heavy.contains(&k) { rr += 1; rr % P } else { route_hash(k) }; // heavy keys: round-robin
+        let w = if i >= sample && heavy.contains(&k) {
+            rr += 1;
+            rr % P
+        } else {
+            route_hash(k)
+        }; // heavy keys: round-robin
         loads[w] += 1;
         *partial[w].entry(k).or_default() += 1;
     }
     let mut merged: HashMap<u64, u64> = HashMap::new(); // merging partial aggregates is what makes splitting a key legal
-    partial.iter().flatten().for_each(|(&k, &c)| *merged.entry(k).or_default() += c);
+    partial
+        .iter()
+        .flatten()
+        .for_each(|(&k, &c)| *merged.entry(k).or_default() += c);
     (merged, loads)
 }
 
@@ -401,22 +565,54 @@ fn imbalance(l: &[usize; P]) -> f64 {
 }
 
 fn section_skew() {
-    println!("\n== 4. skew mitigation: {P} workers, 400000 tuples, heavy keys spread after a 10% sample ==");
+    println!(
+        "\n== 4. skew mitigation: {P} workers, 400000 tuples, heavy keys spread after a 10% sample =="
+    );
     let mut r = Rng(4);
     let mut acc = 0.0;
-    let cdf: Vec<f64> = (1..=5000).map(|k| { acc += 1.0 / (k as f64).powf(1.2); acc }).collect();
+    let cdf: Vec<f64> = (1..=5000)
+        .map(|k| {
+            acc += 1.0 / (k as f64).powf(1.2);
+            acc
+        })
+        .collect();
     let total = acc;
     for (name, skewed) in [("zipf(1.2) keys", true), ("uniform keys", false)] {
-        let stream: Vec<u64> = (0..400_000).map(|_| if skewed { let u = r.unit() * total; cdf.partition_point(|&c| c < u) as u64 } else { r.below(5000) }).collect();
+        let stream: Vec<u64> = (0..400_000)
+            .map(|_| {
+                if skewed {
+                    let u = r.unit() * total;
+                    cdf.partition_point(|&c| c < u) as u64
+                } else {
+                    r.below(5000)
+                }
+            })
+            .collect();
         let mut reference: HashMap<u64, u64> = HashMap::new();
-        stream.iter().for_each(|&k| *reference.entry(k).or_default() += 1);
+        stream
+            .iter()
+            .for_each(|&k| *reference.entry(k).or_default() += 1);
         let (m0, l0) = partition_count(&stream, false);
         let (m1, l1) = partition_count(&stream, true);
         assert_eq!(m0, reference);
-        assert_eq!(m1, reference, "re-partitioned aggregation changed the result");
-        println!("  {name:<16} makespan/mean load: hash partitioning {:.2}, adaptive {:.2}   loads {:?} -> {:?}", imbalance(&l0), imbalance(&l1), l0, l1);
+        assert_eq!(
+            m1, reference,
+            "re-partitioned aggregation changed the result"
+        );
+        println!(
+            "  {name:<16} makespan/mean load: hash partitioning {:.2}, adaptive {:.2}   loads {:?} -> {:?}",
+            imbalance(&l0),
+            imbalance(&l1),
+            l0,
+            l1
+        );
         if skewed {
-            assert!(imbalance(&l0) >= 1.5 && imbalance(&l1) <= 1.3 && imbalance(&l1) < imbalance(&l0) * 0.7, "skew must be visible and mitigated");
+            assert!(
+                imbalance(&l0) >= 1.5
+                    && imbalance(&l1) <= 1.3
+                    && imbalance(&l1) < imbalance(&l0) * 0.7,
+                "skew must be visible and mitigated"
+            );
         } else {
             assert!(imbalance(&l1) <= 1.1, "uniform data must not be disturbed");
         }
@@ -443,15 +639,25 @@ fn permutations(n: usize) -> Vec<Vec<usize>> {
 }
 
 fn section_lip() {
-    println!("\n== 5. look-ahead information passing: star join, 150000 fact rows, 3 dimensions keeping 2% / 30% / 80% of 20000 keys ==");
+    println!(
+        "\n== 5. look-ahead information passing: star join, 150000 fact rows, 3 dimensions keeping 2% / 30% / 80% of 20000 keys =="
+    );
     let mut r = Rng(5);
-    let dims: Vec<HashSet<u64>> = [0.02, 0.30, 0.80].iter().map(|&keep| (0..20_000u64).filter(|_| r.unit() < keep).collect()).collect();
-    let fact: Vec<[u64; 3]> = (0..150_000).map(|_| [r.below(20_000), r.below(20_000), r.below(20_000)]).collect();
+    let dims: Vec<HashSet<u64>> = [0.02, 0.30, 0.80]
+        .iter()
+        .map(|&keep| (0..20_000u64).filter(|_| r.unit() < keep).collect())
+        .collect();
+    let fact: Vec<[u64; 3]> = (0..150_000)
+        .map(|_| [r.below(20_000), r.below(20_000), r.below(20_000)])
+        .collect();
     let mut blooms: Vec<Bloom> = dims.iter().map(|d| Bloom::new(d.len(), 10)).collect();
     for (b, d) in blooms.iter_mut().zip(&dims) {
         d.iter().for_each(|&k| b.add(k));
     }
-    let reference: usize = fact.iter().filter(|t| (0..3).all(|d| dims[d].contains(&t[d]))).count();
+    let reference: usize = fact
+        .iter()
+        .filter(|t| (0..3).all(|d| dims[d].contains(&t[d])))
+        .count();
     let (mut plain, mut lip) = (vec![], vec![]);
     for order in permutations(3) {
         // Plain left-deep hash joins in `order`: every surviving tuple probes the next dimension.
@@ -460,7 +666,10 @@ fn section_lip() {
             let mut ok = true;
             for &d in &order {
                 w += 1.0;
-                if !dims[d].contains(&t[d]) { ok = false; break; }
+                if !dims[d].contains(&t[d]) {
+                    ok = false;
+                    break;
+                }
             }
             out += ok as usize;
         }
@@ -473,33 +682,78 @@ fn section_lip() {
         let mut fo = [0usize, 1, 2];
         for (i, t) in fact.iter().enumerate() {
             if i % 1000 == 0 {
-                fo.sort_by(|&a, &b| (passed[a] / seen[a]).partial_cmp(&(passed[b] / seen[b])).unwrap());
+                fo.sort_by(|&a, &b| {
+                    (passed[a] / seen[a])
+                        .partial_cmp(&(passed[b] / seen[b]))
+                        .unwrap()
+                });
             }
             let mut ok = true;
             for &d in &fo {
                 w += 0.3;
                 seen[d] += 1.0;
-                if blooms[d].may_contain(t[d]) { passed[d] += 1.0 } else { ok = false; break; }
+                if blooms[d].may_contain(t[d]) {
+                    passed[d] += 1.0
+                } else {
+                    ok = false;
+                    break;
+                }
             }
-            if !ok { continue; }
+            if !ok {
+                continue;
+            }
             for &d in &order {
                 w += 1.0; // survivors now join; false positives are removed by the exact probe
-                if !dims[d].contains(&t[d]) { ok = false; break; }
+                if !dims[d].contains(&t[d]) {
+                    ok = false;
+                    break;
+                }
             }
             out += ok as usize;
         }
         assert_eq!(out, reference, "LIP changed the join result");
         lip.push((order, w));
     }
-    let span = |v: &Vec<(Vec<usize>, f64)>| (v.iter().map(|x| x.1).fold(f64::INFINITY, f64::min), v.iter().map(|x| x.1).fold(0.0, f64::max));
+    let span = |v: &Vec<(Vec<usize>, f64)>| {
+        (
+            v.iter().map(|x| x.1).fold(f64::INFINITY, f64::min),
+            v.iter().map(|x| x.1).fold(0.0, f64::max),
+        )
+    };
     let ((pb, pw), (lb, lw)) = (span(&plain), span(&lip));
     println!("  join result rows: {reference} (identical for all 12 variants)");
-    println!("  {:<14} {:>12} {:>12} {:>14}", "variant", "best order", "worst order", "worst / best");
-    println!("  {:<14} {:>12.0} {:>12.0} {:>14.2}", "plain joins", pb, pw, pw / pb);
-    println!("  {:<14} {:>12.0} {:>12.0} {:>14.2}", "LIP + joins", lb, lw, lw / lb);
-    assert!(pw / pb >= 1.8, "plain join orders must differ a lot, got {}", pw / pb);
-    assert!(lw / lb <= 1.15, "LIP must make the plan robust to the join order, got {}", lw / lb);
-    assert!(lw < pb, "even the worst LIP plan must beat the best plain plan here");
+    println!(
+        "  {:<14} {:>12} {:>12} {:>14}",
+        "variant", "best order", "worst order", "worst / best"
+    );
+    println!(
+        "  {:<14} {:>12.0} {:>12.0} {:>14.2}",
+        "plain joins",
+        pb,
+        pw,
+        pw / pb
+    );
+    println!(
+        "  {:<14} {:>12.0} {:>12.0} {:>14.2}",
+        "LIP + joins",
+        lb,
+        lw,
+        lw / lb
+    );
+    assert!(
+        pw / pb >= 1.8,
+        "plain join orders must differ a lot, got {}",
+        pw / pb
+    );
+    assert!(
+        lw / lb <= 1.15,
+        "LIP must make the plan robust to the join order, got {}",
+        lw / lb
+    );
+    assert!(
+        lw < pb,
+        "even the worst LIP plan must beat the best plain plan here"
+    );
 }
 
 fn main() {

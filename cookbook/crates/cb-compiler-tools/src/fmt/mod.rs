@@ -25,7 +25,7 @@ pub mod doc;
 
 use crate::analysis::diag::Diagnostic;
 use crate::analysis::syntax::ast::ItemKind;
-use crate::analysis::syntax::parse;
+use crate::analysis::syntax::{CommentKind, parse};
 use crate::eol::{self, Eol};
 
 /// Target line width.
@@ -44,7 +44,12 @@ pub enum FormatError {
 impl std::fmt::Display for FormatError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            FormatError::Syntax(d) => write!(f, "cannot format: {} syntax error(s), first: {}", d.len(), d.first().map(|d| d.message.as_str()).unwrap_or("?")),
+            FormatError::Syntax(d) => write!(
+                f,
+                "cannot format: {} syntax error(s), first: {}",
+                d.len(),
+                d.first().map(|d| d.message.as_str()).unwrap_or("?")
+            ),
             FormatError::Internal(m) => write!(f, "formatter bug: {m}"),
         }
     }
@@ -62,8 +67,12 @@ pub fn format(src: &str) -> Result<String, FormatError> {
 fn format_lf(lf: &str) -> Result<String, FormatError> {
     let out = format_lf_unchecked(lf)?;
     let again = parse(&out);
-    if again.diagnostics.iter().any(|d| d.is_error()) || again.comments.len() != parse(lf).comments.len() {
-        return Err(FormatError::Internal("output does not re-parse with the same comments".into()));
+    if again.diagnostics.iter().any(|d| d.is_error())
+        || again.comments.len() != parse(lf).comments.len()
+    {
+        return Err(FormatError::Internal(
+            "output does not re-parse with the same comments".into(),
+        ));
     }
     Ok(out)
 }
@@ -76,7 +85,12 @@ pub fn format_unchecked(src: &str) -> Result<String, FormatError> {
 
 fn format_lf_unchecked(src: &str) -> Result<String, FormatError> {
     let p = parse(src);
-    let errors: Vec<Diagnostic> = p.diagnostics.iter().filter(|d| d.is_error()).cloned().collect();
+    let errors: Vec<Diagnostic> = p
+        .diagnostics
+        .iter()
+        .filter(|d| d.is_error())
+        .cloned()
+        .collect();
     if !errors.is_empty() || p.fuel_exhausted {
         return Err(FormatError::Syntax(errors));
     }
@@ -100,7 +114,10 @@ fn erase(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while !rest.is_empty() {
-        let next = ["Span {", "NodeId("].iter().filter_map(|p| rest.find(p).map(|i| (i, *p))).min();
+        let next = ["Span {", "NodeId("]
+            .iter()
+            .filter_map(|p| rest.find(p).map(|i| (i, *p)))
+            .min();
         let Some((i, pat)) = next else {
             out.push_str(rest);
             break;
@@ -122,11 +139,27 @@ pub fn minimal_edit(old: &str, new: &str) -> Option<(usize, usize, String)> {
     if old == new {
         return None;
     }
-    let pre = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b).count();
-    let pre = (0..=pre).rev().find(|&i| old.is_char_boundary(i) && new.is_char_boundary(i)).unwrap_or(0);
+    let pre = old
+        .bytes()
+        .zip(new.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let pre = (0..=pre)
+        .rev()
+        .find(|&i| old.is_char_boundary(i) && new.is_char_boundary(i))
+        .unwrap_or(0);
     let max_suf = old.len().min(new.len()) - pre;
-    let suf = old.bytes().rev().zip(new.bytes().rev()).take(max_suf).take_while(|(a, b)| a == b).count();
-    let suf = (0..=suf).rev().find(|&i| old.is_char_boundary(old.len() - i) && new.is_char_boundary(new.len() - i)).unwrap_or(0);
+    let suf = old
+        .bytes()
+        .rev()
+        .zip(new.bytes().rev())
+        .take(max_suf)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let suf = (0..=suf)
+        .rev()
+        .find(|&i| old.is_char_boundary(old.len() - i) && new.is_char_boundary(new.len() - i))
+        .unwrap_or(0);
     Some((pre, old.len() - suf, new[pre..new.len() - suf].to_string()))
 }
 
@@ -180,17 +213,30 @@ pub fn format_items(src: &str, range: Option<(usize, usize)>) -> Vec<Replacement
         .diagnostics
         .iter()
         .filter(|d| d.is_error())
-        .flat_map(|d| d.labels.iter().map(|l| (l.span.start as usize, l.span.end as usize)))
+        .flat_map(|d| {
+            d.labels
+                .iter()
+                .map(|l| (l.span.start as usize, l.span.end as usize))
+        })
         .collect();
     let eol = eol::detect(src);
     let mut out = Vec::new();
     for item in &p.ast.items {
         let (a, b) = (item.span.start as usize, item.span.end as usize);
-        if matches!(item.kind, ItemKind::Error) || a >= b || b > src.len() || !src.is_char_boundary(a) || !src.is_char_boundary(b) {
+        if matches!(item.kind, ItemKind::Error)
+            || a >= b
+            || b > src.len()
+            || !src.is_char_boundary(a)
+            || !src.is_char_boundary(b)
+        {
             continue;
         }
         if let Some((rs, re)) = range {
-            let hit = if rs >= re { a <= rs && rs <= b } else { a < re && rs < b };
+            let hit = if rs >= re {
+                a <= rs && rs <= b
+            } else {
+                a < re && rs < b
+            };
             if !hit {
                 continue;
             }
@@ -199,12 +245,46 @@ pub fn format_items(src: &str, range: Option<(usize, usize)>) -> Vec<Replacement
             continue;
         }
         let old = &src[a..b];
-        let Some(new) = format_item_text(old, eol) else { continue };
+        let Some(mut new) = format_item_text(old, eol) else {
+            continue;
+        };
+        // `format_item_text` only proves the item right in isolation; the splice must
+        // also be right in context. The builder may move a comment from inside the item
+        // to after its last token, and a `//` comment would then swallow whatever
+        // follows the item on the same line, so it has to be terminated.
+        let same_line_rest = mapped[b..].split('\n').next().unwrap_or("");
+        if ends_in_line_comment(&new) && !same_line_rest.trim().is_empty() {
+            new.push_str(eol.as_str());
+        }
         if let Some((x, y, text)) = minimal_edit(old, &new) {
-            out.push(Replacement { start: a + x, end: a + y, text });
+            out.push(Replacement {
+                start: a + x,
+                end: a + y,
+                text,
+            });
         }
     }
+    // The same safety net as strict mode, on the whole spliced file: never hand the
+    // editor edits that change the program or lose a comment.
+    if !out.is_empty() && !same_program(src, &apply_replacements(src, &out)) {
+        return vec![];
+    }
     out
+}
+
+fn ends_in_line_comment(text: &str) -> bool {
+    let lf = eol::to_lf(text);
+    parse(&lf)
+        .comments
+        .last()
+        .is_some_and(|c| c.kind != CommentKind::Block && c.span.end as usize == lf.len())
+}
+
+/// Same AST modulo layout, and the same number of comments.
+fn same_program(a: &str, b: &str) -> bool {
+    ast_fingerprint(a) == ast_fingerprint(b)
+        && parse(&eol::analysis_text(a)).comments.len()
+            == parse(&eol::analysis_text(b)).comments.len()
 }
 
 /// What [`format_best_effort`] did.
@@ -218,7 +298,10 @@ pub struct BestEffort {
 /// Format every error-free item and keep everything else verbatim.
 pub fn format_best_effort(src: &str) -> BestEffort {
     let reps = format_items(src, None);
-    BestEffort { text: apply_replacements(src, &reps), reformatted: reps.len() }
+    BestEffort {
+        text: apply_replacements(src, &reps),
+        reformatted: reps.len(),
+    }
 }
 
 /// Range formatting: only the items that overlap `start..end`; the rest of the text is untouched.

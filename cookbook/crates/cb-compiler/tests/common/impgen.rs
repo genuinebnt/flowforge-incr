@@ -15,7 +15,12 @@ pub struct ImpGen {
 
 impl ImpGen {
     pub fn new(seed: u64) -> ImpGen {
-        ImpGen { rng: Rng::new(seed ^ 0xABCDEF), out: String::new(), loops: 0, next_loop_var: 0 }
+        ImpGen {
+            rng: Rng::new(seed ^ 0xABCDEF),
+            out: String::new(),
+            loops: 0,
+            next_loop_var: 0,
+        }
     }
 
     fn var(&mut self) -> String {
@@ -45,7 +50,12 @@ impl ImpGen {
             3 => format!("xs[{}]", self.safe_index(d)),
             4 => format!("h({}, {})", self.int(d), self.int(d)),
             5 => format!("({} / {})", self.int(d), 1 + self.rng.below(9)),
-            6 => format!("if {} {{ {} }} else {{ {} }}", self.boolean(d), self.int(d), self.int(d)),
+            6 => format!(
+                "if {} {{ {} }} else {{ {} }}",
+                self.boolean(d),
+                self.int(d),
+                self.int(d)
+            ),
             7 => format!("(({}) % 100000)", self.int(d)),
             _ => format!("({} as int)", self.boolean(d)),
         }
@@ -158,7 +168,8 @@ impl ImpGen {
     }
 
     pub fn program(&mut self) -> String {
-        self.out.push_str("struct P { a: int, b: int }\nenum E { A, B(int) }\n");
+        self.out
+            .push_str("struct P { a: int, b: int }\nenum E { A, B(int) }\n");
         self.out.push_str("fn h(x: int, y: int) -> int {\n    let t = x * 3 + y;\n    if t > 1000 { t % 1000 } else { t }\n}\n");
         self.out.push_str("fn main() {\n    let mut xs = [3, 1, 4, 1, 5];\n    let mut p = P { a: 2, b: 7 };\n    let mut v0 = 1;\n    let mut v1 = 2;\n    let mut v2 = 3;\n    let mut v3 = 4;\n");
         let n = 4 + self.rng.below(6);

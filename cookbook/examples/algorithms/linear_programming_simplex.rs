@@ -80,7 +80,11 @@ impl Lp {
     }
     fn is_feasible(&self, x: &[f64], tol: f64) -> bool {
         x.iter().all(|&v| v >= -tol)
-            && self.a.iter().zip(&self.b).all(|(row, &b)| row.iter().zip(x).map(|(a, x)| a * x).sum::<f64>() <= b + tol)
+            && self
+                .a
+                .iter()
+                .zip(&self.b)
+                .all(|(row, &b)| row.iter().zip(x).map(|(a, x)| a * x).sum::<f64>() <= b + tol)
     }
     fn with_row(&self, row: Vec<f64>, rhs: f64) -> Lp {
         let mut l = self.clone();
@@ -92,8 +96,14 @@ impl Lp {
     /// becomes max -b.y s.t. -A^T y <= -c.
     fn dual(&self) -> Lp {
         let (n, m) = (self.n(), self.m());
-        let a = (0..n).map(|j| (0..m).map(|i| -self.a[i][j]).collect()).collect();
-        Lp { a, b: self.c.iter().map(|c| -c).collect(), c: self.b.iter().map(|b| -b).collect() }
+        let a = (0..n)
+            .map(|j| (0..m).map(|i| -self.a[i][j]).collect())
+            .collect();
+        Lp {
+            a,
+            b: self.c.iter().map(|c| -c).collect(),
+            c: self.b.iter().map(|b| -b).collect(),
+        }
     }
 }
 
@@ -137,7 +147,11 @@ enum Outcome {
 
 impl Outcome {
     fn optimal(self) -> Option<Solution> {
-        if let Outcome::Optimal(s) = self { Some(s) } else { None }
+        if let Outcome::Optimal(s) = self {
+            Some(s)
+        } else {
+            None
+        }
     }
 }
 
@@ -165,7 +179,13 @@ fn pivot(t: &mut [Vec<f64>], basis: &mut [usize], r: usize, c: usize) {
 
 /// Run simplex iterations on the tableau (last row = objective row `z - c.x = 0`, last column = rhs).
 /// Only columns `< allowed` may enter the basis.
-fn iterate(t: &mut Vec<Vec<f64>>, basis: &mut Vec<usize>, allowed: usize, rule: Rule, iters: &mut usize) -> Step {
+fn iterate(
+    t: &mut Vec<Vec<f64>>,
+    basis: &mut Vec<usize>,
+    allowed: usize,
+    rule: Rule,
+    iters: &mut usize,
+) -> Step {
     let m = basis.len();
     let rhs = t[0].len() - 1;
     let mut seen: HashSet<Vec<usize>> = HashSet::new();
@@ -211,7 +231,9 @@ fn iterate(t: &mut Vec<Vec<f64>>, basis: &mut Vec<usize>, allowed: usize, rule: 
                 }
             }
         }
-        let Some((r, _)) = leave else { return Step::Unbounded };
+        let Some((r, _)) = leave else {
+            return Step::Unbounded;
+        };
         pivot(t, basis, r, j);
         *iters += 1;
         if !seen.insert(basis.clone()) || *iters > 100_000 {
@@ -303,7 +325,9 @@ fn solve(lp: &Lp, rule: Rule) -> Outcome {
         obj: t[m][ncols],
         y: (0..m).map(|i| t[m][n + i]).collect(),
         reduced: (0..n).map(|j| t[m][j]).collect(),
-        slack_cols: (0..m).map(|i| (0..m).map(|r| t[r][n + i]).collect()).collect(),
+        slack_cols: (0..m)
+            .map(|i| (0..m).map(|r| t[r][n + i]).collect())
+            .collect(),
         rhs: (0..m).map(|r| t[r][ncols]).collect(),
         artificial_left: basis.iter().any(|&b| b >= n + m),
         x,
@@ -368,7 +392,10 @@ fn brute_force(lp: &Lp) -> Option<f64> {
         if mask.count_ones() as usize != n {
             continue;
         }
-        let chosen: Vec<&(Vec<f64>, f64)> = (0..total).filter(|i| mask >> i & 1 == 1).map(|i| &rows[i]).collect();
+        let chosen: Vec<&(Vec<f64>, f64)> = (0..total)
+            .filter(|i| mask >> i & 1 == 1)
+            .map(|i| &rows[i])
+            .collect();
         let a: Vec<Vec<f64>> = chosen.iter().map(|r| r.0.clone()).collect();
         let b: Vec<f64> = chosen.iter().map(|r| r.1).collect();
         if let Some(x) = gauss_solve(a, b) {
@@ -384,7 +411,9 @@ fn brute_force(lp: &Lp) -> Option<f64> {
 fn random_lp(rng: &mut Rng) -> Lp {
     let n = rng.range(2, 3) as usize;
     let m = rng.range(2, 4) as usize;
-    let mut a: Vec<Vec<f64>> = (0..m).map(|_| (0..n).map(|_| rng.range(-3, 4) as f64).collect()).collect();
+    let mut a: Vec<Vec<f64>> = (0..m)
+        .map(|_| (0..n).map(|_| rng.range(-3, 4) as f64).collect())
+        .collect();
     let mut b: Vec<f64> = (0..m).map(|_| rng.range(-2, 10) as f64).collect();
     a.push(vec![1.0; n]); // box row keeps the polytope bounded
     b.push(10.0);
@@ -414,23 +443,47 @@ fn demo_basics() {
         c: vec![3.0, 5.0],
     };
     let s = solve(&lp, Rule::Bland).optimal().unwrap();
-    println!("textbook LP: obj {} at x = {:?}, duals {:?}", s.obj, s.x, s.y);
+    println!(
+        "textbook LP: obj {} at x = {:?}, duals {:?}",
+        s.obj, s.x, s.y
+    );
     assert!(close(s.obj, 36.0) && close(s.x[0], 2.0) && close(s.x[1], 6.0));
     assert!(close(s.y[0], 0.0) && close(s.y[1], 1.5) && close(s.y[2], 1.0)); // shadow prices
     let (lo, hi) = rhs_range(&s, 2);
-    println!("  b_3 may move in [{lo:.2}, {hi:.2}] with shadow price {} per unit", s.y[2]);
+    println!(
+        "  b_3 may move in [{lo:.2}, {hi:.2}] with shadow price {} per unit",
+        s.y[2]
+    );
     assert!(close(lo, -6.0) && close(hi, 6.0));
-    let bumped = Lp { b: vec![4.0, 12.0, 21.0], ..lp.clone() };
-    assert!(close(solve(&bumped, Rule::Bland).optimal().unwrap().obj, 36.0 + 3.0 * 1.0));
+    let bumped = Lp {
+        b: vec![4.0, 12.0, 21.0],
+        ..lp.clone()
+    };
+    assert!(close(
+        solve(&bumped, Rule::Bland).optimal().unwrap().obj,
+        36.0 + 3.0 * 1.0
+    ));
 
     // unbounded: max x + y s.t. x - y <= 1
-    let unb = Lp { a: vec![vec![1.0, -1.0]], b: vec![1.0], c: vec![1.0, 1.0] };
+    let unb = Lp {
+        a: vec![vec![1.0, -1.0]],
+        b: vec![1.0],
+        c: vec![1.0, 1.0],
+    };
     assert!(matches!(solve(&unb, Rule::Bland), Outcome::Unbounded));
     // infeasible: x <= -1 with x >= 0 (needs phase 1 to notice)
-    let inf = Lp { a: vec![vec![1.0]], b: vec![-1.0], c: vec![1.0] };
+    let inf = Lp {
+        a: vec![vec![1.0]],
+        b: vec![-1.0],
+        c: vec![1.0],
+    };
     assert!(matches!(solve(&inf, Rule::Bland), Outcome::Infeasible));
     // phase 1 that succeeds: max -x - y  s.t. x + y >= 2 (as -x - y <= -2), x <= 5
-    let two = Lp { a: vec![vec![-1.0, -1.0], vec![1.0, 0.0]], b: vec![-2.0, 5.0], c: vec![-1.0, -1.0] };
+    let two = Lp {
+        a: vec![vec![-1.0, -1.0], vec![1.0, 0.0]],
+        b: vec![-2.0, 5.0],
+        c: vec![-1.0, -1.0],
+    };
     let s2 = solve(&two, Rule::Bland).optimal().unwrap();
     assert!(close(s2.obj, -2.0));
     println!("basics ok: optimum, shadow prices, unbounded, infeasible, phase 1");
@@ -440,15 +493,25 @@ fn demo_cycling() {
     let lp = beale_lp();
     let d = solve(&lp, Rule::Dantzig);
     let b = solve(&lp, Rule::Bland);
-    println!("Beale's example: Dantzig rule -> {}", match &d {
-        Outcome::Cycled => "CYCLES (a basis repeats, no progress)".to_string(),
-        Outcome::Optimal(s) => format!("optimal {} (did not cycle with this tie-breaking)", s.obj),
-        o => format!("{o:?}"),
-    });
+    println!(
+        "Beale's example: Dantzig rule -> {}",
+        match &d {
+            Outcome::Cycled => "CYCLES (a basis repeats, no progress)".to_string(),
+            Outcome::Optimal(s) =>
+                format!("optimal {} (did not cycle with this tie-breaking)", s.obj),
+            o => format!("{o:?}"),
+        }
+    );
     let sb = b.optimal().expect("Bland's rule must terminate");
-    println!("                 Bland rule   -> optimal {} in {} pivots", sb.obj, sb.iters);
+    println!(
+        "                 Bland rule   -> optimal {} in {} pivots",
+        sb.obj, sb.iters
+    );
     assert!(close(sb.obj, 1.25));
-    assert!(matches!(d, Outcome::Cycled), "Beale's LP is the classic example where Dantzig with lowest-index ties cycles");
+    assert!(
+        matches!(d, Outcome::Cycled),
+        "Beale's LP is the classic example where Dantzig with lowest-index ties cycles"
+    );
 }
 
 fn check_certificates(lp: &Lp, s: &Solution) {
@@ -456,16 +519,29 @@ fn check_certificates(lp: &Lp, s: &Solution) {
     assert!(s.y.iter().all(|&y| y >= -1e-7), "dual feasibility: y >= 0");
     for j in 0..lp.n() {
         let aty: f64 = (0..lp.m()).map(|i| lp.a[i][j] * s.y[i]).sum();
-        assert!(aty >= lp.c[j] - 1e-6, "dual feasibility: A^T y >= c (col {j})");
+        assert!(
+            aty >= lp.c[j] - 1e-6,
+            "dual feasibility: A^T y >= c (col {j})"
+        );
         // complementary slackness: x_j > 0 => dual constraint tight
-        assert!(s.x[j].abs() < 1e-7 || (aty - lp.c[j]).abs() < 1e-6, "complementary slackness (vars)");
+        assert!(
+            s.x[j].abs() < 1e-7 || (aty - lp.c[j]).abs() < 1e-6,
+            "complementary slackness (vars)"
+        );
     }
     for i in 0..lp.m() {
         let ax: f64 = lp.a[i].iter().zip(&s.x).map(|(a, x)| a * x).sum();
-        assert!(s.y[i].abs() < 1e-7 || (lp.b[i] - ax).abs() < 1e-6, "complementary slackness (rows)");
+        assert!(
+            s.y[i].abs() < 1e-7 || (lp.b[i] - ax).abs() < 1e-6,
+            "complementary slackness (rows)"
+        );
     }
     let dual_obj: f64 = lp.b.iter().zip(&s.y).map(|(b, y)| b * y).sum();
-    assert!(close(dual_obj, s.obj), "strong duality: b.y == c.x ({dual_obj} vs {})", s.obj);
+    assert!(
+        close(dual_obj, s.obj),
+        "strong duality: b.y == c.x ({dual_obj} vs {})",
+        s.obj
+    );
 }
 
 fn random_verification() {
@@ -480,12 +556,21 @@ fn random_verification() {
         match (&out, brute) {
             (Outcome::Optimal(s), Some(v)) => {
                 opt += 1;
-                assert!(close(s.obj, v), "simplex {} vs brute force {v} on {lp:?}", s.obj);
+                assert!(
+                    close(s.obj, v),
+                    "simplex {} vs brute force {v} on {lp:?}",
+                    s.obj
+                );
                 check_certificates(&lp, s);
                 bland_pivots += s.iters;
                 // independent dual solve gives the same value
-                let dual = solve(&lp.dual(), Rule::Bland).optimal().expect("dual of a feasible bounded LP");
-                assert!(close(-dual.obj, s.obj), "dual LP optimum equals primal optimum");
+                let dual = solve(&lp.dual(), Rule::Bland)
+                    .optimal()
+                    .expect("dual of a feasible bounded LP");
+                assert!(
+                    close(-dual.obj, s.obj),
+                    "dual LP optimum equals primal optimum"
+                );
                 // sensitivity: move b_i inside the allowable range, optimum moves by y_i * delta
                 if !s.artificial_left {
                     for i in 0..lp.m() {
@@ -495,8 +580,13 @@ fn random_verification() {
                                 let delta = 0.9 * bound;
                                 let mut moved = lp.clone();
                                 moved.b[i] += delta;
-                                let ns = solve(&moved, Rule::Bland).optimal().expect("still feasible inside range");
-                                assert!(close(ns.obj, s.obj + s.y[i] * delta), "range check row {i}");
+                                let ns = solve(&moved, Rule::Bland)
+                                    .optimal()
+                                    .expect("still feasible inside range");
+                                assert!(
+                                    close(ns.obj, s.obj + s.y[i] * delta),
+                                    "range check row {i}"
+                                );
                                 ranged += 1;
                             }
                         }
@@ -506,7 +596,10 @@ fn random_verification() {
                         if s.reduced[j] > 1e-7 {
                             let mut c2 = lp.clone();
                             c2.c[j] += 0.9 * s.reduced[j];
-                            assert!(close(solve(&c2, Rule::Bland).optimal().unwrap().obj, s.obj + s.x[j] * 0.9 * s.reduced[j]));
+                            assert!(close(
+                                solve(&c2, Rule::Bland).optimal().unwrap().obj,
+                                s.obj + s.x[j] * 0.9 * s.reduced[j]
+                            ));
                         }
                     }
                 }
@@ -523,8 +616,12 @@ fn random_verification() {
             (o, b) => panic!("mismatch: simplex {o:?} vs brute force {b:?} on {lp:?}"),
         }
     }
-    println!("1500 random LPs: {opt} optimal, {infeas} infeasible, all objectives equal brute force; strong duality, complementary slackness, dual-LP solve and {ranged} RHS-range checks passed");
-    println!("  pivots (optimal LPs): Bland {bland_pivots}, Dantzig {dantzig_pivots}; Dantzig cycles on {cycles}");
+    println!(
+        "1500 random LPs: {opt} optimal, {infeas} infeasible, all objectives equal brute force; strong duality, complementary slackness, dual-LP solve and {ranged} RHS-range checks passed"
+    );
+    println!(
+        "  pivots (optimal LPs): Bland {bland_pivots}, Dantzig {dantzig_pivots}; Dantzig cycles on {cycles}"
+    );
     assert!(opt > 300 && infeas > 20);
 }
 
@@ -532,10 +629,17 @@ fn random_verification() {
 fn diet() {
     // foods: bread, milk, cheese, potato, fish; nutrients: calories, protein, calcium (all must reach a minimum)
     let cost = [2.0, 3.5, 8.0, 1.5, 11.0];
-    let nutrients = [[90.0, 120.0, 106.0, 77.0, 190.0], [3.0, 8.0, 7.0, 2.0, 22.0], [20.0, 285.0, 200.0, 10.0, 15.0]];
+    let nutrients = [
+        [90.0, 120.0, 106.0, 77.0, 190.0],
+        [3.0, 8.0, 7.0, 2.0, 22.0],
+        [20.0, 285.0, 200.0, 10.0, 15.0],
+    ];
     let need = [2000.0, 55.0, 800.0];
     // min cost.x s.t. N x >= need  ->  max -cost.x s.t. -N x <= -need, plus x_j <= 10 servings
-    let mut a: Vec<Vec<f64>> = nutrients.iter().map(|r| r.iter().map(|v| -v).collect()).collect();
+    let mut a: Vec<Vec<f64>> = nutrients
+        .iter()
+        .map(|r| r.iter().map(|v| -v).collect())
+        .collect();
     let mut b: Vec<f64> = need.iter().map(|v| -v).collect();
     for j in 0..5 {
         let mut r = vec![0.0; 5];
@@ -543,11 +647,24 @@ fn diet() {
         a.push(r);
         b.push(10.0);
     }
-    let lp = Lp { a, b, c: cost.iter().map(|c| -c).collect() };
+    let lp = Lp {
+        a,
+        b,
+        c: cost.iter().map(|c| -c).collect(),
+    };
     let s = solve(&lp, Rule::Bland).optimal().expect("diet is feasible");
     check_certificates(&lp, &s);
-    println!("diet: cheapest plan costs {:.3}, servings {:?}", -s.obj, s.x.iter().map(|v| (v * 100.0).round() / 100.0).collect::<Vec<_>>());
-    println!("  shadow prices (cost per extra unit of nutrient): calories {:.4}, protein {:.4}, calcium {:.4}", s.y[0], s.y[1], s.y[2]);
+    println!(
+        "diet: cheapest plan costs {:.3}, servings {:?}",
+        -s.obj,
+        s.x.iter()
+            .map(|v| (v * 100.0).round() / 100.0)
+            .collect::<Vec<_>>()
+    );
+    println!(
+        "  shadow prices (cost per extra unit of nutrient): calories {:.4}, protein {:.4}, calcium {:.4}",
+        s.y[0], s.y[1], s.y[2]
+    );
     assert!(close(-s.obj, -brute_force(&lp).unwrap()));
     for (i, row) in nutrients.iter().enumerate() {
         let got: f64 = row.iter().zip(&s.x).map(|(a, x)| a * x).sum();
@@ -631,15 +748,24 @@ fn maxflow_lp(rng: &mut Rng) {
             a.push(r);
             b.push(0.0);
         }
-        let c: Vec<f64> = edges.iter().map(|&(u, _, _)| if u == s { 1.0 } else { 0.0 }).collect();
+        let c: Vec<f64> = edges
+            .iter()
+            .map(|&(u, _, _)| if u == s { 1.0 } else { 0.0 })
+            .collect();
         let lp = Lp { a, b, c };
-        let got = solve(&lp, Rule::Bland).optimal().expect("flow LP is feasible (zero flow) and bounded").obj;
+        let got = solve(&lp, Rule::Bland)
+            .optimal()
+            .expect("flow LP is feasible (zero flow) and bounded")
+            .obj;
         let mut cap = vec![vec![0i64; n]; n];
         for &(u, v, c) in &edges {
             cap[u][v] += c;
         }
         let want = edmonds_karp(n, &mut cap, s, t);
-        assert!(close(got, want as f64), "LP flow {got} vs Edmonds-Karp {want}");
+        assert!(
+            close(got, want as f64),
+            "LP flow {got} vs Edmonds-Karp {want}"
+        );
     }
     println!("max-flow as LP: 300 random networks ({total_edges} edges) match Edmonds-Karp");
 }
@@ -659,7 +785,9 @@ fn kuhn(adj: &[Vec<usize>], r: usize) -> usize {
         false
     }
     let mut mate = vec![None; r];
-    (0..adj.len()).filter(|&u| try_k(u, adj, &mut vec![false; r], &mut mate)).count()
+    (0..adj.len())
+        .filter(|&u| try_k(u, adj, &mut vec![false; r], &mut mate))
+        .count()
 }
 
 fn matching_lp(rng: &mut Rng) {
@@ -681,12 +809,26 @@ fn matching_lp(rng: &mut Rng) {
         }
         let mut a = vec![];
         for u in 0..l {
-            a.push(edges.iter().map(|&(x, _)| (x == u) as i32 as f64).collect::<Vec<_>>());
+            a.push(
+                edges
+                    .iter()
+                    .map(|&(x, _)| (x == u) as i32 as f64)
+                    .collect::<Vec<_>>(),
+            );
         }
         for v in 0..r {
-            a.push(edges.iter().map(|&(_, y)| (y == v) as i32 as f64).collect::<Vec<_>>());
+            a.push(
+                edges
+                    .iter()
+                    .map(|&(_, y)| (y == v) as i32 as f64)
+                    .collect::<Vec<_>>(),
+            );
         }
-        let lp = Lp { a: a.clone(), b: vec![1.0; l + r], c: vec![1.0; edges.len()] };
+        let lp = Lp {
+            a: a.clone(),
+            b: vec![1.0; l + r],
+            c: vec![1.0; edges.len()],
+        };
         let s = solve(&lp, Rule::Bland).optimal().unwrap();
         assert!(close(s.obj, kuhn(&adj, r) as f64));
         // the constraint matrix is totally unimodular, so every vertex is 0/1
@@ -696,8 +838,13 @@ fn matching_lp(rng: &mut Rng) {
             }
         }
     }
-    assert_eq!(fractional_seen, 0, "bipartite matching polytope has integral vertices");
-    println!("matching LP: 300 random bipartite graphs, optimum == Kuhn, every returned vertex is 0/1 (total unimodularity)");
+    assert_eq!(
+        fractional_seen, 0,
+        "bipartite matching polytope has integral vertices"
+    );
+    println!(
+        "matching LP: 300 random bipartite graphs, optimum == Kuhn, every returned vertex is 0/1 (total unimodularity)"
+    );
 }
 
 // ---------- model 4: branch and bound ----------
@@ -709,7 +856,9 @@ struct BnB {
 /// Depth-first branch and bound on max c.x, A x <= b, x >= 0 integer. Relaxation = the LP without integrality.
 fn branch_and_bound(lp: &Lp, st: &mut BnB) {
     st.nodes += 1;
-    let Some(rel) = solve(lp, Rule::Bland).optimal() else { return }; // infeasible node
+    let Some(rel) = solve(lp, Rule::Bland).optimal() else {
+        return;
+    }; // infeasible node
     if let Some((best, _)) = &st.best {
         if rel.obj <= best + 1e-9 {
             return; // bound: the relaxation cannot beat the incumbent
@@ -717,7 +866,10 @@ fn branch_and_bound(lp: &Lp, st: &mut BnB) {
     }
     // pick the most fractional variable
     let frac = |v: f64| (v - v.round()).abs();
-    let Some(j) = (0..lp.n()).filter(|&j| frac(rel.x[j]) > 1e-7).max_by(|&p, &q| frac(rel.x[p]).total_cmp(&frac(rel.x[q]))) else {
+    let Some(j) = (0..lp.n())
+        .filter(|&j| frac(rel.x[j]) > 1e-7)
+        .max_by(|&p, &q| frac(rel.x[p]).total_cmp(&frac(rel.x[q])))
+    else {
         st.best = Some((rel.obj, rel.x.iter().map(|v| v.round()).collect())); // integral: new incumbent
         return;
     };
@@ -763,17 +915,29 @@ fn knapsack_bnb(rng: &mut Rng) {
             a.push(r);
             b.push(1.0);
         }
-        let lp = Lp { a, b, c: v.iter().map(|&x| x as f64).collect() };
-        let mut st = BnB { best: None, nodes: 0 };
+        let lp = Lp {
+            a,
+            b,
+            c: v.iter().map(|&x| x as f64).collect(),
+        };
+        let mut st = BnB {
+            best: None,
+            nodes: 0,
+        };
         branch_and_bound(&lp, &mut st);
         let (obj, x) = st.best.expect("zero items is always feasible");
-        assert!(close(obj, knapsack_dp(&v, &w, cap) as f64), "B&B knapsack vs DP");
+        assert!(
+            close(obj, knapsack_dp(&v, &w, cap) as f64),
+            "B&B knapsack vs DP"
+        );
         let weight: f64 = x.iter().zip(&w).map(|(x, &w)| x * w as f64).sum();
         assert!(weight <= cap as f64 + 1e-9 && x.iter().all(|&v| v == 0.0 || v == 1.0));
         nodes_total += st.nodes;
         brute_nodes += 1u64 << n;
     }
-    println!("0/1 knapsack B&B: 200 instances == DP; {nodes_total} LP nodes vs {brute_nodes} subsets for brute force");
+    println!(
+        "0/1 knapsack B&B: 200 instances == DP; {nodes_total} LP nodes vs {brute_nodes} subsets for brute force"
+    );
 }
 
 fn permutations(n: usize, cur: &mut Vec<usize>, used: &mut Vec<bool>, f: &mut dyn FnMut(&[usize])) {
@@ -795,7 +959,9 @@ fn permutations(n: usize, cur: &mut Vec<usize>, used: &mut Vec<bool>, f: &mut dy
 fn assignment_bnb(rng: &mut Rng) {
     for _ in 0..100 {
         let n = rng.range(3, 5) as usize;
-        let cost: Vec<Vec<i64>> = (0..n).map(|_| (0..n).map(|_| rng.range(1, 20)).collect()).collect();
+        let cost: Vec<Vec<i64>> = (0..n)
+            .map(|_| (0..n).map(|_| rng.range(1, 20)).collect())
+            .collect();
         // x[i*n+j] = 1 if worker i takes job j. equality as two inequalities.
         let mut a = vec![];
         let mut b = vec![];
@@ -815,7 +981,10 @@ fn assignment_bnb(rng: &mut Rng) {
         }
         let c: Vec<f64> = (0..n * n).map(|k| -(cost[k / n][k % n] as f64)).collect();
         let lp = Lp { a, b, c };
-        let mut st = BnB { best: None, nodes: 0 };
+        let mut st = BnB {
+            best: None,
+            nodes: 0,
+        };
         branch_and_bound(&lp, &mut st);
         let (obj, _) = st.best.expect("a perfect matching exists");
         let mut best = i64::MAX;
@@ -823,9 +992,15 @@ fn assignment_bnb(rng: &mut Rng) {
             best = best.min(p.iter().enumerate().map(|(i, &j)| cost[i][j]).sum());
         });
         assert!(close(-obj, best as f64), "assignment B&B vs brute force");
-        assert!(st.nodes <= 5, "LP is integral, so the root should already be optimal (nodes {})", st.nodes);
+        assert!(
+            st.nodes <= 5,
+            "LP is integral, so the root should already be optimal (nodes {})",
+            st.nodes
+        );
     }
-    println!("assignment: 100 random cost matrices == brute-force permutations, root LP integral (no branching needed)");
+    println!(
+        "assignment: 100 random cost matrices == brute-force permutations, root LP integral (no branching needed)"
+    );
 }
 
 fn main() {

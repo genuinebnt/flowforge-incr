@@ -30,7 +30,12 @@ pub fn rvalue(rv: &Rvalue) -> String {
             AggKind::Variant(d, v) => format!("enum#{}::{v}({})", d.0, ops(xs)),
         },
         Rvalue::Field(a, i) => format!("{}.{i}", op(a)),
-        Rvalue::Index(a, i, checked) => format!("{}[{}]{}", op(a), op(i), if *checked { "" } else { " !nocheck" }),
+        Rvalue::Index(a, i, checked) => format!(
+            "{}[{}]{}",
+            op(a),
+            op(i),
+            if *checked { "" } else { " !nocheck" }
+        ),
         Rvalue::Len(a) => format!("len({})", op(a)),
         Rvalue::Tag(a) => format!("tag({})", op(a)),
         Rvalue::Builtin(b, xs) => format!("{}({})", b.name(), ops(xs)),
@@ -43,24 +48,48 @@ pub fn stmt(s: &Stmt) -> String {
     match &s.kind {
         StmtKind::Assign(d, rv) => format!("_{d} = {}", rvalue(rv)),
         StmtKind::SetField(d, i, v) => format!("_{d}.{i} = {}", op(v)),
-        StmtKind::SetIndex(a, i, v, c) => format!("{}[{}] = {}{}", op(a), op(i), op(v), if *c { "" } else { " !nocheck" }),
+        StmtKind::SetIndex(a, i, v, c) => format!(
+            "{}[{}] = {}{}",
+            op(a),
+            op(i),
+            op(v),
+            if *c { "" } else { " !nocheck" }
+        ),
     }
 }
 
 pub fn phi(p: &Phi) -> String {
-    let args: Vec<String> = p.args.iter().map(|(b, o)| format!("bb{b}: {}", op(o))).collect();
+    let args: Vec<String> = p
+        .args
+        .iter()
+        .map(|(b, o)| format!("bb{b}: {}", op(o)))
+        .collect();
     format!("_{} = phi [{}]", p.dest, args.join(", "))
 }
 
 pub fn term(t: &Terminator) -> String {
     match t {
         Terminator::Goto(b) => format!("goto bb{b}"),
-        Terminator::Branch { cond, then_bb, else_bb } => format!("branch {} -> bb{then_bb}, bb{else_bb}", op(cond)),
-        Terminator::Switch { value, cases, default } => {
+        Terminator::Branch {
+            cond,
+            then_bb,
+            else_bb,
+        } => format!("branch {} -> bb{then_bb}, bb{else_bb}", op(cond)),
+        Terminator::Switch {
+            value,
+            cases,
+            default,
+        } => {
             let cs: Vec<String> = cases.iter().map(|(v, b)| format!("{v} => bb{b}")).collect();
             format!("switch {} [{}, _ => bb{default}]", op(value), cs.join(", "))
         }
-        Terminator::Call { callee, args, dest, target, .. } => {
+        Terminator::Call {
+            callee,
+            args,
+            dest,
+            target,
+            ..
+        } => {
             let c = match callee {
                 Callee::Direct(f) => format!("fn#{f}"),
                 Callee::Indirect(o) => format!("*{}", op(o)),
@@ -74,8 +103,17 @@ pub fn term(t: &Terminator) -> String {
 
 impl fmt::Display for Func {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let ps: Vec<String> = (0..self.params).map(|i| format!("_{i}: {}", self.locals[i].ty)).collect();
-        writeln!(f, "fn {}({}) -> {} {{{}", self.inst_name, ps.join(", "), self.ret, if self.ssa { "  // ssa" } else { "" })?;
+        let ps: Vec<String> = (0..self.params)
+            .map(|i| format!("_{i}: {}", self.locals[i].ty))
+            .collect();
+        writeln!(
+            f,
+            "fn {}({}) -> {} {{{}",
+            self.inst_name,
+            ps.join(", "),
+            self.ret,
+            if self.ssa { "  // ssa" } else { "" }
+        )?;
         for (i, l) in self.locals.iter().enumerate().skip(self.params) {
             match &l.name {
                 Some(n) => writeln!(f, "    let _{i}: {};  // {n}", l.ty)?,
@@ -98,12 +136,20 @@ impl fmt::Display for Func {
 
 impl fmt::Display for MirProgram {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "// monomorphisation: {} function instances", self.stats.total_instances)?;
+        writeln!(
+            f,
+            "// monomorphisation: {} function instances",
+            self.stats.total_instances
+        )?;
         for (n, c) in &self.stats.generic_instances {
             writeln!(f, "//   generic `{n}`: {c} instance(s)")?;
         }
         for (i, func) in self.funcs.iter().enumerate() {
-            writeln!(f, "// fn#{i}{}", if i as u32 == self.main { " (main)" } else { "" })?;
+            writeln!(
+                f,
+                "// fn#{i}{}",
+                if i as u32 == self.main { " (main)" } else { "" }
+            )?;
             writeln!(f, "{func}")?;
         }
         Ok(())
@@ -114,7 +160,11 @@ impl fmt::Display for MirProgram {
 pub fn dot(p: &MirProgram) -> String {
     let mut s = String::new();
     for (fi, func) in p.funcs.iter().enumerate() {
-        let _ = writeln!(s, "digraph \"fn{fi}_{}\" {{\n  node [shape=box fontname=monospace];", func.inst_name.replace('"', ""));
+        let _ = writeln!(
+            s,
+            "digraph \"fn{fi}_{}\" {{\n  node [shape=box fontname=monospace];",
+            func.inst_name.replace('"', "")
+        );
         for b in func.reachable() {
             let blk = &func.blocks[b as usize];
             let mut label = format!("bb{b}\\l");

@@ -48,9 +48,17 @@ fn sync_dir(dir: &Path) -> io::Result<()> {
 
 fn atomic_replace(target: &Path, data: &[u8]) -> io::Result<()> {
     let dir = target.parent().expect("target has a parent directory");
-    let tmp = dir.join(format!(".{}.{}.tmp", target.file_name().unwrap().to_string_lossy(), std::process::id()));
+    let tmp = dir.join(format!(
+        ".{}.{}.tmp",
+        target.file_name().unwrap().to_string_lossy(),
+        std::process::id()
+    ));
     let result = (|| {
-        let mut f = OpenOptions::new().write(true).create(true).truncate(true).open(&tmp)?;
+        let mut f = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&tmp)?;
         f.write_all(data)?;
         f.sync_all()?; // (2) data durable before it becomes visible (macOS: Rust uses F_FULLFSYNC here)
         drop(f);
@@ -69,8 +77,17 @@ struct FlockGuard {
 }
 impl FlockGuard {
     fn lock(path: &Path, exclusive: bool, blocking: bool) -> io::Result<FlockGuard> {
-        let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
-        let mut op = if exclusive { libc::LOCK_EX } else { libc::LOCK_SH };
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?;
+        let mut op = if exclusive {
+            libc::LOCK_EX
+        } else {
+            libc::LOCK_SH
+        };
         if !blocking {
             op |= libc::LOCK_NB;
         }
@@ -114,18 +131,31 @@ impl PidLock {
                 Ok(mut f) => {
                     write!(f, "{}", std::process::id())?;
                     f.sync_all()?;
-                    return Ok(PidLock { path: path.to_owned() });
+                    return Ok(PidLock {
+                        path: path.to_owned(),
+                    });
                 }
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                    match fs::read_to_string(path).ok().and_then(|s| s.trim().parse::<i32>().ok()) {
+                    match fs::read_to_string(path)
+                        .ok()
+                        .and_then(|s| s.trim().parse::<i32>().ok())
+                    {
                         Some(pid) if process_alive(pid) => {
-                            return Err(io::Error::new(ErrorKind::WouldBlock, format!("held by live pid {pid}")));
+                            return Err(io::Error::new(
+                                ErrorKind::WouldBlock,
+                                format!("held by live pid {pid}"),
+                            ));
                         }
                         Some(_) => {
                             let _ = fs::remove_file(path); // stale: owner is gone; retry the exclusive create
                         }
                         // empty/garbage: the owner may be between create and write, so be conservative
-                        None => return Err(io::Error::new(ErrorKind::WouldBlock, "lock file unreadable")),
+                        None => {
+                            return Err(io::Error::new(
+                                ErrorKind::WouldBlock,
+                                "lock file unreadable",
+                            ));
+                        }
                     }
                 }
                 Err(e) => return Err(e),
@@ -137,7 +167,11 @@ impl PidLock {
 impl Drop for PidLock {
     fn drop(&mut self) {
         // only remove it if it is still ours
-        if fs::read_to_string(&self.path).ok().and_then(|s| s.trim().parse::<u32>().ok()) == Some(std::process::id()) {
+        if fs::read_to_string(&self.path)
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            == Some(std::process::id())
+        {
             let _ = fs::remove_file(&self.path);
         }
     }
@@ -148,7 +182,10 @@ impl Drop for PidLock {
 fn locked_increment(dir: &Path) -> io::Result<()> {
     let _g = FlockGuard::lock(&dir.join("counter.lock"), true, true)?;
     let p = dir.join("counter");
-    let n: u64 = fs::read_to_string(&p).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+    let n: u64 = fs::read_to_string(&p)
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0);
     fs::write(&p, (n + 1).to_string())?; // not atomic by itself; the lock is what makes the sequence safe
     Ok(())
 } // guard dropped => unlocked
@@ -180,7 +217,10 @@ fn main() -> io::Result<()> {
     fs::remove_file(dir.join(".state.json.99999.tmp"))?;
     // failure path cleans its temp file: parent directory does not exist => error, nothing left behind
     assert!(atomic_replace(&dir.join("missing_dir/x"), b"x").is_err());
-    let leftovers = fs::read_dir(&dir)?.filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".tmp")).count();
+    let leftovers = fs::read_dir(&dir)?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+        .count();
     assert_eq!(leftovers, 0);
     println!("1. atomic replace: old-or-new semantics hold, no temp litter");
 
@@ -189,11 +229,20 @@ fn main() -> io::Result<()> {
     {
         let s1 = FlockGuard::lock(&lp, false, false)?;
         let s2 = FlockGuard::lock(&lp, false, false)?; // shared + shared: fine
-        assert_eq!(FlockGuard::lock(&lp, true, false).err().map(|e| e.kind()), Some(ErrorKind::WouldBlock));
+        assert_eq!(
+            FlockGuard::lock(&lp, true, false).err().map(|e| e.kind()),
+            Some(ErrorKind::WouldBlock)
+        );
         drop((s1, s2));
         let x = FlockGuard::lock(&lp, true, false)?;
-        assert_eq!(FlockGuard::lock(&lp, true, false).err().map(|e| e.kind()), Some(ErrorKind::WouldBlock));
-        assert_eq!(FlockGuard::lock(&lp, false, false).err().map(|e| e.kind()), Some(ErrorKind::WouldBlock));
+        assert_eq!(
+            FlockGuard::lock(&lp, true, false).err().map(|e| e.kind()),
+            Some(ErrorKind::WouldBlock)
+        );
+        assert_eq!(
+            FlockGuard::lock(&lp, false, false).err().map(|e| e.kind()),
+            Some(ErrorKind::WouldBlock)
+        );
         drop(x); // RAII release
         drop(FlockGuard::lock(&lp, true, false)?); // available again
     }
@@ -203,7 +252,9 @@ fn main() -> io::Result<()> {
     let pl = dir.join("daemon.pid");
     {
         let _mine = PidLock::acquire(&pl)?;
-        let e = PidLock::acquire(&pl).err().expect("second acquire must fail");
+        let e = PidLock::acquire(&pl)
+            .err()
+            .expect("second acquire must fail");
         assert_eq!(e.kind(), ErrorKind::WouldBlock);
         println!("3. second starter refused: {e}");
     }
@@ -228,7 +279,11 @@ fn main() -> io::Result<()> {
             let (p, b) = (excl.clone(), barrier.clone());
             thread::spawn(move || {
                 b.wait();
-                OpenOptions::new().write(true).create_new(true).open(&*p).is_ok() as usize
+                OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&*p)
+                    .is_ok() as usize
             })
         })
         .collect::<Vec<_>>()
@@ -242,9 +297,18 @@ fn main() -> io::Result<()> {
     let exe = std::env::current_exe()?;
     let (threads, per_thread, procs, per_proc) = (4, 250, 2, 40);
     // /bin/sh loops, launching this binary once per increment ("$0" = exe, "$1" = dir)
-    let script = format!("i=0; while [ $i -lt {per_proc} ]; do \"$0\" --incr \"$1\" || exit 1; i=$((i+1)); done");
+    let script = format!(
+        "i=0; while [ $i -lt {per_proc} ]; do \"$0\" --incr \"$1\" || exit 1; i=$((i+1)); done"
+    );
     let mut kids: Vec<_> = (0..procs)
-        .map(|_| Command::new("/bin/sh").arg("-c").arg(&script).arg(&exe).arg(&dir).spawn())
+        .map(|_| {
+            Command::new("/bin/sh")
+                .arg("-c")
+                .arg(&script)
+                .arg(&exe)
+                .arg(&dir)
+                .spawn()
+        })
         .collect::<io::Result<_>>()?;
     let workers: Vec<_> = (0..threads)
         .map(|_| {
@@ -262,10 +326,15 @@ fn main() -> io::Result<()> {
     for k in kids.iter_mut() {
         assert!(k.wait()?.success());
     }
-    let total: u64 = fs::read_to_string(dir.join("counter"))?.trim().parse().unwrap();
+    let total: u64 = fs::read_to_string(dir.join("counter"))?
+        .trim()
+        .parse()
+        .unwrap();
     let expected = (threads * per_thread + procs * per_proc) as u64;
     assert_eq!(total, expected, "lost updates would mean the lock failed");
-    println!("5. {threads} threads x {per_thread} + {procs} processes x {per_proc} increments = {total} (exact)");
+    println!(
+        "5. {threads} threads x {per_thread} + {procs} processes x {per_proc} increments = {total} (exact)"
+    );
 
     fs::remove_dir_all(&dir)?;
     println!("all locking / atomic-replace assertions passed");

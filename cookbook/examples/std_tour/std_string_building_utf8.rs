@@ -10,8 +10,10 @@
 //! std::fmt::Write::write_str, std::fmt::Write::write_fmt, std::format, std::write, slice::concat, slice::join, char::len_utf8, char::len_utf16,
 //! char::encode_utf8, char::encode_utf16, std::mem::size_of, std::rc::Rc, std::borrow::Cow, std::alloc::GlobalAlloc, str::from_utf8
 //! DOCS: https://doc.rust-lang.org/std/string/struct.String.html
-//! NOT COVERED (and why): from_utf8_unchecked / as_mut_vec / from_raw_parts / into_raw_parts (unsafe), from_utf16_lossy (analogue of from_utf8_lossy), from_utf8_lossy_owned,
-//! into_chars / remove_matches / extend_from_within (nightly or very recent: check your toolchain), try_reserve*/leak (rare), clone_from (trait), Deref-provided str
+//! DEFINED IN: String/format! alloc; `fmt::Write` and char encoding core; GlobalAlloc core (`core::alloc`), System std.
+//! NOT COVERED (and why): from_utf8_unchecked / as_mut_vec / from_raw_parts / into_raw_parts (unsafe), from_utf16_lossy (analogue of from_utf8_lossy),
+//! into_chars / remove_matches / from_utf8_lossy_owned (unstable in 1.98.1), try_reserve_exact (twin of try_reserve),
+//! from_utf16le / from_utf16be and their _lossy forms (since 1.98; byte-slice versions of from_utf16), clone_from (trait), Deref-provided str
 //! methods (see std_str_search_split_parse).
 //!
 //! CHEAT SHEET (I want to ... -> use ...)
@@ -88,10 +90,49 @@ fn count_allocs<T>(f: impl FnOnce() -> T) -> (T, usize) {
 }
 
 const COVERED: &[&str] = &[
-    "new", "with_capacity", "push", "push_str", "pop", "insert", "insert_str", "remove", "clear", "len", "capacity", "reserve", "reserve_exact", "shrink_to_fit",
-    "shrink_to", "truncate", "retain", "drain", "replace_range", "split_off", "extend", "from_utf8", "from_utf8_lossy", "from_utf16", "into_bytes",
-    "into_boxed_str", "as_mut_str", "as_str", "as_bytes", "leak", "write_str", "write_fmt", "format", "write", "concat", "join", "len_utf8", "len_utf16",
-    "encode_utf8", "encode_utf16", "size_of",
+    "extend_from_within",
+    "try_reserve",
+    "new",
+    "with_capacity",
+    "push",
+    "push_str",
+    "pop",
+    "insert",
+    "insert_str",
+    "remove",
+    "clear",
+    "len",
+    "capacity",
+    "reserve",
+    "reserve_exact",
+    "shrink_to_fit",
+    "shrink_to",
+    "truncate",
+    "retain",
+    "drain",
+    "replace_range",
+    "split_off",
+    "extend",
+    "from_utf8",
+    "from_utf8_lossy",
+    "from_utf16",
+    "into_bytes",
+    "into_boxed_str",
+    "as_mut_str",
+    "as_str",
+    "as_bytes",
+    "leak",
+    "write_str",
+    "write_fmt",
+    "format",
+    "write",
+    "concat",
+    "join",
+    "len_utf8",
+    "len_utf16",
+    "encode_utf8",
+    "encode_utf16",
+    "size_of",
 ];
 
 // ---------------------------------------------------------------- 0. Everyday core
@@ -133,7 +174,18 @@ fn section_capacity() {
     });
     assert_eq!(n, 1);
     assert_eq!(s.capacity(), 100);
-    // Observed growth: capacity at least doubles when full, so the number of reallocations over N pushes is O(log N).
+    // extend_from_within (since 1.87): append a copy of a byte range of itself; panics off a char boundary or out of range.
+    let mut rep = String::from("ab-");
+    rep.extend_from_within(..2);
+    assert_eq!(rep, "ab-ab");
+    // try_reserve (since 1.57): an allocation request that returns Err instead of aborting; use it for untrusted sizes.
+    assert!(String::new().try_reserve(usize::MAX).is_err());
+    assert!(String::new().try_reserve(64).is_ok());
+    // leak (since 1.72): give up ownership for a &'static mut str (process-lifetime values only).
+    let forever: &'static mut str = String::from("v1").leak();
+    assert_eq!(forever, "v1");
+    // Observed growth with the CURRENT std policy (at least doubling when full). The docs do not promise a factor:
+    // rely only on "amortised O(1) push" and capacity >= len.
     let mut g = String::new();
     let mut caps = vec![];
     for _ in 0..4096 {
@@ -247,8 +299,13 @@ fn alloc_experiments() {
     assert_eq!(a, b);
     assert_eq!(b, c);
     assert_eq!(c, d);
-    println!("allocations for {n} items: format-rebuild={ca}, push_str(&format!)={cb}, write!={cc}, collect+join={cd}");
-    assert!(ca > cb && cb > cc, "format-rebuild > push_str(&format!) > write!");
+    println!(
+        "allocations for {n} items: format-rebuild={ca}, push_str(&format!)={cb}, write!={cc}, collect+join={cd}"
+    );
+    assert!(
+        ca > cb && cb > cc,
+        "format-rebuild > push_str(&format!) > write!"
+    );
     // write! allocates only for growth, so O(log n); format!-per-item allocates once PER ITEM.
     assert!(cc < 30 && cb >= n);
     // fmt::Write is a trait you can implement for your own sinks: here, count bytes without storing them.
@@ -307,10 +364,22 @@ fn section_bytes() {
 fn section_graphemes() {
     let precomposed = "\u{e9}"; // é as one code point
     let combining = "e\u{301}"; // e + COMBINING ACUTE ACCENT: looks identical
-    println!("{precomposed} vs {combining}: bytes {} vs {}, chars {} vs {}", precomposed.len(), combining.len(), precomposed.chars().count(), combining.chars().count());
-    assert_ne!(precomposed, combining, "different bytes although they render the same");
+    println!(
+        "{precomposed} vs {combining}: bytes {} vs {}, chars {} vs {}",
+        precomposed.len(),
+        combining.len(),
+        precomposed.chars().count(),
+        combining.chars().count()
+    );
+    assert_ne!(
+        precomposed, combining,
+        "different bytes although they render the same"
+    );
     assert_eq!((precomposed.len(), combining.len()), (2, 3));
-    assert_eq!((precomposed.chars().count(), combining.chars().count()), (1, 2));
+    assert_eq!(
+        (precomposed.chars().count(), combining.chars().count()),
+        (1, 2)
+    );
     // A family emoji is 7 chars (4 people + 3 ZWJ) but ONE visible glyph; flags are two regional indicators.
     let family = "👨\u{200d}👩\u{200d}👧\u{200d}👦";
     assert_eq!(family.chars().count(), 7);
@@ -319,10 +388,15 @@ fn section_graphemes() {
     assert_eq!(flag.chars().count(), 2);
     // Consequences: `.chars().rev()` breaks combining marks; truncating by chars can strip an accent; len() is not display width.
     let rev: String = combining.chars().rev().collect();
-    assert_eq!(rev, "\u{301}e", "the accent now precedes e: wrong rendering");
+    assert_eq!(
+        rev, "\u{301}e",
+        "the accent now precedes e: wrong rendering"
+    );
     // Without a crate (unicode-segmentation) the std answer: treat a base char + following combining marks as a unit (approximate).
     fn approx_clusters(s: &str) -> usize {
-        s.chars().filter(|c| !('\u{300}'..='\u{36f}').contains(c) && *c != '\u{200d}').count()
+        s.chars()
+            .filter(|c| !('\u{300}'..='\u{36f}').contains(c) && *c != '\u{200d}')
+            .count()
     }
     assert_eq!(approx_clusters(combining), 1);
     // Normalisation (NFC/NFD) is NOT in std: compare user-visible identifiers after normalising (unicode-normalization crate).
@@ -335,8 +409,17 @@ fn encode_utf8(cp: u32) -> Option<Vec<u8>> {
         0..=0x7f => vec![cp as u8],
         0x80..=0x7ff => vec![0xc0 | (cp >> 6) as u8, 0x80 | (cp & 0x3f) as u8],
         0xd800..=0xdfff => return None, // surrogates are not scalar values
-        0x800..=0xffff => vec![0xe0 | (cp >> 12) as u8, 0x80 | ((cp >> 6) & 0x3f) as u8, 0x80 | (cp & 0x3f) as u8],
-        0x10000..=0x10ffff => vec![0xf0 | (cp >> 18) as u8, 0x80 | ((cp >> 12) & 0x3f) as u8, 0x80 | ((cp >> 6) & 0x3f) as u8, 0x80 | (cp & 0x3f) as u8],
+        0x800..=0xffff => vec![
+            0xe0 | (cp >> 12) as u8,
+            0x80 | ((cp >> 6) & 0x3f) as u8,
+            0x80 | (cp & 0x3f) as u8,
+        ],
+        0x10000..=0x10ffff => vec![
+            0xf0 | (cp >> 18) as u8,
+            0x80 | ((cp >> 12) & 0x3f) as u8,
+            0x80 | ((cp >> 6) & 0x3f) as u8,
+            0x80 | (cp & 0x3f) as u8,
+        ],
         _ => return None,
     })
 }
@@ -400,8 +483,19 @@ fn section_sizes() {
     assert_eq!(size_of::<Box<str>>(), 2 * w);
     assert_eq!(size_of::<Rc<str>>(), 2 * w); // pointer to RcBox{strong,weak,bytes}, plus len
     assert_eq!(size_of::<Cow<str>>(), 3 * w); // niche in capacity makes Cow<str> the same size as String
-    assert_eq!(size_of::<Option<String>>(), 3 * w, "niche optimisation: Option adds nothing");
-    println!("sizes on this target: &str={} String={} Box<str>={} Rc<str>={} Cow<str>={}", size_of::<&str>(), size_of::<String>(), size_of::<Box<str>>(), size_of::<Rc<str>>(), size_of::<Cow<str>>());
+    assert_eq!(
+        size_of::<Option<String>>(),
+        3 * w,
+        "niche optimisation: Option adds nothing"
+    );
+    println!(
+        "sizes on this target: &str={} String={} Box<str>={} Rc<str>={} Cow<str>={}",
+        size_of::<&str>(),
+        size_of::<String>(),
+        size_of::<Box<str>>(),
+        size_of::<Rc<str>>(),
+        size_of::<Cow<str>>()
+    );
     // Rc<str> clone is a refcount bump (no byte copy): intern repeated names.
     let name: Rc<str> = Rc::from("shared-name");
     let (copies, allocs) = count_allocs(|| (0..100).map(|_| Rc::clone(&name)).collect::<Vec<_>>());
@@ -410,7 +504,11 @@ fn section_sizes() {
     assert_eq!(Rc::strong_count(&name), 101);
     // Cow: borrow when unchanged, own only when modified.
     fn normalise(s: &str) -> Cow<'_, str> {
-        if s.contains('\r') { Cow::Owned(s.replace('\r', "")) } else { Cow::Borrowed(s) }
+        if s.contains('\r') {
+            Cow::Owned(s.replace('\r', ""))
+        } else {
+            Cow::Borrowed(s)
+        }
     }
     let (r, a) = count_allocs(|| normalise("clean"));
     assert!(matches!(r, Cow::Borrowed(_)) && a == 0);
@@ -421,8 +519,11 @@ fn section_sizes() {
     assert_eq!(br"a\n".len(), 3);
     let raw = r#"{"k": "v\n"}"#;
     assert_eq!(raw.len(), 12);
-    assert_eq!("line1\
-               line2", "line1line2"); // backslash-newline eats the indentation
+    assert_eq!(
+        "line1\
+               line2",
+        "line1line2"
+    ); // backslash-newline eats the indentation
     assert_eq!("tab\there".len(), 8);
 }
 
@@ -443,7 +544,9 @@ fn section_production_tips() {
     let cap: usize = parts.iter().map(|p| p.len()).sum::<usize>() + parts.len() - 1;
     let mut s = String::with_capacity(cap);
     for (i, p) in parts.iter().enumerate() {
-        if i > 0 { s.push(','); }
+        if i > 0 {
+            s.push(',');
+        }
         s.push_str(p);
     }
     assert_eq!(s.capacity(), cap);
@@ -454,10 +557,15 @@ fn section_production_tips() {
     acc = acc + "b";
     assert_eq!(acc, "ab");
     // 5. Treat input strings as untrusted: bound them BEFORE allocating (take the first N bytes safely).
-    fn bounded(s: &str, max: usize) -> &str { &s[..s.floor_char_boundary(max)] }
+    fn bounded(s: &str, max: usize) -> &str {
+        &s[..s.floor_char_boundary(max)]
+    }
     assert_eq!(bounded("aé", 2), "a");
     // 6. Parse bytes with from_utf8 then error-handle; never from_utf8_unchecked on network data.
-    assert!(String::from_utf8(vec![0xc0, 0x80]).is_err(), "overlong NUL is rejected by std");
+    assert!(
+        String::from_utf8(vec![0xc0, 0x80]).is_err(),
+        "overlong NUL is rejected by std"
+    );
     // 7. Use `to_owned()`/`into()` for &str -> String, `String::from` in struct literals; `to_string()` goes through Display (slower on old compilers). clippy::inefficient_to_string is for &&str.
     let a: String = "x".into();
     assert_eq!(a, "x".to_owned());
@@ -490,13 +598,20 @@ fn main() {
     std::panic::set_hook(Box::new(move |info| {
         // hide only the deliberately demonstrated boundary panics
         let p = info.payload();
-        let msg = p.downcast_ref::<String>().map(|s| s.as_str()).or_else(|| p.downcast_ref::<&str>().copied()).unwrap_or("");
+        let msg = p
+            .downcast_ref::<String>()
+            .map(|s| s.as_str())
+            .or_else(|| p.downcast_ref::<&str>().copied())
+            .unwrap_or("");
         if !msg.contains("char boundary") && !msg.contains("is_char_boundary") {
             default_hook(info);
         }
     }));
     let mut seen = std::collections::HashSet::new();
-    assert!(COVERED.iter().all(|m| seen.insert(*m)), "COVERED has duplicates");
+    assert!(
+        COVERED.iter().all(|m| seen.insert(*m)),
+        "COVERED has duplicates"
+    );
     section_everyday_core();
     section_capacity();
     section_editing();
@@ -506,5 +621,10 @@ fn main() {
     section_utf8_by_hand();
     section_sizes();
     section_production_tips();
-    println!("covered {} String entries; total allocations so far: {}, bytes requested: {}", COVERED.len(), ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+    println!(
+        "covered {} String entries; total allocations so far: {}, bytes requested: {}",
+        COVERED.len(),
+        ALLOCS.load(Relaxed),
+        BYTES.load(Relaxed)
+    );
 }

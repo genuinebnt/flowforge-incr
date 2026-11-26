@@ -40,16 +40,30 @@ pub struct Sample(pub u8);
 /// resolve conflicts with a deterministic precedence, never `compile_error!`,
 /// because `--all-features` or another crate in the graph can enable both.
 pub fn backend() -> &'static str {
-    if cfg!(feature = "backend-b") { "b" } else if cfg!(feature = "backend-a") { "a" } else { "none" }
+    if cfg!(feature = "backend-b") {
+        "b"
+    } else if cfg!(feature = "backend-a") {
+        "a"
+    } else {
+        "none"
+    }
 }
 
 /// `cfg!` evaluates at compile time to a literal bool, but both branches must
 /// still type-check (unlike `#[cfg]`, which removes code before type checking).
 pub fn enabled_features() -> Vec<&'static str> {
     let mut v = vec![];
-    if cfg!(feature = "json") { v.push("json"); }
-    if cfg!(feature = "stats") { v.push("stats"); }
-    if cfg!(feature = "backend-a") { v.push("backend-a"); }
-    if cfg!(feature = "backend-b") { v.push("backend-b"); }
+    if cfg!(feature = "json") {
+        v.push("json");
+    }
+    if cfg!(feature = "stats") {
+        v.push("stats");
+    }
+    if cfg!(feature = "backend-a") {
+        v.push("backend-a");
+    }
+    if cfg!(feature = "backend-b") {
+        v.push("backend-b");
+    }
     v
 }

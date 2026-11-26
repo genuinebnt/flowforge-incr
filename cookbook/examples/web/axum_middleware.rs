@@ -25,7 +25,9 @@ const RID: HeaderName = HeaderName::from_static("x-request-id");
 async fn request_id(mut req: Request, next: Next) -> Response {
     let id = match req.headers().get(&RID) {
         Some(v) => v.clone(),
-        None => HeaderValue::from_str(&format!("req-{}", NEXT.fetch_add(1, Ordering::Relaxed))).unwrap(),
+        None => {
+            HeaderValue::from_str(&format!("req-{}", NEXT.fetch_add(1, Ordering::Relaxed))).unwrap()
+        }
     };
     req.headers_mut().insert(RID, id.clone()); // handlers can read it too
     let mut resp = next.run(req).await;
@@ -39,14 +41,20 @@ async fn ping() -> &'static str {
 
 #[tokio::main]
 async fn main() {
-    let app = Router::new().route("/ping", get(ping)).layer(middleware::from_fn(request_id));
+    let app = Router::new()
+        .route("/ping", get(ping))
+        .layer(middleware::from_fn(request_id));
 
     for supplied in [None, None, Some("trace-abc")] {
         let mut b = Request::builder().uri("/ping");
         if let Some(s) = supplied {
             b = b.header("x-request-id", s);
         }
-        let resp = app.clone().oneshot(b.body(Body::empty()).unwrap()).await.unwrap();
+        let resp = app
+            .clone()
+            .oneshot(b.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
         let id = resp.headers()["x-request-id"].to_str().unwrap().to_string();
         println!("supplied {supplied:?} -> response x-request-id = {id}");
         if let Some(s) = supplied {

@@ -82,7 +82,10 @@ struct Record {
 
 fn parse_header_manual(b: &[u8]) -> Result<RawHeader, DecodeError> {
     if b.len() < HEADER_LEN {
-        return Err(DecodeError::Truncated { need: HEADER_LEN, have: b.len() });
+        return Err(DecodeError::Truncated {
+            need: HEADER_LEN,
+            have: b.len(),
+        });
     }
     Ok(RawHeader {
         magic: u32::from_le_bytes(b[0..4].try_into().unwrap()),
@@ -94,13 +97,21 @@ fn parse_header_manual(b: &[u8]) -> Result<RawHeader, DecodeError> {
 }
 fn parse_header_unsafe(b: &[u8]) -> Result<RawHeader, DecodeError> {
     if b.len() < HEADER_LEN {
-        return Err(DecodeError::Truncated { need: HEADER_LEN, have: b.len() });
+        return Err(DecodeError::Truncated {
+            need: HEADER_LEN,
+            have: b.len(),
+        });
     }
     // SAFETY: length checked above; RawHeader is plain integers with no padding, so any bytes are valid;
     // read_unaligned imposes no alignment requirement on the source pointer.
     let h = unsafe { ptr::read_unaligned(b.as_ptr() as *const RawHeader) };
     // Fields are native-endian; convert from little-endian (a no-op on LE hosts).
-    Ok(RawHeader { magic: u32::from_le(h.magic), version: u16::from_le(h.version), count: u32::from_le(h.count), ..h })
+    Ok(RawHeader {
+        magic: u32::from_le(h.magic),
+        version: u16::from_le(h.version),
+        count: u32::from_le(h.count),
+        ..h
+    })
 }
 
 fn encode(kind: Kind, records: &[Record]) -> Vec<u8> {
@@ -122,9 +133,15 @@ fn decode(b: &[u8]) -> Result<(Kind, Vec<Record>), DecodeError> {
         return Err(DecodeError::BadMagic(h.magic));
     }
     let kind = Kind::try_from(h.kind)?;
-    let need = (h.count as usize).checked_mul(8).and_then(|n| n.checked_add(HEADER_LEN)).unwrap_or(usize::MAX);
+    let need = (h.count as usize)
+        .checked_mul(8)
+        .and_then(|n| n.checked_add(HEADER_LEN))
+        .unwrap_or(usize::MAX);
     if b.len() < need {
-        return Err(DecodeError::Truncated { need, have: b.len() });
+        return Err(DecodeError::Truncated {
+            need,
+            have: b.len(),
+        });
     }
     let recs = b[HEADER_LEN..need]
         .chunks_exact(8)
@@ -151,12 +168,21 @@ fn main() {
     assert_eq!(Kind::try_from(3), Err(DecodeError::BadKind(3)));
     // let k: Kind = unsafe { std::mem::transmute(3u8) }; // UB: 3 is not a valid discriminant. Use TryFrom.
 
-    let recs = vec![Record { id: 1, value: -5 }, Record { id: 2, value: 70000 }];
+    let recs = vec![
+        Record { id: 1, value: -5 },
+        Record {
+            id: 2,
+            value: 70000,
+        },
+    ];
     let bytes = encode(Kind::Sample, &recs);
     assert_eq!(bytes.len(), HEADER_LEN + 16);
     let (k, back) = decode(&bytes).unwrap();
     assert_eq!((k, back), (Kind::Sample, recs));
-    let (m, u) = (parse_header_manual(&bytes).unwrap(), parse_header_unsafe(&bytes).unwrap());
+    let (m, u) = (
+        parse_header_manual(&bytes).unwrap(),
+        parse_header_unsafe(&bytes).unwrap(),
+    );
     assert_eq!(m, u);
     assert_eq!(m.count, 2);
     // misaligned source slice still works
@@ -165,8 +191,14 @@ fn main() {
     assert_eq!(parse_header_unsafe(&shifted[1..]).unwrap(), m);
 
     // corruption returns errors
-    assert_eq!(decode(&bytes[..5]), Err(DecodeError::Truncated { need: 12, have: 5 }));
-    assert!(matches!(decode(&bytes[..bytes.len() - 1]), Err(DecodeError::Truncated { .. })));
+    assert_eq!(
+        decode(&bytes[..5]),
+        Err(DecodeError::Truncated { need: 12, have: 5 })
+    );
+    assert!(matches!(
+        decode(&bytes[..bytes.len() - 1]),
+        Err(DecodeError::Truncated { .. })
+    ));
     let mut bad = bytes.clone();
     bad[0] ^= 0xFF;
     assert!(matches!(decode(&bad), Err(DecodeError::BadMagic(_))));
@@ -178,7 +210,11 @@ fn main() {
     assert!(matches!(decode(&bad), Err(DecodeError::Truncated { .. })));
 
     // packed: copy fields out, never reference them
-    let fh = FileHeader { tag: 7, len: 0xDEAD_BEEF, crc: 0x1234 };
+    let fh = FileHeader {
+        tag: 7,
+        len: 0xDEAD_BEEF,
+        crc: 0x1234,
+    };
     let (len, crc) = (fh.len, fh.crc); // by-value copies are fine
     // let r = &fh.len; // ERROR (E0793): reference to packed field is unaligned
     assert_eq!((fh.tag, len, crc), (7, 0xDEAD_BEEF, 0x1234));

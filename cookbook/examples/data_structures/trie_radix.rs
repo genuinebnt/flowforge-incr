@@ -41,10 +41,19 @@ struct Trie<V> {
 
 impl<V> Trie<V> {
     fn new() -> Self {
-        Trie { nodes: vec![TNode { kids: vec![], val: None }], free: vec![] }
+        Trie {
+            nodes: vec![TNode {
+                kids: vec![],
+                val: None,
+            }],
+            free: vec![],
+        }
     }
     fn alloc(&mut self) -> usize {
-        let n = TNode { kids: vec![], val: None };
+        let n = TNode {
+            kids: vec![],
+            val: None,
+        };
         if let Some(i) = self.free.pop() {
             self.nodes[i] = n;
             i
@@ -149,7 +158,13 @@ fn lcp(a: &[u8], b: &[u8]) -> usize {
 
 impl<V> Radix<V> {
     fn new() -> Self {
-        Radix { nodes: vec![RNode { edges: vec![], val: None }], free: vec![] }
+        Radix {
+            nodes: vec![RNode {
+                edges: vec![],
+                val: None,
+            }],
+            free: vec![],
+        }
     }
     fn alloc(&mut self, val: Option<V>) -> usize {
         let n = RNode { edges: vec![], val };
@@ -186,7 +201,9 @@ impl<V> Radix<V> {
                     if common < label.len() {
                         // Diverges mid-edge: split it with a new middle node.
                         let mid = self.alloc(None);
-                        self.nodes[mid].edges.push((label[common..].to_vec(), child));
+                        self.nodes[mid]
+                            .edges
+                            .push((label[common..].to_vec(), child));
                         self.nodes[cur].edges[i] = (label[..common].to_vec(), mid);
                         cur = mid;
                     } else {
@@ -258,7 +275,9 @@ impl<V> Radix<V> {
         let (mut cur, mut rest) = (0, prefix);
         let mut acc = vec![];
         while !rest.is_empty() {
-            let Ok(i) = self.edge_for(cur, rest[0]) else { return vec![] };
+            let Ok(i) = self.edge_for(cur, rest[0]) else {
+                return vec![];
+            };
             let (label, child) = &self.nodes[cur].edges[i];
             // The prefix may end in the middle of a label: the whole subtree still matches.
             if !(rest.starts_with(label) || label.starts_with(rest)) {
@@ -276,9 +295,13 @@ impl<V> Radix<V> {
         let mut best = self.nodes[0].val.as_ref().map(|v| (0, v));
         let (mut cur, mut rest) = (0, key);
         while !rest.is_empty() {
-            let Ok(i) = self.edge_for(cur, rest[0]) else { break };
+            let Ok(i) = self.edge_for(cur, rest[0]) else {
+                break;
+            };
             let (label, child) = &self.nodes[cur].edges[i];
-            let Some(r) = rest.strip_prefix(label.as_slice()) else { break };
+            let Some(r) = rest.strip_prefix(label.as_slice()) else {
+                break;
+            };
             rest = r;
             cur = *child;
             if let Some(v) = &self.nodes[cur].val {
@@ -292,31 +315,59 @@ impl<V> Radix<V> {
 // ------------------------------------------------------------------ the demos
 fn demo_autocomplete() {
     let mut t = Radix::new();
-    for (i, w) in ["car", "card", "care", "careful", "cat", "dog", "do"].iter().enumerate() {
+    for (i, w) in ["car", "card", "care", "careful", "cat", "dog", "do"]
+        .iter()
+        .enumerate()
+    {
         t.insert(w.as_bytes(), i);
     }
-    let words: Vec<String> = t.with_prefix(b"car").into_iter().map(|(k, _)| String::from_utf8(k).unwrap()).collect();
+    let words: Vec<String> = t
+        .with_prefix(b"car")
+        .into_iter()
+        .map(|(k, _)| String::from_utf8(k).unwrap())
+        .collect();
     println!("autocomplete 'car' -> {words:?}");
     assert_eq!(words, ["car", "card", "care", "careful"]);
 }
 
 fn demo_routing() {
     let mut routes = Radix::new();
-    for (p, h) in [("/", "root"), ("/api/", "api"), ("/api/v1/", "v1"), ("/api/v1/users/", "users"), ("/static/", "static")] {
+    for (p, h) in [
+        ("/", "root"),
+        ("/api/", "api"),
+        ("/api/v1/", "v1"),
+        ("/api/v1/users/", "users"),
+        ("/static/", "static"),
+    ] {
         routes.insert(p.as_bytes(), h);
     }
-    for path in ["/api/v1/users/42", "/api/v1/orders", "/api/v2/x", "/static/a.css", "/zzz"] {
+    for path in [
+        "/api/v1/users/42",
+        "/api/v1/orders",
+        "/api/v2/x",
+        "/static/a.css",
+        "/zzz",
+    ] {
         let (n, h) = routes.longest_prefix(path.as_bytes()).unwrap();
         println!("route {path:<18} -> {h} (matched {:?})", &path[..n]);
     }
-    assert_eq!(routes.longest_prefix(b"/api/v1/orders").map(|(_, h)| *h), Some("v1"));
-    assert_eq!(routes.longest_prefix(b"/api/v2/x").map(|(_, h)| *h), Some("api"));
+    assert_eq!(
+        routes.longest_prefix(b"/api/v1/orders").map(|(_, h)| *h),
+        Some("v1")
+    );
+    assert_eq!(
+        routes.longest_prefix(b"/api/v2/x").map(|(_, h)| *h),
+        Some("api")
+    );
     // IPv4 routing: the 4 octets ARE the key bytes, so /8, /16 and /24 prefixes are byte-aligned.
     let mut ip = Trie::new();
     ip.insert(&[10], "10/8 corp");
     ip.insert(&[10, 1], "10.1/16 dc1");
     ip.insert(&[10, 1, 2], "10.1.2/24 rack");
-    assert_eq!(ip.longest_prefix(&[10, 1, 2, 3]).unwrap().1, &"10.1.2/24 rack");
+    assert_eq!(
+        ip.longest_prefix(&[10, 1, 2, 3]).unwrap().1,
+        &"10.1.2/24 rack"
+    );
     assert_eq!(ip.longest_prefix(&[10, 9, 9, 9]).unwrap().1, &"10/8 corp");
     assert!(ip.longest_prefix(&[11, 0, 0, 1]).is_none());
 }
@@ -329,16 +380,30 @@ fn random_key(r: &mut Rng) -> Vec<u8> {
 fn check_all(t: &Trie<usize>, rx: &Radix<usize>, m: &BTreeMap<Vec<u8>, usize>, r: &mut Rng) {
     for _ in 0..300 {
         let p = random_key(r);
-        let want: Vec<(Vec<u8>, usize)> =
-            m.range(p.clone()..).take_while(|(k, _)| k.starts_with(&p)).map(|(k, v)| (k.clone(), *v)).collect();
-        let a: Vec<_> = t.with_prefix(&p).into_iter().map(|(k, v)| (k, *v)).collect();
-        let b: Vec<_> = rx.with_prefix(&p).into_iter().map(|(k, v)| (k, *v)).collect();
+        let want: Vec<(Vec<u8>, usize)> = m
+            .range(p.clone()..)
+            .take_while(|(k, _)| k.starts_with(&p))
+            .map(|(k, v)| (k.clone(), *v))
+            .collect();
+        let a: Vec<_> = t
+            .with_prefix(&p)
+            .into_iter()
+            .map(|(k, v)| (k, *v))
+            .collect();
+        let b: Vec<_> = rx
+            .with_prefix(&p)
+            .into_iter()
+            .map(|(k, v)| (k, *v))
+            .collect();
         assert_eq!(a, want, "trie prefix {p:?}");
         assert_eq!(b, want, "radix prefix {p:?}");
         assert_eq!(t.get(&p), m.get(&p));
         assert_eq!(rx.get(&p), m.get(&p));
         // Longest stored prefix of p, via the oracle.
-        let lp = (0..=p.len()).rev().find(|&l| m.contains_key(&p[..l])).map(|l| (l, m[&p[..l]]));
+        let lp = (0..=p.len())
+            .rev()
+            .find(|&l| m.contains_key(&p[..l]))
+            .map(|l| (l, m[&p[..l]]));
         assert_eq!(t.longest_prefix(&p).map(|(l, v)| (l, *v)), lp);
         assert_eq!(rx.longest_prefix(&p).map(|(l, v)| (l, *v)), lp);
     }
@@ -353,7 +418,12 @@ fn differential() {
         assert_eq!(rx.insert(&k, i), m.insert(k, i));
     }
     check_all(&t, &rx, &m, &mut r);
-    println!("{} keys: trie nodes = {}, radix nodes = {}", m.len(), t.live_nodes(), rx.live_nodes());
+    println!(
+        "{} keys: trie nodes = {}, radix nodes = {}",
+        m.len(),
+        t.live_nodes(),
+        rx.live_nodes()
+    );
     assert!(rx.live_nodes() < t.live_nodes());
     // Remove about 2/3 of the keys (plus some absent ones), re-verify, then drain everything.
     for _ in 0..8000 {
@@ -362,12 +432,21 @@ fn differential() {
         assert_eq!(rx.remove(&k), m.remove(&k));
     }
     check_all(&t, &rx, &m, &mut r);
-    println!("after removals: {} keys, trie nodes = {}, radix nodes = {}", m.len(), t.live_nodes(), rx.live_nodes());
+    println!(
+        "after removals: {} keys, trie nodes = {}, radix nodes = {}",
+        m.len(),
+        t.live_nodes(),
+        rx.live_nodes()
+    );
     for k in m.keys().cloned().collect::<Vec<_>>() {
         t.remove(&k);
         rx.remove(&k);
     }
-    assert_eq!((t.live_nodes(), rx.live_nodes()), (1, 1), "everything pruned back to the root");
+    assert_eq!(
+        (t.live_nodes(), rx.live_nodes()),
+        (1, 1),
+        "everything pruned back to the root"
+    );
     println!("differential test vs BTreeMap: OK");
 }
 

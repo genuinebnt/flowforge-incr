@@ -111,7 +111,10 @@ fn demo_cristian_and_ntp() {
     let min_delay = 300;
     let mut worst_ratio: f64 = 0.0;
     for _ in 0..5000 {
-        let (co, so) = (rng.irange(-5_000_000, 5_000_000), rng.irange(-5_000_000, 5_000_000));
+        let (co, so) = (
+            rng.irange(-5_000_000, 5_000_000),
+            rng.irange(-5_000_000, 5_000_000),
+        );
         let (d1, d2) = (rng.irange(min_delay, 20_000), rng.irange(min_delay, 20_000));
         let o = so - co;
 
@@ -128,13 +131,21 @@ fn demo_cristian_and_ntp() {
         assert!((theta2 - 2 * o).abs() <= delta);
         worst_ratio = worst_ratio.max((theta2 - 2 * o).abs() as f64 / delta as f64);
     }
-    println!("Cristian + NTP: 5000 random exchanges, error == half the asymmetry, never above delay/2 (worst ratio {worst_ratio:.3} of the bound)");
+    println!(
+        "Cristian + NTP: 5000 random exchanges, error == half the asymmetry, never above delay/2 (worst ratio {worst_ratio:.3} of the bound)"
+    );
 
     // Indistinguishable worlds: same four timestamps up to the asymmetry, different true offsets.
     let a = ntp_exchange(0, 0, 1_000, 9_000, 0); // symmetric offset 0, request fast, response slow
     let b = ntp_exchange(0, -4_000, 5_000, 5_000, 0); // true offset -4 ms, symmetric network
-    assert_eq!(a, b, "identical (offset, delay): asymmetry cannot be seen from the timestamps");
-    println!("  asymmetric 1ms/9ms path with offset 0 looks identical to a symmetric path with offset -4ms (theta*2 = {})", a.0);
+    assert_eq!(
+        a, b,
+        "identical (offset, delay): asymmetry cannot be seen from the timestamps"
+    );
+    println!(
+        "  asymmetric 1ms/9ms path with offset 0 looks identical to a symmetric path with offset -4ms (theta*2 = {})",
+        a.0
+    );
 
     // NTP clock filter: keep the lowest-delay of 8 samples.
     let (mut single, mut filtered) = (0i64, 0i64);
@@ -160,24 +171,48 @@ fn demo_cristian_and_ntp() {
         single as f64 / trials as f64 / 2.0,
         filtered as f64 / trials as f64 / 2.0
     );
-    assert!(filtered * 10 < single * 8, "min-delay selection should clearly beat a single sample");
+    assert!(
+        filtered * 10 < single * 8,
+        "min-delay selection should clearly beat a single sample"
+    );
 }
 
 /// Berkeley algorithm. offsets[0] is the coordinator (0 by definition: everyone is measured relative to it).
 /// Returns (robust_avg, naive_avg, max spread of clocks after adjustment).
-fn berkeley_round(true_offsets: &[i64], rng: &mut Rng, reject_us: i64) -> (i64, i64, i64, Vec<i64>) {
+fn berkeley_round(
+    true_offsets: &[i64],
+    rng: &mut Rng,
+    reject_us: i64,
+) -> (i64, i64, i64, Vec<i64>) {
     // 1. Poll: measured difference = truth + half-asymmetry error (|e| <= 1 ms).
-    let measured: Vec<i64> =
-        true_offsets.iter().enumerate().map(|(i, &o)| if i == 0 { 0 } else { o + (rng.irange(200, 2200) - rng.irange(200, 2200)) / 2 }).collect();
+    let measured: Vec<i64> = true_offsets
+        .iter()
+        .enumerate()
+        .map(|(i, &o)| {
+            if i == 0 {
+                0
+            } else {
+                o + (rng.irange(200, 2200) - rng.irange(200, 2200)) / 2
+            }
+        })
+        .collect();
     // 2. Outlier rejection around the median.
     let mut sorted = measured.clone();
     sorted.sort_unstable();
     let median = sorted[sorted.len() / 2];
-    let good: Vec<i64> = measured.iter().copied().filter(|m| (m - median).abs() <= reject_us).collect();
+    let good: Vec<i64> = measured
+        .iter()
+        .copied()
+        .filter(|m| (m - median).abs() <= reject_us)
+        .collect();
     let robust = good.iter().sum::<i64>() / good.len() as i64;
     let naive = measured.iter().sum::<i64>() / measured.len() as i64;
     // 3. Send each node a RELATIVE adjustment: robust_avg - its measured difference.
-    let after: Vec<i64> = true_offsets.iter().zip(&measured).map(|(&o, &m)| o + (robust - m)).collect();
+    let after: Vec<i64> = true_offsets
+        .iter()
+        .zip(&measured)
+        .map(|(&o, &m)| o + (robust - m))
+        .collect();
     let spread = after.iter().max().unwrap() - after.iter().min().unwrap();
     (robust, naive, spread, after)
 }
@@ -186,15 +221,41 @@ fn demo_berkeley() {
     let mut rng = Rng::new(21);
     for trial in 0..1000 {
         let n = rng.range(4, 8) as usize;
-        let mut offs: Vec<i64> = (0..n).map(|i| if i == 0 { 0 } else { rng.irange(-30_000, 30_000) }).collect();
+        let mut offs: Vec<i64> = (0..n)
+            .map(|i| {
+                if i == 0 {
+                    0
+                } else {
+                    rng.irange(-30_000, 30_000)
+                }
+            })
+            .collect();
         let bad = 1 + rng.next() as usize % (n - 1);
-        offs[bad] = if rng.chance(50) { 5_000_000 } else { -3_000_000 }; // wildly wrong clock
-        let truth: Vec<i64> = offs.iter().enumerate().filter(|(i, _)| *i != bad).map(|(_, o)| *o).collect();
+        offs[bad] = if rng.chance(50) {
+            5_000_000
+        } else {
+            -3_000_000
+        }; // wildly wrong clock
+        let truth: Vec<i64> = offs
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != bad)
+            .map(|(_, o)| *o)
+            .collect();
         let true_avg = truth.iter().sum::<i64>() / truth.len() as i64;
         let (robust, naive, spread, after) = berkeley_round(&offs, &mut rng, 200_000);
-        assert!((robust - true_avg).abs() <= 2_200, "trial {trial}: outlier must not move the average");
-        assert!((naive - true_avg).abs() > 100_000, "the naive mean IS wrecked by the outlier");
-        assert!(spread <= 4_500, "after one round everybody (even the faulty clock) agrees within measurement error, got {spread}");
+        assert!(
+            (robust - true_avg).abs() <= 2_200,
+            "trial {trial}: outlier must not move the average"
+        );
+        assert!(
+            (naive - true_avg).abs() > 100_000,
+            "the naive mean IS wrecked by the outlier"
+        );
+        assert!(
+            spread <= 4_500,
+            "after one round everybody (even the faulty clock) agrees within measurement error, got {spread}"
+        );
         assert!(after.iter().all(|a| (a - robust).abs() <= 2_200));
     }
     println!(
@@ -223,7 +284,11 @@ impl SoftClock {
 fn demo_step_vs_slew() {
     // Clock is 100 ms fast. Step: instant, but time goes backwards.
     let dt = 1_000.0; // 1 ms of true time
-    let mut c = SoftClock { local: 100_000.0, drift_ppm: 0.0, pending: 0.0 };
+    let mut c = SoftClock {
+        local: 100_000.0,
+        drift_ppm: 0.0,
+        pending: 0.0,
+    };
     let mut backwards = 0;
     for tick in 0..20_000 {
         let before = c.local;
@@ -236,10 +301,16 @@ fn demo_step_vs_slew() {
         }
     }
     assert_eq!(backwards, 1);
-    println!("step: clock 100 ms fast corrected instantly -> time went backwards {backwards} time(s)");
+    println!(
+        "step: clock 100 ms fast corrected instantly -> time went backwards {backwards} time(s)"
+    );
 
     // Slew: same error, never backwards, converges in offset / 500ppm = 200 s.
-    let mut c = SoftClock { local: 100_000.0, drift_ppm: 0.0, pending: -100_000.0 };
+    let mut c = SoftClock {
+        local: 100_000.0,
+        drift_ppm: 0.0,
+        pending: -100_000.0,
+    };
     let mut t_true = 0.0;
     let mut converged_at = None;
     let mut non_monotonic = 0;
@@ -256,13 +327,29 @@ fn demo_step_vs_slew() {
     }
     let at = converged_at.expect("slew converges");
     assert_eq!(non_monotonic, 0);
-    assert!((at - 200.0).abs() < 0.1, "100 ms / 500 ppm = 200 s, got {at}");
-    println!("slew: same 100 ms error removed monotonically, converged after {at:.1} s (= 100 ms / 500 ppm)");
+    assert!(
+        (at - 200.0).abs() < 0.1,
+        "100 ms / 500 ppm = 200 s, got {at}"
+    );
+    println!(
+        "slew: same 100 ms error removed monotonically, converged after {at:.1} s (= 100 ms / 500 ppm)"
+    );
 
     // One hour with 50 ppm drift, NTP-like poll every 64 s with +-1 ms measurement error, slew-only corrections.
     let mut rng = Rng::new(5);
     let step = 100_000.0; // 100 ms ticks
-    let (mut synced, mut free) = (SoftClock { local: 0.0, drift_ppm: 50.0, pending: 0.0 }, SoftClock { local: 0.0, drift_ppm: 50.0, pending: 0.0 });
+    let (mut synced, mut free) = (
+        SoftClock {
+            local: 0.0,
+            drift_ppm: 50.0,
+            pending: 0.0,
+        },
+        SoftClock {
+            local: 0.0,
+            drift_ppm: 50.0,
+            pending: 0.0,
+        },
+    );
     let (mut t, mut max_err, mut last_local) = (0.0f64, 0.0f64, 0.0f64);
     let mut next_poll = 64e6;
     while t < 3600e6 {
@@ -282,7 +369,11 @@ fn demo_step_vs_slew() {
         }
     }
     let free_err = (free.local - t).abs();
-    println!("one hour at 50 ppm drift: free-running error {:.1} ms, polled+slewed max error {:.2} ms", free_err / 1e3, max_err / 1e3);
+    println!(
+        "one hour at 50 ppm drift: free-running error {:.1} ms, polled+slewed max error {:.2} ms",
+        free_err / 1e3,
+        max_err / 1e3
+    );
     assert!(free_err > 150_000.0);
     assert!(max_err < 6_000.0);
 }
@@ -348,7 +439,12 @@ impl TraceParent {
         if parent_id == 0 {
             return Err(TpError::ZeroParentId);
         }
-        Ok(TraceParent { version, trace_id, parent_id, flags })
+        Ok(TraceParent {
+            version,
+            trace_id,
+            parent_id,
+            flags,
+        })
     }
 
     fn sampled(&self) -> bool {
@@ -358,7 +454,11 @@ impl TraceParent {
 
 impl std::fmt::Display for TraceParent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:02x}-{:032x}-{:016x}-{:02x}", self.version, self.trace_id, self.parent_id, self.flags)
+        write!(
+            f,
+            "{:02x}-{:032x}-{:016x}-{:02x}",
+            self.version, self.trace_id, self.parent_id, self.flags
+        )
     }
 }
 
@@ -378,14 +478,20 @@ fn key_chars_ok(s: &str, first_digit_ok: bool) -> bool {
 fn valid_key(k: &str) -> bool {
     match k.split_once('@') {
         Some((tenant, system)) => {
-            (1..=241).contains(&tenant.len()) && (1..=14).contains(&system.len()) && key_chars_ok(tenant, true) && key_chars_ok(system, false)
+            (1..=241).contains(&tenant.len())
+                && (1..=14).contains(&system.len())
+                && key_chars_ok(tenant, true)
+                && key_chars_ok(system, false)
         }
         None => (1..=256).contains(&k.len()) && key_chars_ok(k, false),
     }
 }
 
 fn valid_value(v: &str) -> bool {
-    (1..=256).contains(&v.len()) && v.bytes().all(|b| (0x20..=0x7e).contains(&b) && b != b',' && b != b'=') && !v.ends_with(' ')
+    (1..=256).contains(&v.len())
+        && v.bytes()
+            .all(|b| (0x20..=0x7e).contains(&b) && b != b',' && b != b'=')
+        && !v.ends_with(' ')
 }
 
 impl TraceState {
@@ -416,7 +522,11 @@ impl TraceState {
     }
 
     fn header(&self) -> String {
-        self.0.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(",")
+        self.0
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join(",")
     }
 
     fn keys(&self) -> Vec<&str> {
@@ -433,18 +543,66 @@ fn demo_traceparent_validation() {
     assert_eq!(tp.to_string(), good, "format(parse(x)) == x");
 
     let cases: Vec<(&str, &str, Result<(), TpError>)> = vec![
-        ("uppercase hex", "00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01", Err(TpError::NotLowerHex("trace-id"))),
-        ("all-zero trace id", "00-00000000000000000000000000000000-00f067aa0ba902b7-01", Err(TpError::ZeroTraceId)),
-        ("all-zero parent id", "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01", Err(TpError::ZeroParentId)),
-        ("version ff", "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", Err(TpError::ForbiddenVersion)),
-        ("too short", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-1", Err(TpError::TooShort)),
-        ("v00 with trailing data", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-extra", Err(TpError::BadLength)),
-        ("wrong separator", "00_4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", Err(TpError::BadSeparator)),
-        ("non-hex flags", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-0g", Err(TpError::NotLowerHex("flags"))),
-        ("plus sign sneaks past from_str_radix", "00-+bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", Err(TpError::NotLowerHex("trace-id"))),
-        ("future version 01 + extra field", "01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-what-the-future-holds", Ok(())),
-        ("future version, junk not after '-'", "01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01x", Err(TpError::BadLength)),
-        ("unsampled flag", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00", Ok(())),
+        (
+            "uppercase hex",
+            "00-4BF92F3577B34DA6A3CE929D0E0E4736-00f067aa0ba902b7-01",
+            Err(TpError::NotLowerHex("trace-id")),
+        ),
+        (
+            "all-zero trace id",
+            "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+            Err(TpError::ZeroTraceId),
+        ),
+        (
+            "all-zero parent id",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",
+            Err(TpError::ZeroParentId),
+        ),
+        (
+            "version ff",
+            "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            Err(TpError::ForbiddenVersion),
+        ),
+        (
+            "too short",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-1",
+            Err(TpError::TooShort),
+        ),
+        (
+            "v00 with trailing data",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-extra",
+            Err(TpError::BadLength),
+        ),
+        (
+            "wrong separator",
+            "00_4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            Err(TpError::BadSeparator),
+        ),
+        (
+            "non-hex flags",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-0g",
+            Err(TpError::NotLowerHex("flags")),
+        ),
+        (
+            "plus sign sneaks past from_str_radix",
+            "00-+bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+            Err(TpError::NotLowerHex("trace-id")),
+        ),
+        (
+            "future version 01 + extra field",
+            "01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-what-the-future-holds",
+            Ok(()),
+        ),
+        (
+            "future version, junk not after '-'",
+            "01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01x",
+            Err(TpError::BadLength),
+        ),
+        (
+            "unsampled flag",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+            Ok(()),
+        ),
     ];
     for (name, header, expect) in cases {
         let got = TraceParent::parse(header).map(|_| ());
@@ -457,7 +615,12 @@ fn demo_traceparent_validation() {
     let mut rng = Rng::new(77);
     let mut mutated_ok = 0;
     for _ in 0..3000 {
-        let tp = TraceParent { version: 0, trace_id: rng.nonzero_u128(), parent_id: rng.nonzero_u64(), flags: rng.range(0, 3) as u8 };
+        let tp = TraceParent {
+            version: 0,
+            trace_id: rng.nonzero_u128(),
+            parent_id: rng.nonzero_u64(),
+            flags: rng.range(0, 3) as u8,
+        };
         let s = tp.to_string();
         assert_eq!(TraceParent::parse(&s), Ok(tp));
         let mut bytes = s.into_bytes();
@@ -466,28 +629,55 @@ fn demo_traceparent_validation() {
         let m = String::from_utf8(bytes).unwrap();
         if let Ok(p) = TraceParent::parse(&m) {
             mutated_ok += 1;
-            assert_eq!(p.to_string(), m, "accepted mutation must already be canonical");
+            assert_eq!(
+                p.to_string(),
+                m,
+                "accepted mutation must already be canonical"
+            );
         }
     }
-    println!("  fuzz: 3000 round trips ok; {mutated_ok} of 3000 single-char mutations still valid (e.g. 0 -> 0), rest rejected without panic");
+    println!(
+        "  fuzz: 3000 round trips ok; {mutated_ok} of 3000 single-char mutations still valid (e.g. 0 -> 0), rest rejected without panic"
+    );
 
     // tracestate
     let mut ts = TraceState::parse("congo=t61rcWkgMzE,rojo=00f067aa0ba902b7").unwrap();
     ts.set_front("congo", "lZWRzIHRoNhcm5pbmc"); // update moves to the front, no duplicate
-    assert_eq!(ts.header(), "congo=lZWRzIHRoNhcm5pbmc,rojo=00f067aa0ba902b7");
-    for bad in ["a=1,a=2", "UPPER=1", "k=", "k=a=b", "noequals", "k=trailing "] {
-        assert!(TraceState::parse(bad).is_err() || bad == "k=trailing ", "{bad}"); // trailing OWS is trimmed, so that one is fine
+    assert_eq!(
+        ts.header(),
+        "congo=lZWRzIHRoNhcm5pbmc,rojo=00f067aa0ba902b7"
+    );
+    for bad in [
+        "a=1,a=2",
+        "UPPER=1",
+        "k=",
+        "k=a=b",
+        "noequals",
+        "k=trailing ",
+    ] {
+        assert!(
+            TraceState::parse(bad).is_err() || bad == "k=trailing ",
+            "{bad}"
+        ); // trailing OWS is trimmed, so that one is fine
     }
     assert!(TraceState::parse("vendor@tenant=1,tenant@sys=2").is_ok());
     assert!(TraceState::parse("a@b@c=1").is_err());
-    let many: String = (0..33).map(|i| format!("k{i}=v")).collect::<Vec<_>>().join(",");
+    let many: String = (0..33)
+        .map(|i| format!("k{i}=v"))
+        .collect::<Vec<_>>()
+        .join(",");
     assert!(TraceState::parse(&many).is_err(), "more than 32 members");
     let mut full = TraceState::parse(&many.rsplit_once(',').unwrap().0).unwrap();
     full.set_front("new", "x");
     assert_eq!(full.0.len(), 32);
     assert_eq!(full.keys()[0], "new");
-    assert!(!full.keys().contains(&"k31"), "rightmost entry dropped at the 32-member cap");
-    println!("  tracestate: update-moves-to-front, duplicate/invalid rejection and the 32-member cap verified");
+    assert!(
+        !full.keys().contains(&"k31"),
+        "rightmost entry dropped at the 32-member cap"
+    );
+    println!(
+        "  tracestate: update-moves-to-front, duplicate/invalid rejection and the 32-member cap verified"
+    );
 }
 
 // =============================================================== simulated services + collector
@@ -524,7 +714,13 @@ impl World {
     }
 
     /// Handle one request. `traceparent`/`tracestate` are the incoming headers. Returns the end time.
-    fn handle(&mut self, svc: &'static str, traceparent: Option<&str>, tracestate: Option<&str>, arrive: u64) -> u64 {
+    fn handle(
+        &mut self,
+        svc: &'static str,
+        traceparent: Option<&str>,
+        tracestate: Option<&str>,
+        arrive: u64,
+    ) -> u64 {
         let (trace_id, parent, flags) = match traceparent.map(TraceParent::parse) {
             Some(Ok(tp)) => (tp.trace_id, Some(tp.parent_id), tp.flags),
             invalid => {
@@ -534,7 +730,9 @@ impl World {
                 (self.rng.nonzero_u128(), None, self.rng.chance(50) as u8) // head-based sampling decision
             }
         };
-        let mut state = tracestate.and_then(|h| TraceState::parse(h).ok()).unwrap_or_default();
+        let mut state = tracestate
+            .and_then(|h| TraceState::parse(h).ok())
+            .unwrap_or_default();
         let tracestate_in = state.keys().iter().map(|k| k.to_string()).collect();
         let span_id = self.rng.nonzero_u64();
         state.set_front(svc, &format!("{span_id:016x}"));
@@ -543,7 +741,13 @@ impl World {
         for stage in self.stages(svc) {
             let mut stage_end = t;
             for callee in stage {
-                let out = TraceParent { version: 0, trace_id, parent_id: span_id, flags }.to_string();
+                let out = TraceParent {
+                    version: 0,
+                    trace_id,
+                    parent_id: span_id,
+                    flags,
+                }
+                .to_string();
                 let net = self.rng.range(1, 3);
                 let done = self.handle(callee, Some(&out), Some(&state.header()), t + net);
                 stage_end = stage_end.max(done + net);
@@ -553,7 +757,16 @@ impl World {
         let end = t + self.rng.range(1, 4);
         if flags & 1 == 1 {
             // Collector only keeps sampled traces; spans arrive in completion order, children before parents.
-            self.spans.push(Span { trace_id, span_id, parent, svc, start: arrive, end, flags, tracestate_in });
+            self.spans.push(Span {
+                trace_id,
+                span_id,
+                parent,
+                svc,
+                start: arrive,
+                end,
+                flags,
+                tracestate_in,
+            });
         }
         end
     }
@@ -570,7 +783,11 @@ struct Tree {
 
 /// Rebuild the tree of one trace from (span id, parent id) alone and validate it.
 fn build_tree(spans: Vec<Span>) -> Tree {
-    let index: HashMap<u64, usize> = spans.iter().enumerate().map(|(i, s)| (s.span_id, i)).collect();
+    let index: HashMap<u64, usize> = spans
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.span_id, i))
+        .collect();
     assert_eq!(index.len(), spans.len(), "span ids unique within a trace");
     let mut kids = vec![Vec::new(); spans.len()];
     let mut roots = Vec::new();
@@ -585,7 +802,10 @@ fn build_tree(spans: Vec<Span>) -> Tree {
     for (p, ks) in kids.iter().enumerate() {
         for &c in ks {
             assert_eq!(spans[c].trace_id, spans[p].trace_id);
-            assert!(spans[c].start >= spans[p].start && spans[c].end <= spans[p].end, "child interval inside parent");
+            assert!(
+                spans[c].start >= spans[p].start && spans[c].end <= spans[p].end,
+                "child interval inside parent"
+            );
         }
     }
     // Reachability: every span hangs off the root (no cycles / islands).
@@ -597,7 +817,12 @@ fn build_tree(spans: Vec<Span>) -> Tree {
     }
     assert_eq!(seen.len(), spans.len());
     let external_parent = spans[root].parent.is_some();
-    Tree { spans, kids, root, external_parent }
+    Tree {
+        spans,
+        kids,
+        root,
+        external_parent,
+    }
 }
 
 type Seg = (usize, u64, u64); // (span index, from, to)
@@ -609,7 +834,11 @@ fn critical_path(t: &Tree, i: usize, out: &mut Vec<Seg>) {
     let mut cursor = s.end;
     let mut cands = t.kids[i].clone();
     loop {
-        let next = cands.iter().copied().filter(|&c| t.spans[c].end <= cursor).max_by_key(|&c| (t.spans[c].end, std::cmp::Reverse(t.spans[c].start)));
+        let next = cands
+            .iter()
+            .copied()
+            .filter(|&c| t.spans[c].end <= cursor)
+            .max_by_key(|&c| (t.spans[c].end, std::cmp::Reverse(t.spans[c].start)));
         let Some(c) = next else {
             if cursor > s.start {
                 out.push((i, s.start, cursor));
@@ -637,7 +866,10 @@ fn check_tiling(t: &Tree, segs: &[Seg]) {
     assert_eq!(segs.first().unwrap().1, root.start);
     assert_eq!(segs.last().unwrap().2, root.end);
     for w in segs.windows(2) {
-        assert_eq!(w[0].2, w[1].1, "segments must tile the root interval without gap or overlap");
+        assert_eq!(
+            w[0].2, w[1].1,
+            "segments must tile the root interval without gap or overlap"
+        );
     }
     for &(i, a, b) in segs {
         assert!(t.spans[i].start <= a && b <= t.spans[i].end && a < b);
@@ -647,7 +879,16 @@ fn check_tiling(t: &Tree, segs: &[Seg]) {
 }
 
 fn mk(id: u64, parent: Option<u64>, svc: &'static str, start: u64, end: u64) -> Span {
-    Span { trace_id: 1, span_id: id, parent, svc, start, end, flags: 1, tracestate_in: vec![] }
+    Span {
+        trace_id: 1,
+        span_id: id,
+        parent,
+        svc,
+        start,
+        end,
+        flags: 1,
+        tracestate_in: vec![],
+    }
 }
 
 fn demo_critical_path_hand_built() {
@@ -661,9 +902,21 @@ fn demo_critical_path_hand_built() {
     ];
     let tree = build_tree(spans);
     let segs = path_of(&tree);
-    let named: Vec<(&str, u64, u64)> = segs.iter().map(|&(i, a, b)| (tree.spans[i].svc, a, b)).collect();
+    let named: Vec<(&str, u64, u64)> = segs
+        .iter()
+        .map(|&(i, a, b)| (tree.spans[i].svc, a, b))
+        .collect();
     println!("hand-built critical path: {named:?}");
-    assert_eq!(named, vec![("frontend", 0, 20), ("payments", 20, 90), ("frontend", 90, 92), ("audit", 92, 98), ("frontend", 98, 100)]);
+    assert_eq!(
+        named,
+        vec![
+            ("frontend", 0, 20),
+            ("payments", 20, 90),
+            ("frontend", 90, 92),
+            ("audit", 92, 98),
+            ("frontend", 98, 100)
+        ]
+    );
     check_tiling(&tree, &segs);
     // orders (A) and inventory ran concurrently with payments and are NOT on the critical path.
     assert!(!named.iter().any(|s| s.0 == "orders" || s.0 == "inventory"));
@@ -678,7 +931,11 @@ fn print_tree(t: &Tree, i: usize, depth: usize, on_path: &HashSet<usize>) {
         s.start,
         s.end,
         s.end - s.start,
-        if on_path.contains(&i) { "  <- critical" } else { "" }
+        if on_path.contains(&i) {
+            "  <- critical"
+        } else {
+            ""
+        }
     );
     let mut ks = t.kids[i].clone();
     ks.sort_by_key(|&k| t.spans[k].start);
@@ -688,7 +945,11 @@ fn print_tree(t: &Tree, i: usize, depth: usize, on_path: &HashSet<usize>) {
 }
 
 fn demo_simulation() {
-    let mut w = World { rng: Rng::new(2024), spans: Vec::new(), restarts: 0 };
+    let mut w = World {
+        rng: Rng::new(2024),
+        spans: Vec::new(),
+        restarts: 0,
+    };
     let (traces, mut external, mut garbage, mut unsampled) = (600u32, 0u32, 0u32, 0u32);
     let mut external_ids = Vec::new();
     for _ in 0..traces {
@@ -697,9 +958,19 @@ fn demo_simulation() {
         match r.range(0, 3) {
             0 => {
                 // Upstream caller already traces and sampled: we must continue ITS trace under ITS parent id.
-                let tp = TraceParent { version: 0, trace_id: r.nonzero_u128(), parent_id: r.nonzero_u64(), flags: 1 };
+                let tp = TraceParent {
+                    version: 0,
+                    trace_id: r.nonzero_u128(),
+                    parent_id: r.nonzero_u64(),
+                    flags: 1,
+                };
                 external_ids.push((tp.trace_id, tp.parent_id));
-                w.handle("frontend", Some(&tp.to_string()), Some("upstream=abc"), arrive);
+                w.handle(
+                    "frontend",
+                    Some(&tp.to_string()),
+                    Some("upstream=abc"),
+                    arrive,
+                );
                 external += 1;
             }
             1 => {
@@ -719,7 +990,10 @@ fn demo_simulation() {
     let mut all_ids = HashSet::new();
     for s in &w.spans {
         assert!(all_ids.insert(s.span_id), "span ids globally unique");
-        assert!(s.span_id != 0 && s.flags & 1 == 1, "only sampled spans reach the collector");
+        assert!(
+            s.span_id != 0 && s.flags & 1 == 1,
+            "only sampled spans reach the collector"
+        );
         by_trace.entry(s.trace_id).or_default().push(s.clone());
     }
     let sampled_traces = by_trace.len();
@@ -746,17 +1020,27 @@ fn demo_simulation() {
         let n = spans.len();
         let tree = build_tree(spans);
         assert_eq!(tree.spans[tree.root].svc, "frontend");
-        assert!((5..=9).contains(&n), "frontend + auth + orders + 1-2 inventory + payments + fraud = {n}");
+        assert!(
+            (5..=9).contains(&n),
+            "frontend + auth + orders + 1-2 inventory + payments + fraud = {n}"
+        );
         // tracestate propagation: a callee sees its ancestors, newest first.
         for (i, s) in tree.spans.iter().enumerate() {
             let mut chain = Vec::new();
             let mut cur = Some(i);
             while let Some(c) = cur {
                 chain.push(tree.spans[c].svc);
-                cur = tree.spans[c].parent.and_then(|p| tree.spans.iter().position(|x| x.span_id == p));
+                cur = tree.spans[c]
+                    .parent
+                    .and_then(|p| tree.spans.iter().position(|x| x.span_id == p));
             }
             let expect: Vec<&str> = chain[1..].to_vec();
-            let have: Vec<&str> = s.tracestate_in.iter().map(String::as_str).filter(|k| *k != "upstream").collect();
+            let have: Vec<&str> = s
+                .tracestate_in
+                .iter()
+                .map(String::as_str)
+                .filter(|k| *k != "upstream")
+                .collect();
             assert_eq!(have, expect, "tracestate lists ancestors newest first");
         }
         let segs = path_of(&tree);
@@ -773,10 +1057,18 @@ fn demo_simulation() {
         }
     }
     let sum: u64 = blame.values().sum();
-    assert_eq!(sum, total_ms, "per-service critical-path time adds up to total latency");
-    println!("  critical-path blame over {sampled_traces} traces (ms of end-to-end latency attributed):");
+    assert_eq!(
+        sum, total_ms,
+        "per-service critical-path time adds up to total latency"
+    );
+    println!(
+        "  critical-path blame over {sampled_traces} traces (ms of end-to-end latency attributed):"
+    );
     for (svc, ms) in &blame {
-        println!("    {svc:10} {ms:7} ({:4.1}%)", *ms as f64 * 100.0 / total_ms as f64);
+        println!(
+            "    {svc:10} {ms:7} ({:4.1}%)",
+            *ms as f64 * 100.0 / total_ms as f64
+        );
     }
     assert!(blame["frontend"] > 0 && blame["orders"] > 0 && blame["payments"] > 0);
 }

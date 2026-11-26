@@ -17,7 +17,10 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, sync::{Arc, Mutex}};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 use tower::ServiceExt; // for `oneshot`
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -35,7 +38,10 @@ struct AppState {
     inner: Arc<Mutex<(u32, HashMap<u32, Workflow>)>>, // (next id, items)
 }
 
-async fn create(State(st): State<AppState>, Json(w): Json<Workflow>) -> (StatusCode, Json<Created>) {
+async fn create(
+    State(st): State<AppState>,
+    Json(w): Json<Workflow>,
+) -> (StatusCode, Json<Created>) {
     let mut g = st.inner.lock().unwrap();
     g.0 += 1;
     let id = g.0;
@@ -43,8 +49,18 @@ async fn create(State(st): State<AppState>, Json(w): Json<Workflow>) -> (StatusC
     (StatusCode::CREATED, Json(Created { id }))
 }
 
-async fn get_one(State(st): State<AppState>, Path(id): Path<u32>) -> Result<Json<Workflow>, StatusCode> {
-    st.inner.lock().unwrap().1.get(&id).cloned().map(Json).ok_or(StatusCode::NOT_FOUND)
+async fn get_one(
+    State(st): State<AppState>,
+    Path(id): Path<u32>,
+) -> Result<Json<Workflow>, StatusCode> {
+    st.inner
+        .lock()
+        .unwrap()
+        .1
+        .get(&id)
+        .cloned()
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
 }
 
 fn app() -> Router {

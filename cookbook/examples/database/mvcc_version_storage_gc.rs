@@ -97,8 +97,20 @@ fn visible(tt: &TxTable, me: usize, ts: Ts, begin: Stamp, end: Stamp) -> Vis {
         Stamp::Inf => Vis::Yes,
         Stamp::Tx(id) if id == me => Vis::No,
         _ => match resolve(tt, end) {
-            Some((e, TxState::Committed)) => if e > ts { Vis::Yes } else { Vis::No },
-            Some((e, TxState::Active)) => if e > ts { Vis::Yes } else { Vis::Conflict },
+            Some((e, TxState::Committed)) => {
+                if e > ts {
+                    Vis::Yes
+                } else {
+                    Vis::No
+                }
+            }
+            Some((e, TxState::Active)) => {
+                if e > ts {
+                    Vis::Yes
+                } else {
+                    Vis::Conflict
+                }
+            }
             _ => Vis::Yes,
         },
     }
@@ -151,7 +163,12 @@ fn fix_ver(v: &mut Ver, fix: FixFn) {
 }
 
 fn scan_chain<'a>(it: impl Iterator<Item = &'a Ver>, vis: VisFn) -> Lookup {
-    let mut l = Lookup { row: None, end: Stamp::Inf, conflict: false, steps: 0 };
+    let mut l = Lookup {
+        row: None,
+        end: Stamp::Inf,
+        conflict: false,
+        steps: 0,
+    };
     for v in it {
         l.steps += 1;
         match vis(v.begin, v.end) {
@@ -178,19 +195,31 @@ struct Chain {
 
 impl Chain {
     fn newest_idx(&self, k: usize) -> usize {
-        if self.newest_first { 0 } else { self.chains[k].len() - 1 }
+        if self.newest_first {
+            0
+        } else {
+            self.chains[k].len() - 1
+        }
     }
 }
 
 impl Storage for Chain {
     fn name(&self) -> &'static str {
-        if self.newest_first { "append N2O" } else { "append O2N" }
+        if self.newest_first {
+            "append N2O"
+        } else {
+            "append O2N"
+        }
     }
     fn load(&mut self, k: usize, row: Row) {
         while self.chains.len() <= k {
             self.chains.push(VecDeque::new());
         }
-        self.chains[k].push_back(Ver { begin: Stamp::Ts(0), end: Stamp::Inf, row });
+        self.chains[k].push_back(Ver {
+            begin: Stamp::Ts(0),
+            end: Stamp::Inf,
+            row,
+        });
     }
     fn lookup(&mut self, k: usize, vis: VisFn) -> Lookup {
         scan_chain(self.chains[k].iter(), vis)
@@ -202,15 +231,27 @@ impl Storage for Chain {
     fn install(&mut self, k: usize, row: Row, by: usize) {
         let i = self.newest_idx(k);
         self.chains[k][i].end = Stamp::Tx(by);
-        let v = Ver { begin: Stamp::Tx(by), end: Stamp::Inf, row };
-        if self.newest_first { self.chains[k].push_front(v) } else { self.chains[k].push_back(v) }
+        let v = Ver {
+            begin: Stamp::Tx(by),
+            end: Stamp::Inf,
+            row,
+        };
+        if self.newest_first {
+            self.chains[k].push_front(v)
+        } else {
+            self.chains[k].push_back(v)
+        }
     }
     fn overwrite_newest(&mut self, k: usize, row: Row) {
         let i = self.newest_idx(k);
         self.chains[k][i].row = row;
     }
     fn rollback(&mut self, k: usize) {
-        if self.newest_first { self.chains[k].pop_front() } else { self.chains[k].pop_back() };
+        if self.newest_first {
+            self.chains[k].pop_front()
+        } else {
+            self.chains[k].pop_back()
+        };
         let i = self.newest_idx(k);
         self.chains[k][i].end = Stamp::Inf;
     }
@@ -240,13 +281,20 @@ impl Storage for TimeTravel {
     }
     fn load(&mut self, k: usize, row: Row) {
         while self.main.len() <= k {
-            self.main.push(Ver { begin: Stamp::Ts(0), end: Stamp::Inf, row: [0; COLS] });
+            self.main.push(Ver {
+                begin: Stamp::Ts(0),
+                end: Stamp::Inf,
+                row: [0; COLS],
+            });
             self.hist.push(Vec::new());
         }
         self.main[k].row = row;
     }
     fn lookup(&mut self, k: usize, vis: VisFn) -> Lookup {
-        scan_chain(std::iter::once(&self.main[k]).chain(self.hist[k].iter().rev()), vis)
+        scan_chain(
+            std::iter::once(&self.main[k]).chain(self.hist[k].iter().rev()),
+            vis,
+        )
     }
     fn newest(&self, k: usize) -> (Stamp, Row) {
         (self.main[k].begin, self.main[k].row)
@@ -255,7 +303,11 @@ impl Storage for TimeTravel {
         let mut old = self.main[k].clone();
         old.end = Stamp::Tx(by);
         self.hist[k].push(old); // copy the old master to the version table
-        self.main[k] = Ver { begin: Stamp::Tx(by), end: Stamp::Inf, row };
+        self.main[k] = Ver {
+            begin: Stamp::Tx(by),
+            end: Stamp::Inf,
+            row,
+        };
     }
     fn overwrite_newest(&mut self, k: usize, row: Row) {
         self.main[k].row = row;
@@ -298,13 +350,22 @@ impl Storage for DeltaStore {
     }
     fn load(&mut self, k: usize, row: Row) {
         while self.main.len() <= k {
-            self.main.push(Ver { begin: Stamp::Ts(0), end: Stamp::Inf, row: [0; COLS] });
+            self.main.push(Ver {
+                begin: Stamp::Ts(0),
+                end: Stamp::Inf,
+                row: [0; COLS],
+            });
             self.deltas.push(Vec::new());
         }
         self.main[k].row = row;
     }
     fn lookup(&mut self, k: usize, vis: VisFn) -> Lookup {
-        let mut l = Lookup { row: None, end: Stamp::Inf, conflict: false, steps: 1 };
+        let mut l = Lookup {
+            row: None,
+            end: Stamp::Inf,
+            conflict: false,
+            steps: 1,
+        };
         let m = &self.main[k];
         match vis(m.begin, m.end) {
             Vis::Yes => {
@@ -341,14 +402,27 @@ impl Storage for DeltaStore {
     }
     fn install(&mut self, k: usize, row: Row, by: usize) {
         let old = &self.main[k];
-        let cols = (0..COLS).filter(|&c| old.row[c] != row[c]).map(|c| (c, old.row[c])).collect();
-        self.deltas[k].push(Delta { begin: old.begin, end: Stamp::Tx(by), cols });
-        self.main[k] = Ver { begin: Stamp::Tx(by), end: Stamp::Inf, row };
+        let cols = (0..COLS)
+            .filter(|&c| old.row[c] != row[c])
+            .map(|c| (c, old.row[c]))
+            .collect();
+        self.deltas[k].push(Delta {
+            begin: old.begin,
+            end: Stamp::Tx(by),
+            cols,
+        });
+        self.main[k] = Ver {
+            begin: Stamp::Tx(by),
+            end: Stamp::Inf,
+            row,
+        };
     }
     fn overwrite_newest(&mut self, k: usize, row: Row) {
         // keep the undo record complete when the same transaction changes more columns
         let cur = self.main[k].row;
-        let d = self.deltas[k].last_mut().expect("own version has an undo record");
+        let d = self.deltas[k]
+            .last_mut()
+            .expect("own version has an undo record");
         for c in 0..COLS {
             if cur[c] != row[c] && !d.cols.iter().any(|&(cc, _)| cc == c) {
                 d.cols.push((c, cur[c]));
@@ -365,7 +439,10 @@ impl Storage for DeltaStore {
     fn clean_key(&mut self, k: usize, dead: DeadFn, fix: FixFn) -> (usize, usize) {
         let before = self.deltas[k].len();
         // dead undo records form a prefix (ends grow along the chain), and the prefix is all reconstruction can lose
-        let n = self.deltas[k].iter().take_while(|d| d.end != Stamp::Inf && dead(d.end)).count();
+        let n = self.deltas[k]
+            .iter()
+            .take_while(|d| d.end != Stamp::Inf && dead(d.end))
+            .count();
         self.deltas[k].drain(..n);
         for d in &mut self.deltas[k] {
             d.begin = fix(d.begin);
@@ -375,7 +452,13 @@ impl Storage for DeltaStore {
         (before + 1, n)
     }
     fn bytes(&self) -> usize {
-        self.main.len() * VER_BYTES + self.deltas.iter().flatten().map(|d| DELTA_BASE + DELTA_COL * d.cols.len()).sum::<usize>()
+        self.main.len() * VER_BYTES
+            + self
+                .deltas
+                .iter()
+                .flatten()
+                .map(|d| DELTA_BASE + DELTA_COL * d.cols.len())
+                .sum::<usize>()
     }
     fn versions(&self) -> usize {
         self.main.len() + self.deltas.iter().map(|d| d.len()).sum::<usize>()
@@ -393,10 +476,22 @@ const SCHEMES: [Scheme; 4] = [Scheme::O2N, Scheme::N2O, Scheme::TimeTravel, Sche
 
 fn make_store(s: Scheme) -> Box<dyn Storage> {
     match s {
-        Scheme::O2N => Box::new(Chain { newest_first: false, chains: vec![] }),
-        Scheme::N2O => Box::new(Chain { newest_first: true, chains: vec![] }),
-        Scheme::TimeTravel => Box::new(TimeTravel { main: vec![], hist: vec![] }),
-        Scheme::Delta => Box::new(DeltaStore { main: vec![], deltas: vec![] }),
+        Scheme::O2N => Box::new(Chain {
+            newest_first: false,
+            chains: vec![],
+        }),
+        Scheme::N2O => Box::new(Chain {
+            newest_first: true,
+            chains: vec![],
+        }),
+        Scheme::TimeTravel => Box::new(TimeTravel {
+            main: vec![],
+            hist: vec![],
+        }),
+        Scheme::Delta => Box::new(DeltaStore {
+            main: vec![],
+            deltas: vec![],
+        }),
     }
 }
 
@@ -439,9 +534,9 @@ impl Rng {
 struct Tx {
     id: usize,
     snap: Ts,
-    writes: Vec<usize>,          // MVTO: keys with an installed version
-    ws: BTreeMap<usize, Row>,    // MVOCC: private workspace
-    pend: BTreeMap<usize, Row>,  // what the oracle believes this transaction wrote
+    writes: Vec<usize>,         // MVTO: keys with an installed version
+    ws: BTreeMap<usize, Row>,   // MVOCC: private workspace
+    pend: BTreeMap<usize, Row>, // what the oracle believes this transaction wrote
 }
 
 #[derive(Default)]
@@ -506,7 +601,12 @@ impl Eng {
     }
 
     fn watermark(&self) -> Ts {
-        self.slots.iter().flatten().map(|t| t.snap).min().unwrap_or(self.clock)
+        self.slots
+            .iter()
+            .flatten()
+            .map(|t| t.snap)
+            .min()
+            .unwrap_or(self.clock)
     }
 
     fn begin(&mut self, slot: usize) {
@@ -519,13 +619,28 @@ impl Eng {
             }
             Cc::MvoccLite => self.clock, // snapshot = last commit timestamp
         };
-        self.tt.insert(id, Entry { ts: snap, state: TxState::Active });
-        self.slots[slot] = Some(Tx { id, snap, writes: vec![], ws: BTreeMap::new(), pend: BTreeMap::new() });
+        self.tt.insert(
+            id,
+            Entry {
+                ts: snap,
+                state: TxState::Active,
+            },
+        );
+        self.slots[slot] = Some(Tx {
+            id,
+            snap,
+            writes: vec![],
+            ws: BTreeMap::new(),
+            pend: BTreeMap::new(),
+        });
     }
 
     fn oracle_read(&self, slot: usize, k: usize) -> Row {
         let tx = self.slots[slot].as_ref().unwrap();
-        tx.pend.get(&k).copied().unwrap_or_else(|| *self.oracle[k].range(..=tx.snap).next_back().unwrap().1)
+        tx.pend
+            .get(&k)
+            .copied()
+            .unwrap_or_else(|| *self.oracle[k].range(..=tx.snap).next_back().unwrap().1)
     }
 
     fn read(&mut self, slot: usize, k: usize) -> Result<Row, ()> {
@@ -535,7 +650,9 @@ impl Eng {
         }
         let (id, snap) = (tx.id, tx.snap);
         let tt = &self.tt;
-        let l = self.store.lookup(k, &mut |b, e| visible(tt, id, snap, b, e));
+        let l = self
+            .store
+            .lookup(k, &mut |b, e| visible(tt, id, snap, b, e));
         self.st.reads += 1;
         self.st.read_steps += l.steps as u64;
         if slot == 0 {
@@ -545,11 +662,18 @@ impl Eng {
         if l.conflict {
             return Err(());
         }
-        let row = l.row.expect("a visible version must exist (GC must never remove it)");
+        let row = l
+            .row
+            .expect("a visible version must exist (GC must never remove it)");
         if self.cc == Cc::Mvto && l.end == Stamp::Inf {
             self.rts[k] = self.rts[k].max(snap); // the newest version was read at snap: older writers must now abort
         }
-        assert_eq!(row, self.oracle_read(slot, k), "read differs from oracle ({:?}, key {k})", self.store.name());
+        assert_eq!(
+            row,
+            self.oracle_read(slot, k),
+            "read differs from oracle ({:?}, key {k})",
+            self.store.name()
+        );
         Ok(row)
     }
 
@@ -619,14 +743,18 @@ impl Eng {
                 }
                 self.clock += 1;
                 stamp_ts = self.clock;
-                *self.tt.get_mut(&tx.id).unwrap() = Entry { ts: stamp_ts, state: TxState::Committed };
+                *self.tt.get_mut(&tx.id).unwrap() = Entry {
+                    ts: stamp_ts,
+                    state: TxState::Committed,
+                };
                 for (&k, &row) in &tx.ws {
                     self.st.installs += 1;
                     self.st.index_col_changes += (self.store.newest(k).1[0] != row[0]) as u64;
                     self.store.install(k, row, tx.id);
                 }
                 if !tx.ws.is_empty() {
-                    self.epoch_q.push_back((stamp_ts, tx.ws.keys().copied().collect()));
+                    self.epoch_q
+                        .push_back((stamp_ts, tx.ws.keys().copied().collect()));
                 }
             }
         }
@@ -701,11 +829,18 @@ impl Eng {
     /// Reads of every active transaction on every key, without side effects on rts or statistics.
     fn peek_all(&mut self) -> Vec<(bool, Option<Row>)> {
         let mut out = Vec::new();
-        let actives: Vec<(usize, Ts)> = self.slots.iter().flatten().map(|t| (t.id, t.snap)).collect();
+        let actives: Vec<(usize, Ts)> = self
+            .slots
+            .iter()
+            .flatten()
+            .map(|t| (t.id, t.snap))
+            .collect();
         for (id, snap) in actives {
             for k in 0..self.rts.len() {
                 let tt = &self.tt;
-                let l = self.store.lookup(k, &mut |b, e| visible(tt, id, snap, b, e));
+                let l = self
+                    .store
+                    .lookup(k, &mut |b, e| visible(tt, id, snap, b, e));
                 out.push((l.conflict, l.row));
             }
         }
@@ -713,10 +848,15 @@ impl Eng {
     }
 
     fn collect(&mut self, keys: &[usize]) {
-        let before = if self.paranoid { Some(self.peek_all()) } else { None };
+        let before = if self.paranoid {
+            Some(self.peek_all())
+        } else {
+            None
+        };
         let wm = self.watermark();
         let tt = &self.tt;
-        let dead = |end: Stamp| matches!(resolve(tt, end), Some((e, TxState::Committed)) if e <= wm);
+        let dead =
+            |end: Stamp| matches!(resolve(tt, end), Some((e, TxState::Committed)) if e <= wm);
         let fix = |s: Stamp| match s {
             Stamp::Tx(id) => match tt.get(&id) {
                 Some(e) if e.state == TxState::Committed => Stamp::Ts(e.ts),
@@ -730,7 +870,12 @@ impl Eng {
             self.st.gc_removed += rm as u64;
         }
         if let Some(b) = before {
-            assert_eq!(b, self.peek_all(), "GC changed what an active transaction sees ({:?})", self.store.name());
+            assert_eq!(
+                b,
+                self.peek_all(),
+                "GC changed what an active transaction sees ({:?})",
+                self.store.name()
+            );
         }
     }
 
@@ -744,7 +889,12 @@ impl Eng {
         let keys = self.rts.len();
         let all: Vec<usize> = (0..keys).collect();
         self.collect(&all);
-        assert_eq!(self.store.versions(), keys, "with no active transaction exactly the newest version of each key remains ({})", self.store.name());
+        assert_eq!(
+            self.store.versions(),
+            keys,
+            "with no active transaction exactly the newest version of each key remains ({})",
+            self.store.name()
+        );
         self.begin(0);
         let mut by_value: BTreeMap<i64, BTreeSet<usize>> = BTreeMap::new();
         for k in 0..keys {
@@ -753,14 +903,28 @@ impl Eng {
         }
         // logical-pointer secondary index: candidates from the index, then visibility + predicate re-check through the primary key
         for (&v, cands) in &self.sec.clone() {
-            let found: BTreeSet<usize> = cands.iter().copied().filter(|&k| self.read(0, k).unwrap()[0] == v).collect();
-            assert_eq!(&found, by_value.get(&v).unwrap_or(&BTreeSet::new()), "secondary index lookup for value {v}");
+            let found: BTreeSet<usize> = cands
+                .iter()
+                .copied()
+                .filter(|&k| self.read(0, k).unwrap()[0] == v)
+                .collect();
+            assert_eq!(
+                &found,
+                by_value.get(&v).unwrap_or(&BTreeSet::new()),
+                "secondary index lookup for value {v}"
+            );
         }
         self.slots[0] = None;
     }
 }
 
-fn gen_ops(rng: &mut Rng, n: usize, slots: usize, keys: usize, write_pct: usize) -> Vec<(usize, Kind)> {
+fn gen_ops(
+    rng: &mut Rng,
+    n: usize,
+    slots: usize,
+    keys: usize,
+    write_pct: usize,
+) -> Vec<(usize, Kind)> {
     (0..n)
         .map(|_| {
             let slot = rng.below(slots);
@@ -768,7 +932,15 @@ fn gen_ops(rng: &mut Rng, n: usize, slots: usize, keys: usize, write_pct: usize)
             let k = rng.below(keys);
             let kind = if slot == 0 {
                 // slot 0 is the long-running transaction: it mostly reads and almost never ends, pinning the watermark
-                if p < 700 { Kind::Read(k) } else if p < 992 { Kind::Write(k, rng.below(COLS), rng.below(6) as i64) } else if p < 998 { Kind::Commit } else { Kind::Abort }
+                if p < 700 {
+                    Kind::Read(k)
+                } else if p < 992 {
+                    Kind::Write(k, rng.below(COLS), rng.below(6) as i64)
+                } else if p < 998 {
+                    Kind::Commit
+                } else {
+                    Kind::Abort
+                }
             } else if p < 1000 - write_pct * 10 - 150 {
                 Kind::Read(k)
             } else if p < 1000 - 150 {
@@ -783,7 +955,15 @@ fn gen_ops(rng: &mut Rng, n: usize, slots: usize, keys: usize, write_pct: usize)
         .collect()
 }
 
-fn run(ops: &[(usize, Kind)], cc: Cc, gc: Gc, scheme: Scheme, keys: usize, slots: usize, paranoid: bool) -> Eng {
+fn run(
+    ops: &[(usize, Kind)],
+    cc: Cc,
+    gc: Gc,
+    scheme: Scheme,
+    keys: usize,
+    slots: usize,
+    paranoid: bool,
+) -> Eng {
     let mut e = Eng::new(cc, gc, scheme, keys, slots, paranoid);
     for (i, &(slot, kind)) in ops.iter().enumerate() {
         e.step(slot, kind, i + 1);
@@ -793,20 +973,39 @@ fn run(ops: &[(usize, Kind)], cc: Cc, gc: Gc, scheme: Scheme, keys: usize, slots
 }
 
 fn scripted_demo() {
-    println!("-- scripted: visibility, read-your-writes, transaction-table lookup, GC pinned by a long reader");
+    println!(
+        "-- scripted: visibility, read-your-writes, transaction-table lookup, GC pinned by a long reader"
+    );
     let mut e = Eng::new(Cc::MvoccLite, Gc::Off, Scheme::Delta, 2, 3, true);
     e.begin(0); // long reader: snapshot 0
     e.begin(1);
     e.write(1, 0, 3, 77).unwrap();
-    assert_eq!(e.read(1, 0).unwrap()[3], 77, "read-your-writes from the workspace");
-    assert_eq!(e.read(0, 0).unwrap()[3], 0, "the long reader does not see uncommitted data");
+    assert_eq!(
+        e.read(1, 0).unwrap()[3],
+        77,
+        "read-your-writes from the workspace"
+    );
+    assert_eq!(
+        e.read(0, 0).unwrap()[3],
+        0,
+        "the long reader does not see uncommitted data"
+    );
     let cts = e.commit(1).unwrap();
-    println!("   T1 committed at ts {cts}; its versions carry Tx(id) until GC rewrites them (lookup via the transaction table)");
-    assert_eq!(e.read(0, 0).unwrap()[3], 0, "snapshot 0 still sees the old row (reconstructed from the undo record)");
+    println!(
+        "   T1 committed at ts {cts}; its versions carry Tx(id) until GC rewrites them (lookup via the transaction table)"
+    );
+    assert_eq!(
+        e.read(0, 0).unwrap()[3],
+        0,
+        "snapshot 0 still sees the old row (reconstructed from the undo record)"
+    );
     e.begin(2);
     assert_eq!(e.read(2, 0).unwrap()[3], 77);
     let l = e.store.lookup(0, &mut |b, en| visible(&e.tt, 99, 0, b, en));
-    println!("   old snapshot needed {} steps (main row + 1 undo record)", l.steps);
+    println!(
+        "   old snapshot needed {} steps (main row + 1 undo record)",
+        l.steps
+    );
     assert_eq!(l.steps, 2);
     e.begin(1);
     for v in 0..5 {
@@ -815,17 +1014,35 @@ fn scripted_demo() {
         e.begin(1);
     }
     e.collect(&[0, 1]);
-    println!("   after 5 more commits with the old reader pinned: {} versions kept for 2 keys (watermark {})", e.store.versions(), e.watermark());
-    assert_eq!(e.store.versions(), 2 + 1 + 5, "nothing needed by snapshot 0 may be dropped; key 1's chain is intact");
+    println!(
+        "   after 5 more commits with the old reader pinned: {} versions kept for 2 keys (watermark {})",
+        e.store.versions(),
+        e.watermark()
+    );
+    assert_eq!(
+        e.store.versions(),
+        2 + 1 + 5,
+        "nothing needed by snapshot 0 may be dropped; key 1's chain is intact"
+    );
     e.abort(0);
     e.abort(2); // T3 (snapshot 1) also pins key 1's versions until it ends
     e.collect(&[0, 1]);
-    assert_eq!(e.store.versions(), 2, "once the reader is gone old versions go: {}", e.store.versions());
-    println!("   reader finished -> {} versions remain", e.store.versions());
+    assert_eq!(
+        e.store.versions(),
+        2,
+        "once the reader is gone old versions go: {}",
+        e.store.versions()
+    );
+    println!(
+        "   reader finished -> {} versions remain",
+        e.store.versions()
+    );
 }
 
 fn random_histories() {
-    println!("-- 1000 random histories x 2 CC x 4 storages x 4 GC modes: oracle equality, trace equality, GC safety");
+    println!(
+        "-- 1000 random histories x 2 CC x 4 storages x 4 GC modes: oracle equality, trace equality, GC safety"
+    );
     let mut rng = Rng(0xfeed_beef_0123_4567);
     let (mut runs, mut commits, mut aborts, mut removed) = (0, 0u64, 0u64, 0u64);
     let mut per_cc: HashMap<Cc, (u64, u64)> = HashMap::new();
@@ -844,7 +1061,10 @@ fn random_histories() {
                             *t = (t.0 + e.st.commits, t.1 + e.st.aborts);
                             reference = Some(e.trace.clone());
                         }
-                        Some(r) => assert_eq!(r, &e.trace, "{cc:?} {scheme:?} {gc:?}: outcome trace differs from the first storage"),
+                        Some(r) => assert_eq!(
+                            r, &e.trace,
+                            "{cc:?} {scheme:?} {gc:?}: outcome trace differs from the first storage"
+                        ),
                     }
                     removed += e.st.gc_removed;
                     runs += 1;
@@ -852,7 +1072,11 @@ fn random_histories() {
             }
         }
     }
-    println!("   {runs} runs ok; MVTO commits/aborts {:?}, MVOCC-lite commits/aborts {:?}; versions reclaimed {removed}", per_cc[&Cc::Mvto], per_cc[&Cc::MvoccLite]);
+    println!(
+        "   {runs} runs ok; MVTO commits/aborts {:?}, MVOCC-lite commits/aborts {:?}; versions reclaimed {removed}",
+        per_cc[&Cc::Mvto],
+        per_cc[&Cc::MvoccLite]
+    );
     assert!(commits > 5000 && aborts > 500 && removed > 0);
     let _ = (commits, aborts);
 }
@@ -891,34 +1115,81 @@ fn perf(scheme: Scheme, gc: Gc) -> PerfRow {
 }
 
 fn perf_table() {
-    println!("-- update-heavy workload (120k steps, 100 keys, MVOCC-lite, long reader in slot 0); steps = versions or undo records examined per read");
-    println!("   {:<12}{:<13}{:>11}{:>11}{:>11}{:>12}{:>10}", "storage", "gc", "steps/read", "steps/old", "peak KB", "gc examined", "removed");
+    println!(
+        "-- update-heavy workload (120k steps, 100 keys, MVOCC-lite, long reader in slot 0); steps = versions or undo records examined per read"
+    );
+    println!(
+        "   {:<12}{:<13}{:>11}{:>11}{:>11}{:>12}{:>10}",
+        "storage", "gc", "steps/read", "steps/old", "peak KB", "gc examined", "removed"
+    );
     let mut rows = Vec::new();
     for scheme in SCHEMES {
         for gc in GCS {
             let r = perf(scheme, gc);
-            println!("   {:<12}{:<13}{:>11.2}{:>11.2}{:>11.1}{:>12}{:>10}", r.name, format!("{:?}", r.gc), r.new_steps, r.old_steps, r.peak as f64 / 1024.0, r.examined, r.removed);
+            println!(
+                "   {:<12}{:<13}{:>11.2}{:>11.2}{:>11.1}{:>12}{:>10}",
+                r.name,
+                format!("{:?}", r.gc),
+                r.new_steps,
+                r.old_steps,
+                r.peak as f64 / 1024.0,
+                r.examined,
+                r.removed
+            );
             rows.push(r);
         }
     }
     let get = |n: &str, g: Gc| rows.iter().find(|r| r.name == n && r.gc == g).unwrap();
     // direction of the chain decides who pays: new snapshots favour N2O, old snapshots favour O2N
-    assert!(get("append N2O", Gc::Off).new_steps < get("append O2N", Gc::Off).new_steps, "N2O: current reads are short");
-    assert!(get("append N2O", Gc::Off).old_steps > get("append N2O", Gc::Off).new_steps, "N2O: old snapshots walk farther than current ones");
-    assert!(get("append N2O", Gc::Epoch).new_steps < get("append O2N", Gc::Epoch).new_steps, "N2O beats O2N for current reads even with GC");
-    assert!(get("delta", Gc::Off).peak < get("append N2O", Gc::Off).peak, "delta storage is smaller than full versions");
+    assert!(
+        get("append N2O", Gc::Off).new_steps < get("append O2N", Gc::Off).new_steps,
+        "N2O: current reads are short"
+    );
+    assert!(
+        get("append N2O", Gc::Off).old_steps > get("append N2O", Gc::Off).new_steps,
+        "N2O: old snapshots walk farther than current ones"
+    );
+    assert!(
+        get("append N2O", Gc::Epoch).new_steps < get("append O2N", Gc::Epoch).new_steps,
+        "N2O beats O2N for current reads even with GC"
+    );
+    assert!(
+        get("delta", Gc::Off).peak < get("append N2O", Gc::Off).peak,
+        "delta storage is smaller than full versions"
+    );
     for scheme in ["append N2O", "time-travel", "delta"] {
-        assert!(get(scheme, Gc::Epoch).peak <= get(scheme, Gc::Off).peak, "GC bounds space ({scheme})");
-        assert!(get(scheme, Gc::Epoch).examined < get(scheme, Gc::Vacuum).examined, "epoch GC visits only touched keys ({scheme})");
+        assert!(
+            get(scheme, Gc::Epoch).peak <= get(scheme, Gc::Off).peak,
+            "GC bounds space ({scheme})"
+        );
+        assert!(
+            get(scheme, Gc::Epoch).examined < get(scheme, Gc::Vacuum).examined,
+            "epoch GC visits only touched keys ({scheme})"
+        );
     }
     let r = get("append N2O", Gc::Off);
     let m = 3u64;
-    println!("-- index maintenance for {} installed versions ({} changed the indexed column), {m} secondary indexes", r.installs, r.idx_changes);
+    println!(
+        "-- index maintenance for {} installed versions ({} changed the indexed column), {m} secondary indexes",
+        r.installs, r.idx_changes
+    );
     println!("   {:<44}{:>12}", "scheme", "index writes");
-    println!("   {:<44}{:>12}", "append-only + physical pointers", r.installs * m);
-    println!("   {:<44}{:>12}", "time-travel/delta + physical (main slot fixed)", r.idx_changes);
-    println!("   {:<44}{:>12}", "any scheme + logical pointers (PK)", r.idx_changes);
-    println!("   (logical pointers pay one extra primary-index probe on every secondary lookup instead)");
+    println!(
+        "   {:<44}{:>12}",
+        "append-only + physical pointers",
+        r.installs * m
+    );
+    println!(
+        "   {:<44}{:>12}",
+        "time-travel/delta + physical (main slot fixed)", r.idx_changes
+    );
+    println!(
+        "   {:<44}{:>12}",
+        "any scheme + logical pointers (PK)", r.idx_changes
+    );
+    println!(
+        "   (logical pointers pay one extra primary-index probe on every secondary lookup instead)"
+    );
     assert!(r.idx_changes < r.installs);
 }
 

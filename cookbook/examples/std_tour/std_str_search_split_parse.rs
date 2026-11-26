@@ -12,10 +12,13 @@
 //! str::floor_char_boundary, str::ceil_char_boundary, str::as_bytes, str::from_utf8, String::from_utf8_lossy, str::escape_debug, str::escape_default,
 //! str::escape_unicode, char::from_u32, str::is_ascii, str::char_indices, str::as_ptr, str::to_owned, str::into_boxed_str, str::trim_ascii,
 //! str::as_str, str::encode_utf16, str::chars, str::rsplit_terminator, str::split_inclusive, str::trim_left_matches
+//! METHODS: str::substr_range, str::strip_circumfix
 //! DOCS: https://doc.rust-lang.org/std/primitive.str.html
+//! DEFINED IN: most `str` methods core (`core::str`); `replace`, `replacen`, `repeat`, `to_lowercase`, `to_uppercase`, `to_ascii_uppercase`/`lowercase` alloc (`alloc::str`; the in-place make_ascii_* are core).
 //! NOT COVERED (and why): as_bytes_mut / as_mut_ptr / get_unchecked* / from_utf8_unchecked* (unsafe), split_at_unchecked (unsafe), trim_left/trim_right/
 //! trim_left_matches/trim_right_matches (deprecated aliases), is_empty-like trivia, into_string/into_boxed_bytes (Box<str> only, shown in 1021),
-//! to_string (ToString), as_ascii/as_ascii_unchecked (nightly), substr_range / str_from_raw_parts (nightly), char_count helpers (nightly).
+//! to_string (ToString), as_ascii/as_ascii_unchecked (nightly), str_from_raw_parts helpers and
+//! char_count helpers (unstable or unsafe), split_at_mut_checked / from_utf8_mut (mutable twins of covered calls).
 //!
 //! CHEAT SHEET (I want to ... -> use ...)
 //!   split "k=v" once                    -> `split_once('=')` (not `split('=').collect::<Vec<_>>()[..]`)
@@ -56,16 +59,77 @@
 use std::collections::BTreeMap;
 
 const COVERED: &[&str] = &[
-    "len", "is_empty", "chars", "char_indices", "bytes", "lines", "split", "split_terminator", "split_inclusive", "splitn", "rsplitn", "rsplit",
-    "rsplit_terminator", "split_once", "rsplit_once", "split_whitespace", "split_ascii_whitespace", "split_at", "split_at_checked", "split_at_mut",
-    "trim", "trim_start", "trim_end", "trim_matches", "trim_start_matches", "trim_end_matches", "trim_ascii", "strip_prefix", "strip_suffix", "find",
-    "rfind", "matches", "rmatches", "match_indices", "rmatch_indices", "contains", "starts_with", "ends_with", "replace", "replacen", "to_lowercase",
-    "to_uppercase", "to_ascii_lowercase", "to_ascii_uppercase", "make_ascii_lowercase", "make_ascii_uppercase", "eq_ignore_ascii_case", "repeat",
-    "parse", "get", "get_mut", "is_char_boundary", "floor_char_boundary", "ceil_char_boundary", "as_bytes", "from_utf8", "from_utf8_lossy",
-    "escape_debug", "escape_default", "escape_unicode", "is_ascii", "encode_utf16", "into_boxed_str", "trim_ascii_start", "trim_ascii_end",
-    "to_owned", "as_ptr", "char::from_u32",
+    "substr_range",
+    "strip_circumfix",
+    "len",
+    "is_empty",
+    "chars",
+    "char_indices",
+    "bytes",
+    "lines",
+    "split",
+    "split_terminator",
+    "split_inclusive",
+    "splitn",
+    "rsplitn",
+    "rsplit",
+    "rsplit_terminator",
+    "split_once",
+    "rsplit_once",
+    "split_whitespace",
+    "split_ascii_whitespace",
+    "split_at",
+    "split_at_checked",
+    "split_at_mut",
+    "trim",
+    "trim_start",
+    "trim_end",
+    "trim_matches",
+    "trim_start_matches",
+    "trim_end_matches",
+    "trim_ascii",
+    "strip_prefix",
+    "strip_suffix",
+    "find",
+    "rfind",
+    "matches",
+    "rmatches",
+    "match_indices",
+    "rmatch_indices",
+    "contains",
+    "starts_with",
+    "ends_with",
+    "replace",
+    "replacen",
+    "to_lowercase",
+    "to_uppercase",
+    "to_ascii_lowercase",
+    "to_ascii_uppercase",
+    "make_ascii_lowercase",
+    "make_ascii_uppercase",
+    "eq_ignore_ascii_case",
+    "repeat",
+    "parse",
+    "get",
+    "get_mut",
+    "is_char_boundary",
+    "floor_char_boundary",
+    "ceil_char_boundary",
+    "as_bytes",
+    "from_utf8",
+    "from_utf8_lossy",
+    "escape_debug",
+    "escape_default",
+    "escape_unicode",
+    "is_ascii",
+    "encode_utf16",
+    "into_boxed_str",
+    "trim_ascii_start",
+    "trim_ascii_end",
+    "to_owned",
+    "as_ptr",
+    "char::from_u32",
 ];
-
 
 // ---------------------------------------------------------------- 0. Everyday core
 
@@ -107,9 +171,15 @@ fn section_sizes_and_iteration() {
     assert_eq!(s.chars().nth(1), Some('é'));
     // lines(): splits on \n and strips one trailing \r. No empty last element for a trailing newline.
     let text = "one\r\ntwo\n\nthree\n";
-    assert_eq!(text.lines().collect::<Vec<_>>(), vec!["one", "two", "", "three"]);
+    assert_eq!(
+        text.lines().collect::<Vec<_>>(),
+        vec!["one", "two", "", "three"]
+    );
     // PITFALL: split('\n') keeps the \r and yields a trailing empty piece.
-    assert_eq!(text.split('\n').collect::<Vec<_>>(), vec!["one\r", "two", "", "three", ""]);
+    assert_eq!(
+        text.split('\n').collect::<Vec<_>>(),
+        vec!["one\r", "two", "", "three", ""]
+    );
     // encode_utf16: what Windows/JS/Java APIs want. 'x' = 1 unit, an emoji = a surrogate pair.
     assert_eq!("x😀".encode_utf16().count(), 3);
 }
@@ -119,31 +189,63 @@ fn section_sizes_and_iteration() {
 /// Scenario: tokenising different record formats. Which `split*` you choose decides the empty-piece behaviour.
 fn section_split_family() {
     // split: every separator makes a boundary, so adjacent/trailing separators give EMPTY pieces.
-    assert_eq!("a,b,,c,".split(',').collect::<Vec<_>>(), vec!["a", "b", "", "c", ""]);
+    assert_eq!(
+        "a,b,,c,".split(',').collect::<Vec<_>>(),
+        vec!["a", "b", "", "c", ""]
+    );
     // split_terminator: the separator TERMINATES records, so a final empty piece is dropped (like lines()).
-    assert_eq!("a;b;c;".split_terminator(';').collect::<Vec<_>>(), vec!["a", "b", "c"]);
-    assert_eq!("a;b;c;".rsplit_terminator(';').collect::<Vec<_>>(), vec!["c", "b", "a"]);
+    assert_eq!(
+        "a;b;c;".split_terminator(';').collect::<Vec<_>>(),
+        vec!["a", "b", "c"]
+    );
+    assert_eq!(
+        "a;b;c;".rsplit_terminator(';').collect::<Vec<_>>(),
+        vec!["c", "b", "a"]
+    );
     // split_inclusive: keep the separator on the piece. Perfect for "lines with their newline", e.g. a diff tool.
-    assert_eq!("l1\nl2\nl3".split_inclusive('\n').collect::<Vec<_>>(), vec!["l1\n", "l2\n", "l3"]);
+    assert_eq!(
+        "l1\nl2\nl3".split_inclusive('\n').collect::<Vec<_>>(),
+        vec!["l1\n", "l2\n", "l3"]
+    );
     // splitn / rsplitn: at most N pieces; the LAST piece is the unsplit remainder. rsplitn goes from the right.
     assert_eq!("k=v=w".splitn(2, '=').collect::<Vec<_>>(), vec!["k", "v=w"]);
-    assert_eq!("/usr/local/bin/tool".rsplitn(2, '/').collect::<Vec<_>>(), vec!["tool", "/usr/local/bin"]);
+    assert_eq!(
+        "/usr/local/bin/tool".rsplitn(2, '/').collect::<Vec<_>>(),
+        vec!["tool", "/usr/local/bin"]
+    );
     assert_eq!("a.b.c".rsplit('.').collect::<Vec<_>>(), vec!["c", "b", "a"]);
     // split_once / rsplit_once: the idiom for "key=value" and "file.ext". Returns None when no separator (no empty-string guess).
     assert_eq!("name=ferris".split_once('='), Some(("name", "ferris")));
-    assert_eq!("archive.tar.gz".rsplit_once('.'), Some(("archive.tar", "gz")));
+    assert_eq!(
+        "archive.tar.gz".rsplit_once('.'),
+        Some(("archive.tar", "gz"))
+    );
     assert_eq!("novalue".split_once('='), None);
     // split_whitespace: any Unicode whitespace run is ONE separator and empties never appear.
-    assert_eq!("  a \t b\n\n c  ".split_whitespace().collect::<Vec<_>>(), vec!["a", "b", "c"]);
+    assert_eq!(
+        "  a \t b\n\n c  ".split_whitespace().collect::<Vec<_>>(),
+        vec!["a", "b", "c"]
+    );
     // PITFALL: split(' ') on the same text gives empties. And split_whitespace treats U+00A0 (no-break space) as whitespace,
     // split_ascii_whitespace does NOT: choose by whether the input is protocol text (ASCII) or human text.
     assert_eq!("a\u{a0}b".split_whitespace().count(), 2);
     assert_eq!("a\u{a0}b".split_ascii_whitespace().count(), 1);
     assert_eq!("a  b".split(' ').count(), 3);
     // Patterns: char, &str, array of chars, closure.
-    assert_eq!("a-b_c d".split(['-', '_', ' ']).collect::<Vec<_>>(), vec!["a", "b", "c", "d"]);
-    assert_eq!("a1b22c".split(|c: char| c.is_ascii_digit()).collect::<Vec<_>>(), vec!["a", "b", "", "c"]);
-    assert_eq!("a::b::c".split("::").collect::<Vec<_>>(), vec!["a", "b", "c"]);
+    assert_eq!(
+        "a-b_c d".split(['-', '_', ' ']).collect::<Vec<_>>(),
+        vec!["a", "b", "c", "d"]
+    );
+    assert_eq!(
+        "a1b22c"
+            .split(|c: char| c.is_ascii_digit())
+            .collect::<Vec<_>>(),
+        vec!["a", "b", "", "c"]
+    );
+    assert_eq!(
+        "a::b::c".split("::").collect::<Vec<_>>(),
+        vec!["a", "b", "c"]
+    );
     // split_at / split_at_checked: split at a BYTE index. split_at panics off a boundary; _checked returns None (since 1.80).
     assert_eq!("héllo".split_at(1), ("h", "éllo"));
     assert_eq!("héllo".split_at_checked(2), None); // 2 is in the middle of 'é'
@@ -204,12 +306,17 @@ fn section_search() {
     assert_eq!(line.matches("timeout").count(), 2);
     assert_eq!(line.matches(char::is_numeric).count(), 8);
     assert_eq!(line.rmatches("timeout").count(), 2);
-    assert_eq!(line.match_indices("timeout").collect::<Vec<_>>(), vec![(21, "timeout"), (37, "timeout")]);
+    assert_eq!(
+        line.match_indices("timeout").collect::<Vec<_>>(),
+        vec![(21, "timeout"), (37, "timeout")]
+    );
     assert_eq!(line.rmatch_indices("timeout").next(), Some((37, "timeout")));
     // PITFALL: matches() finds NON-overlapping hits. "aaaa".matches("aa") is 2, not 3.
     assert_eq!("aaaa".matches("aa").count(), 2);
     // Overlapping count by hand: step one char past each match start.
-    let overlapping = (0..="aaaa".len() - 2).filter(|&i| "aaaa"[i..].starts_with("aa")).count();
+    let overlapping = (0..="aaaa".len() - 2)
+        .filter(|&i| "aaaa"[i..].starts_with("aa"))
+        .count();
     assert_eq!(overlapping, 3);
     // find returns a BYTE offset that is always a boundary, so slicing with it is safe:
     let i = "naïve café".find("café").unwrap();
@@ -227,7 +334,10 @@ fn section_replace_and_case() {
     assert_eq!("a-b-c".replacen('-', "+", 1), "a+b-c");
     assert_eq!("aaa".replace("aa", "b"), "ba"); // non-overlapping, left to right
     // replace with closure pattern: collapse all digits.
-    assert_eq!("tel 555-1234".replace(|c: char| c.is_ascii_digit(), "#"), "tel ###-####");
+    assert_eq!(
+        "tel 555-1234".replace(|c: char| c.is_ascii_digit(), "#"),
+        "tel ###-####"
+    );
     // Unicode case: to_lowercase/to_uppercase may CHANGE LENGTH (ß -> SS) and handle final sigma contextually.
     assert_eq!("straße".to_uppercase(), "STRASSE");
     assert_eq!("ΟΔΥΣΣΕΥΣ".to_lowercase(), "οδυσσευς"); // final sigma rule: last Σ becomes ς
@@ -284,7 +394,11 @@ fn parse_kv_config(src: &str) -> (BTreeMap<String, Setting>, Vec<(usize, String)
             continue;
         };
         let (k, v) = (k.trim(), v.trim());
-        if k.is_empty() || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.') {
+        if k.is_empty()
+            || !k
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
+        {
             errors.push((n + 1, format!("bad key {k:?}")));
             continue;
         }
@@ -305,7 +419,11 @@ fn section_parse() {
     assert!("256".parse::<u8>().is_err());
     assert_eq!("+7".parse::<i32>(), Ok(7)); // a leading + is accepted
     assert_eq!("-0".parse::<i32>(), Ok(0));
-    assert!("3.14".parse::<f64>().is_ok() && "1e3".parse::<f64>() == Ok(1000.0) && "inf".parse::<f64>() == Ok(f64::INFINITY));
+    assert!(
+        "3.14".parse::<f64>().is_ok()
+            && "1e3".parse::<f64>() == Ok(1000.0)
+            && "inf".parse::<f64>() == Ok(f64::INFINITY)
+    );
     assert_eq!("true".parse::<bool>(), Ok(true));
     assert!("True".parse::<bool>().is_err()); // case sensitive
     assert_eq!("x".parse::<char>(), Ok('x'));
@@ -355,8 +473,14 @@ fn split_csv_line(line: &str) -> Vec<String> {
 fn section_csv_caveat() {
     let line = r#"1,"Smith, Jo",said "hi",x"#;
     assert_eq!(split_naive(line).len(), 5); // wrong: the quoted comma splits
-    assert_eq!(split_csv_line(r#"1,"Smith, Jo",x"#), vec!["1", "Smith, Jo", "x"]);
-    assert_eq!(split_csv_line(r#""say ""hi""",2"#), vec![r#"say "hi""#, "2"]);
+    assert_eq!(
+        split_csv_line(r#"1,"Smith, Jo",x"#),
+        vec!["1", "Smith, Jo", "x"]
+    );
+    assert_eq!(
+        split_csv_line(r#""say ""hi""",2"#),
+        vec![r#"say "hi""#, "2"]
+    );
     assert_eq!(split_csv_line(""), vec![""]); // one empty field, like "".split(',')
     // Zero-copy fast path: when no quote is present the naive split IS correct and borrows from the line.
     let simple = "a,b,c";
@@ -379,16 +503,35 @@ fn parse_log(line: &str) -> Option<LogLine<'_>> {
     let (ts, rest) = line.split_once(' ')?;
     let (level, rest) = rest.trim_start().split_once(' ')?;
     let (module, msg) = rest.split_once(": ")?;
-    level.bytes().all(|b| b.is_ascii_uppercase()).then_some(LogLine { ts, level, module, msg })
+    level
+        .bytes()
+        .all(|b| b.is_ascii_uppercase())
+        .then_some(LogLine {
+            ts,
+            level,
+            module,
+            msg,
+        })
 }
 
 fn section_log_tokenising() {
     let l = parse_log("2026-02-03T10:00:00Z WARN net.pool: only 2 conns: low").unwrap();
-    assert_eq!(l, LogLine { ts: "2026-02-03T10:00:00Z", level: "WARN", module: "net.pool", msg: "only 2 conns: low" });
+    assert_eq!(
+        l,
+        LogLine {
+            ts: "2026-02-03T10:00:00Z",
+            level: "WARN",
+            module: "net.pool",
+            msg: "only 2 conns: low"
+        }
+    );
     assert!(parse_log("garbage").is_none());
     assert!(parse_log("t lower m: x").is_none());
     // key=value tail: "msg k1=v1 k2=v2" via split_whitespace + split_once, skipping non-pairs.
-    let kv: Vec<(&str, &str)> = "req done id=7 ms=31 ok".split_whitespace().filter_map(|t| t.split_once('=')).collect();
+    let kv: Vec<(&str, &str)> = "req done id=7 ms=31 ok"
+        .split_whitespace()
+        .filter_map(|t| t.split_once('='))
+        .collect();
     assert_eq!(kv, vec![("id", "7"), ("ms", "31")]);
 }
 
@@ -415,8 +558,11 @@ fn camel_to_snake(s: &str) -> String {
     for (i, &c) in chars.iter().enumerate() {
         if c.is_ascii_uppercase() {
             // boundary before an uppercase that follows lowercase/digit, or that starts a new word after an acronym ("HTTPServer")
-            let prev_lower = i > 0 && (chars[i - 1].is_ascii_lowercase() || chars[i - 1].is_ascii_digit());
-            let acronym_end = i > 0 && chars[i - 1].is_ascii_uppercase() && chars.get(i + 1).is_some_and(|n| n.is_ascii_lowercase());
+            let prev_lower =
+                i > 0 && (chars[i - 1].is_ascii_lowercase() || chars[i - 1].is_ascii_digit());
+            let acronym_end = i > 0
+                && chars[i - 1].is_ascii_uppercase()
+                && chars.get(i + 1).is_some_and(|n| n.is_ascii_lowercase());
             if prev_lower || acronym_end {
                 out.push('_');
             }
@@ -444,7 +590,10 @@ fn snake_to_camel(s: &str) -> String {
 }
 
 fn section_slug_and_case() {
-    assert_eq!(slugify("  Hello, World! It's 2026 "), "hello-world-it-s-2026");
+    assert_eq!(
+        slugify("  Hello, World! It's 2026 "),
+        "hello-world-it-s-2026"
+    );
     assert_eq!(slugify("Crème Brûlée"), "crème-brûlée"); // alphanumeric is Unicode-aware; transliteration needs a crate
     assert_eq!(camel_to_snake("parseHttpRequest"), "parse_http_request");
     assert_eq!(camel_to_snake("HTTPServer"), "http_server");
@@ -472,7 +621,13 @@ fn truncate_display(s: &str, max: usize) -> String {
 
 fn section_boundaries() {
     let s = "añb"; // a(1) ñ(2) b(1)
-    assert!(s.is_char_boundary(0) && s.is_char_boundary(1) && !s.is_char_boundary(2) && s.is_char_boundary(3) && s.is_char_boundary(4));
+    assert!(
+        s.is_char_boundary(0)
+            && s.is_char_boundary(1)
+            && !s.is_char_boundary(2)
+            && s.is_char_boundary(3)
+            && s.is_char_boundary(4)
+    );
     assert!(!s.is_char_boundary(5)); // past the end is not a boundary (but len() itself is)
     assert_eq!(s.floor_char_boundary(2), 1);
     assert_eq!(s.ceil_char_boundary(2), 3);
@@ -497,11 +652,16 @@ fn section_boundaries() {
     let pool = ['a', 'é', '世', '😀', ' ', 'z'];
     for _ in 0..2000 {
         let len = rng.next() as usize % 12;
-        let t: String = (0..len).map(|_| pool[rng.next() as usize % pool.len()]).collect();
+        let t: String = (0..len)
+            .map(|_| pool[rng.next() as usize % pool.len()])
+            .collect();
         let max = rng.next() as usize % 20;
         let out = truncate_display(&t, max);
         let body = out.strip_suffix('…').unwrap_or(&out);
-        assert!(body.len() <= max.max(t.len().min(max)), "{t:?} {max} {out:?}");
+        assert!(
+            body.len() <= max.max(t.len().min(max)),
+            "{t:?} {max} {out:?}"
+        );
         assert!(t.starts_with(body));
     }
 }
@@ -519,7 +679,10 @@ fn section_utf8_conversion() {
     let cut = std::str::from_utf8(&std::hint::black_box([0xe4u8, 0xb8])).unwrap_err();
     assert_eq!(cut.error_len(), None);
     // from_utf8_lossy: Cow<str>. Borrowed when valid (no alloc), owned with U+FFFD otherwise. Right for LOGGING, wrong for data you must preserve.
-    assert!(matches!(String::from_utf8_lossy(b"ok"), std::borrow::Cow::Borrowed(_)));
+    assert!(matches!(
+        String::from_utf8_lossy(b"ok"),
+        std::borrow::Cow::Borrowed(_)
+    ));
     assert_eq!(String::from_utf8_lossy(&bad), "h\u{fffd}i");
     assert_eq!("hé".as_bytes(), &[0x68, 0xc3, 0xa9]);
     assert_eq!(char::from_u32(0x1F600), Some('😀'));
@@ -528,8 +691,14 @@ fn section_utf8_conversion() {
     // to_owned / into_boxed_str: &str -> String / Box<str> (smaller: no capacity word).
     let b: Box<str> = "xyz".to_owned().into_boxed_str();
     assert_eq!(&*b, "xyz");
-    assert_eq!(std::mem::size_of::<Box<str>>(), 2 * std::mem::size_of::<usize>());
-    assert_eq!(std::mem::size_of::<String>(), 3 * std::mem::size_of::<usize>());
+    assert_eq!(
+        std::mem::size_of::<Box<str>>(),
+        2 * std::mem::size_of::<usize>()
+    );
+    assert_eq!(
+        std::mem::size_of::<String>(),
+        3 * std::mem::size_of::<usize>()
+    );
     let p = "abc".as_ptr();
     assert!(!p.is_null());
 }
@@ -538,7 +707,10 @@ fn section_utf8_conversion() {
 
 fn section_escapes() {
     // For logs / error messages / generated source: show control chars visibly.
-    assert_eq!("a\tb\n\"q\"".escape_debug().to_string(), "a\\tb\\n\\\"q\\\"");
+    assert_eq!(
+        "a\tb\n\"q\"".escape_debug().to_string(),
+        "a\\tb\\n\\\"q\\\""
+    );
     assert_eq!("é\n".escape_default().to_string(), "\\u{e9}\\n"); // default escapes all non-ASCII
     assert_eq!("é".escape_debug().to_string(), "é"); // debug keeps printable Unicode
     assert_eq!("a".escape_unicode().to_string(), "\\u{61}");
@@ -551,7 +723,10 @@ fn section_escapes() {
 /// Count words in ASCII text 2x cheaper by working on bytes (no UTF-8 decoding). Falls back for non-ASCII.
 fn count_words(s: &str) -> usize {
     if s.is_ascii() {
-        s.as_bytes().split(|b| b.is_ascii_whitespace()).filter(|w| !w.is_empty()).count()
+        s.as_bytes()
+            .split(|b| b.is_ascii_whitespace())
+            .filter(|w| !w.is_empty())
+            .count()
     } else {
         s.split_whitespace().count()
     }
@@ -565,7 +740,9 @@ fn section_ascii_fast_path() {
     let alphabet = b"ab \t\nz";
     for _ in 0..2000 {
         let n = rng.next() as usize % 40;
-        let s: String = (0..n).map(|_| alphabet[rng.next() as usize % alphabet.len()] as char).collect();
+        let s: String = (0..n)
+            .map(|_| alphabet[rng.next() as usize % alphabet.len()] as char)
+            .collect();
         assert_eq!(count_words(&s), s.split_whitespace().count());
     }
 }
@@ -574,7 +751,11 @@ fn section_ascii_fast_path() {
 
 fn section_less_known() {
     // split_inclusive + trim_end_matches to normalise line endings while keeping a final no-newline line.
-    let joined: String = "a\r\nb\nc".split_inclusive('\n').map(|l| l.trim_end_matches(['\r', '\n'])).collect::<Vec<_>>().join("\n");
+    let joined: String = "a\r\nb\nc"
+        .split_inclusive('\n')
+        .map(|l| l.trim_end_matches(['\r', '\n']))
+        .collect::<Vec<_>>()
+        .join("\n");
     assert_eq!(joined, "a\nb\nc");
     // strip_prefix with a char closure pattern is not allowed on rev; but with an array of chars it is:
     assert_eq!("v1.2".strip_prefix(['v', 'V']), Some("1.2"));
@@ -621,16 +802,25 @@ fn section_production_tips() {
     // 7. eq_ignore_ascii_case instead of a.to_lowercase() == b.to_lowercase() (two allocations, and wrong for Unicode anyway).
     assert!("HOST".eq_ignore_ascii_case("host"));
     // 8. Parse with context: map the error into your own type with the input, don't unwrap. (clippy::unwrap_used in libraries)
-    let e = "12x".parse::<u32>().map_err(|e| format!("port {:?}: {e}", "12x")).unwrap_err();
+    let e = "12x"
+        .parse::<u32>()
+        .map_err(|e| format!("port {:?}: {e}", "12x"))
+        .unwrap_err();
     assert!(e.contains("invalid digit"));
     // 9. trim() before parse(): " 7\n".parse() fails; stdin lines always carry a newline.
     assert!(" 7\n".parse::<i32>().is_err() && " 7\n".trim().parse::<i32>() == Ok(7));
     // 10. Prefer `&str` parameters (accepts &String, &str, Box<str>); take `impl AsRef<str>` only when callers mix types. (clippy::ptr_arg)
-    fn shout(s: &str) -> String { s.to_uppercase() }
+    fn shout(s: &str) -> String {
+        s.to_uppercase()
+    }
     assert_eq!(shout(&String::from("a")), "A");
     // 11. Use `Cow<str>` return for "usually unchanged": from_utf8_lossy and escape-style functions do exactly that.
     fn norm(s: &str) -> std::borrow::Cow<'_, str> {
-        if s.contains('\t') { s.replace('\t', " ").into() } else { s.into() }
+        if s.contains('\t') {
+            s.replace('\t', " ").into()
+        } else {
+            s.into()
+        }
     }
     assert!(matches!(norm("a b"), std::borrow::Cow::Borrowed(_)) && norm("a\tb") == "a b");
     // 12. contains(char) beats contains("x") for single chars (clippy::single_char_pattern was about this; newer clippy dropped it as the compiler optimises both).
@@ -651,18 +841,52 @@ impl XorShift {
     }
 }
 
+/// Two additions that are stable from 1.98.
+fn section_since_1_98() {
+    // strip_circumfix: strip_prefix AND strip_suffix, all or nothing. None if either is missing or they overlap.
+    assert_eq!("[job:42]".strip_circumfix("[job:", ']'), Some("42"));
+    assert_eq!("[job:42".strip_circumfix("[job:", ']'), None);
+    assert_eq!(
+        "\"".strip_circumfix('"', '"'),
+        None,
+        "one quote cannot be both ends"
+    );
+    // substr_range: byte range of a slice that was BORROWED FROM this string (pointer arithmetic, not a search).
+    // Use it to turn tokens from split() into error spans.
+    let line = "a=1, a=1";
+    let spans: Vec<(usize, usize)> = line
+        .split(", ")
+        .map(|t| line.substr_range(t).map(|r| (r.start, r.end)).unwrap())
+        .collect();
+    assert_eq!(spans, [(0, 3), (5, 8)]); // equal text, different positions: find() could not tell them apart
+    let elsewhere = String::from("a=1");
+    assert_eq!(
+        line.substr_range(&elsewhere),
+        None,
+        "equal content in another allocation is not inside `line`"
+    );
+}
+
 fn main() {
     // Demonstrated boundary panics are caught on purpose; hide only those, keep every other panic message visible.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let p = info.payload();
-        let msg = p.downcast_ref::<String>().map(|s| s.as_str()).or_else(|| p.downcast_ref::<&str>().copied()).unwrap_or("");
+        let msg = p
+            .downcast_ref::<String>()
+            .map(|s| s.as_str())
+            .or_else(|| p.downcast_ref::<&str>().copied())
+            .unwrap_or("");
         if !msg.contains("char boundary") && !msg.contains("is_char_boundary") {
             default_hook(info);
         }
     }));
+    section_since_1_98();
     let mut seen = std::collections::HashSet::new();
-    assert!(COVERED.iter().all(|m| seen.insert(*m)), "COVERED has duplicates");
+    assert!(
+        COVERED.iter().all(|m| seen.insert(*m)),
+        "COVERED has duplicates"
+    );
     section_everyday_core();
     section_sizes_and_iteration();
     section_split_family();
@@ -680,7 +904,11 @@ fn main() {
     section_less_known();
     section_production_tips();
     println!("slug: {}", slugify("Rust: the std tour, str edition!"));
-    println!("snake: {} camel: {}", camel_to_snake("HTTPServerConfig"), snake_to_camel("max_open_files"));
+    println!(
+        "snake: {} camel: {}",
+        camel_to_snake("HTTPServerConfig"),
+        snake_to_camel("max_open_files")
+    );
     println!("truncate: {}", truncate_display("日本語テキスト", 8));
     println!("covered {} str methods; all asserts passed", COVERED.len());
 }

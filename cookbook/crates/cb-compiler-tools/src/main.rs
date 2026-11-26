@@ -21,7 +21,11 @@ commands:
 
 fn main() -> ExitCode {
     // The checker recurses on nested programs: give every command a big stack.
-    match std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(real_main).map(|h| h.join()) {
+    match std::thread::Builder::new()
+        .stack_size(256 * 1024 * 1024)
+        .spawn(real_main)
+        .map(|h| h.join())
+    {
         Ok(Ok(code)) => ExitCode::from(code),
         _ => {
             eprintln!("pebble-tools: internal failure");
@@ -55,7 +59,10 @@ fn real_main() -> u8 {
 
 fn split_args(rest: &[String]) -> (Vec<&str>, Vec<&str>) {
     let (flags, pos): (Vec<&String>, Vec<&String>) = rest.iter().partition(|a| a.starts_with("--"));
-    (flags.into_iter().map(|s| s.as_str()).collect(), pos.into_iter().map(|s| s.as_str()).collect())
+    (
+        flags.into_iter().map(|s| s.as_str()).collect(),
+        pos.into_iter().map(|s| s.as_str()).collect(),
+    )
 }
 
 fn read(path: &str) -> Result<String, u8> {
@@ -111,7 +118,11 @@ fn cmd_highlight(rest: &[String]) -> u8 {
     } else {
         highlight::lexical(&src)
     };
-    let out = match flags.iter().find_map(|f| f.strip_prefix("--format=")).unwrap_or("ansi") {
+    let out = match flags
+        .iter()
+        .find_map(|f| f.strip_prefix("--format="))
+        .unwrap_or("ansi")
+    {
         "ansi" => highlight::render_ansi(&src, &toks),
         "html" => highlight::render_html(&src, &toks, path),
         "json" => highlight::render_json(&src, &toks),
@@ -126,7 +137,11 @@ fn cmd_highlight(rest: &[String]) -> u8 {
 
 fn cmd_lsp(rest: &[String]) -> u8 {
     let (flags, _) = split_args(rest);
-    let sync = if flags.contains(&"--sync=full") { lsp::SyncKind::Full } else { lsp::SyncKind::Incremental };
+    let sync = if flags.contains(&"--sync=full") {
+        lsp::SyncKind::Full
+    } else {
+        lsp::SyncKind::Incremental
+    };
     let mut server = lsp::Server::new(sync);
     let stdin = BufReader::new(std::io::stdin());
     let mut stdout = std::io::stdout().lock();
@@ -134,7 +149,10 @@ fn cmd_lsp(rest: &[String]) -> u8 {
 }
 
 fn cmd_gen_editors(rest: &[String]) -> u8 {
-    let dir = rest.first().map(String::as_str).unwrap_or(env!("CARGO_MANIFEST_DIR"));
+    let dir = rest
+        .first()
+        .map(String::as_str)
+        .unwrap_or(env!("CARGO_MANIFEST_DIR"));
     for (rel, content) in textmate::editor_files() {
         let path = std::path::Path::new(dir).join(rel);
         if let Some(parent) = path.parent() {

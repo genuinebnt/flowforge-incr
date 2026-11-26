@@ -145,7 +145,10 @@ impl Leaf {
         self.prefix.len() + self.sfx.iter().map(|s| s.len()).sum::<usize>() + 6 * self.len()
     }
     fn bytes_raw(&self) -> usize {
-        (0..self.len()).map(|i| self.prefix.len() + self.sfx[i].len()).sum::<usize>() + 6 * self.len()
+        (0..self.len())
+            .map(|i| self.prefix.len() + self.sfx[i].len())
+            .sum::<usize>()
+            + 6 * self.len()
     }
 }
 
@@ -215,7 +218,9 @@ impl Iterator for Scan<'_> {
 }
 
 fn even_sizes(total: usize, groups: usize) -> Vec<usize> {
-    (0..groups).map(|i| total / groups + usize::from(i < total % groups)).collect()
+    (0..groups)
+        .map(|i| total / groups + usize::from(i < total % groups))
+        .collect()
 }
 
 struct Item {
@@ -226,7 +231,12 @@ struct Item {
 
 impl Tree {
     fn new(policy: Policy) -> Tree {
-        Tree { nodes: vec![Node::Leaf(Leaf::default())], root: 0, policy, len: 0 }
+        Tree {
+            nodes: vec![Node::Leaf(Leaf::default())],
+            root: 0,
+            policy,
+            len: 0,
+        }
     }
     fn leaf(&self, id: usize) -> &Leaf {
         match &self.nodes[id] {
@@ -254,8 +264,16 @@ impl Tree {
     /// BULK LOAD: `sorted` must be strictly increasing. Leaves hold `fill * LCAP` entries, spread EVENLY so the last leaf
     /// is never a runt, then each level above is built from the (min, max) of the nodes below: separators are truncated.
     fn bulk_load(sorted: &[Entry], fill: f64, policy: Policy) -> Tree {
-        assert!(sorted.windows(2).all(|w| w[0] < w[1]), "bulk load input must be strictly sorted");
-        let mut t = Tree { nodes: vec![], root: 0, policy, len: sorted.len() };
+        assert!(
+            sorted.windows(2).all(|w| w[0] < w[1]),
+            "bulk load input must be strictly sorted"
+        );
+        let mut t = Tree {
+            nodes: vec![],
+            root: 0,
+            policy,
+            len: sorted.len(),
+        };
         if sorted.is_empty() {
             return Tree::new(policy);
         }
@@ -269,7 +287,11 @@ impl Tree {
             if let Some(prev) = items.last() {
                 t.leaf_mut(prev.id).next = Some(id);
             }
-            items.push(Item { id, min: chunk[0].clone(), max: chunk[size - 1].clone() });
+            items.push(Item {
+                id,
+                min: chunk[0].clone(),
+                max: chunk[size - 1].clone(),
+            });
         }
         let kids_per = (((ICAP + 1) as f64 * fill).round() as usize).clamp(2, ICAP + 1);
         while items.len() > 1 {
@@ -279,10 +301,16 @@ impl Tree {
             for size in even_sizes(k, groups) {
                 let g = &items[off..off + size];
                 off += size;
-                let seps = (1..size).map(|i| shortest_separator(&g[i - 1].max, &g[i].min)).collect();
+                let seps = (1..size)
+                    .map(|i| shortest_separator(&g[i - 1].max, &g[i].min))
+                    .collect();
                 let kids = g.iter().map(|it| it.id).collect();
                 let id = t.alloc(Node::Inner(Inner { seps, kids }));
-                next_level.push(Item { id, min: g[0].min.clone(), max: g[size - 1].max.clone() });
+                next_level.push(Item {
+                    id,
+                    min: g[0].min.clone(),
+                    max: g[size - 1].max.clone(),
+                });
             }
             items = next_level;
         }
@@ -319,7 +347,11 @@ impl Tree {
             return true;
         }
         // RightHeavy: the new entry landed at the far right of a full leaf => keep the old leaf full, new leaf gets 1 entry.
-        let at = if self.policy == Policy::RightHeavy && pos == n - 1 { n - 1 } else { n / 2 };
+        let at = if self.policy == Policy::RightHeavy && pos == n - 1 {
+            n - 1
+        } else {
+            n / 2
+        };
         let (sep, new_id) = self.split_leaf(id, at);
         self.propagate(path, sep, new_id);
         true
@@ -348,14 +380,24 @@ impl Tree {
             if n <= ICAP {
                 return;
             }
-            let mid = if policy == Policy::RightHeavy && idx == n - 1 { n - 2 } else { n / 2 };
+            let mid = if policy == Policy::RightHeavy && idx == n - 1 {
+                n - 2
+            } else {
+                n / 2
+            };
             let rseps = inner.seps.split_off(mid + 1);
             let rkids = inner.kids.split_off(mid + 1);
             sep = inner.seps.pop().expect("mid separator moves up");
-            new_id = self.alloc(Node::Inner(Inner { seps: rseps, kids: rkids }));
+            new_id = self.alloc(Node::Inner(Inner {
+                seps: rseps,
+                kids: rkids,
+            }));
         }
         let old = self.root;
-        self.root = self.alloc(Node::Inner(Inner { seps: vec![sep], kids: vec![old, new_id] }));
+        self.root = self.alloc(Node::Inner(Inner {
+            seps: vec![sep],
+            kids: vec![old, new_id],
+        }));
     }
 
     fn remove(&mut self, key: &str, rid: u32) -> bool {
@@ -376,10 +418,17 @@ impl Tree {
     fn scan_from(&self, t: &Entry) -> Scan<'_> {
         let id = self.find_leaf(t);
         let pos = self.leaf(id).search(t).unwrap_or_else(|p| p);
-        Scan { tree: self, leaf: Some(id), pos }
+        Scan {
+            tree: self,
+            leaf: Some(id),
+            pos,
+        }
     }
     fn get_all(&self, key: &str) -> Vec<u32> {
-        self.scan_from(&(key.to_string(), 0)).take_while(|e| e.0 == key).map(|e| e.1).collect()
+        self.scan_from(&(key.to_string(), 0))
+            .take_while(|e| e.0 == key)
+            .map(|e| e.1)
+            .collect()
     }
     fn range(&self, lo: &Entry, hi: &Entry) -> Vec<Entry> {
         self.scan_from(lo).take_while(|e| e < hi).collect()
@@ -416,26 +465,42 @@ impl Tree {
         match &self.nodes[id] {
             Node::Leaf(l) => {
                 assert!(l.len() <= LCAP && l.sfx.len() == l.rids.len());
-                assert_eq!(*leaf_depth.get_or_insert(depth), depth, "all leaves at one depth");
+                assert_eq!(
+                    *leaf_depth.get_or_insert(depth),
+                    depth,
+                    "all leaves at one depth"
+                );
                 leaves.push(id);
                 let mut prev: Option<Entry> = None;
                 for i in 0..l.len() {
                     let e = l.entry(i);
                     assert!(e.0.starts_with(&l.prefix), "prefix shared by all keys");
                     assert!(prev.as_ref().is_none_or(|p| *p < e), "strictly increasing");
-                    assert!(lo.is_none_or(|b| *b <= e), "routing lower bound violated: {e:?} < {lo:?}");
-                    assert!(hi.is_none_or(|b| e < *b), "routing upper bound violated: {e:?} >= {hi:?}");
+                    assert!(
+                        lo.is_none_or(|b| *b <= e),
+                        "routing lower bound violated: {e:?} < {lo:?}"
+                    );
+                    assert!(
+                        hi.is_none_or(|b| e < *b),
+                        "routing upper bound violated: {e:?} >= {hi:?}"
+                    );
                     prev = Some(e);
                 }
                 l.len()
             }
             Node::Inner(n) => {
-                assert!(!n.seps.is_empty() && n.seps.len() <= ICAP && n.kids.len() == n.seps.len() + 1);
+                assert!(
+                    !n.seps.is_empty() && n.seps.len() <= ICAP && n.kids.len() == n.seps.len() + 1
+                );
                 assert!(n.seps.windows(2).all(|w| w[0] < w[1]));
                 let mut total = 0;
                 for (i, &kid) in n.kids.iter().enumerate() {
                     let klo = if i == 0 { lo } else { Some(&n.seps[i - 1]) };
-                    let khi = if i == n.seps.len() { hi } else { Some(&n.seps[i]) };
+                    let khi = if i == n.seps.len() {
+                        hi
+                    } else {
+                        Some(&n.seps[i])
+                    };
                     total += self.check_node(kid, klo, khi, depth + 1, leaf_depth, leaves);
                 }
                 total
@@ -479,7 +544,9 @@ impl Tree {
 }
 
 fn word(rng: &mut Rng) -> String {
-    (0..3 + rng.below(7)).map(|_| (b'a' + rng.below(5) as u8) as char).collect()
+    (0..3 + rng.below(7))
+        .map(|_| (b'a' + rng.below(5) as u8) as char)
+        .collect()
 }
 
 /// Pool of distinct keys with a long shared prefix, as in `warehouse/03/sku-abca`.
@@ -492,7 +559,9 @@ fn key_pool(rng: &mut Rng, n: usize) -> Vec<String> {
 }
 
 fn sorted_dataset(pool: &[String], dup: u32) -> Vec<Entry> {
-    pool.iter().flat_map(|k| (0..dup).map(move |r| (k.clone(), r))).collect()
+    pool.iter()
+        .flat_map(|k| (0..dup).map(move |r| (k.clone(), r)))
+        .collect()
 }
 
 fn row(name: &str, s: &Stats) {
@@ -517,7 +586,10 @@ fn differential(mut tree: Tree, mut oracle: BTreeSet<Entry>, pool: &[String], se
             0..=49 => assert_eq!(tree.insert(key, rid), oracle.insert((key.clone(), rid))),
             50..=74 => assert_eq!(tree.remove(key, rid), oracle.remove(&(key.clone(), rid))),
             75..=89 => {
-                let want: Vec<u32> = oracle.range((key.clone(), 0)..=(key.clone(), u32::MAX)).map(|e| e.1).collect();
+                let want: Vec<u32> = oracle
+                    .range((key.clone(), 0)..=(key.clone(), u32::MAX))
+                    .map(|e| e.1)
+                    .collect();
                 assert_eq!(tree.get_all(key), want, "duplicate lookup of {key}");
             }
             _ => {
@@ -543,7 +615,11 @@ fn main() {
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     let pool = key_pool(&mut rng, 6000);
     let data = sorted_dataset(&pool, 5);
-    println!("dataset: {} distinct keys x 5 rids = {} entries, LCAP={LCAP}, ICAP={ICAP}", pool.len(), data.len());
+    println!(
+        "dataset: {} distinct keys x 5 rids = {} entries, LCAP={LCAP}, ICAP={ICAP}",
+        pool.len(),
+        data.len()
+    );
 
     // 1) Repeated insertion vs bulk load.
     let mut seq_half = Tree::new(Policy::Half);
@@ -566,19 +642,40 @@ fn main() {
         t.check();
         assert_eq!(t.all(), data);
     }
-    let (sh, sr, rh, b9, b7) = (seq_half.stats(), seq_right.stats(), random_half.stats(), bulk90.stats(), bulk70.stats());
+    let (sh, sr, rh, b9, b7) = (
+        seq_half.stats(),
+        seq_right.stats(),
+        random_half.stats(),
+        bulk90.stats(),
+        bulk70.stats(),
+    );
     println!("build strategies:");
     row("ascending inserts, Half", &sh);
     row("ascending inserts, RightHeavy", &sr);
     row("random inserts, Half", &rh);
     row("bulk load fill 0.90", &b9);
     row("bulk load fill 0.70", &b7);
-    assert!(sh.leaf_fill < 0.60, "50/50 splits on ascending input leave leaves about half full");
-    assert!(sr.leaf_fill > 0.93, "right-heavy split packs ascending input");
-    assert!((0.62..0.78).contains(&rh.leaf_fill), "random inserts settle near ln 2");
+    assert!(
+        sh.leaf_fill < 0.60,
+        "50/50 splits on ascending input leave leaves about half full"
+    );
+    assert!(
+        sr.leaf_fill > 0.93,
+        "right-heavy split packs ascending input"
+    );
+    assert!(
+        (0.62..0.78).contains(&rh.leaf_fill),
+        "random inserts settle near ln 2"
+    );
     assert!((0.86..=0.91).contains(&b9.leaf_fill) && (0.66..=0.71).contains(&b7.leaf_fill));
-    assert!(b9.leaves + b9.inners < sh.leaves + sh.inners, "bulk load makes fewer nodes than 50/50 inserts");
-    assert!(b9.leaves < rh.leaves, "bulk load is denser than random insertion");
+    assert!(
+        b9.leaves + b9.inners < sh.leaves + sh.inners,
+        "bulk load makes fewer nodes than 50/50 inserts"
+    );
+    assert!(
+        b9.leaves < rh.leaves,
+        "bulk load is denser than random insertion"
+    );
     println!(
         "  -> bulk(0.90) uses {:.0}% of the nodes of random inserts and {:.0}% of ascending 50/50 inserts",
         100.0 * (b9.leaves + b9.inners) as f64 / (rh.leaves + rh.inners) as f64,
@@ -598,11 +695,16 @@ fn main() {
         sep_saved * 100.0
     );
     assert!(saved > 0.30, "shared prefixes must save space");
-    assert!(sep_saved > 0.0, "truncated separators are never longer, and here slightly shorter");
+    assert!(
+        sep_saved > 0.0,
+        "truncated separators are never longer, and here slightly shorter"
+    );
     // Dense keys differ only in their last bytes, so truncation helps little; long keys that differ early gain a lot.
     let mut long_keys = BTreeSet::new();
     while long_keys.len() < 5000 {
-        let tail: String = (0..40).map(|_| (b'a' + rng.below(26) as u8) as char).collect();
+        let tail: String = (0..40)
+            .map(|_| (b'a' + rng.below(26) as u8) as char)
+            .collect();
         long_keys.insert(format!("user-{tail}"));
     }
     let long: Vec<Entry> = long_keys.into_iter().map(|k| (k, 0)).collect();
@@ -610,10 +712,19 @@ fn main() {
     lt.check();
     let ls = lt.stats();
     let lsaved = 1.0 - ls.sep_bytes_trunc as f64 / ls.sep_bytes_full as f64;
-    println!("  sparse 45-byte keys: separator bytes {} -> {} ({:.1}% saved)", ls.sep_bytes_full, ls.sep_bytes_trunc, lsaved * 100.0);
+    println!(
+        "  sparse 45-byte keys: separator bytes {} -> {} ({:.1}% saved)",
+        ls.sep_bytes_full,
+        ls.sep_bytes_trunc,
+        lsaved * 100.0
+    );
     assert!(lsaved > 0.5, "sparse long keys truncate to a few bytes");
     for (k, r) in &long {
-        assert_eq!(lt.get_all(k), vec![*r], "truncated separators still route exactly");
+        assert_eq!(
+            lt.get_all(k),
+            vec![*r],
+            "truncated separators still route exactly"
+        );
     }
 
     // 3) Non-unique keys and range scans via sibling pointers.
@@ -623,20 +734,43 @@ fn main() {
     let (lo, hi) = ((pool[100].clone(), 0), (pool[900].clone(), 0));
     let r = bulk90.range(&lo, &hi);
     assert_eq!(r.len(), 800 * 5);
-    println!("range [{}, {}) -> {} entries across leaves via sibling pointers", pool[100], pool[900], r.len());
+    println!(
+        "range [{}, {}) -> {} entries across leaves via sibling pointers",
+        pool[100],
+        pool[900],
+        r.len()
+    );
     for k in pool.iter().step_by(37) {
-        assert_eq!(seq_right.get_all(k).len(), 5, "truncated separators route every key correctly");
+        assert_eq!(
+            seq_right.get_all(k).len(),
+            5,
+            "truncated separators route every key correctly"
+        );
     }
 
     // 4) Differential tests: both policies, empty start and bulk-loaded start.
     for (i, policy) in [Policy::Half, Policy::RightHeavy].into_iter().enumerate() {
         let t = differential(Tree::new(policy), BTreeSet::new(), &pool, 100 + i as u64);
         let s = t.stats();
-        println!("differential from empty ({policy:?}): {} entries, {} leaves, fill {:.1}%", t.len, s.leaves, s.leaf_fill * 100.0);
+        println!(
+            "differential from empty ({policy:?}): {} entries, {} leaves, fill {:.1}%",
+            t.len,
+            s.leaves,
+            s.leaf_fill * 100.0
+        );
         let init: Vec<Entry> = data.iter().step_by(2).cloned().collect();
         let oracle: BTreeSet<Entry> = init.iter().cloned().collect();
-        let t = differential(Tree::bulk_load(&init, 0.9, policy), oracle, &pool, 200 + i as u64);
-        println!("differential from bulk load ({policy:?}): {} entries, height {}", t.len, t.stats().height);
+        let t = differential(
+            Tree::bulk_load(&init, 0.9, policy),
+            oracle,
+            &pool,
+            200 + i as u64,
+        );
+        println!(
+            "differential from bulk load ({policy:?}): {} entries, height {}",
+            t.len,
+            t.stats().height
+        );
     }
 
     // 5) Edge cases: tiny bulk loads.

@@ -112,13 +112,21 @@ trait Layout {
     fn lt_eq(&self, c: u32) -> (Bitmap, Bitmap);
 
     fn max_code(&self) -> u64 {
-        if self.width() == 32 { u32::MAX as u64 } else { (1u64 << self.width()) - 1 }
+        if self.width() == 32 {
+            u32::MAX as u64
+        } else {
+            (1u64 << self.width()) - 1
+        }
     }
     /// Any comparison is derived from (lt, eq): out-of-range constants are decided without touching the data at all.
     fn cmp(&self, op: Op, c: u64) -> Bitmap {
         let n = self.n();
         if c > self.max_code() {
-            return if matches!(op, Op::Lt | Op::Le | Op::Ne) { ones(n) } else { vec![0; words(n)] };
+            return if matches!(op, Op::Lt | Op::Le | Op::Ne) {
+                ones(n)
+            } else {
+                vec![0; words(n)]
+            };
         }
         let (lt, eq) = self.lt_eq(c as u32);
         (0..words(n))
@@ -165,7 +173,12 @@ impl Packed {
                 data[wd + 1] |= (c as u64) >> (64 - off); // straddles into the next word
             }
         }
-        Packed { n: codes.len(), w, data, touched: Cell::new(0) }
+        Packed {
+            n: codes.len(),
+            w,
+            data,
+            touched: Cell::new(0),
+        }
     }
     fn get(&self, i: usize) -> u32 {
         let bit = i * self.w as usize;
@@ -200,7 +213,8 @@ impl Layout for Packed {
             lt[i / 64] |= ((v < c) as u64) << (i % 64);
             eq[i / 64] |= ((v == c) as u64) << (i % 64);
         }
-        self.touched.set(self.touched.get() + (self.n * self.w as usize).div_ceil(8) as u64);
+        self.touched
+            .set(self.touched.get() + (self.n * self.w as usize).div_ceil(8) as u64);
         (lt, eq)
     }
 }
@@ -239,7 +253,8 @@ impl Layout for Plain {
             }
             (lt[wi], eq[wi]) = (l, e);
         }
-        self.touched.set(self.touched.get() + 4 * self.codes.len() as u64);
+        self.touched
+            .set(self.touched.get() + 4 * self.codes.len() as u64);
         (lt, eq)
     }
 }
@@ -262,7 +277,12 @@ impl BitSliced {
                 data[(i / 64) * w as usize + j as usize] |= (bit as u64) << (i % 64);
             }
         }
-        BitSliced { n: codes.len(), w, data, touched: Cell::new(0) }
+        BitSliced {
+            n: codes.len(),
+            w,
+            data,
+            touched: Cell::new(0),
+        }
     }
 }
 impl Layout for BitSliced {
@@ -312,8 +332,8 @@ impl Layout for BitSliced {
 struct Horizontal {
     n: usize,
     w: u32,
-    k: usize,   // fields per word
-    d: u64,     // delimiter mask: top bit of each field
+    k: usize, // fields per word
+    d: u64,   // delimiter mask: top bit of each field
     data: Vec<u64>,
     touched: Cell<u64>,
 }
@@ -326,7 +346,14 @@ impl Horizontal {
             data[i / k] |= (c as u64) << ((i % k) * f);
         }
         let d = (0..k).fold(0u64, |m, j| m | 1u64 << (j * f + w as usize));
-        Horizontal { n: codes.len(), w, k, d, data, touched: Cell::new(0) }
+        Horizontal {
+            n: codes.len(),
+            w,
+            k,
+            d,
+            data,
+            touched: Cell::new(0),
+        }
     }
     /// Replicate a constant into every field.
     fn splat(&self, c: u32) -> u64 {
@@ -373,7 +400,8 @@ impl Layout for Horizontal {
             self.emit(&mut eq, wi, e);
             self.emit(&mut lt, wi, le & !e);
         }
-        self.touched.set(self.touched.get() + 8 * self.data.len() as u64);
+        self.touched
+            .set(self.touched.get() + 8 * self.data.len() as u64);
         (lt, eq)
     }
 }
@@ -393,8 +421,21 @@ impl ByteSlice {
     }
     fn build(codes: &[u32], w: u32) -> Self {
         let nb = (w as usize).div_ceil(8);
-        let slices = (0..nb).map(|j| codes.iter().map(|&c| Self::byte(c as u64, w, nb, j)).collect()).collect();
-        ByteSlice { n: codes.len(), w, nb, slices, touched: Cell::new(0) }
+        let slices = (0..nb)
+            .map(|j| {
+                codes
+                    .iter()
+                    .map(|&c| Self::byte(c as u64, w, nb, j))
+                    .collect()
+            })
+            .collect();
+        ByteSlice {
+            n: codes.len(),
+            w,
+            nb,
+            slices,
+            touched: Cell::new(0),
+        }
     }
 }
 impl Layout for ByteSlice {
@@ -416,7 +457,9 @@ impl Layout for ByteSlice {
     fn lt_eq(&self, c: u32) -> (Bitmap, Bitmap) {
         let nw = words(self.n);
         let (mut lt_out, mut eq_out) = (vec![0u64; nw], vec![0u64; nw]);
-        let cb: Vec<u8> = (0..self.nb).map(|j| Self::byte(c as u64, self.w, self.nb, j)).collect();
+        let cb: Vec<u8> = (0..self.nb)
+            .map(|j| Self::byte(c as u64, self.w, self.nb, j))
+            .collect();
         let mut read = 0u64;
         for g in 0..nw {
             let base = g * 64;
@@ -447,7 +490,11 @@ impl Layout for ByteSlice {
 fn build_all(codes: &[u32], w: u32) -> Vec<Box<dyn Layout>> {
     vec![
         Box::new(Packed::build(codes, w)),
-        Box::new(Plain { w, codes: codes.to_vec(), touched: Cell::new(0) }),
+        Box::new(Plain {
+            w,
+            codes: codes.to_vec(),
+            touched: Cell::new(0),
+        }),
         Box::new(BitSliced::build(codes, w)),
         Box::new(Horizontal::build(codes, w)),
         Box::new(ByteSlice::build(codes, w)),
@@ -485,17 +532,30 @@ fn eval_row(e: &Expr, raw: &[Vec<u32>], row: usize) -> bool {
 }
 
 fn gen_codes(rng: &mut Rng, n: usize, w: u32) -> Vec<u32> {
-    let max = if w == 32 { u32::MAX as u64 } else { (1u64 << w) - 1 };
-    let few = [rng.below(max + 1) as u32, rng.below(max + 1) as u32, max as u32, 0];
+    let max = if w == 32 {
+        u32::MAX as u64
+    } else {
+        (1u64 << w) - 1
+    };
+    let few = [
+        rng.below(max + 1) as u32,
+        rng.below(max + 1) as u32,
+        max as u32,
+        0,
+    ];
     match rng.below(4) {
-        0 => vec![few[0]; n],                                              // all equal
-        1 => (0..n).map(|_| few[rng.below(4) as usize]).collect(),         // skewed: four distinct values
-        _ => (0..n).map(|_| rng.below(max + 1) as u32).collect(),          // full range
+        0 => vec![few[0]; n],                                      // all equal
+        1 => (0..n).map(|_| few[rng.below(4) as usize]).collect(), // skewed: four distinct values
+        _ => (0..n).map(|_| rng.below(max + 1) as u32).collect(),  // full range
     }
 }
 
 fn random_const(rng: &mut Rng, raw: &[u32], w: u32) -> u64 {
-    let max = if w == 32 { u32::MAX as u64 } else { (1u64 << w) - 1 };
+    let max = if w == 32 {
+        u32::MAX as u64
+    } else {
+        (1u64 << w) - 1
+    };
     match rng.below(6) {
         0 => 0,
         1 => max,
@@ -516,8 +576,15 @@ fn random_expr(rng: &mut Rng, cols: &[Vec<u32>], widths: &[u32], depth: u32) -> 
             Expr::Leaf(c, Pred::Cmp(OPS[rng.below(6) as usize], k))
         }
     } else {
-        let (a, b) = (Box::new(random_expr(rng, cols, widths, depth - 1)), Box::new(random_expr(rng, cols, widths, depth - 1)));
-        if rng.below(2) == 0 { Expr::And(a, b) } else { Expr::Or(a, b) }
+        let (a, b) = (
+            Box::new(random_expr(rng, cols, widths, depth - 1)),
+            Box::new(random_expr(rng, cols, widths, depth - 1)),
+        );
+        if rng.below(2) == 0 {
+            Expr::And(a, b)
+        } else {
+            Expr::Or(a, b)
+        }
     }
 }
 
@@ -531,7 +598,14 @@ fn column_test() {
         let raw = gen_codes(&mut rng, n, w);
         let layouts = build_all(&raw, w);
         let mut consts: Vec<u64> = (0..5).map(|_| random_const(&mut rng, &raw, w)).collect();
-        consts.extend([0, if w == 32 { u32::MAX as u64 } else { (1u64 << w) - 1 }]);
+        consts.extend([
+            0,
+            if w == 32 {
+                u32::MAX as u64
+            } else {
+                (1u64 << w) - 1
+            },
+        ]);
         for l in &layouts {
             for &c in &consts {
                 for op in OPS {
@@ -539,40 +613,68 @@ fn column_test() {
                     let want: Vec<bool> = raw.iter().map(|&x| holds(op, x, c)).collect();
                     assert_eq!(got.len(), words(n), "{} bitmap length", l.name());
                     for (i, &wv) in want.iter().enumerate() {
-                        assert_eq!((got[i / 64] >> (i % 64)) & 1 == 1, wv, "{} w={w} n={n} row {i} {op:?} {c}", l.name());
+                        assert_eq!(
+                            (got[i / 64] >> (i % 64)) & 1 == 1,
+                            wv,
+                            "{} w={w} n={n} row {i} {op:?} {c}",
+                            l.name()
+                        );
                     }
-                    assert_eq!(count(&got), want.iter().filter(|&&b| b).count(), "{} leaked padding bits (w={w} n={n} {op:?} {c})", l.name());
+                    assert_eq!(
+                        count(&got),
+                        want.iter().filter(|&&b| b).count(),
+                        "{} leaked padding bits (w={w} n={n} {op:?} {c})",
+                        l.name()
+                    );
                     checks += 1;
                 }
             }
             let (a, b) = (consts[0].min(consts[1]), consts[0].max(consts[1]));
             let got = l.between(a, b);
-            let want = raw.iter().filter(|&&x| (a..=b).contains(&(x as u64))).count();
+            let want = raw
+                .iter()
+                .filter(|&&x| (a..=b).contains(&(x as u64)))
+                .count();
             assert_eq!(count(&got), want, "{} BETWEEN", l.name());
         }
     }
-    println!("500 random columns (every width 1..=32, ~15 columns each) x 5 layouts x 6 ops x 7 constants + BETWEEN == oracle ({checks} scans)");
+    println!(
+        "500 random columns (every width 1..=32, ~15 columns each) x 5 layouts x 6 ops x 7 constants + BETWEEN == oracle ({checks} scans)"
+    );
 }
 
 fn expression_test() {
     let mut rng = Rng(0xE8B2_0722_0002_AAAA);
     for t in 0..300 {
-        let widths = [1 + rng.below(32) as u32, 1 + rng.below(12) as u32, 1 + rng.below(32) as u32];
+        let widths = [
+            1 + rng.below(32) as u32,
+            1 + rng.below(12) as u32,
+            1 + rng.below(32) as u32,
+        ];
         let n = rng.below(400) as usize;
         let cols: Vec<Vec<u32>> = widths.iter().map(|&w| gen_codes(&mut rng, n, w)).collect();
         let e = random_expr(&mut rng, &cols, &widths, 3);
         let want: Vec<bool> = (0..n).map(|i| eval_row(&e, &cols, i)).collect();
         for kind in 0..5 {
             // Every column stored in the same layout, picked by index out of build_all.
-            let layouts: Vec<Box<dyn Layout>> = (0..3).map(|c| build_all(&cols[c], widths[c]).swap_remove(kind)).collect();
+            let layouts: Vec<Box<dyn Layout>> = (0..3)
+                .map(|c| build_all(&cols[c], widths[c]).swap_remove(kind))
+                .collect();
             let got = eval(&e, &layouts);
             for (i, &wv) in want.iter().enumerate() {
-                assert_eq!((got[i / 64] >> (i % 64)) & 1 == 1, wv, "expr #{t} {e:?} layout {} row {i}", layouts[0].name());
+                assert_eq!(
+                    (got[i / 64] >> (i % 64)) & 1 == 1,
+                    wv,
+                    "expr #{t} {e:?} layout {} row {i}",
+                    layouts[0].name()
+                );
             }
             assert_eq!(count(&got), want.iter().filter(|&&b| b).count());
         }
     }
-    println!("300 random AND/OR/BETWEEN trees over 3 columns of different widths: all layouts == row-by-row oracle");
+    println!(
+        "300 random AND/OR/BETWEEN trees over 3 columns of different widths: all layouts == row-by-row oracle"
+    );
 }
 
 // ---------------------------------------------------------------- speed demo
@@ -580,9 +682,16 @@ fn speed_demo() {
     let mut rng = Rng(0x5CA4_0722_0003_BBBB);
     let n = 4_000_000usize;
     println!("\nscan `code < c` selecting ~10% of {n} uniformly random codes (best of 3)");
-    println!("{:>3} {:<13} {:>8} {:>10} {:>8} {:>10} {:>9} {:>9}", "w", "layout", "size MB", "touched MB", "ms", "Mcodes/s", "GB/s eff", "matches");
+    println!(
+        "{:>3} {:<13} {:>8} {:>10} {:>8} {:>10} {:>9} {:>9}",
+        "w", "layout", "size MB", "touched MB", "ms", "Mcodes/s", "GB/s eff", "matches"
+    );
     for w in [4u32, 9, 16, 24, 32] {
-        let max = if w == 32 { u32::MAX as u64 } else { (1u64 << w) - 1 };
+        let max = if w == 32 {
+            u32::MAX as u64
+        } else {
+            (1u64 << w) - 1
+        };
         let raw: Vec<u32> = (0..n).map(|_| rng.below(max + 1) as u32).collect();
         let c = max / 10;
         let want = raw.iter().filter(|&&x| (x as u64) < c).count();
@@ -610,7 +719,9 @@ fn speed_demo() {
             );
         }
     }
-    println!("(BitWeaving/V and ByteSlice stop early: 'touched' is far below the column size for wide codes; H and naive always read it all)");
+    println!(
+        "(BitWeaving/V and ByteSlice stop early: 'touched' is far below the column size for wide codes; H and naive always read it all)"
+    );
 }
 
 fn main() {
@@ -619,11 +730,17 @@ fn main() {
     let v = BitSliced::build(&codes, 3);
     let lt = v.cmp(Op::Lt, 5);
     let eq = v.cmp(Op::Eq, 5);
-    println!("codes {codes:?}: code<5 -> {:06b} (row 0 is the lowest bit), code==5 -> {:06b}", lt[0], eq[0]);
+    println!(
+        "codes {codes:?}: code<5 -> {:06b} (row 0 is the lowest bit), code==5 -> {:06b}",
+        lt[0], eq[0]
+    );
     assert_eq!(lt[0], 0b101001);
     assert_eq!(eq[0], 0b010010);
     let h = Horizontal::build(&codes, 3);
-    assert_eq!(h.k, 16, "3-bit codes + delimiter = 4-bit fields, 16 per u64");
+    assert_eq!(
+        h.k, 16,
+        "3-bit codes + delimiter = 4-bit fields, 16 per u64"
+    );
     assert_eq!(h.cmp(Op::Lt, 5), lt);
 
     column_test();

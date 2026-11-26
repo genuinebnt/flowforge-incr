@@ -86,7 +86,11 @@ impl RuntimeError {
             out.push_str(&format!("\n  --> {}", loc(s)));
         }
         for fr in self.trace.iter().filter(|f| f.inlined) {
-            out.push_str(&format!("\n  note: `{}` was inlined from {}", fr.function, loc(fr.call_site)));
+            out.push_str(&format!(
+                "\n  note: `{}` was inlined from {}",
+                fr.function,
+                loc(fr.call_site)
+            ));
         }
         out
     }
@@ -102,7 +106,10 @@ pub struct RunOptions {
 
 impl Default for RunOptions {
     fn default() -> Self {
-        RunOptions { max_depth: 10_000, fuel: 200_000_000 }
+        RunOptions {
+            max_depth: 10_000,
+            fuel: 200_000_000,
+        }
     }
 }
 
@@ -131,13 +138,20 @@ fn values_eq(a: &Value, b: &Value) -> bool {
         (Value::Bool(x), Value::Bool(y)) => x == y,
         (Value::Str(x), Value::Str(y)) => x == y,
         (Value::Unit, Value::Unit) => true,
-        (Value::Tuple(x), Value::Tuple(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| values_eq(p, q)),
+        (Value::Tuple(x), Value::Tuple(y)) => {
+            x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| values_eq(p, q))
+        }
         (Value::Array(x), Value::Array(y)) => {
             let (x, y) = (x.borrow(), y.borrow());
             x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| values_eq(p, q))
         }
         (Value::Adt(x), Value::Adt(y)) => {
-            x.def == y.def && x.variant == y.variant && x.fields.iter().zip(y.fields.iter()).all(|(p, q)| values_eq(p, q))
+            x.def == y.def
+                && x.variant == y.variant
+                && x.fields
+                    .iter()
+                    .zip(y.fields.iter())
+                    .all(|(p, q)| values_eq(p, q))
         }
         (Value::Fn(x), Value::Fn(y)) => x == y,
         _ => false,
@@ -154,11 +168,21 @@ enum Flow {
 type R<T> = Result<T, Flow>;
 
 fn fail(kind: RuntimeErrorKind, message: impl Into<String>, span: Span) -> Flow {
-    Flow::Err(Box::new(RuntimeError { kind, message: message.into(), span: Some(span), trace: vec![] }))
+    Flow::Err(Box::new(RuntimeError {
+        kind,
+        message: message.into(),
+        span: Some(span),
+        trace: vec![],
+    }))
 }
 
 fn internal(message: &str) -> Flow {
-    Flow::Err(Box::new(RuntimeError { kind: RuntimeErrorKind::Internal, message: format!("internal error: {message}"), span: None, trace: vec![] }))
+    Flow::Err(Box::new(RuntimeError {
+        kind: RuntimeErrorKind::Internal,
+        message: format!("internal error: {message}"),
+        span: None,
+        trace: vec![],
+    }))
 }
 
 enum ConstState {
@@ -182,13 +206,26 @@ pub fn run(prog: &Program, out: &mut dyn Write) -> Result<(), RuntimeError> {
     run_with(prog, out, &RunOptions::default())
 }
 
-pub fn run_with(prog: &Program, out: &mut dyn Write, opts: &RunOptions) -> Result<(), RuntimeError> {
+pub fn run_with(
+    prog: &Program,
+    out: &mut dyn Write,
+    opts: &RunOptions,
+) -> Result<(), RuntimeError> {
     let opts = *opts;
     let joined = std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(768 * 1024 * 1024)
             .spawn_scoped(s, || {
-                let mut it = Interp { prog, out: Vec::new(), fuel: opts.fuel, max_depth: opts.max_depth, frames: Vec::new(), locals: Vec::new(), base: 0, consts: HashMap::new() };
+                let mut it = Interp {
+                    prog,
+                    out: Vec::new(),
+                    fuel: opts.fuel,
+                    max_depth: opts.max_depth,
+                    frames: Vec::new(),
+                    locals: Vec::new(),
+                    base: 0,
+                    consts: HashMap::new(),
+                };
                 let res = it.run_main();
                 (it.out, res)
             })
@@ -196,10 +233,22 @@ pub fn run_with(prog: &Program, out: &mut dyn Write, opts: &RunOptions) -> Resul
     });
     let (buf, res) = match joined {
         Ok(Ok(x)) => x,
-        _ => return Err(RuntimeError { kind: RuntimeErrorKind::Internal, message: "interpreter thread failed".into(), span: None, trace: vec![] }),
+        _ => {
+            return Err(RuntimeError {
+                kind: RuntimeErrorKind::Internal,
+                message: "interpreter thread failed".into(),
+                span: None,
+                trace: vec![],
+            });
+        }
     };
     if out.write_all(&buf).and_then(|_| out.flush()).is_err() {
-        return Err(RuntimeError { kind: RuntimeErrorKind::Internal, message: "could not write program output".into(), span: None, trace: vec![] });
+        return Err(RuntimeError {
+            kind: RuntimeErrorKind::Internal,
+            message: "could not write program output".into(),
+            span: None,
+            trace: vec![],
+        });
     }
     res
 }
@@ -207,29 +256,52 @@ pub fn run_with(prog: &Program, out: &mut dyn Write, opts: &RunOptions) -> Resul
 impl Interp<'_> {
     fn run_main(&mut self) -> Result<(), RuntimeError> {
         let Some(main) = self.prog.main else {
-            return Err(RuntimeError { kind: RuntimeErrorKind::Internal, message: "no `main` function".into(), span: None, trace: vec![] });
+            return Err(RuntimeError {
+                kind: RuntimeErrorKind::Internal,
+                message: "no `main` function".into(),
+                span: None,
+                trace: vec![],
+            });
         };
         match self.call_fn(main, vec![], self.prog.def(main).span) {
             Ok(_) => Ok(()),
             Err(Flow::Err(e)) => Err(*e),
-            Err(_) => Err(RuntimeError { kind: RuntimeErrorKind::Internal, message: "stray control flow".into(), span: None, trace: vec![] }),
+            Err(_) => Err(RuntimeError {
+                kind: RuntimeErrorKind::Internal,
+                message: "stray control flow".into(),
+                span: None,
+                trace: vec![],
+            }),
         }
     }
 
     fn slot(&self, d: DefId) -> R<usize> {
-        let i = d.0.checked_sub(self.base).map(|i| i as usize).filter(|i| *i < self.locals.len());
+        let i =
+            d.0.checked_sub(self.base)
+                .map(|i| i as usize)
+                .filter(|i| *i < self.locals.len());
         i.ok_or_else(|| internal("local out of range"))
     }
 
     fn call_fn(&mut self, def: DefId, args: Vec<Value>, call_site: Span) -> R<Value> {
         let prog = self.prog;
-        let Some(f) = prog.fn_by_def(def) else { return Err(internal("call of unknown function")) };
+        let Some(f) = prog.fn_by_def(def) else {
+            return Err(internal("call of unknown function"));
+        };
         if self.frames.len() >= self.max_depth {
-            return Err(fail(RuntimeErrorKind::DepthLimit, format!("recursion depth limit ({}) exceeded", self.max_depth), call_site));
+            return Err(fail(
+                RuntimeErrorKind::DepthLimit,
+                format!("recursion depth limit ({}) exceeded", self.max_depth),
+                call_site,
+            ));
         }
         let saved = std::mem::replace(&mut self.locals, vec![Value::Unit; f.locals_len as usize]);
         let saved_base = std::mem::replace(&mut self.base, f.locals_start);
-        self.frames.push(TraceFrame { function: f.name.clone(), call_site, inlined: false });
+        self.frames.push(TraceFrame {
+            function: f.name.clone(),
+            call_site,
+            inlined: false,
+        });
         let mut res = (|| {
             for (p, a) in f.params.iter().zip(args) {
                 let i = self.slot(*p)?;
@@ -258,7 +330,9 @@ impl Interp<'_> {
             None => {}
         }
         let prog = self.prog;
-        let Some(c) = prog.const_by_def(def) else { return Err(internal("unknown constant")) };
+        let Some(c) = prog.const_by_def(def) else {
+            return Err(internal("unknown constant"));
+        };
         self.consts.insert(def, ConstState::Running);
         let saved = std::mem::replace(&mut self.locals, vec![Value::Unit; c.locals_len as usize]);
         let saved_base = std::mem::replace(&mut self.base, c.locals_start);
@@ -285,7 +359,11 @@ impl Interp<'_> {
 
     fn eval(&mut self, e: &HirExpr) -> R<Value> {
         if self.fuel == 0 {
-            return Err(fail(RuntimeErrorKind::FuelExhausted, "step limit exceeded (possible infinite loop)", e.span));
+            return Err(fail(
+                RuntimeErrorKind::FuelExhausted,
+                "step limit exceeded (possible infinite loop)",
+                e.span,
+            ));
         }
         self.fuel -= 1;
         match &e.kind {
@@ -304,7 +382,16 @@ impl Interp<'_> {
             HirExprKind::Unary(op, a) => {
                 let v = self.eval(a)?;
                 match op {
-                    UnOp::Neg => Self::as_int(v)?.checked_neg().map(Value::Int).ok_or_else(|| fail(RuntimeErrorKind::Overflow, "integer overflow in negation", e.span)),
+                    UnOp::Neg => Self::as_int(v)?
+                        .checked_neg()
+                        .map(Value::Int)
+                        .ok_or_else(|| {
+                            fail(
+                                RuntimeErrorKind::Overflow,
+                                "integer overflow in negation",
+                                e.span,
+                            )
+                        }),
                     UnOp::Not => Ok(Value::Bool(!Self::as_bool(v)?)),
                 }
             }
@@ -347,7 +434,11 @@ impl Interp<'_> {
             }
             HirExprKind::Builtin(b, args) => self.builtin(*b, args, e.span),
             HirExprKind::Field(b, i) => match self.eval(b)? {
-                Value::Adt(a) => a.fields.get(*i).cloned().ok_or_else(|| internal("field index")),
+                Value::Adt(a) => a
+                    .fields
+                    .get(*i)
+                    .cloned()
+                    .ok_or_else(|| internal("field index")),
                 _ => Err(internal("field of non-struct")),
             },
             HirExprKind::TupleField(b, i) => match self.eval(b)? {
@@ -360,20 +451,43 @@ impl Interp<'_> {
                 match arr {
                     Value::Array(a) => {
                         let a = a.borrow();
-                        usize::try_from(idx).ok().and_then(|u| a.get(u).cloned()).ok_or_else(|| bounds(idx, a.len(), e.span))
+                        usize::try_from(idx)
+                            .ok()
+                            .and_then(|u| a.get(u).cloned())
+                            .ok_or_else(|| bounds(idx, a.len(), e.span))
                     }
                     _ => Err(internal("index of non-array")),
                 }
             }
             HirExprKind::Struct { def, fields } => {
-                let n = self.prog.struct_info(*def).map(|s| s.fields.len()).unwrap_or(0);
+                let n = self
+                    .prog
+                    .struct_info(*def)
+                    .map(|s| s.fields.len())
+                    .unwrap_or(0);
                 let vals = self.eval_fields(n, fields)?;
-                Ok(Value::Adt(Rc::new(AdtVal { def: *def, variant: 0, fields: vals })))
+                Ok(Value::Adt(Rc::new(AdtVal {
+                    def: *def,
+                    variant: 0,
+                    fields: vals,
+                })))
             }
-            HirExprKind::Variant { enum_def, variant, fields } => {
-                let n = self.prog.enum_info(*enum_def).map(|s| s.variants[*variant].fields.len()).unwrap_or(0);
+            HirExprKind::Variant {
+                enum_def,
+                variant,
+                fields,
+            } => {
+                let n = self
+                    .prog
+                    .enum_info(*enum_def)
+                    .map(|s| s.variants[*variant].fields.len())
+                    .unwrap_or(0);
                 let vals = self.eval_fields(n, fields)?;
-                Ok(Value::Adt(Rc::new(AdtVal { def: *enum_def, variant: *variant, fields: vals })))
+                Ok(Value::Adt(Rc::new(AdtVal {
+                    def: *enum_def,
+                    variant: *variant,
+                    fields: vals,
+                })))
             }
             HirExprKind::Tuple(xs) => {
                 let mut vs = Vec::new();
@@ -410,7 +524,11 @@ impl Interp<'_> {
                         return self.eval(&arm.body);
                     }
                 }
-                Err(fail(RuntimeErrorKind::Internal, "internal error: no match arm matched", e.span))
+                Err(fail(
+                    RuntimeErrorKind::Internal,
+                    "internal error: no match arm matched",
+                    e.span,
+                ))
             }
             HirExprKind::Block(b) => {
                 for s in &b.stmts {
@@ -488,8 +606,13 @@ impl Interp<'_> {
             HirExprKind::Field(b, i) | HirExprKind::TupleField(b, i) => {
                 let i = *i;
                 self.modify(b, &mut |v| match v {
-                    Value::Adt(rc) => f(Rc::make_mut(rc).fields.get_mut(i).ok_or_else(|| internal("field index"))?),
-                    Value::Tuple(rc) => f(Rc::make_mut(rc).get_mut(i).ok_or_else(|| internal("tuple index"))?),
+                    Value::Adt(rc) => f(Rc::make_mut(rc)
+                        .fields
+                        .get_mut(i)
+                        .ok_or_else(|| internal("field index"))?),
+                    Value::Tuple(rc) => f(Rc::make_mut(rc)
+                        .get_mut(i)
+                        .ok_or_else(|| internal("tuple index"))?),
                     _ => Err(internal("field of non-aggregate")),
                 })
             }
@@ -500,7 +623,10 @@ impl Interp<'_> {
                     Value::Array(a) => {
                         let mut a = a.borrow_mut();
                         let len = a.len();
-                        let slot = usize::try_from(idx).ok().and_then(|u| a.get_mut(u)).ok_or_else(|| bounds(idx, len, target.span))?;
+                        let slot = usize::try_from(idx)
+                            .ok()
+                            .and_then(|u| a.get_mut(u))
+                            .ok_or_else(|| bounds(idx, len, target.span))?;
                         f(slot)
                     }
                     _ => Err(internal("index of non-array")),
@@ -527,7 +653,12 @@ impl Interp<'_> {
             }),
             (HirPatKind::Tuple(ps), Value::Tuple(vs)) => self.match_all(ps, vs),
             (HirPatKind::Struct(_, ps), Value::Adt(a)) => self.match_all(ps, &a.fields),
-            (HirPatKind::Variant { variant, fields, .. }, Value::Adt(a)) => {
+            (
+                HirPatKind::Variant {
+                    variant, fields, ..
+                },
+                Value::Adt(a),
+            ) => {
                 if a.variant != *variant {
                     return Ok(false);
                 }
@@ -581,7 +712,11 @@ impl Interp<'_> {
                 };
                 Err(fail(RuntimeErrorKind::AssertFail, msg, span))
             }
-            (Builtin::Panic, [m]) => Err(fail(RuntimeErrorKind::Panic, format!("panic: {}", display(m)?), span)),
+            (Builtin::Panic, [m]) => Err(fail(
+                RuntimeErrorKind::Panic,
+                format!("panic: {}", display(m)?),
+                span,
+            )),
             (Builtin::ToStr, [v]) => Ok(Value::Str(Rc::from(display(v)?.as_str()))),
             (Builtin::Len, [Value::Str(s)]) => Ok(Value::Int(s.len() as i64)),
             (Builtin::Len, [Value::Array(a)]) => Ok(Value::Int(a.borrow().len() as i64)),
@@ -589,9 +724,15 @@ impl Interp<'_> {
                 a.borrow_mut().push(v.clone());
                 Ok(Value::Unit)
             }
-            (Builtin::Pop, [Value::Array(a)]) => a.borrow_mut().pop().ok_or_else(|| fail(RuntimeErrorKind::EmptyPop, "pop from an empty array", span)),
+            (Builtin::Pop, [Value::Array(a)]) => a
+                .borrow_mut()
+                .pop()
+                .ok_or_else(|| fail(RuntimeErrorKind::EmptyPop, "pop from an empty array", span)),
             (Builtin::Chars, [Value::Str(s)]) => {
-                let cs: Vec<Value> = s.chars().map(|c| Value::Str(Rc::from(c.to_string().as_str()))).collect();
+                let cs: Vec<Value> = s
+                    .chars()
+                    .map(|c| Value::Str(Rc::from(c.to_string().as_str())))
+                    .collect();
                 Ok(Value::Array(Rc::new(RefCell::new(cs))))
             }
             _ => Err(internal("bad built-in call")),
@@ -600,7 +741,11 @@ impl Interp<'_> {
 }
 
 fn bounds(idx: i64, len: usize, span: Span) -> Flow {
-    fail(RuntimeErrorKind::Bounds, format!("index out of bounds: the length is {len} but the index is {idx}"), span)
+    fail(
+        RuntimeErrorKind::Bounds,
+        format!("index out of bounds: the length is {len} but the index is {idx}"),
+        span,
+    )
 }
 
 fn display(v: &Value) -> R<String> {
@@ -618,20 +763,45 @@ fn binop(op: BinOp, l: Value, r: Value, span: Span) -> R<Value> {
     match (op, &l, &r) {
         (BinOp::Eq, ..) => Ok(Value::Bool(values_eq(&l, &r))),
         (BinOp::Ne, ..) => Ok(Value::Bool(!values_eq(&l, &r))),
-        (BinOp::Add, Value::Str(a), Value::Str(b)) => Ok(Value::Str(Rc::from(format!("{a}{b}").as_str()))),
-        (BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge, Value::Str(a), Value::Str(b)) => Ok(Value::Bool(cmp(op, a.cmp(b)))),
+        (BinOp::Add, Value::Str(a), Value::Str(b)) => {
+            Ok(Value::Str(Rc::from(format!("{a}{b}").as_str())))
+        }
+        (BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge, Value::Str(a), Value::Str(b)) => {
+            Ok(Value::Bool(cmp(op, a.cmp(b))))
+        }
         (_, Value::Int(a), Value::Int(b)) => {
             let (a, b) = (*a, *b);
             let ovf = |what: &str| fail(Overflow, format!("integer overflow in {what}"), span);
             match op {
-                BinOp::Add => a.checked_add(b).map(Value::Int).ok_or_else(|| ovf("addition")),
-                BinOp::Sub => a.checked_sub(b).map(Value::Int).ok_or_else(|| ovf("subtraction")),
-                BinOp::Mul => a.checked_mul(b).map(Value::Int).ok_or_else(|| ovf("multiplication")),
+                BinOp::Add => a
+                    .checked_add(b)
+                    .map(Value::Int)
+                    .ok_or_else(|| ovf("addition")),
+                BinOp::Sub => a
+                    .checked_sub(b)
+                    .map(Value::Int)
+                    .ok_or_else(|| ovf("subtraction")),
+                BinOp::Mul => a
+                    .checked_mul(b)
+                    .map(Value::Int)
+                    .ok_or_else(|| ovf("multiplication")),
                 BinOp::Div | BinOp::Rem => {
                     if b == 0 {
-                        return Err(fail(DivZero, if op == BinOp::Div { "division by zero" } else { "remainder by zero" }, span));
+                        return Err(fail(
+                            DivZero,
+                            if op == BinOp::Div {
+                                "division by zero"
+                            } else {
+                                "remainder by zero"
+                            },
+                            span,
+                        ));
                     }
-                    let r = if op == BinOp::Div { a.checked_div(b) } else { a.checked_rem(b) };
+                    let r = if op == BinOp::Div {
+                        a.checked_div(b)
+                    } else {
+                        a.checked_rem(b)
+                    };
                     r.map(Value::Int).ok_or_else(|| ovf("division"))
                 }
                 _ => Ok(Value::Bool(cmp(op, a.cmp(&b)))),

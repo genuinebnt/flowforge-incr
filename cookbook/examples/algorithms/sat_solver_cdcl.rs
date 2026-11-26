@@ -79,7 +79,10 @@ fn parse_dimacs(text: &str) -> (usize, Cnf) {
 }
 
 fn check_model(cnf: &Cnf, model: &[bool]) -> bool {
-    cnf.iter().all(|c| c.iter().any(|&l| model[l.unsigned_abs() as usize - 1] == (l > 0)))
+    cnf.iter().all(|c| {
+        c.iter()
+            .any(|&l| model[l.unsigned_abs() as usize - 1] == (l > 0))
+    })
 }
 
 // ------------------------------------------------------------------ DPLL
@@ -135,9 +138,18 @@ fn dpll(cnf: &Cnf, nvars: usize, stats: &mut Stats) -> Option<Vec<bool>> {
             }
         }
         // branch on the first unassigned variable of a still-unsatisfied clause
-        let pick = cnf.iter().find(|c| !c.iter().any(|&l| a[l.unsigned_abs() as usize - 1] != 0 && (a[l.unsigned_abs() as usize - 1] > 0) == (l > 0)));
+        let pick = cnf.iter().find(|c| {
+            !c.iter().any(|&l| {
+                a[l.unsigned_abs() as usize - 1] != 0
+                    && (a[l.unsigned_abs() as usize - 1] > 0) == (l > 0)
+            })
+        });
         let Some(c) = pick else { return true };
-        let v = c.iter().map(|l| l.unsigned_abs() as usize - 1).find(|&v| a[v] == 0).unwrap();
+        let v = c
+            .iter()
+            .map(|l| l.unsigned_abs() as usize - 1)
+            .find(|&v| a[v] == 0)
+            .unwrap();
         stats.decisions += 1;
         for val in [1i8, -1] {
             a[v] = val;
@@ -383,7 +395,8 @@ impl Solver {
         if learnt.len() > 1 {
             let mut best = 1;
             for i in 2..learnt.len() {
-                if self.level[(learnt[i] >> 1) as usize] > self.level[(learnt[best] >> 1) as usize] {
+                if self.level[(learnt[i] >> 1) as usize] > self.level[(learnt[best] >> 1) as usize]
+                {
                     best = i;
                 }
             }
@@ -410,7 +423,9 @@ impl Solver {
     }
 
     fn pick_branch(&self) -> Option<usize> {
-        (0..self.n).filter(|&v| self.assigns[v] == 0).max_by(|&a, &b| self.activity[a].partial_cmp(&self.activity[b]).unwrap())
+        (0..self.n)
+            .filter(|&v| self.assigns[v] == 0)
+            .max_by(|&a, &b| self.activity[a].partial_cmp(&self.activity[b]).unwrap())
     }
 
     fn solve(&mut self) -> Option<Vec<bool>> {
@@ -480,7 +495,11 @@ fn brute_force(nvars: usize, cnf: &Cnf) -> bool {
             (pos, neg)
         })
         .collect();
-    (0u32..1 << nvars).any(|a| masks.iter().all(|&(pos, neg)| a & pos != 0 || !a & neg != 0))
+    (0u32..1 << nvars).any(|a| {
+        masks
+            .iter()
+            .all(|&(pos, neg)| a & pos != 0 || !a & neg != 0)
+    })
 }
 
 fn random_3sat(rng: &mut Rng, n: usize, m: usize) -> Cnf {
@@ -493,7 +512,9 @@ fn random_3sat(rng: &mut Rng, n: usize, m: usize) -> Cnf {
                     vs.push(v);
                 }
             }
-            vs.iter().map(|&v| if rng.below(2) == 0 { v } else { -v }).collect()
+            vs.iter()
+                .map(|&v| if rng.below(2) == 0 { v } else { -v })
+                .collect()
         })
         .collect()
 }
@@ -501,7 +522,9 @@ fn random_3sat(rng: &mut Rng, n: usize, m: usize) -> Cnf {
 fn pigeonhole(holes: usize) -> (usize, Cnf) {
     let pigeons = holes + 1;
     let var = |p: usize, h: usize| (p * holes + h + 1) as i32;
-    let mut cnf: Cnf = (0..pigeons).map(|p| (0..holes).map(|h| var(p, h)).collect()).collect();
+    let mut cnf: Cnf = (0..pigeons)
+        .map(|p| (0..holes).map(|h| var(p, h)).collect())
+        .collect();
     for h in 0..holes {
         for p in 0..pigeons {
             for q in p + 1..pigeons {
@@ -551,9 +574,15 @@ fn queens_cnf(n: usize) -> (usize, Cnf) {
         at_most_one(&mut cnf, &(0..n).map(|r| v(r, c)).collect::<Vec<_>>());
     }
     for d in 0..2 * n - 1 {
-        let diag: Vec<i32> = (0..n).filter(|&r| d >= r && d - r < n).map(|r| v(r, d - r)).collect();
+        let diag: Vec<i32> = (0..n)
+            .filter(|&r| d >= r && d - r < n)
+            .map(|r| v(r, d - r))
+            .collect();
         at_most_one(&mut cnf, &diag);
-        let anti: Vec<i32> = (0..n).filter(|&r| d >= r && d - r < n).map(|r| v(r, n - 1 - (d - r))).collect();
+        let anti: Vec<i32> = (0..n)
+            .filter(|&r| d >= r && d - r < n)
+            .map(|r| v(r, n - 1 - (d - r)))
+            .collect();
         at_most_one(&mut cnf, &anti);
     }
     (n * n, cnf)
@@ -586,7 +615,12 @@ fn sudoku_cnf(puzzle: &str) -> (usize, Cnf) {
             exactly_one(&mut cnf, &(0..9).map(|c| v(i, c, d)).collect::<Vec<_>>()); // row i
             exactly_one(&mut cnf, &(0..9).map(|r| v(r, i, d)).collect::<Vec<_>>()); // column i
             let (br, bc) = (i / 3 * 3, i % 3 * 3);
-            exactly_one(&mut cnf, &(0..9).map(|k| v(br + k / 3, bc + k % 3, d)).collect::<Vec<_>>()); // box i
+            exactly_one(
+                &mut cnf,
+                &(0..9)
+                    .map(|k| v(br + k / 3, bc + k % 3, d))
+                    .collect::<Vec<_>>(),
+            ); // box i
         }
     }
     for (i, ch) in puzzle.chars().enumerate() {
@@ -603,8 +637,16 @@ fn main() {
     let (n, cnf) = parse_dimacs(text);
     assert_eq!((n, cnf.len()), (4, 5));
     let (m, st) = cdcl(n, &cnf);
-    println!("[dimacs] 4 vars 5 clauses -> {:?} ({} decisions, {} conflicts)", m.map(|m| m.iter().map(|&b| b as u8).collect::<Vec<_>>()), st.decisions, st.conflicts);
-    assert_eq!((1..=15).map(luby).collect::<Vec<_>>(), [1, 1, 2, 1, 1, 2, 4, 1, 1, 2, 1, 1, 2, 4, 8]);
+    println!(
+        "[dimacs] 4 vars 5 clauses -> {:?} ({} decisions, {} conflicts)",
+        m.map(|m| m.iter().map(|&b| b as u8).collect::<Vec<_>>()),
+        st.decisions,
+        st.conflicts
+    );
+    assert_eq!(
+        (1..=15).map(luby).collect::<Vec<_>>(),
+        [1, 1, 2, 1, 1, 2, 4, 1, 1, 2, 1, 1, 2, 4, 8]
+    );
 
     // ---- UNSAT instances: pigeonhole and XOR cycle
     println!("[unsat] pigeonhole PHP(n+1,n): DPLL vs CDCL");
@@ -619,7 +661,10 @@ fn main() {
         } else {
             "DPLL skipped".to_string()
         };
-        println!("   n={holes}: CDCL {} conflicts, {} decisions, {} restarts | {dpll_note}", st.conflicts, st.decisions, st.restarts);
+        println!(
+            "   n={holes}: CDCL {} conflicts, {} decisions, {} restarts | {dpll_note}",
+            st.conflicts, st.decisions, st.restarts
+        );
     }
     for n in [3, 10, 31] {
         let (nv, cnf) = xor_cycle(n);
@@ -639,12 +684,19 @@ fn main() {
         let (r, _) = cdcl(nv, &cnf);
         assert_eq!(r.is_some(), oracle, "CDCL verdict matches brute force");
         if i % 5 == 0 {
-            assert_eq!(dpll(&cnf, nv, &mut Stats::default()).is_some(), oracle, "DPLL too");
+            assert_eq!(
+                dpll(&cnf, nv, &mut Stats::default()).is_some(),
+                oracle,
+                "DPLL too"
+            );
         }
         sat_count += oracle as u32;
         checked += 1;
     }
-    println!("[random 3-SAT] {checked} instances cross-checked with brute force ({sat_count} SAT, {} UNSAT)", checked - sat_count);
+    println!(
+        "[random 3-SAT] {checked} instances cross-checked with brute force ({sat_count} SAT, {} UNSAT)",
+        checked - sat_count
+    );
 
     // ---- phase transition
     println!("[phase transition] n=100 variables, 30 instances per ratio");
@@ -660,14 +712,23 @@ fn main() {
             conf += st.conflicts;
             dec += st.decisions;
         }
-        println!("   {ratio:5.2}  {:4.0}  {:13.1}  {:13.1}  {:8.1}", sat as f64 / 30.0 * 100.0, conf as f64 / 30.0, dec as f64 / 30.0, t0.elapsed().as_secs_f64() * 1e3);
+        println!(
+            "   {ratio:5.2}  {:4.0}  {:13.1}  {:13.1}  {:8.1}",
+            sat as f64 / 30.0 * 100.0,
+            conf as f64 / 30.0,
+            dec as f64 / 30.0,
+            t0.elapsed().as_secs_f64() * 1e3
+        );
         table.push((ratio, sat, conf));
     }
     assert!(table[0].1 >= 27, "ratio 3.0 almost always SAT");
     assert!(table[6].1 <= 3, "ratio 6.0 almost always UNSAT");
     let hardest = table.iter().max_by_key(|t| t.2).unwrap().0;
     println!("   hardest ratio in this sweep: {hardest}");
-    assert!((3.5..=5.0).contains(&hardest), "hardness peaks near the threshold");
+    assert!(
+        (3.5..=5.0).contains(&hardest),
+        "hardness peaks near the threshold"
+    );
 
     // ---- encodings
     for n in 2..=8 {
@@ -675,7 +736,8 @@ fn main() {
         let (r, _) = cdcl(nv, &cnf);
         assert_eq!(r.is_some(), !(n == 2 || n == 3), "queens n={n}");
         if let Some(m) = r {
-            let pos: Vec<(usize, usize)> = (0..nv).filter(|&i| m[i]).map(|i| (i / n, i % n)).collect();
+            let pos: Vec<(usize, usize)> =
+                (0..nv).filter(|&i| m[i]).map(|i| (i / n, i % n)).collect();
             assert_eq!(pos.len(), n);
             for (a, &(r1, c1)) in pos.iter().enumerate() {
                 for &(r2, c2) in &pos[a + 1..] {
@@ -689,16 +751,21 @@ fn main() {
         }
     }
 
-    let puzzle = "530070000600195000098000060800060003400803001700020006060000280000419005000080079";
+    let puzzle =
+        "530070000600195000098000060800060003400803001700020006060000280000419005000080079";
     let (nv, cnf) = sudoku_cnf(puzzle);
     let (r, st) = cdcl(nv, &cnf);
     let m = r.expect("sudoku is solvable");
-    let grid: Vec<usize> = (0..81).map(|cell| (0..9).find(|&d| m[cell * 9 + d]).unwrap() + 1).collect();
+    let grid: Vec<usize> = (0..81)
+        .map(|cell| (0..9).find(|&d| m[cell * 9 + d]).unwrap() + 1)
+        .collect();
     for i in 0..9 {
         for set in [
             (0..9).map(|k| grid[i * 9 + k]).collect::<Vec<_>>(),
             (0..9).map(|k| grid[k * 9 + i]).collect(),
-            (0..9).map(|k| grid[(i / 3 * 3 + k / 3) * 9 + i % 3 * 3 + k % 3]).collect(),
+            (0..9)
+                .map(|k| grid[(i / 3 * 3 + k / 3) * 9 + i % 3 * 3 + k % 3])
+                .collect(),
         ] {
             let mut s = set;
             s.sort();
@@ -707,18 +774,43 @@ fn main() {
     }
     for (i, ch) in puzzle.chars().enumerate() {
         if ch != '0' {
-            assert_eq!(grid[i], ch.to_digit(10).unwrap() as usize, "givens preserved");
+            assert_eq!(
+                grid[i],
+                ch.to_digit(10).unwrap() as usize,
+                "givens preserved"
+            );
         }
     }
     assert_eq!(&grid[..9], &[5, 3, 4, 6, 7, 8, 9, 1, 2]);
-    println!("[sudoku] solved with {} clauses, {} decisions, {} conflicts; first row {:?}", cnf.len(), st.decisions, st.conflicts, &grid[..9]);
+    println!(
+        "[sudoku] solved with {} clauses, {} decisions, {} conflicts; first row {:?}",
+        cnf.len(),
+        st.decisions,
+        st.conflicts,
+        &grid[..9]
+    );
 
-    let petersen: Vec<(usize, usize)> = (0..5).flat_map(|i| [(i, (i + 1) % 5), (i, i + 5), (i + 5, (i + 2) % 5 + 5)]).collect();
-    let k4: Vec<(usize, usize)> = (0..4).flat_map(|i| (i + 1..4).map(move |j| (i, j))).collect();
+    let petersen: Vec<(usize, usize)> = (0..5)
+        .flat_map(|i| [(i, (i + 1) % 5), (i, i + 5), (i + 5, (i + 2) % 5 + 5)])
+        .collect();
+    let k4: Vec<(usize, usize)> = (0..4)
+        .flat_map(|i| (i + 1..4).map(move |j| (i, j)))
+        .collect();
     let c5: Vec<(usize, usize)> = (0..5).map(|i| (i, (i + 1) % 5)).collect();
-    for (name, nn, edges, k, expect) in [("Petersen", 10, &petersen, 3, true), ("Petersen", 10, &petersen, 2, false), ("K4", 4, &k4, 3, false), ("K4", 4, &k4, 4, true), ("C5", 5, &c5, 2, false), ("C5", 5, &c5, 3, true)] {
+    for (name, nn, edges, k, expect) in [
+        ("Petersen", 10, &petersen, 3, true),
+        ("Petersen", 10, &petersen, 2, false),
+        ("K4", 4, &k4, 3, false),
+        ("K4", 4, &k4, 4, true),
+        ("C5", 5, &c5, 2, false),
+        ("C5", 5, &c5, 3, true),
+    ] {
         let (nv, cnf) = colouring_cnf(nn, edges, k);
-        assert_eq!(cdcl(nv, &cnf).0.is_some(), expect, "{name} with {k} colours");
+        assert_eq!(
+            cdcl(nv, &cnf).0.is_some(),
+            expect,
+            "{name} with {k} colours"
+        );
     }
     println!("[colouring] Petersen is 3- but not 2-colourable; K4 needs 4; C5 needs 3");
     println!("all SAT results verified");

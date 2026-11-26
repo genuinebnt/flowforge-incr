@@ -18,8 +18,16 @@ fn build_lib() -> PathBuf {
     // guarantees the cdylib/staticlib artifacts exist (tests only need the rlib).
     let target = std::env::temp_dir().join("cb_cdylib_c_abi_target");
     let st = Command::new(env!("CARGO"))
-        .args(["build", "-q", "--release", "--manifest-path", concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")])
-        .env("CARGO_TARGET_DIR", &target).status().unwrap();
+        .args([
+            "build",
+            "-q",
+            "--release",
+            "--manifest-path",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"),
+        ])
+        .env("CARGO_TARGET_DIR", &target)
+        .status()
+        .unwrap();
     assert!(st.success());
     target.join("release")
 }
@@ -33,9 +41,14 @@ fn run(exe: &Path) {
 fn compile(out: &Path, link_args: &[&str]) {
     let dir = env!("CARGO_MANIFEST_DIR");
     let st = Command::new("cc")
-        .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-I"]).arg(format!("{dir}/include"))
-        .arg(format!("{dir}/tests/c/client.c")).args(link_args).arg("-o").arg(out)
-        .status().expect("cc not found");
+        .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-I"])
+        .arg(format!("{dir}/include"))
+        .arg(format!("{dir}/tests/c/client.c"))
+        .args(link_args)
+        .arg("-o")
+        .arg(out)
+        .status()
+        .expect("cc not found");
     assert!(st.success(), "C compile/link failed");
 }
 
@@ -47,7 +60,10 @@ fn c_program_links_static_and_dynamic() {
 
     // Static: name the .a explicitly; no runtime lookup needed.
     let static_exe = out.join("client_static");
-    compile(&static_exe, &[lib.join("libcb_cdylib_c_abi.a").to_str().unwrap()]);
+    compile(
+        &static_exe,
+        &[lib.join("libcb_cdylib_c_abi.a").to_str().unwrap()],
+    );
     run(&static_exe);
 
     // Dynamic: -L/-l picks the .dylib/.so (shared preferred over .a); rpath lets
@@ -55,11 +71,22 @@ fn c_program_links_static_and_dynamic() {
     // Hide the .a from the linker's search so -l cannot choose it.
     let dyn_dir = out.join("dyn");
     std::fs::create_dir_all(&dyn_dir).unwrap();
-    let ext = if cfg!(target_os = "macos") { "dylib" } else { "so" };
+    let ext = if cfg!(target_os = "macos") {
+        "dylib"
+    } else {
+        "so"
+    };
     let so = lib.join(format!("libcb_cdylib_c_abi.{ext}"));
     std::fs::copy(&so, dyn_dir.join(so.file_name().unwrap())).unwrap();
     let dyn_exe = out.join("client_dyn");
     let d = dyn_dir.to_str().unwrap();
-    compile(&dyn_exe, &[&format!("-L{d}"), "-lcb_cdylib_c_abi", &format!("-Wl,-rpath,{d}")]);
+    compile(
+        &dyn_exe,
+        &[
+            &format!("-L{d}"),
+            "-lcb_cdylib_c_abi",
+            &format!("-Wl,-rpath,{d}"),
+        ],
+    );
     run(&dyn_exe);
 }

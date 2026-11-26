@@ -93,18 +93,30 @@ struct Min;
 struct Max;
 impl Monoid for Sum {
     type T = i64;
-    fn id() -> i64 { 0 }
-    fn op(a: &i64, b: &i64) -> i64 { a + b }
+    fn id() -> i64 {
+        0
+    }
+    fn op(a: &i64, b: &i64) -> i64 {
+        a + b
+    }
 }
 impl Monoid for Min {
     type T = i64;
-    fn id() -> i64 { i64::MAX }
-    fn op(a: &i64, b: &i64) -> i64 { *a.min(b) }
+    fn id() -> i64 {
+        i64::MAX
+    }
+    fn op(a: &i64, b: &i64) -> i64 {
+        *a.min(b)
+    }
 }
 impl Monoid for Max {
     type T = i64;
-    fn id() -> i64 { i64::MIN }
-    fn op(a: &i64, b: &i64) -> i64 { *a.max(b) }
+    fn id() -> i64 {
+        i64::MIN
+    }
+    fn op(a: &i64, b: &i64) -> i64 {
+        *a.max(b)
+    }
 }
 
 struct SegTree<M: Monoid> {
@@ -159,7 +171,11 @@ struct LazySeg {
 
 impl LazySeg {
     fn new(a: &[i64]) -> Self {
-        let mut s = LazySeg { n: a.len(), sum: vec![0; 4 * a.len().max(1)], add: vec![0; 4 * a.len().max(1)] };
+        let mut s = LazySeg {
+            n: a.len(),
+            sum: vec![0; 4 * a.len().max(1)],
+            add: vec![0; 4 * a.len().max(1)],
+        };
         s.build(1, 0, a.len(), a);
         s
     }
@@ -229,7 +245,9 @@ impl SparseTable {
         while (1 << j) <= a.len() {
             let prev = &levels[j - 1];
             let half = 1 << (j - 1);
-            let next = (0..=a.len() - (1 << j)).map(|i| prev[i].min(prev[i + half])).collect();
+            let next = (0..=a.len() - (1 << j))
+                .map(|i| prev[i].min(prev[i + half]))
+                .collect();
             levels.push(next);
             j += 1;
         }
@@ -263,7 +281,12 @@ fn test_fenwick(r: &mut Rng) {
         cnt[b] += 1;
         f.add(b, 1);
         let k = 1 + r.below(2000.min(cnt.iter().sum::<i64>() as usize)) as i64;
-        let naive = (0..64).scan(0, |acc, i| { *acc += cnt[i]; Some(*acc) }).position(|s| s >= k);
+        let naive = (0..64)
+            .scan(0, |acc, i| {
+                *acc += cnt[i];
+                Some(*acc)
+            })
+            .position(|s| s >= k);
         assert_eq!(f.kth(k), naive);
     }
     assert_eq!(f.kth(1_000_000), None);
@@ -273,15 +296,25 @@ fn test_fenwick(r: &mut Rng) {
 fn test_segtree(r: &mut Rng) {
     let n = 257; // deliberately not a power of two
     let mut a: Vec<i64> = (0..n).map(|_| r.val()).collect();
-    let (mut s, mut mn, mut mx) = (SegTree::<Sum>::build(&a), SegTree::<Min>::build(&a), SegTree::<Max>::build(&a));
+    let (mut s, mut mn, mut mx) = (
+        SegTree::<Sum>::build(&a),
+        SegTree::<Min>::build(&a),
+        SegTree::<Max>::build(&a),
+    );
     for _ in 0..5000 {
         let i = r.below(n);
         a[i] = r.val();
         (s.update(i, a[i]), mn.update(i, a[i]), mx.update(i, a[i]));
         let (l, h) = r.range(n);
         assert_eq!(s.query(l, h), a[l..h].iter().sum::<i64>());
-        assert_eq!(mn.query(l, h), a[l..h].iter().copied().min().unwrap_or(i64::MAX));
-        assert_eq!(mx.query(l, h), a[l..h].iter().copied().max().unwrap_or(i64::MIN));
+        assert_eq!(
+            mn.query(l, h),
+            a[l..h].iter().copied().min().unwrap_or(i64::MAX)
+        );
+        assert_eq!(
+            mx.query(l, h),
+            a[l..h].iter().copied().max().unwrap_or(i64::MIN)
+        );
     }
     println!("segment tree (sum/min/max): 5000 updates + queries match naive");
 }
@@ -318,7 +351,11 @@ fn demos() {
     let scores = [50, 80, 80, 20, 95, 60];
     scores.iter().for_each(|&s| board.add(s, 1));
     let above = |s: usize| board.range(s + 1, 101);
-    println!("leaderboard: players above 60 = {}, above 95 = {}", above(60), above(95));
+    println!(
+        "leaderboard: players above 60 = {}, above 95 = {}",
+        above(60),
+        above(95)
+    );
     assert_eq!((above(60), above(95)), (3, 0));
     // Order statistic: median of the stream so far = k-th with k = (count+1)/2.
     let median = board.kth((scores.len() as i64 + 1) / 2).unwrap();

@@ -7,6 +7,7 @@
 //! Iterator::skip_while, Iterator::map_while, Iterator::step_by, Iterator::peekable, Peekable::peek, Peekable::peek_mut, Peekable::next_if,
 //! Peekable::next_if_eq, Iterator::fuse, Iterator::inspect, Iterator::cycle, Iterator::scan, Iterator::by_ref, Iterator::unzip,
 //! Iterator::zip, std::iter::zip, slice::windows, slice::chunks, Iterator::last
+//! DEFINED IN: core: every adapter is an `Iterator` method in `core::iter`; `windows`/`chunks` are `core` slice methods. All of this works in no_std.
 //! DOCS: https://doc.rust-lang.org/std/iter/trait.Iterator.html
 //! NOT COVERED (and why): Iterator::array_chunks, Iterator::intersperse, Iterator::map_windows, Iterator::advance_by (nightly in 1.98, probed with rustc);
 //! Iterator::partition_in_place, Iterator::collect_into (nightly). `windows`/`chunks` on slices are the stable stand-ins and ARE shown.
@@ -42,24 +43,62 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 const COVERED: &[&str] = &[
-    "map", "filter", "filter_map", "enumerate", "zip", "take", "skip", "chain", "flat_map", "flatten", "rev", "cloned", "copied",
-    "take_while", "skip_while", "map_while", "step_by", "peekable", "peek", "peek_mut", "next_if", "next_if_eq", "fuse", "inspect",
-    "cycle", "scan", "by_ref", "unzip", "iter::zip", "windows", "chunks", "last",
+    "map",
+    "filter",
+    "filter_map",
+    "enumerate",
+    "zip",
+    "take",
+    "skip",
+    "chain",
+    "flat_map",
+    "flatten",
+    "rev",
+    "cloned",
+    "copied",
+    "take_while",
+    "skip_while",
+    "map_while",
+    "step_by",
+    "peekable",
+    "peek",
+    "peek_mut",
+    "next_if",
+    "next_if_eq",
+    "fuse",
+    "inspect",
+    "cycle",
+    "scan",
+    "by_ref",
+    "unzip",
+    "iter::zip",
+    "windows",
+    "chunks",
+    "last",
 ];
 
 /// A tiny log used to prove laziness / evaluation order.
 struct Log(RefCell<Vec<String>>);
 impl Log {
-    fn new() -> Self { Log(RefCell::new(Vec::new())) }
-    fn add(&self, s: impl Into<String>) { self.0.borrow_mut().push(s.into()); }
-    fn take(&self) -> Vec<String> { std::mem::take(&mut *self.0.borrow_mut()) }
+    fn new() -> Self {
+        Log(RefCell::new(Vec::new()))
+    }
+    fn add(&self, s: impl Into<String>) {
+        self.0.borrow_mut().push(s.into());
+    }
+    fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.0.borrow_mut())
+    }
 }
 
 // ------------------------------------------------------------ 1. Everyday core: map/filter/filter_map/enumerate/zip/take/skip/chain
 fn s01_everyday_core() {
     let log = Log::new();
     // Adapters do NOTHING until a consumer pulls. Building the pipeline logs nothing.
-    let pipeline = (1..=5).inspect(|x| log.add(format!("saw {x}"))).map(|x| x * 10).filter(|x| *x != 30);
+    let pipeline = (1..=5)
+        .inspect(|x| log.add(format!("saw {x}")))
+        .map(|x| x * 10)
+        .filter(|x| *x != 30);
     assert!(log.take().is_empty(), "lazy: no work before consuming");
     let out: Vec<_> = pipeline.take(2).collect();
     assert_eq!(out, [10, 20]);
@@ -68,19 +107,36 @@ fn s01_everyday_core() {
 
     // Interleaving: per-item, each stage runs before the next item starts (not stage-by-stage over the whole list)
     let order = Log::new();
-    let _: Vec<_> = (1..=2).inspect(|x| order.add(format!("a{x}"))).map(|x| x).inspect(|x| order.add(format!("b{x}"))).collect();
+    let _: Vec<_> = (1..=2)
+        .inspect(|x| order.add(format!("a{x}")))
+        .map(|x| x)
+        .inspect(|x| order.add(format!("b{x}")))
+        .collect();
     assert_eq!(order.take(), ["a1", "b1", "a2", "b2"]);
 
     let lines = ["10", "x", "30", ""];
     let nums: Vec<i32> = lines.iter().filter_map(|s| s.parse().ok()).collect(); // map+filter+unwrap in one
     assert_eq!(nums, [10, 30]);
-    let named: Vec<String> = ["a", "b"].iter().enumerate().map(|(i, s)| format!("{i}:{s}")).collect();
+    let named: Vec<String> = ["a", "b"]
+        .iter()
+        .enumerate()
+        .map(|(i, s)| format!("{i}:{s}"))
+        .collect();
     assert_eq!(named, ["0:a", "1:b"]);
-    assert_eq!((1..).zip("abc".chars()).collect::<Vec<_>>(), [(1, 'a'), (2, 'b'), (3, 'c')]); // zip stops at shorter
+    assert_eq!(
+        (1..).zip("abc".chars()).collect::<Vec<_>>(),
+        [(1, 'a'), (2, 'b'), (3, 'c')]
+    ); // zip stops at shorter
     assert_eq!((0..10).skip(7).collect::<Vec<_>>(), [7, 8, 9]);
     assert_eq!((0..3).chain(10..12).collect::<Vec<_>>(), [0, 1, 2, 10, 11]);
     // chain + once: prepend/append a single value without allocating
-    assert_eq!(std::iter::once(0).chain(5..7).chain(std::iter::once(99)).collect::<Vec<_>>(), [0, 5, 6, 99]);
+    assert_eq!(
+        std::iter::once(0)
+            .chain(5..7)
+            .chain(std::iter::once(99))
+            .collect::<Vec<_>>(),
+        [0, 5, 6, 99]
+    );
     println!("1. everyday core ok");
 }
 
@@ -108,18 +164,30 @@ fn s02_flat_map_flatten() {
 // ------------------------------------------------------------ 3. take_while / skip_while / map_while / step_by
 fn s03_prefix_adapters() {
     let data = [1, 2, 3, 10, 4, 5];
-    assert_eq!(data.iter().take_while(|&&x| x < 5).collect::<Vec<_>>(), [&1, &2, &3]); // stops at the first failure for good
-    assert_eq!(data.iter().skip_while(|&&x| x < 5).collect::<Vec<_>>(), [&10, &4, &5]); // NOT a filter: resumes everything after
+    assert_eq!(
+        data.iter().take_while(|&&x| x < 5).collect::<Vec<_>>(),
+        [&1, &2, &3]
+    ); // stops at the first failure for good
+    assert_eq!(
+        data.iter().skip_while(|&&x| x < 5).collect::<Vec<_>>(),
+        [&10, &4, &5]
+    ); // NOT a filter: resumes everything after
     // PITFALL: take_while consumes the first failing element; if you need it, use peekable or by_ref + find
     let mut it = data.iter();
     let head: Vec<_> = it.by_ref().take_while(|&&x| x < 5).collect();
     assert_eq!(head.len(), 3);
     assert_eq!(it.next(), Some(&4)); // the `10` is gone: consumed by take_while
     // map_while: map and stop at the first None (parse until the first bad token)
-    let parsed: Vec<u8> = ["7", "8", "x", "9"].iter().map_while(|s| s.parse().ok()).collect();
+    let parsed: Vec<u8> = ["7", "8", "x", "9"]
+        .iter()
+        .map_while(|s| s.parse().ok())
+        .collect();
     assert_eq!(parsed, [7, 8]);
     // filter_map would have kept going: contrast
-    let all: Vec<u8> = ["7", "8", "x", "9"].iter().filter_map(|s| s.parse().ok()).collect();
+    let all: Vec<u8> = ["7", "8", "x", "9"]
+        .iter()
+        .filter_map(|s| s.parse().ok())
+        .collect();
     assert_eq!(all, [7, 8, 9]);
     assert_eq!((0..20).step_by(5).collect::<Vec<_>>(), [0, 5, 10, 15]); // first item always included
     assert_eq!(('a'..='z').step_by(10).collect::<String>(), "aku");
@@ -161,14 +229,29 @@ fn s04_peekable() {
 // ------------------------------------------------------------ 5. scan / fuse / inspect / cycle
 fn s05_stateful() {
     // scan: running total with state; returning None ends the iteration (like map_while)
-    let running: Vec<i32> = [1, 2, 3, 4].iter().scan(0, |acc, &x| { *acc += x; Some(*acc) }).collect();
+    let running: Vec<i32> = [1, 2, 3, 4]
+        .iter()
+        .scan(0, |acc, &x| {
+            *acc += x;
+            Some(*acc)
+        })
+        .collect();
     assert_eq!(running, [1, 3, 6, 10]);
     // budget: stop when the total would exceed 6
-    let within: Vec<i32> = [1, 2, 3, 4].iter().scan(0, |acc, &x| { *acc += x; (*acc <= 6).then_some(x) }).collect();
+    let within: Vec<i32> = [1, 2, 3, 4]
+        .iter()
+        .scan(0, |acc, &x| {
+            *acc += x;
+            (*acc <= 6).then_some(x)
+        })
+        .collect();
     assert_eq!(within, [1, 2, 3]);
     // cycle + take: round robin assignment
     let workers = ["w0", "w1", "w2"];
-    let assign: Vec<_> = (0..5).zip(workers.iter().cycle()).map(|(job, w)| format!("{job}->{w}")).collect();
+    let assign: Vec<_> = (0..5)
+        .zip(workers.iter().cycle())
+        .map(|(job, w)| format!("{job}->{w}"))
+        .collect();
     assert_eq!(assign, ["0->w0", "1->w1", "2->w2", "3->w0", "4->w1"]);
     assert_eq!(std::iter::empty::<i32>().cycle().next(), None); // cycle of empty is empty, not an infinite loop
     // fuse: after the first None, a misbehaving iterator may yield Some again; fuse guarantees None forever
@@ -186,7 +269,10 @@ fn s05_stateful() {
     };
     assert_eq!(raw, [Some(1), None, Some(3)]);
     let mut fused = Flaky(0).fuse();
-    assert_eq!((fused.next(), fused.next(), fused.next()), (Some(1), None, None));
+    assert_eq!(
+        (fused.next(), fused.next(), fused.next()),
+        (Some(1), None, None)
+    );
     // inspect: debug without changing the pipeline
     let seen = Log::new();
     let s: i32 = (1..=3).inspect(|x| seen.add(x.to_string())).sum();
@@ -198,9 +284,23 @@ fn s05_stateful() {
 fn s06_rev_enumerate() {
     let v = ['a', 'b', 'c'];
     // enumerate().rev(): indices stay attached to their items (needs ExactSize)
-    assert_eq!(v.iter().enumerate().rev().map(|(i, c)| (i, *c)).collect::<Vec<_>>(), [(2, 'c'), (1, 'b'), (0, 'a')]);
+    assert_eq!(
+        v.iter()
+            .enumerate()
+            .rev()
+            .map(|(i, c)| (i, *c))
+            .collect::<Vec<_>>(),
+        [(2, 'c'), (1, 'b'), (0, 'a')]
+    );
     // rev().enumerate(): indices count in the new order
-    assert_eq!(v.iter().rev().enumerate().map(|(i, c)| (i, *c)).collect::<Vec<_>>(), [(0, 'c'), (1, 'b'), (2, 'a')]);
+    assert_eq!(
+        v.iter()
+            .rev()
+            .enumerate()
+            .map(|(i, c)| (i, *c))
+            .collect::<Vec<_>>(),
+        [(0, 'c'), (1, 'b'), (2, 'a')]
+    );
     // rev needs DoubleEnded: chars().rev() is fine, but Chars of non-ASCII is still correct (per char, not per byte)
     assert_eq!("héé".chars().rev().collect::<String>(), "ééh");
     // skip + rev vs rev + skip
@@ -208,7 +308,12 @@ fn s06_rev_enumerate() {
     assert_eq!((0..5).rev().skip(1).collect::<Vec<_>>(), [3, 2, 1, 0]);
     // zip of three: nest zips and destructure with ((a, b), c)
     let (xs, ys, zs) = ([1, 2, 3], [10, 20, 30], [100, 200, 300]);
-    let sums: Vec<_> = xs.iter().zip(&ys).zip(&zs).map(|((a, b), c)| a + b + c).collect();
+    let sums: Vec<_> = xs
+        .iter()
+        .zip(&ys)
+        .zip(&zs)
+        .map(|((a, b), c)| a + b + c)
+        .collect();
     assert_eq!(sums, [111, 222, 333]);
     // std::iter::zip (1.59): same, reads left to right for IntoIterators
     assert_eq!(std::iter::zip([1, 2], ["a", "b"]).count(), 2);
@@ -254,26 +359,44 @@ fn s07_by_ref_and_refs() {
 
 // ------------------------------------------------------------ 8. Scenario: tokenizer with peekable
 #[derive(Debug, PartialEq)]
-enum Tok { Num(u64), Ident(String), Plus, Star }
+enum Tok {
+    Num(u64),
+    Ident(String),
+    Plus,
+    Star,
+}
 
 fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
     let mut it = src.chars().peekable();
     let mut out = Vec::new();
     while let Some(&c) = it.peek() {
         match c {
-            c if c.is_whitespace() => { it.next(); }
-            '+' => { it.next(); out.push(Tok::Plus); }
-            '*' => { it.next(); out.push(Tok::Star); }
+            c if c.is_whitespace() => {
+                it.next();
+            }
+            '+' => {
+                it.next();
+                out.push(Tok::Plus);
+            }
+            '*' => {
+                it.next();
+                out.push(Tok::Star);
+            }
             '0'..='9' => {
                 let mut n = 0u64;
                 while let Some(d) = it.next_if(char::is_ascii_digit) {
-                    n = n.checked_mul(10).and_then(|n| n.checked_add(d.to_digit(10).unwrap() as u64)).ok_or("number too large")?;
+                    n = n
+                        .checked_mul(10)
+                        .and_then(|n| n.checked_add(d.to_digit(10).unwrap() as u64))
+                        .ok_or("number too large")?;
                 }
                 out.push(Tok::Num(n));
             }
             c if c.is_alphabetic() => {
                 let mut s = String::new();
-                while let Some(ch) = it.next_if(|c| c.is_alphanumeric()) { s.push(ch); }
+                while let Some(ch) = it.next_if(|c| c.is_alphanumeric()) {
+                    s.push(ch);
+                }
                 out.push(Tok::Ident(s));
             }
             other => return Err(format!("unexpected {other:?}")),
@@ -283,9 +406,21 @@ fn tokenize(src: &str) -> Result<Vec<Tok>, String> {
 }
 
 fn s08_tokenizer() {
-    assert_eq!(tokenize("x1 + 42*y").unwrap(), [Tok::Ident("x1".into()), Tok::Plus, Tok::Num(42), Tok::Star, Tok::Ident("y".into())]);
+    assert_eq!(
+        tokenize("x1 + 42*y").unwrap(),
+        [
+            Tok::Ident("x1".into()),
+            Tok::Plus,
+            Tok::Num(42),
+            Tok::Star,
+            Tok::Ident("y".into())
+        ]
+    );
     assert!(tokenize("1 $ 2").is_err());
-    assert_eq!(tokenize("99999999999999999999").unwrap_err(), "number too large");
+    assert_eq!(
+        tokenize("99999999999999999999").unwrap_err(),
+        "number too large"
+    );
     println!("8. tokenizer ok");
 }
 
@@ -312,7 +447,10 @@ fn s09_production_tips() {
 
     // 6. `.iter().skip(n).next()` -> `.nth(n)` (clippy::iter_skip_next); `.step_by` instead of `% k == 0` filters (O(n/k) vs O(n)).
     let touched = RefCell::new(0);
-    let n = (0..100).inspect(|_| *touched.borrow_mut() += 1).step_by(10).count();
+    let n = (0..100)
+        .inspect(|_| *touched.borrow_mut() += 1)
+        .step_by(10)
+        .count();
     assert_eq!(n, 10);
     // NOTE: for Range, step_by is specialised (touched < 100); for generic iterators it pulls every item. Measure, don't assume.
     assert!(*touched.borrow() <= 100);
@@ -322,7 +460,13 @@ fn s09_production_tips() {
     assert_eq!(std::iter::repeat_n("x", 3).collect::<String>(), "xxx"); // since 1.82
 
     // 8. Use `scan` or `fold` for running state instead of a `let mut` captured by a `map` closure (map with side effects is a smell).
-    let ids: Vec<u32> = ["a", "b"].iter().scan(100, |next, _| { *next += 1; Some(*next) }).collect();
+    let ids: Vec<u32> = ["a", "b"]
+        .iter()
+        .scan(100, |next, _| {
+            *next += 1;
+            Some(*next)
+        })
+        .collect();
     assert_eq!(ids, [101, 102]);
 
     // 9. Group consecutive items without itertools: peekable + next_if (see section 4), or `chunk_by` on SLICES (stable 1.77).
@@ -330,12 +474,16 @@ fn s09_production_tips() {
     assert_eq!(runs, [&[1, 1][..], &[2][..], &[3, 3][..]]);
 
     // 10. Return `impl Iterator<Item = T> + '_` from methods rather than Vec; callers can stop early (see std_iterator_sources_custom).
-    fn big_ones(v: &[u32]) -> impl Iterator<Item = &u32> + '_ { v.iter().filter(|x| **x > 5) }
+    fn big_ones(v: &[u32]) -> impl Iterator<Item = &u32> + '_ {
+        v.iter().filter(|x| **x > 5)
+    }
     assert_eq!(big_ones(&[1, 9, 7]).next(), Some(&9));
 
     // 11. Counting words: `entry` in a `for` loop is clearer than `fold` building a map (and avoids moving the map each step).
     let mut freq: HashMap<&str, usize> = HashMap::new();
-    for w in "a b a".split(' ') { *freq.entry(w).or_default() += 1; }
+    for w in "a b a".split(' ') {
+        *freq.entry(w).or_default() += 1;
+    }
     assert_eq!(freq["a"], 2);
 
     // 12. Deterministic debug output of lazy pipelines: log with inspect into a Vec, assert on the Vec, don't println in tests.

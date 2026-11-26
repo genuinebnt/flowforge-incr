@@ -2,10 +2,9 @@
 //! LEVEL: advanced
 //! Use in: full-text and genome search in compressed space, column stores with compressed posting lists, any "index smaller than the data".   Run: cargo run --release --example succinct_wavelet_fm_index
 //! COMMON USES: bowtie/BWA read aligners (FM-index over a genome), the `sdsl-lite` library, Elias-Fano posting lists in search
-//! engines (Lucene has Elias-Fano for doc-id sets; PISA/Partitioned Elias-Fano), wavelet trees for rank/quantile queries over
+//! engines (PISA and the Partitioned Elias-Fano line of work), wavelet trees for rank/quantile queries over
 //! sequences and sorted columns, succinct tries and graph representations, bzip2 (BWT as the transform).
 //! Course: Navarro "Compact Data Structures" (the book); Ferragina-Manzini "Opportunistic Data Structures with Applications".
-#![allow(dead_code)]
 //!
 //! WHAT. A SUCCINCT structure stores data in close to its information-theoretic minimum AND still answers queries in place.
 //! Building blocks, bottom up:
@@ -48,7 +47,7 @@
 //! Read: Navarro, "Compact Data Structures: A Practical Approach" https://users.dcc.uchile.cl/~gnavarro/CDSbook/
 //!       Ferragina, Manzini, "Opportunistic Data Structures with Applications" FOCS 2000 (cited by title; URL not checked)
 //!       Claude, Navarro, Ordonez, "The wavelet matrix" (cited by title); FM-index https://en.wikipedia.org/wiki/FM-index
-//!       Vigna, "Quasi-succinct indices" (Elias-Fano for inverted indexes) https://arxiv.org/abs/1206.4300 (not fetched)
+//!       Vigna, "Quasi-succinct indices" (Elias-Fano for inverted indexes) https://arxiv.org/abs/1206.4300
 //!
 //! TRY NEXT:
 //!   - [S] Add `extract(start, len)` to `FmIndex` (display text without storing it) by also sampling the inverse SA; check against the original string.
@@ -58,6 +57,7 @@
 //!   - [M] Port: index the lines of a log file with `FmIndex`, then find all lines containing a substring using `locate` plus an Elias-Fano-coded line-start array (`next_geq` maps an offset to a line).
 //!   - [A] Project: combine with `bitset_rank_select_roaring` and `trie_radix` (or `aho_corasick`): build a compressed suffix-array-backed dictionary and
 //!     compare space and query time for substring search against the trie-based approaches.
+#![allow(dead_code)]
 
 use std::collections::HashMap;
 
@@ -109,7 +109,13 @@ impl RankSelect {
                 total += words[w].count_ones() as usize;
             }
         }
-        RankSelect { words, n, sup, blk, ones: total }
+        RankSelect {
+            words,
+            n,
+            sup,
+            blk,
+            ones: total,
+        }
     }
     fn get(&self, i: usize) -> bool {
         self.words[i / 64] >> (i % 64) & 1 == 1
@@ -130,28 +136,46 @@ impl RankSelect {
     }
     /// Shared select: `count_before(sb/block)` is ones (or zeros) before a boundary; `bit_in_word` picks the k-th wanted bit.
     fn select(&self, k: usize, want_one: bool) -> usize {
-        let before = |bits_before: usize, ones_before: usize| if want_one { ones_before } else { bits_before - ones_before };
-        let total = if want_one { self.ones } else { self.n - self.ones };
+        let before = |bits_before: usize, ones_before: usize| {
+            if want_one {
+                ones_before
+            } else {
+                bits_before - ones_before
+            }
+        };
+        let total = if want_one {
+            self.ones
+        } else {
+            self.n - self.ones
+        };
         assert!(k < total, "select out of range");
-        // largest superblock whose count-before <= k
-        let sb = self.sup.partition_point(|&c| false || before(0, 0) == 0 && c as usize >= 0 && true);
-        let _ = sb;
+        // binary search for the largest superblock whose count-before <= k
         let (mut lo, mut hi) = (0, self.sup.len());
         while hi - lo > 1 {
             let mid = (lo + hi) / 2;
-            if before(mid * SUPER, self.sup[mid] as usize) <= k { lo = mid } else { hi = mid }
+            if before(mid * SUPER, self.sup[mid] as usize) <= k {
+                lo = mid
+            } else {
+                hi = mid
+            }
         }
         let sb = lo;
         let mut k = k - before(sb * SUPER, self.sup[sb] as usize);
         let first_blk = sb * SUPER / BLK;
         let mut bk = first_blk;
-        while bk + 1 < (first_blk + SUPER / BLK).min(self.blk.len()) && before((bk + 1 - first_blk) * BLK, self.blk[bk + 1] as usize) <= k {
+        while bk + 1 < (first_blk + SUPER / BLK).min(self.blk.len())
+            && before((bk + 1 - first_blk) * BLK, self.blk[bk + 1] as usize) <= k
+        {
             bk += 1;
         }
         k -= before((bk - first_blk) * BLK, self.blk[bk] as usize);
         let mut w = bk * 4;
         loop {
-            let word = if want_one { self.words[w] } else { !self.words[w] };
+            let word = if want_one {
+                self.words[w]
+            } else {
+                !self.words[w]
+            };
             let c = word.count_ones() as usize;
             if k < c {
                 let mut x = word;
@@ -194,13 +218,22 @@ impl WaveletMatrix {
             zeros.push(z.len());
             cur = z.into_iter().chain(o).collect(); // stable partition: zeros first
         }
-        WaveletMatrix { levels, n: data.len(), bv, zeros }
+        WaveletMatrix {
+            levels,
+            n: data.len(),
+            bv,
+            zeros,
+        }
     }
     fn bit(&self, c: u32, l: usize) -> bool {
         c >> (self.levels - 1 - l) & 1 == 1
     }
     fn step(&self, l: usize, b: bool, i: usize) -> usize {
-        if b { self.zeros[l] + self.bv[l].rank1(i) } else { self.bv[l].rank0(i) }
+        if b {
+            self.zeros[l] + self.bv[l].rank1(i)
+        } else {
+            self.bv[l].rank0(i)
+        }
     }
     fn access(&self, mut i: usize) -> u32 {
         let mut c = 0;
@@ -232,7 +265,11 @@ impl WaveletMatrix {
         }
         let mut p = s + k; // position of that occurrence in the bottom-level order
         for l in (0..self.levels).rev() {
-            p = if self.bit(c, l) { self.bv[l].select1(p - self.zeros[l]) } else { self.bv[l].select0(p) };
+            p = if self.bit(c, l) {
+                self.bv[l].select1(p - self.zeros[l])
+            } else {
+                self.bv[l].select0(p)
+            };
         }
         Some(p)
     }
@@ -286,7 +323,8 @@ fn suffix_array(t: &[u8]) -> Vec<usize> {
     let mut rank: Vec<usize> = t.iter().map(|&b| b as usize).collect();
     let mut k = 1;
     loop {
-        let key = |rank: &[usize], i: usize| (rank[i], if i + k < n { rank[i + k] as isize } else { -1 });
+        let key =
+            |rank: &[usize], i: usize| (rank[i], if i + k < n { rank[i + k] as isize } else { -1 });
         sa.sort_by_key(|&i| key(&rank, i));
         let mut tmp = vec![0usize; n];
         for i in 1..n {
@@ -300,7 +338,9 @@ fn suffix_array(t: &[u8]) -> Vec<usize> {
     }
 }
 fn bwt_from_sa(t: &[u8], sa: &[usize]) -> Vec<u8> {
-    sa.iter().map(|&p| if p == 0 { t[t.len() - 1] } else { t[p - 1] }).collect()
+    sa.iter()
+        .map(|&p| if p == 0 { t[t.len() - 1] } else { t[p - 1] })
+        .collect()
 }
 /// Invert via LF using plain counting (not the wavelet): proves the transform is lossless.
 fn inverse_bwt(bwt: &[u8]) -> Vec<u8> {
@@ -369,8 +409,20 @@ impl FmIndex {
             c[i + 1] += c[i];
         }
         let marked = RankSelect::from_bits(sa.iter().map(|&p| p % rate == 0));
-        let samples = sa.iter().filter(|&&p| p % rate == 0).map(|&p| p as u32).collect();
-        FmIndex { wm: WaveletMatrix::new(&syms, levels), ids, c, marked, samples, rate, n: t.len() }
+        let samples = sa
+            .iter()
+            .filter(|&&p| p % rate == 0)
+            .map(|&p| p as u32)
+            .collect();
+        FmIndex {
+            wm: WaveletMatrix::new(&syms, levels),
+            ids,
+            c,
+            marked,
+            samples,
+            rate,
+            n: t.len(),
+        }
     }
     /// Row range [l,r) of suffixes that start with `p`.
     fn range(&self, p: &[u8]) -> (usize, usize) {
@@ -427,9 +479,16 @@ struct EliasFano {
 }
 impl EliasFano {
     fn new(vals: &[u64], u: u64) -> Self {
-        assert!(vals.windows(2).all(|w| w[0] <= w[1]) && vals.iter().all(|&v| v < u.max(1)), "monotone values below u required");
+        assert!(
+            vals.windows(2).all(|w| w[0] <= w[1]) && vals.iter().all(|&v| v < u.max(1)),
+            "monotone values below u required"
+        );
         let m = vals.len();
-        let l = if m == 0 || u / m as u64 <= 1 { 0 } else { (u / m as u64).ilog2() as usize };
+        let l = if m == 0 || u / m as u64 <= 1 {
+            0
+        } else {
+            (u / m as u64).ilog2() as usize
+        };
         let mut low = vec![0u64; (m * l).div_ceil(64) + 1];
         for (i, &v) in vals.iter().enumerate() {
             let x = v & ((1u64 << l) - 1);
@@ -444,10 +503,18 @@ impl EliasFano {
         for (i, &v) in vals.iter().enumerate() {
             hi[(v >> l) as usize + i] = true;
         }
-        EliasFano { m, u, l, low, high: RankSelect::from_bits(hi.into_iter()) }
+        EliasFano {
+            m,
+            u,
+            l,
+            low,
+            high: RankSelect::from_bits(hi.into_iter()),
+        }
     }
     fn low_at(&self, i: usize) -> u64 {
-        (0..self.l).fold(0, |a, b| a | (self.low[(i * self.l + b) / 64] >> ((i * self.l + b) % 64) & 1) << b)
+        (0..self.l).fold(0, |a, b| {
+            a | (self.low[(i * self.l + b) / 64] >> ((i * self.l + b) % 64) & 1) << b
+        })
     }
     fn access(&self, i: usize) -> u64 {
         assert!(i < self.m);
@@ -460,7 +527,11 @@ impl EliasFano {
         }
         let hi = (x >> self.l) as usize;
         // elements whose high part is < hi: ones before the (hi-1)-th zero
-        let mut i = if hi == 0 { 0 } else { self.high.select0(hi - 1) - (hi - 1) };
+        let mut i = if hi == 0 {
+            0
+        } else {
+            self.high.select0(hi - 1) - (hi - 1)
+        };
         while i < self.m {
             let v = self.access(i);
             if v >= x {
@@ -503,7 +574,9 @@ fn check_bitvector() {
             }
         }
     }
-    println!("rank/select bitvector: rank1/rank0/select1/select0 equal naive counting on 400 vectors (empty, sparse, dense, ragged lengths)");
+    println!(
+        "rank/select bitvector: rank1/rank0/select1/select0 equal naive counting on 400 vectors (empty, sparse, dense, ragged lengths)"
+    );
 }
 
 fn check_wavelet() {
@@ -520,7 +593,11 @@ fn check_wavelet() {
         for _ in 0..8 {
             let c = r.below(sigma) as u32;
             let i = r.below(n as u64 + 1) as usize;
-            assert_eq!(wm.rank(c, i), data[..i].iter().filter(|&&v| v == c).count(), "rank({c},{i})");
+            assert_eq!(
+                wm.rank(c, i),
+                data[..i].iter().filter(|&&v| v == c).count(),
+                "rank({c},{i})"
+            );
             let occ: Vec<usize> = (0..n).filter(|&p| data[p] == c).collect();
             let k = r.below(occ.len() as u64 + 2) as usize;
             assert_eq!(wm.select(c, k), occ.get(k).copied(), "select({c},{k})");
@@ -534,17 +611,28 @@ fn check_wavelet() {
             }
             let (lo, hi) = (r.below(sigma + 1), r.below(sigma + 1));
             let (lo, hi) = (lo.min(hi), lo.max(hi));
-            assert_eq!(wm.range_count(l, rr, lo, hi), data[l..rr].iter().filter(|&&v| (v as u64) >= lo && (v as u64) < hi).count(), "range_count");
+            assert_eq!(
+                wm.range_count(l, rr, lo, hi),
+                data[l..rr]
+                    .iter()
+                    .filter(|&&v| (v as u64) >= lo && (v as u64) < hi)
+                    .count(),
+                "range_count"
+            );
         }
     }
-    println!("wavelet matrix: access/rank/select/quantile/range_count equal brute force on 2000 random sequences (1-8 levels)");
+    println!(
+        "wavelet matrix: access/rank/select/quantile/range_count equal brute force on 2000 random sequences (1-8 levels)"
+    );
 }
 
 fn naive_occurrences(s: &[u8], p: &[u8]) -> Vec<usize> {
     if p.len() > s.len() {
         return vec![];
     }
-    (0..=s.len() - p.len()).filter(|&i| &s[i..i + p.len()] == p).collect()
+    (0..=s.len() - p.len())
+        .filter(|&i| &s[i..i + p.len()] == p)
+        .collect()
 }
 fn random_text(r: &mut Rng, alpha: u64, len: usize) -> Vec<u8> {
     (0..len).map(|_| b'a' + r.below(alpha) as u8).collect()
@@ -553,14 +641,18 @@ fn check_bwt_and_fm() {
     let mut r = Rng(0xF312);
     // BWT equals sorted rotations on small inputs and inverts
     for _ in 0..300 {
-        let mut s = random_text(&mut r, 1 + r.below(4), 1 + r.below(40) as usize);
+        let (alpha, len) = (1 + r.below(4), 1 + r.below(40) as usize);
+        let mut s = random_text(&mut r, alpha, len);
         s.push(0);
         let sa = suffix_array(&s);
         let mut rot: Vec<usize> = (0..s.len()).collect();
         rot.sort_by(|&a, &b| s[a..].cmp(&s[b..])); // suffix order == rotation order thanks to the unique sentinel
         assert_eq!(sa, rot);
         let bwt = bwt_from_sa(&s, &sa);
-        let naive: Vec<u8> = rot.iter().map(|&i| s[(i + s.len() - 1) % s.len()]).collect();
+        let naive: Vec<u8> = rot
+            .iter()
+            .map(|&i| s[(i + s.len() - 1) % s.len()])
+            .collect();
         assert_eq!(bwt, naive);
         assert_eq!(inverse_bwt(&bwt), s, "BWT must invert");
     }
@@ -577,21 +669,43 @@ fn check_bwt_and_fm() {
                 let st = r.below((len - l + 1) as u64) as usize;
                 s[st..st + l].to_vec() // present
             } else {
-                random_text(&mut r, alpha + 1, 1 + r.below(8) as usize) // often absent (alphabet one larger)
+                let l = 1 + r.below(8) as usize;
+                random_text(&mut r, alpha + 1, l) // often absent (alphabet one larger)
             };
             let want = naive_occurrences(&s, &p);
-            assert_eq!(fm.count(&p), want.len(), "count {:?} in {:?}", String::from_utf8_lossy(&p), String::from_utf8_lossy(&s));
-            assert_eq!(fm.locate(&p), want, "locate {:?}", String::from_utf8_lossy(&p));
-            if want.is_empty() { absent += 1 } else { matches += 1 }
+            assert_eq!(
+                fm.count(&p),
+                want.len(),
+                "count {:?} in {:?}",
+                String::from_utf8_lossy(&p),
+                String::from_utf8_lossy(&s)
+            );
+            assert_eq!(
+                fm.locate(&p),
+                want,
+                "locate {:?}",
+                String::from_utf8_lossy(&p)
+            );
+            if want.is_empty() {
+                absent += 1
+            } else {
+                matches += 1
+            }
         }
     }
-    println!("BWT == sorted rotations and inverts (300 strings); FM count/locate == naive scan on 2000 texts ({matches} hits, {absent} misses)");
+    println!(
+        "BWT == sorted rotations and inverts (300 strings); FM count/locate == naive scan on 2000 texts ({matches} hits, {absent} misses)"
+    );
 }
 
 fn check_elias_fano() {
     let mut r = Rng(0xE11A);
     for case in 0..2000 {
-        let m = if case % 17 == 0 { 0 } else { r.below(200) as usize };
+        let m = if case % 17 == 0 {
+            0
+        } else {
+            r.below(200) as usize
+        };
         let u = match case % 4 {
             0 => (m as u64).max(1),
             1 => m as u64 * 3 + 1,
@@ -602,7 +716,12 @@ fn check_elias_fano() {
         v.sort_unstable(); // duplicates allowed
         let ef = EliasFano::new(&v, u);
         for (i, &x) in v.iter().enumerate() {
-            assert_eq!(ef.access(i), x, "access({i}) case {case} (m={m}, u={u}, l={})", ef.l);
+            assert_eq!(
+                ef.access(i),
+                x,
+                "access({i}) case {case} (m={m}, u={u}, l={})",
+                ef.l
+            );
         }
         for _ in 0..10 {
             let x = r.below(u + 2);
@@ -610,7 +729,9 @@ fn check_elias_fano() {
             assert_eq!(ef.next_geq(x), want, "next_geq({x}) case {case}");
         }
     }
-    println!("Elias-Fano: access and next_geq equal a plain Vec on 2000 monotone sequences (empty, dense, sparse, duplicates)");
+    println!(
+        "Elias-Fano: access and next_geq equal a plain Vec on 2000 monotone sequences (empty, dense, sparse, duplicates)"
+    );
 }
 
 fn h0(t: &[u8]) -> f64 {
@@ -618,45 +739,86 @@ fn h0(t: &[u8]) -> f64 {
     for &b in t {
         c[b as usize] += 1;
     }
-    c.iter().filter(|&&x| x > 0).map(|&x| -(x as f64 / t.len() as f64) * (x as f64 / t.len() as f64).log2()).sum()
+    c.iter()
+        .filter(|&&x| x > 0)
+        .map(|&x| -(x as f64 / t.len() as f64) * (x as f64 / t.len() as f64).log2())
+        .sum()
 }
 /// Empirical order-k entropy: entropy of the next symbol given the previous k.
 fn hk(t: &[u8], k: usize) -> f64 {
     let mut ctx: HashMap<&[u8], HashMap<u8, usize>> = HashMap::new();
     for i in k..t.len() {
-        *ctx.entry(&t[i - k..i]).or_default().entry(t[i]).or_insert(0) += 1;
+        *ctx.entry(&t[i - k..i])
+            .or_default()
+            .entry(t[i])
+            .or_insert(0) += 1;
     }
     let mut bits = 0.0;
     for m in ctx.values() {
         let tot: usize = m.values().sum();
-        bits += m.values().map(|&c| -(c as f64) * (c as f64 / tot as f64).log2()).sum::<f64>();
+        bits += m
+            .values()
+            .map(|&c| -(c as f64) * (c as f64 / tot as f64).log2())
+            .sum::<f64>();
     }
     bits / (t.len() - k) as f64
 }
 fn space_report() {
     let mut r = Rng(0x5EED);
-    let dna = random_text(&mut r, 4, 150_000).into_iter().map(|b| b"ACGT"[(b - b'a') as usize]).collect::<Vec<u8>>();
-    let words = ["the", "of", "and", "index", "query", "tree", "data", "table", "join", "column", "page", "log", "key", "scan", "block", "cache"];
+    let dna = random_text(&mut r, 4, 150_000)
+        .into_iter()
+        .map(|b| b"ACGT"[(b - b'a') as usize])
+        .collect::<Vec<u8>>();
+    let words = [
+        "the", "of", "and", "index", "query", "tree", "data", "table", "join", "column", "page",
+        "log", "key", "scan", "block", "cache",
+    ];
     let mut eng = vec![];
     while eng.len() < 150_000 {
         eng.extend_from_slice(words[r.below(words.len() as u64) as usize].as_bytes());
         eng.push(b' ');
     }
     eng.truncate(150_000);
-    println!("\nspace (bits per input character); plain text = 8, suffix array = 32, entropy rows are lower bounds for ANY order-k coder:");
-    println!("{:>12} {:>8} {:>8} {:>10} {:>10} {:>10} {:>10} {:>10}", "text", "H0", "H3", "FM rate 8", "FM rate 32", "FM rate128", "levels", "SA (u32)");
+    println!(
+        "\nspace (bits per input character); plain text = 8, suffix array = 32, entropy rows are lower bounds for ANY order-k coder:"
+    );
+    println!(
+        "{:>12} {:>8} {:>8} {:>10} {:>10} {:>10} {:>10} {:>10}",
+        "text", "H0", "H3", "FM rate 8", "FM rate 32", "FM rate128", "levels", "SA (u32)"
+    );
     for (name, t) in [("DNA", &dna), ("word soup", &eng)] {
-        let sizes: Vec<f64> = [8usize, 32, 128].iter().map(|&rate| FmIndex::build(t, rate).size_bytes() as f64 * 8.0 / t.len() as f64).collect();
+        let sizes: Vec<f64> = [8usize, 32, 128]
+            .iter()
+            .map(|&rate| FmIndex::build(t, rate).size_bytes() as f64 * 8.0 / t.len() as f64)
+            .collect();
         let fm = FmIndex::build(t, 32);
-        println!("{name:>12} {:>8.2} {:>8.2} {:>10.2} {:>10.2} {:>10.2} {:>10} {:>10}", h0(t), hk(t, 3), sizes[0], sizes[1], sizes[2], fm.wm.levels, 32);
-        assert!(sizes[2] < sizes[0], "a sparser SA sample must shrink the index");
-        assert!(sizes[1] < 32.0, "the FM-index must be smaller than a suffix array");
+        println!(
+            "{name:>12} {:>8.2} {:>8.2} {:>10.2} {:>10.2} {:>10.2} {:>10} {:>10}",
+            h0(t),
+            hk(t, 3),
+            sizes[0],
+            sizes[1],
+            sizes[2],
+            fm.wm.levels,
+            32
+        );
+        assert!(
+            sizes[2] < sizes[0],
+            "a sparser SA sample must shrink the index"
+        );
+        assert!(
+            sizes[1] < 32.0,
+            "the FM-index must be smaller than a suffix array"
+        );
         // sanity: the index still answers queries on the large text
         let p = &t[1000..1012];
         assert_eq!(fm.locate(p), naive_occurrences(t, p));
     }
     let dna_fm = FmIndex::build(&dna, 32).size_bytes() as f64 * 8.0 / dna.len() as f64;
-    assert!(dna_fm < 8.0 * 1.0, "DNA FM-index (3 levels) should beat plain 8-bit text");
+    assert!(
+        dna_fm < 8.0 * 1.0,
+        "DNA FM-index (3 levels) should beat plain 8-bit text"
+    );
     // Elias-Fano vs plain
     let m = 100_000usize;
     let u = 1u64 << 30;
@@ -668,10 +830,18 @@ fn space_report() {
         ef.size_bytes() as f64 * 8.0 / m as f64,
         2.0 + (u as f64 / m as f64).log2()
     );
-    assert!(ef.size_bytes() * 8 < m * 16, "Elias-Fano should be below 16 bits per id here");
+    assert!(
+        ef.size_bytes() * 8 < m * 16,
+        "Elias-Fano should be below 16 bits per id here"
+    );
     assert_eq!(ef.access(54_321), v[54_321]);
     let rs = RankSelect::from_bits((0..1 << 20).map(|i| (i * 2654435761u64 >> 7) & 1 == 1));
-    println!("rank/select overhead: {:.1}% over the raw bits ({} bytes for {} bits)", (rs.size_bytes() as f64 / (rs.words.len() * 8) as f64 - 1.0) * 100.0, rs.size_bytes(), rs.n);
+    println!(
+        "rank/select overhead: {:.1}% over the raw bits ({} bytes for {} bits)",
+        (rs.size_bytes() as f64 / (rs.words.len() * 8) as f64 - 1.0) * 100.0,
+        rs.size_bytes(),
+        rs.n
+    );
 }
 
 fn main() {

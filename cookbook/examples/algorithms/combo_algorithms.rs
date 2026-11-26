@@ -66,15 +66,30 @@ struct Lfu {
 
 impl Lfu {
     fn new(cap: usize) -> Self {
-        Lfu { cap, nodes: vec![], free: vec![], map: HashMap::new(), buckets: HashMap::new(), min_freq: 0 }
+        Lfu {
+            cap,
+            nodes: vec![],
+            free: vec![],
+            map: HashMap::new(),
+            buckets: HashMap::new(),
+            min_freq: 0,
+        }
     }
 
     /// detach from its frequency list; returns true if that list became empty (and was removed)
     fn unlink(&mut self, i: usize) -> bool {
         let (p, n, f) = (self.nodes[i].prev, self.nodes[i].next, self.nodes[i].freq);
         let list = self.buckets.get_mut(&f).unwrap();
-        if p == NIL { list.head = n } else { self.nodes[p].next = n }
-        if n == NIL { list.tail = p } else { self.nodes[n].prev = p }
+        if p == NIL {
+            list.head = n
+        } else {
+            self.nodes[p].next = n
+        }
+        if n == NIL {
+            list.tail = p
+        } else {
+            self.nodes[n].prev = p
+        }
         if list.head == NIL {
             self.buckets.remove(&f);
             return true;
@@ -84,7 +99,10 @@ impl Lfu {
 
     fn push_front(&mut self, i: usize) {
         let f = self.nodes[i].freq;
-        let list = self.buckets.entry(f).or_insert(List { head: NIL, tail: NIL });
+        let list = self.buckets.entry(f).or_insert(List {
+            head: NIL,
+            tail: NIL,
+        });
         self.nodes[i].prev = NIL;
         self.nodes[i].next = list.head;
         if list.head != NIL {
@@ -122,7 +140,13 @@ impl Lfu {
             self.map.remove(&self.nodes[victim].key);
             self.free.push(victim);
         }
-        let node = LfuNode { key, val, freq: 1, prev: NIL, next: NIL };
+        let node = LfuNode {
+            key,
+            val,
+            freq: 1,
+            prev: NIL,
+            next: NIL,
+        };
         let i = match self.free.pop() {
             Some(slot) => {
                 self.nodes[slot] = node;
@@ -165,7 +189,9 @@ impl NaiveLfu {
             return;
         }
         if self.items.len() == self.cap {
-            let victim = (0..self.items.len()).min_by_key(|&i| (self.items[i].2, self.items[i].3)).unwrap();
+            let victim = (0..self.items.len())
+                .min_by_key(|&i| (self.items[i].2, self.items[i].3))
+                .unwrap();
             self.items.swap_remove(victim);
         }
         self.items.push((key, val, 1, t));
@@ -173,10 +199,19 @@ impl NaiveLfu {
 }
 
 fn section_lfu(rng: &mut Rng) {
-    println!("(a) LFU cache: combines HashMap + frequency buckets + doubly linked lists in arenas.");
+    println!(
+        "(a) LFU cache: combines HashMap + frequency buckets + doubly linked lists in arenas."
+    );
     println!("    real use: CDN / database page caches that keep hot keys through scans.");
     for cap in [1, 2, 5, 12] {
-        let (mut fast, mut slow) = (Lfu::new(cap), NaiveLfu { cap, tick: 0, items: vec![] });
+        let (mut fast, mut slow) = (
+            Lfu::new(cap),
+            NaiveLfu {
+                cap,
+                tick: 0,
+                items: vec![],
+            },
+        );
         for step in 0..20_000u32 {
             let key = rng.below(cap * 2 + 3) as u32;
             if rng.below(2) == 0 {
@@ -191,7 +226,13 @@ fn section_lfu(rng: &mut Rng) {
 }
 
 // ============================ (b) cheapest route with at most K stops ============================
-fn cheapest_k_stops(n: usize, edges: &[(usize, usize, u64)], src: usize, dst: usize, k: usize) -> Option<u64> {
+fn cheapest_k_stops(
+    n: usize,
+    edges: &[(usize, usize, u64)],
+    src: usize,
+    dst: usize,
+    k: usize,
+) -> Option<u64> {
     let mut dist: Vec<Option<u64>> = vec![None; n];
     dist[src] = Some(0);
     for _ in 0..=k {
@@ -208,7 +249,13 @@ fn cheapest_k_stops(n: usize, edges: &[(usize, usize, u64)], src: usize, dst: us
     dist[dst]
 }
 
-fn cheapest_dfs(g: &[Vec<(usize, u64)>], u: usize, dst: usize, edges_left: usize, visited: &mut Vec<bool>) -> Option<u64> {
+fn cheapest_dfs(
+    g: &[Vec<(usize, u64)>],
+    u: usize,
+    dst: usize,
+    edges_left: usize,
+    visited: &mut Vec<bool>,
+) -> Option<u64> {
     if u == dst {
         return Some(0);
     }
@@ -229,11 +276,15 @@ fn cheapest_dfs(g: &[Vec<(usize, u64)>], u: usize, dst: usize, edges_left: usize
 }
 
 fn section_stops(rng: &mut Rng) {
-    println!("(b) route with <= K stops: combines edge list + per-round distance arrays (layers) vs DFS oracle.");
+    println!(
+        "(b) route with <= K stops: combines edge list + per-round distance arrays (layers) vs DFS oracle."
+    );
     println!("    real use: flight/transit planners ('cheapest fare with at most one transfer').");
     for _ in 0..400 {
         let n = 2 + rng.below(7);
-        let edges: Vec<(usize, usize, u64)> = (0..rng.below(20)).map(|_| (rng.below(n), rng.below(n), 1 + rng.below(30) as u64)).collect();
+        let edges: Vec<(usize, usize, u64)> = (0..rng.below(20))
+            .map(|_| (rng.below(n), rng.below(n), 1 + rng.below(30) as u64))
+            .collect();
         let mut g = vec![vec![]; n];
         edges.iter().for_each(|&(a, b, w)| g[a].push((b, w)));
         let (src, dst, k) = (rng.below(n), rng.below(n), rng.below(4));
@@ -287,7 +338,14 @@ fn tour_dp(g: &[Vec<(usize, u64)>], cps: &[usize]) -> u64 {
 }
 
 fn tour_brute(all: &[Vec<u64>], cps: &[usize]) -> u64 {
-    fn go(all: &[Vec<u64>], cps: &[usize], used: &mut Vec<bool>, last: usize, cost: u64, left: usize) -> u64 {
+    fn go(
+        all: &[Vec<u64>],
+        cps: &[usize],
+        used: &mut Vec<bool>,
+        last: usize,
+        cost: u64,
+        left: usize,
+    ) -> u64 {
         if left == 0 {
             return cost;
         }
@@ -295,7 +353,14 @@ fn tour_brute(all: &[Vec<u64>], cps: &[usize]) -> u64 {
         for i in 1..cps.len() {
             if !used[i] {
                 used[i] = true;
-                best = best.min(go(all, cps, used, i, cost + all[cps[last]][cps[i]], left - 1));
+                best = best.min(go(
+                    all,
+                    cps,
+                    used,
+                    i,
+                    cost + all[cps[last]][cps[i]],
+                    left - 1,
+                ));
                 used[i] = false;
             }
         }
@@ -324,8 +389,12 @@ fn floyd(g: &[Vec<(usize, u64)>]) -> Vec<Vec<u64>> {
 }
 
 fn section_tour(rng: &mut Rng) {
-    println!("(c) visit all checkpoints: combines Dijkstra (heap) + bitmask DP over subsets vs permutations + Floyd-Warshall.");
-    println!("    real use: delivery rounds, inspection tours, multi-stop trip planning with a handful of stops.");
+    println!(
+        "(c) visit all checkpoints: combines Dijkstra (heap) + bitmask DP over subsets vs permutations + Floyd-Warshall."
+    );
+    println!(
+        "    real use: delivery rounds, inspection tours, multi-stop trip planning with a handful of stops."
+    );
     for _ in 0..60 {
         let n = 8 + rng.below(5);
         let mut g: Vec<Vec<(usize, u64)>> = vec![vec![]; n];
@@ -352,7 +421,17 @@ fn section_tour(rng: &mut Rng) {
 // ============================ trees ============================
 /// parent[i] < i, so a plain loop gives a valid rooted tree; `deep` biases towards long chains
 fn random_tree(rng: &mut Rng, n: usize, deep: bool) -> Vec<usize> {
-    (0..n).map(|i| if i == 0 { 0 } else if deep { i.saturating_sub(1 + rng.below(3)) } else { rng.below(i) }).collect()
+    (0..n)
+        .map(|i| {
+            if i == 0 {
+                0
+            } else if deep {
+                i.saturating_sub(1 + rng.below(3))
+            } else {
+                rng.below(i)
+            }
+        })
+        .collect()
 }
 
 struct Fenwick(Vec<i64>);
@@ -403,8 +482,12 @@ fn euler(parent: &[usize]) -> (Vec<usize>, Vec<usize>) {
 }
 
 fn section_euler(rng: &mut Rng) {
-    println!("(d) subtree / root-path sums with point updates: combines Euler tour (tree -> array ranges) + Fenwick tree.");
-    println!("    real use: org-chart budget rollups, file-system size per directory, live hierarchy dashboards.");
+    println!(
+        "(d) subtree / root-path sums with point updates: combines Euler tour (tree -> array ranges) + Fenwick tree."
+    );
+    println!(
+        "    real use: org-chart budget rollups, file-system size per directory, live hierarchy dashboards."
+    );
     for deep in [false, true] {
         let n = 200;
         let parent = random_tree(rng, n, deep);
@@ -421,7 +504,10 @@ fn section_euler(rng: &mut Rng) {
                 path.add(tin[v], d); // adding d at the start of v's range ...
                 path.add(tout[v], -d); // ... and removing it after the end = "add d to every descendant"
             } else {
-                let naive_sub: i64 = (0..n).filter(|&u| in_subtree(&parent, u, v)).map(|u| val[u]).sum();
+                let naive_sub: i64 = (0..n)
+                    .filter(|&u| in_subtree(&parent, u, v))
+                    .map(|u| val[u])
+                    .sum();
                 assert_eq!(sub.prefix(tout[v]) - sub.prefix(tin[v]), naive_sub);
                 let (mut u, mut naive_path) = (v, val[v]);
                 while u != 0 {
@@ -432,7 +518,9 @@ fn section_euler(rng: &mut Rng) {
             }
         }
     }
-    println!("    ok: 6000 mixed updates/queries on a shallow and a deep tree match naive DFS/walks");
+    println!(
+        "    ok: 6000 mixed updates/queries on a shallow and a deep tree match naive DFS/walks"
+    );
 }
 
 fn in_subtree(parent: &[usize], mut u: usize, root: usize) -> bool {
@@ -512,8 +600,12 @@ fn naive_lca(parent: &[usize], a: usize, b: usize) -> usize {
 }
 
 fn section_lca(rng: &mut Rng) {
-    println!("(e) LCA + distance: combines parent array + binary-lifting table (O(n log n) memory, O(log n) query).");
-    println!("    real use: nearest common manager/ancestor, class hierarchies, path length between two nodes in a network tree.");
+    println!(
+        "(e) LCA + distance: combines parent array + binary-lifting table (O(n log n) memory, O(log n) query)."
+    );
+    println!(
+        "    real use: nearest common manager/ancestor, class hierarchies, path length between two nodes in a network tree."
+    );
     for deep in [false, true] {
         let n = 500;
         let parent = random_tree(rng, n, deep);
@@ -547,7 +639,10 @@ struct Dsu {
 
 impl Dsu {
     fn new(n: usize) -> Self {
-        Dsu { parent: (0..n).collect(), size: vec![1; n] }
+        Dsu {
+            parent: (0..n).collect(),
+            size: vec![1; n],
+        }
     }
     fn find(&mut self, x: usize) -> usize {
         if self.parent[x] != x {
@@ -570,7 +665,11 @@ impl Dsu {
 }
 
 /// answers[i] for query (u, v, w): connected using only edges of weight <= w?
-fn offline_connectivity(n: usize, edges: &[(usize, usize, u32)], queries: &[(usize, usize, u32)]) -> Vec<bool> {
+fn offline_connectivity(
+    n: usize,
+    edges: &[(usize, usize, u32)],
+    queries: &[(usize, usize, u32)],
+) -> Vec<bool> {
     let mut es = edges.to_vec();
     es.sort_by_key(|e| e.2);
     let mut order: Vec<usize> = (0..queries.len()).collect();
@@ -607,21 +706,35 @@ fn bfs_connected(n: usize, edges: &[(usize, usize, u32)], u: usize, v: usize, w:
 }
 
 fn section_connectivity(rng: &mut Rng) {
-    println!("(f) connectivity under a weight limit: combines sorting (edges + queries) + union-find vs per-query BFS.");
-    println!("    real use: 'which sites are reachable at latency <= x', clustering by similarity threshold, Kruskal-style analysis.");
+    println!(
+        "(f) connectivity under a weight limit: combines sorting (edges + queries) + union-find vs per-query BFS."
+    );
+    println!(
+        "    real use: 'which sites are reachable at latency <= x', clustering by similarity threshold, Kruskal-style analysis."
+    );
     let mut yes = 0;
     for _ in 0..20 {
         let n = 5 + rng.below(50);
-        let edges: Vec<(usize, usize, u32)> = (0..rng.below(2 * n)).map(|_| (rng.below(n), rng.below(n), rng.below(100) as u32)).collect();
-        let queries: Vec<(usize, usize, u32)> = (0..300).map(|_| (rng.below(n), rng.below(n), rng.below(110) as u32)).collect();
+        let edges: Vec<(usize, usize, u32)> = (0..rng.below(2 * n))
+            .map(|_| (rng.below(n), rng.below(n), rng.below(100) as u32))
+            .collect();
+        let queries: Vec<(usize, usize, u32)> = (0..300)
+            .map(|_| (rng.below(n), rng.below(n), rng.below(110) as u32))
+            .collect();
         let fast = offline_connectivity(n, &edges, &queries);
         for (i, &(u, v, w)) in queries.iter().enumerate() {
             assert_eq!(fast[i], bfs_connected(n, &edges, u, v, w));
         }
         yes += fast.iter().filter(|&&b| b).count();
     }
-    assert!(yes > 100 && yes < 5900, "test should mix yes and no answers");
-    println!("    ok: 6000 queries over 20 random graphs ({yes} connected, {} not)", 6000 - yes);
+    assert!(
+        yes > 100 && yes < 5900,
+        "test should mix yes and no answers"
+    );
+    println!(
+        "    ok: 6000 queries over 20 random graphs ({yes} connected, {} not)",
+        6000 - yes
+    );
 }
 
 fn main() {

@@ -55,7 +55,17 @@ fn duration_ms(s: &str) -> Result<u64, String> {
 }
 
 fn main() {
-    for s in ["250ms", "15s", "1h30m", "2m30s500ms", "1h30", "abc", "", "5x", "99999999999999999h"] {
+    for s in [
+        "250ms",
+        "15s",
+        "1h30m",
+        "2m30s500ms",
+        "1h30",
+        "abc",
+        "",
+        "5x",
+        "99999999999999999h",
+    ] {
         println!("{s:>20} -> {:?}", duration_ms(s));
     }
     assert_eq!(duration_ms("1h30m"), Ok(5_400_000));

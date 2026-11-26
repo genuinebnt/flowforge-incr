@@ -13,8 +13,10 @@
 //! HashSet::intersection, HashSet::difference, HashSet::symmetric_difference, HashSet::is_subset, HashSet::is_superset, HashSet::is_disjoint,
 //! HashSet::retain, HashSet::drain, HashSet::extend, HashSet::from, std::hash::Hash, std::hash::Hasher, std::hash::BuildHasher,
 //! std::hash::BuildHasherDefault, std::hash::DefaultHasher, std::collections::hash_map::RandomState, std::borrow::Borrow
+//! DEFINED IN: std: `HashMap`, `HashSet`, `hash_map::{Entry, RandomState, DefaultHasher}` (not in core or alloc; they wrap the hashbrown crate).
+//!   core: the traits `Hash`, `Hasher`, `BuildHasher`, the struct `BuildHasherDefault` (`core::hash`) and `Borrow` (`core::borrow`).
 //! DOCS: https://doc.rust-lang.org/std/collections/struct.HashMap.html
-//! NOT COVERED (and why): HashMap::try_insert, Entry::insert_entry on nightly-only variants (try_insert is nightly), HashMap::raw_entry (removed/unstable),
+//! NOT COVERED (and why): HashMap::try_insert (unstable in 1.98.1), HashMap::raw_entry (not in the stable API),
 //! HashSet::get_or_insert_with (nightly), HashSet::entry (nightly), deprecated `hash_map::SipHasher`.
 //!
 //! Cheat sheet (I want to ... -> use ...):
@@ -50,13 +52,69 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{BuildHasher, BuildHasherDefault, Hash, Hasher};
 
 const COVERED: &[&str] = &[
-    "insert", "get", "get_mut", "entry", "remove", "contains_key", "len", "is_empty", "iter", "keys", "values", "values_mut", "iter_mut",
-    "or_insert", "or_insert_with", "or_insert_with_key", "or_default", "and_modify", "Entry::key", "insert_entry", "OccupiedEntry::get",
-    "OccupiedEntry::get_mut", "into_mut", "OccupiedEntry::insert", "OccupiedEntry::remove", "remove_entry", "VacantEntry::insert",
-    "into_key", "get_key_value", "retain", "drain", "extract_if", "extend", "from", "into_keys", "into_values", "with_capacity", "capacity",
-    "reserve", "try_reserve", "shrink_to_fit", "shrink_to", "clear", "get_disjoint_mut", "with_hasher", "hasher", "with_capacity_and_hasher",
-    "HashSet::insert", "HashSet::contains", "HashSet::remove", "take", "replace", "HashSet::get", "union", "intersection", "difference",
-    "symmetric_difference", "is_subset", "is_superset", "is_disjoint", "HashSet::retain", "HashSet::drain", "HashSet::extend",
+    "insert",
+    "get",
+    "get_mut",
+    "entry",
+    "remove",
+    "contains_key",
+    "len",
+    "is_empty",
+    "iter",
+    "keys",
+    "values",
+    "values_mut",
+    "iter_mut",
+    "or_insert",
+    "or_insert_with",
+    "or_insert_with_key",
+    "or_default",
+    "and_modify",
+    "Entry::key",
+    "insert_entry",
+    "OccupiedEntry::get",
+    "OccupiedEntry::get_mut",
+    "into_mut",
+    "OccupiedEntry::insert",
+    "OccupiedEntry::remove",
+    "remove_entry",
+    "VacantEntry::insert",
+    "into_key",
+    "get_key_value",
+    "retain",
+    "drain",
+    "extract_if",
+    "extend",
+    "from",
+    "into_keys",
+    "into_values",
+    "with_capacity",
+    "capacity",
+    "reserve",
+    "try_reserve",
+    "shrink_to_fit",
+    "shrink_to",
+    "clear",
+    "get_disjoint_mut",
+    "with_hasher",
+    "hasher",
+    "with_capacity_and_hasher",
+    "HashSet::insert",
+    "HashSet::contains",
+    "HashSet::remove",
+    "take",
+    "replace",
+    "HashSet::get",
+    "union",
+    "intersection",
+    "difference",
+    "symmetric_difference",
+    "is_subset",
+    "is_superset",
+    "is_disjoint",
+    "HashSet::retain",
+    "HashSet::drain",
+    "HashSet::extend",
 ];
 
 struct Rng(u64);
@@ -67,7 +125,9 @@ impl Rng {
         self.0 ^= self.0 << 17;
         self.0
     }
-    fn below(&mut self, n: u64) -> u64 { self.next() % n }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
 }
 
 // ------------------------------------------------------------ 1. Everyday core
@@ -79,11 +139,16 @@ fn s01_everyday_core() {
     assert_eq!(stock.get("apple"), Some(&5)); // &str lookup in a String-keyed map (Borrow<str>)
     assert_eq!(stock["pear"], 1); // Index panics on missing keys: only when absence is a bug
     assert!(stock.contains_key("pear") && !stock.contains_key("kiwi"));
-    if let Some(n) = stock.get_mut("pear") { *n += 10; }
+    if let Some(n) = stock.get_mut("pear") {
+        *n += 10;
+    }
     assert_eq!(stock.remove("pear"), Some(11));
     assert_eq!(stock.remove("pear"), None);
     assert_eq!((stock.len(), stock.is_empty()), (1, false));
-    assert_eq!(stock.get_key_value("apple"), Some((&"apple".to_string(), &5)));
+    assert_eq!(
+        stock.get_key_value("apple"),
+        Some((&"apple".to_string(), &5))
+    );
     assert_eq!(stock.remove_entry("apple"), Some(("apple".to_string(), 5)));
     // PITFALL: map[&k] on a missing key panics
     let m: HashMap<i32, i32> = HashMap::new();
@@ -93,8 +158,12 @@ fn s01_everyday_core() {
     m.extend([("c", 3), ("a", 10)]); // extend overwrites existing keys
     assert_eq!((m.len(), m["a"]), (3, 10));
     // iteration: order unspecified. keys/values/iter/values_mut/iter_mut
-    for v in m.values_mut() { *v += 1; }
-    for (_, v) in m.iter_mut() { *v *= 2; }
+    for v in m.values_mut() {
+        *v += 1;
+    }
+    for (_, v) in m.iter_mut() {
+        *v *= 2;
+    }
     let mut pairs: Vec<_> = m.iter().map(|(k, v)| (*k, *v)).collect();
     pairs.sort();
     assert_eq!(pairs, [("a", 22), ("b", 6), ("c", 8)]);
@@ -110,32 +179,48 @@ fn s02_entry_api() {
     // 2a. counting: the canonical entry idiom (one hash lookup, not two)
     let words = "the cat the dog the end".split(' ');
     let mut freq: HashMap<&str, usize> = HashMap::new();
-    for w in words { *freq.entry(w).or_insert(0) += 1; }
+    for w in words {
+        *freq.entry(w).or_insert(0) += 1;
+    }
     assert_eq!(freq["the"], 3);
     // 2b. grouping with or_default
     let mut by_len: HashMap<usize, Vec<&str>> = HashMap::new();
-    for w in ["a", "bb", "c", "dd", "eee"] { by_len.entry(w.len()).or_default().push(w); }
+    for w in ["a", "bb", "c", "dd", "eee"] {
+        by_len.entry(w.len()).or_default().push(w);
+    }
     assert_eq!(by_len[&2], ["bb", "dd"]);
     // 2c. or_insert_with: lazy init (the closure runs only on a miss)
     let mut calls = 0;
     let mut cache: HashMap<u32, String> = HashMap::new();
     for k in [1, 2, 1, 1] {
-        cache.entry(k).or_insert_with(|| { calls += 1; format!("v{k}") });
+        cache.entry(k).or_insert_with(|| {
+            calls += 1;
+            format!("v{k}")
+        });
     }
     assert_eq!(calls, 2);
     // `or_insert(expensive())` evaluates the argument EVERY time, even on a hit: that is the pitfall.
     let mut evals = 0;
     let mut c2: HashMap<u32, u32> = HashMap::new();
-    for k in [1, 1, 1] { c2.entry(k).or_insert({ evals += 1; 0 }); }
+    for k in [1, 1, 1] {
+        c2.entry(k).or_insert({
+            evals += 1;
+            0
+        });
+    }
     assert_eq!(evals, 3);
     // 2d. or_insert_with_key: value derived from the key without cloning it first
     let mut lens: HashMap<String, usize> = HashMap::new();
-    lens.entry("hello".to_string()).or_insert_with_key(|k| k.len());
+    lens.entry("hello".to_string())
+        .or_insert_with_key(|k| k.len());
     assert_eq!(lens["hello"], 5);
     // 2e. and_modify + or_insert: "update if present else insert"
     let mut scores: HashMap<&str, i32> = HashMap::new();
     for (n, s) in [("a", 5), ("b", 1), ("a", 7)] {
-        scores.entry(n).and_modify(|v| *v = (*v).max(s)).or_insert(s);
+        scores
+            .entry(n)
+            .and_modify(|v| *v = (*v).max(s))
+            .or_insert(s);
     }
     assert_eq!((scores["a"], scores["b"]), (7, 1));
     // 2f. matching Occupied / Vacant for branching logic and removal
@@ -144,7 +229,11 @@ fn s02_entry_api() {
         match inv.entry(item) {
             Entry::Occupied(mut e) => {
                 let left = e.get() - 1;
-                if left == 0 { e.remove(); } else { *e.get_mut() = left; } // remove at zero: no zombie keys
+                if left == 0 {
+                    e.remove();
+                } else {
+                    *e.get_mut() = left;
+                } // remove at zero: no zombie keys
                 Ok(left)
             }
             Entry::Vacant(e) => Err(format!("no {} in stock", e.into_key())),
@@ -156,10 +245,17 @@ fn s02_entry_api() {
     assert_eq!(take_one(&mut inv, "bolt"), Err("no bolt in stock".into()));
     // 2g. VacantEntry::insert returns &mut V; OccupiedEntry::insert returns the old value; into_mut extends the borrow
     let mut m: HashMap<&str, Vec<i32>> = HashMap::new();
-    if let Entry::Vacant(v) = m.entry("k") { v.insert(vec![1]).push(2); }
-    if let Entry::Occupied(o) = m.entry("k") { let old = o.into_mut(); old.push(3); }
+    if let Entry::Vacant(v) = m.entry("k") {
+        v.insert(vec![1]).push(2);
+    }
+    if let Entry::Occupied(o) = m.entry("k") {
+        let old = o.into_mut();
+        old.push(3);
+    }
     assert_eq!(m["k"], [1, 2, 3]);
-    if let Entry::Occupied(mut o) = m.entry("k") { assert_eq!(o.insert(vec![]), vec![1, 2, 3]); }
+    if let Entry::Occupied(mut o) = m.entry("k") {
+        assert_eq!(o.insert(vec![]), vec![1, 2, 3]);
+    }
     // 2h. insert_entry (since 1.83): set the value and keep an OccupiedEntry handle
     let mut m2: HashMap<&str, i32> = HashMap::new();
     let e = m2.entry("x").insert_entry(9);
@@ -187,7 +283,10 @@ fn s03_bulk_ops() {
     let mut drained: Vec<_> = sessions.drain().collect();
     drained.sort();
     assert_eq!(drained.first(), Some(&(4, 400)));
-    assert!(sessions.is_empty() && sessions.capacity() == cap);
+    // PITFALL: `capacity()` is only a lower bound on what fits without reallocating, so never assert it is unchanged. Removals can leave
+    // "deleted" slots that lower the reported number (which ones depends on the per-map random hash seed), and `drain`/`clear` reset them.
+    // An earlier version of this line asserted `== cap` and failed in about a quarter of runs. The portable claim is `>=`.
+    assert!(sessions.is_empty() && sessions.capacity() >= cap);
     // into_keys / into_values consume the map without cloning
     let m = HashMap::from([(1, "a"), (2, "b")]);
     let mut ks: Vec<_> = m.clone().into_keys().collect();
@@ -200,8 +299,14 @@ fn s03_bulk_ops() {
     let mut big: HashMap<u32, u32> = HashMap::with_capacity(1000);
     assert!(big.capacity() >= 1000);
     let before = big.capacity();
-    for i in 0..1000 { big.insert(i, i); }
-    assert_eq!(big.capacity(), before, "pre-sizing: no rehash/growth while filling");
+    for i in 0..1000 {
+        big.insert(i, i);
+    }
+    assert_eq!(
+        big.capacity(),
+        before,
+        "pre-sizing: no rehash/growth while filling"
+    );
     big.retain(|k, _| *k < 10);
     big.shrink_to_fit(); // give memory back after a spike
     assert!(big.capacity() < before);
@@ -240,13 +345,17 @@ fn s04_disjoint_mut() {
 #[derive(Debug, Clone)]
 struct CaseInsensitive(String);
 impl PartialEq for CaseInsensitive {
-    fn eq(&self, o: &Self) -> bool { self.0.eq_ignore_ascii_case(&o.0) }
+    fn eq(&self, o: &Self) -> bool {
+        self.0.eq_ignore_ascii_case(&o.0)
+    }
 }
 impl Eq for CaseInsensitive {}
 impl Hash for CaseInsensitive {
     // CONTRACT: a == b implies hash(a) == hash(b). So hash the LOWERCASED bytes, matching eq.
     fn hash<H: Hasher>(&self, h: &mut H) {
-        for b in self.0.bytes() { h.write_u8(b.to_ascii_lowercase()); }
+        for b in self.0.bytes() {
+            h.write_u8(b.to_ascii_lowercase());
+        }
         h.write_u8(0xff); // terminator: prevents ("ab","c") ~ ("a","bc") style collisions in composite keys
     }
 }
@@ -261,12 +370,22 @@ fn s05_keys() {
     // The contract violation: hashing the raw string while eq ignores case would make this lookup fail randomly.
     #[derive(PartialEq, Eq, Debug)]
     struct Bad(String);
-    impl Hash for Bad { fn hash<H: Hasher>(&self, h: &mut H) { self.0.hash(h) } } // case-sensitive hash
+    impl Hash for Bad {
+        fn hash<H: Hasher>(&self, h: &mut H) {
+            self.0.hash(h)
+        }
+    } // case-sensitive hash
     let _ = Bad("x".into()); // (not used in a map: the failure is nondeterministic, so we only demonstrate with hashes)
-    let h = |s: &str| { let mut d = DefaultHasher::new(); CaseInsensitive(s.into()).hash(&mut d); d.finish() };
+    let h = |s: &str| {
+        let mut d = DefaultHasher::new();
+        CaseInsensitive(s.into()).hash(&mut d);
+        d.finish()
+    };
     assert_eq!(h("AbC"), h("aBc")); // equal values, equal hashes
     // Borrow: lookup by a borrowed form without allocating a String
-    fn count<K: Borrow<str> + Hash + Eq>(m: &HashMap<K, u32>, k: &str) -> u32 { m.get(k).copied().unwrap_or(0) }
+    fn count<K: Borrow<str> + Hash + Eq>(m: &HashMap<K, u32>, k: &str) -> u32 {
+        m.get(k).copied().unwrap_or(0)
+    }
     let owned: HashMap<String, u32> = HashMap::from([("a".to_string(), 1)]);
     let borrowed: HashMap<&str, u32> = HashMap::from([("a", 1)]);
     assert_eq!((count(&owned, "a"), count(&borrowed, "a")), (1, 1));
@@ -286,7 +405,12 @@ fn s05_keys() {
 fn s06_hashset() {
     let a: HashSet<u32> = (1..=5).collect();
     let b: HashSet<u32> = (4..=8).collect();
-    let sorted = |it: &mut dyn Iterator<Item = &u32>| { let mut v: Vec<u32> = it.copied().collect(); v.sort(); v };
+    assert!(a.contains(&1) && !a.contains(&8));
+    let sorted = |it: &mut dyn Iterator<Item = &u32>| {
+        let mut v: Vec<u32> = it.copied().collect();
+        v.sort();
+        v
+    };
     assert_eq!(sorted(&mut a.union(&b)), [1, 2, 3, 4, 5, 6, 7, 8]);
     assert_eq!(sorted(&mut a.intersection(&b)), [4, 5]);
     assert_eq!(sorted(&mut a.difference(&b)), [1, 2, 3]);
@@ -298,19 +422,44 @@ fn s06_hashset() {
     assert!(HashSet::from([100]).is_disjoint(&a));
     // insert returns whether it was new: dedup a stream while preserving first-seen order
     let mut seen = HashSet::new();
-    let uniq: Vec<_> = [3, 1, 3, 2, 1].into_iter().filter(|x| seen.insert(*x)).collect();
+    let uniq: Vec<_> = [3, 1, 3, 2, 1]
+        .into_iter()
+        .filter(|x| seen.insert(*x))
+        .collect();
     assert_eq!(uniq, [3, 1, 2]);
     // take / get / replace: retrieve the STORED value (matters when Eq ignores some fields: interning)
     #[derive(Debug)]
-    struct Sym { id: u32, note: &'static str }
-    impl PartialEq for Sym { fn eq(&self, o: &Self) -> bool { self.id == o.id } }
+    struct Sym {
+        id: u32,
+        note: &'static str,
+    }
+    impl PartialEq for Sym {
+        fn eq(&self, o: &Self) -> bool {
+            self.id == o.id
+        }
+    }
     impl Eq for Sym {}
-    impl Hash for Sym { fn hash<H: Hasher>(&self, h: &mut H) { self.id.hash(h) } }
+    impl Hash for Sym {
+        fn hash<H: Hasher>(&self, h: &mut H) {
+            self.id.hash(h)
+        }
+    }
     let mut set = HashSet::new();
-    set.insert(Sym { id: 1, note: "first" });
-    assert!(!set.insert(Sym { id: 1, note: "second" })); // insert keeps the OLD value
+    set.insert(Sym {
+        id: 1,
+        note: "first",
+    });
+    assert!(!set.insert(Sym {
+        id: 1,
+        note: "second"
+    })); // insert keeps the OLD value
     assert_eq!(set.get(&Sym { id: 1, note: "" }).unwrap().note, "first");
-    let old = set.replace(Sym { id: 1, note: "third" }).unwrap(); // replace swaps in the NEW one
+    let old = set
+        .replace(Sym {
+            id: 1,
+            note: "third",
+        })
+        .unwrap(); // replace swaps in the NEW one
     assert_eq!(old.note, "first");
     assert_eq!(set.take(&Sym { id: 1, note: "" }).unwrap().note, "third");
     assert!(set.is_empty());
@@ -328,10 +477,16 @@ fn s06_hashset() {
 #[derive(Default)]
 struct Fnv(u64);
 impl Hasher for Fnv {
-    fn finish(&self) -> u64 { self.0 }
+    fn finish(&self) -> u64 {
+        self.0
+    }
     fn write(&mut self, bytes: &[u8]) {
-        if self.0 == 0 { self.0 = 0xcbf29ce484222325; }
-        for b in bytes { self.0 = (self.0 ^ *b as u64).wrapping_mul(0x100000001b3); }
+        if self.0 == 0 {
+            self.0 = 0xcbf29ce484222325;
+        }
+        for b in bytes {
+            self.0 = (self.0 ^ *b as u64).wrapping_mul(0x100000001b3);
+        }
     }
 }
 type FnvMap<K, V> = HashMap<K, V, BuildHasherDefault<Fnv>>;
@@ -343,17 +498,26 @@ fn s07_hashers_and_determinism() {
     assert_eq!(a, b); // equality ignores order
     let ka: Vec<_> = a.keys().collect();
     let kb: Vec<_> = b.keys().collect();
-    println!("   same contents, same order across two RandomState maps? {} (never rely on it)", ka == kb);
+    println!(
+        "   same contents, same order across two RandomState maps? {} (never rely on it)",
+        ka == kb
+    );
     // Deterministic output recipe 1: sort. Recipe 2: collect into BTreeMap. Recipe 3: a fixed hasher (tests only).
     let sorted: BTreeMap<_, _> = a.iter().collect();
     assert_eq!(sorted.keys().next(), Some(&&0));
     let f1: FnvMap<u32, u32> = (0..64).map(|i| (i, i)).collect();
     let f2: FnvMap<u32, u32> = (0..64).map(|i| (i, i)).collect();
-    assert!(f1.keys().eq(f2.keys()), "fixed hasher + same insertion history = same order");
+    assert!(
+        f1.keys().eq(f2.keys()),
+        "fixed hasher + same insertion history = same order"
+    );
     // Hasher choice: BuildHasher::hash_one (1.71) hashes a value with a builder
     let rs = RandomState::new();
     assert_eq!(rs.hash_one("x"), rs.hash_one("x"));
-    assert_eq!(BuildHasherDefault::<Fnv>::default().hash_one(1u8), BuildHasherDefault::<Fnv>::default().hash_one(1u8));
+    assert_eq!(
+        BuildHasherDefault::<Fnv>::default().hash_one(1u8),
+        BuildHasherDefault::<Fnv>::default().hash_one(1u8)
+    );
     // with_hasher / hasher / with_capacity_and_hasher
     let mut m = HashMap::with_capacity_and_hasher(8, BuildHasherDefault::<Fnv>::default());
     m.insert("k", 1);
@@ -367,14 +531,24 @@ fn s07_hashers_and_determinism() {
 // ------------------------------------------------------------ 8. Scenarios: inverted index, graph adjacency, word freq top
 fn s08_scenarios() {
     // 8a. inverted index: term -> sorted doc ids, with HashSet intersection for AND queries
-    let docs = ["rust is fast", "go is simple", "rust and go", "fast and simple"];
+    let docs = [
+        "rust is fast",
+        "go is simple",
+        "rust and go",
+        "fast and simple",
+    ];
     let mut index: HashMap<&str, HashSet<usize>> = HashMap::new();
     for (id, d) in docs.iter().enumerate() {
-        for term in d.split(' ') { index.entry(term).or_default().insert(id); }
+        for term in d.split(' ') {
+            index.entry(term).or_default().insert(id);
+        }
     }
     let and = |a: &str, b: &str| -> Vec<usize> {
         let (x, y) = (index.get(a), index.get(b));
-        let mut v: Vec<_> = match (x, y) { (Some(x), Some(y)) => x.intersection(y).copied().collect(), _ => vec![] };
+        let mut v: Vec<_> = match (x, y) {
+            (Some(x), Some(y)) => x.intersection(y).copied().collect(),
+            _ => vec![],
+        };
         v.sort();
         v
     };
@@ -391,7 +565,9 @@ fn s08_scenarios() {
     assert_eq!(g.len(), 3);
     // 8c. LRU-ish counters with a logical clock (injected, no wall time)
     let mut last_used: HashMap<&str, u64> = HashMap::new();
-    for (tick, k) in ["x", "y", "x", "z"].iter().enumerate() { last_used.insert(k, tick as u64); }
+    for (tick, k) in ["x", "y", "x", "z"].iter().enumerate() {
+        last_used.insert(k, tick as u64);
+    }
     let victim = last_used.iter().min_by_key(|(_, t)| **t).map(|(k, _)| *k);
     assert_eq!(victim, Some("y"));
     // 8d. diff two maps
@@ -399,8 +575,19 @@ fn s08_scenarios() {
     let new = HashMap::from([("b", 2), ("c", 4), ("d", 5)]);
     let removed: HashSet<_> = old.keys().filter(|k| !new.contains_key(*k)).collect();
     let added: HashSet<_> = new.keys().filter(|k| !old.contains_key(*k)).collect();
-    let changed: HashSet<_> = old.iter().filter(|(k, v)| new.get(*k).is_some_and(|nv| nv != *v)).map(|(k, _)| k).collect();
-    assert_eq!((removed, added, changed), (HashSet::from([&"a"]), HashSet::from([&"d"]), HashSet::from([&"c"])));
+    let changed: HashSet<_> = old
+        .iter()
+        .filter(|(k, v)| new.get(*k).is_some_and(|nv| nv != *v))
+        .map(|(k, _)| k)
+        .collect();
+    assert_eq!(
+        (removed, added, changed),
+        (
+            HashSet::from([&"a"]),
+            HashSet::from([&"d"]),
+            HashSet::from([&"c"])
+        )
+    );
     println!("8. scenarios ok");
 }
 
@@ -415,7 +602,16 @@ fn s09_differential() {
             0 => {
                 let old = m.insert(k, step);
                 let o = oracle.iter_mut().find(|(ok, _)| *ok == k);
-                match o { Some(e) => { assert_eq!(old, Some(e.1)); e.1 = step } None => { assert_eq!(old, None); oracle.push((k, step)) } }
+                match o {
+                    Some(e) => {
+                        assert_eq!(old, Some(e.1));
+                        e.1 = step
+                    }
+                    None => {
+                        assert_eq!(old, None);
+                        oracle.push((k, step))
+                    }
+                }
             }
             1 => {
                 let got = m.remove(&k);
@@ -424,9 +620,15 @@ fn s09_differential() {
             }
             2 => {
                 *m.entry(k).or_insert(0) += 1;
-                match oracle.iter_mut().find(|(ok, _)| *ok == k) { Some(e) => e.1 += 1, None => oracle.push((k, 1)) }
+                match oracle.iter_mut().find(|(ok, _)| *ok == k) {
+                    Some(e) => e.1 += 1,
+                    None => oracle.push((k, 1)),
+                }
             }
-            _ => assert_eq!(m.get(&k).copied(), oracle.iter().find(|(ok, _)| *ok == k).map(|e| e.1)),
+            _ => assert_eq!(
+                m.get(&k).copied(),
+                oracle.iter().find(|(ok, _)| *ok == k).map(|e| e.1)
+            ),
         }
         assert_eq!(m.len(), oracle.len());
     }

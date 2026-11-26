@@ -12,7 +12,12 @@ pub fn manifest_dir() -> PathBuf {
 
 /// Run `f` on a thread with a big stack (the checker recurses on nested programs).
 pub fn big_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
-    std::thread::Builder::new().stack_size(256 * 1024 * 1024).spawn(f).expect("spawn").join().expect("test thread panicked")
+    std::thread::Builder::new()
+        .stack_size(256 * 1024 * 1024)
+        .spawn(f)
+        .expect("spawn")
+        .join()
+        .expect("test thread panicked")
 }
 
 pub fn files_with_ext(dir: &Path, ext: &str) -> Vec<PathBuf> {
@@ -41,7 +46,10 @@ pub fn expect_file(expected: &Path, actual: &str, failures: &mut Vec<String>) {
     }
     let want = std::fs::read_to_string(expected).unwrap_or_default();
     if want != actual {
-        failures.push(format!("--- {} ---\nexpected:\n{want}\nactual:\n{actual}", expected.display()));
+        failures.push(format!(
+            "--- {} ---\nexpected:\n{want}\nactual:\n{actual}",
+            expected.display()
+        ));
     }
 }
 
@@ -73,7 +81,11 @@ impl Rng {
 pub fn check_ast_invariants(m: &pebble::syntax::ast::Module, src_len: usize) -> Result<(), String> {
     use pebble::syntax::ast::Node;
     let mut ids = std::collections::HashSet::new();
-    fn walk(n: Node, src_len: usize, ids: &mut std::collections::HashSet<u32>) -> Result<(), String> {
+    fn walk(
+        n: Node,
+        src_len: usize,
+        ids: &mut std::collections::HashSet<u32>,
+    ) -> Result<(), String> {
         let sp = n.span();
         if sp.end as usize > src_len || sp.start > sp.end {
             return Err(format!("span {sp} outside file of {src_len} bytes: {n:?}"));
@@ -85,7 +97,10 @@ pub fn check_ast_invariants(m: &pebble::syntax::ast::Module, src_len: usize) -> 
         }
         for c in n.children() {
             if !sp.contains_span(c.span()) {
-                return Err(format!("child span {} not inside parent span {sp}: child {c:?}", c.span()));
+                return Err(format!(
+                    "child span {} not inside parent span {sp}: child {c:?}",
+                    c.span()
+                ));
             }
             walk(c, src_len, ids)?;
         }
@@ -119,18 +134,43 @@ pub fn analyze_ok(src: &str) -> pebble::Analysis {
     an
 }
 
-pub fn run_on(hir: &pebble::sema::Program, backend: Backend, level: u8, ro: &RunOptions) -> Outcome {
+pub fn run_on(
+    hir: &pebble::sema::Program,
+    backend: Backend,
+    level: u8,
+    ro: &RunOptions,
+) -> Outcome {
     let mut out = Vec::new();
-    let opts = OptOptions { level, dump_after: vec![], verify: true };
-    let res = driver::run(hir, backend, &opts, &mut out, ro).unwrap_or_else(|e| panic!("compilation failed at -O{level}: {e}"));
+    let opts = OptOptions {
+        level,
+        dump_after: vec![],
+        verify: true,
+    };
+    let res = driver::run(hir, backend, &opts, &mut out, ro)
+        .unwrap_or_else(|e| panic!("compilation failed at -O{level}: {e}"));
     let (error, kind, span, call_sites) = match res {
         Ok(()) => (None, None, None, vec![]),
         Err(e) => {
             let n = e.trace.len();
-            (Some(e.to_string()), Some(e.kind), e.span, e.trace.iter().take(n.saturating_sub(1)).map(|f| f.call_site).collect())
+            (
+                Some(e.to_string()),
+                Some(e.kind),
+                e.span,
+                e.trace
+                    .iter()
+                    .take(n.saturating_sub(1))
+                    .map(|f| f.call_site)
+                    .collect(),
+            )
         }
     };
-    Outcome { stdout: String::from_utf8_lossy(&out).to_string(), error, kind, span, call_sites }
+    Outcome {
+        stdout: String::from_utf8_lossy(&out).to_string(),
+        error,
+        kind,
+        span,
+        call_sites,
+    }
 }
 
 /// The interpreter and the VM at every optimisation level, labelled.
@@ -160,11 +200,22 @@ pub fn assert_all_agree(what: &str, hir: &pebble::sema::Program, ro: &RunOptions
     let all = run_everywhere(hir, ro);
     let (_, oracle) = &all[0];
     for (label, o) in &all[1..] {
-        assert!(outcomes_agree(oracle, o), "{what}: {label} differs from the interpreter\noracle: {oracle:?}\n{label}: {o:?}");
+        assert!(
+            outcomes_agree(oracle, o),
+            "{what}: {label} differs from the interpreter\noracle: {oracle:?}\n{label}: {o:?}"
+        );
     }
 }
 
 /// Find the `// passes: a,b,c` directive of a MIR golden test.
 pub fn passes_directive(src: &str) -> Vec<String> {
-    src.lines().find_map(|l| l.strip_prefix("// passes:")).map(|p| p.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()
+    src.lines()
+        .find_map(|l| l.strip_prefix("// passes:"))
+        .map(|p| {
+            p.split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
 }

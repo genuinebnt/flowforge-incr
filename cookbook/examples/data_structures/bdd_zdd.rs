@@ -56,7 +56,12 @@ struct Bdd {
 
 impl Bdd {
     fn new(nv: u32) -> Self {
-        Bdd { nv, nodes: vec![(nv, 0, 0), (nv, 1, 1)], unique: HashMap::new(), ite_cache: HashMap::new() }
+        Bdd {
+            nv,
+            nodes: vec![(nv, 0, 0), (nv, 1, 1)],
+            unique: HashMap::new(),
+            ite_cache: HashMap::new(),
+        }
     }
     fn top(&self, f: u32) -> u32 {
         self.nodes[f as usize].0
@@ -134,7 +139,8 @@ impl Bdd {
                 return c;
             }
             let (v, lo, hi) = b.nodes[f as usize];
-            let c = (rec(b, lo, memo) << (b.top(lo) - v - 1)) + (rec(b, hi, memo) << (b.top(hi) - v - 1));
+            let c = (rec(b, lo, memo) << (b.top(lo) - v - 1))
+                + (rec(b, hi, memo) << (b.top(hi) - v - 1));
             memo.insert(f, c);
             c
         }
@@ -262,7 +268,10 @@ fn de_morgan(e: &Expr) -> Expr {
         Or(x, y) => Or(Box::new(de_morgan(x)), Box::new(de_morgan(y))),
         Xor(x, y) => {
             let (a, b) = (de_morgan(x), de_morgan(y));
-            Or(Box::new(And(Box::new(a.clone()), Box::new(n(b.clone())))), Box::new(And(Box::new(n(a)), Box::new(b))))
+            Or(
+                Box::new(And(Box::new(a.clone()), Box::new(n(b.clone())))),
+                Box::new(And(Box::new(n(a)), Box::new(b))),
+            )
         }
     }
 }
@@ -304,7 +313,11 @@ const TERM: u32 = u32::MAX;
 
 impl Zdd {
     fn new() -> Self {
-        Zdd { nodes: vec![(TERM, 0, 0), (TERM, 1, 1)], unique: HashMap::new(), cache: HashMap::new() }
+        Zdd {
+            nodes: vec![(TERM, 0, 0), (TERM, 1, 1)],
+            unique: HashMap::new(),
+            cache: HashMap::new(),
+        }
     }
     /// Zero-suppression: a node whose hi child is the empty family is replaced by its lo child.
     fn mk(&mut self, v: u32, lo: u32, hi: u32) -> u32 {
@@ -531,12 +544,22 @@ fn main() {
     assert_ne!(lhs, other);
     assert_eq!(b.satcount(lhs), 5);
     let cubes = b.cubes(lhs);
-    let covered: u128 = cubes.iter().map(|c| 1u128 << c.iter().filter(|x| x.is_none()).count()).sum();
+    let covered: u128 = cubes
+        .iter()
+        .map(|c| 1u128 << c.iter().filter(|x| x.is_none()).count())
+        .sum();
     assert_eq!(covered, 5, "cubes partition the models");
-    println!("[bdd] (x&y)|z: {} nodes, {} models, cubes {:?}", b.size(lhs), b.satcount(lhs), cubes);
+    println!(
+        "[bdd] (x&y)|z: {} nodes, {} models, cubes {:?}",
+        b.size(lhs),
+        b.satcount(lhs),
+        cubes
+    );
 
     // ---- ordering effects
-    println!("[ordering] nodes of x1y1+..+xnyn and adder carry-out: interleaved vs separated order");
+    println!(
+        "[ordering] nodes of x1y1+..+xnyn and adder carry-out: interleaved vs separated order"
+    );
     println!("    n   sop-interleaved  sop-separated   carry-interleaved  carry-separated");
     let mut prev_sep = 0;
     for n in [2u32, 4, 6, 8, 10] {
@@ -578,7 +601,9 @@ fn main() {
         assert_eq!(s1, s2, "sum bit {i} identical");
     }
     assert_eq!(c1, c2);
-    println!("[equivalence] 6-bit adder: majority-carry and generate/propagate carry-out are the same node {c1}");
+    println!(
+        "[equivalence] 6-bit adder: majority-carry and generate/propagate carry-out are the same node {c1}"
+    );
 
     // ---- randomised verification against truth tables
     let mut rng = Rng(0xbdd_0123_4567_89ab);
@@ -598,7 +623,11 @@ fn main() {
         let g = compile(&mut b, &de_morgan(&e));
         assert_eq!(f, g, "canonical form: equivalent formulas share one node");
         let v = rng.below(nv as u64) as u32;
-        let (r0, r1, ex) = (b.restrict(f, v, false), b.restrict(f, v, true), b.exists(f, v));
+        let (r0, r1, ex) = (
+            b.restrict(f, v, false),
+            b.restrict(f, v, true),
+            b.exists(f, v),
+        );
         for a in 0..1u32 << nv {
             let (a0, a1) = (a & !(1 << v), a | 1 << v);
             assert_eq!(b.eval(r0, a), eval_expr(&e, a0));
@@ -607,7 +636,9 @@ fn main() {
         }
         total_nodes += b.nodes.len();
     }
-    println!("[verify] 2000 random formulas agree with truth tables (eval, satcount, restrict, exists, De Morgan twin); {total_nodes} nodes built");
+    println!(
+        "[verify] 2000 random formulas agree with truth tables (eval, satcount, restrict, exists, De Morgan twin); {total_nodes} nodes built"
+    );
 
     // ---- ZDD basics
     let mut z = Zdd::new();
@@ -620,11 +651,20 @@ fn main() {
         let t = z.union(bb, c);
         z.union(t, UNIT)
     }; // {{}, {1}, {2}}
-    let (u, i, d, p) = (z.union(f1, f2), z.intersect(f1, f2), z.diff(f1, f2), z.product(f1, f2));
+    let (u, i, d, p) = (
+        z.union(f1, f2),
+        z.intersect(f1, f2),
+        z.diff(f1, f2),
+        z.product(f1, f2),
+    );
     assert_eq!((z.count(u), z.count(i), z.count(d)), (4, 2, 1));
     assert_eq!(z.sets(d), vec![vec![0]]);
     assert_eq!(z.sets(p).len() as u128, z.count(p));
-    println!("[zdd] union {:?} | product has {} sets", z.sets(u), z.count(p));
+    println!(
+        "[zdd] union {:?} | product has {} sets",
+        z.sets(u),
+        z.count(p)
+    );
 
     // ---- independent sets: Fibonacci for paths, Lucas for cycles
     let fib = |n: u32| {
@@ -663,7 +703,12 @@ fn main() {
     }
     let path20: Vec<(u32, u32)> = (0..19).map(|i| (i, i + 1)).collect();
     let f = independent_sets(&mut z, 20, &path20);
-    println!("[zdd] independent sets: P20 = {} (Fibonacci), ZDD has only {} nodes; C20 = {} (Lucas)", z.count(f), z.size(f), lucas(20));
+    println!(
+        "[zdd] independent sets: P20 = {} (Fibonacci), ZDD has only {} nodes; C20 = {} (Lucas)",
+        z.count(f),
+        z.size(f),
+        lucas(20)
+    );
 
     // ---- N-queens by ZDD
     let want = [1u128, 0, 0, 2, 10, 4, 40, 92];
@@ -671,7 +716,9 @@ fn main() {
         let (count, size) = queens_zdd(n);
         assert_eq!(count, want[n as usize - 1], "queens({n})");
         if n == 8 {
-            println!("[zdd] N-queens counts 1..8 verified; the 8-queens family of 92 solutions is a {size}-node ZDD");
+            println!(
+                "[zdd] N-queens counts 1..8 verified; the 8-queens family of 92 solutions is a {size}-node ZDD"
+            );
         }
     }
     println!("all BDD/ZDD checks passed");

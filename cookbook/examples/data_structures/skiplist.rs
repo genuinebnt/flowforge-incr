@@ -43,7 +43,13 @@ struct SkipList<K, V> {
 
 impl<K: Ord, V> SkipList<K, V> {
     fn new(seed: u64) -> Self {
-        SkipList { head: vec![NIL], nodes: Vec::new(), free: Vec::new(), len: 0, rng: seed | 1 }
+        SkipList {
+            head: vec![NIL],
+            nodes: Vec::new(),
+            free: Vec::new(),
+            len: 0,
+            rng: seed | 1,
+        }
     }
     fn next_rand(&mut self) -> u64 {
         self.rng ^= self.rng << 13;
@@ -64,7 +70,11 @@ impl<K: Ord, V> SkipList<K, V> {
     }
     /// Successor of `pred` (NIL = head) at `level`.
     fn next_of(&self, pred: usize, level: usize) -> usize {
-        if pred == NIL { self.head[level] } else { self.node(pred).next[level] }
+        if pred == NIL {
+            self.head[level]
+        } else {
+            self.node(pred).next[level]
+        }
     }
     fn set_next(&mut self, pred: usize, level: usize, to: usize) {
         if pred == NIL {
@@ -103,7 +113,10 @@ impl<K: Ord, V> SkipList<K, V> {
         let mut preds = self.predecessors(&key);
         let cand = self.next_of(preds[0], 0);
         if cand != NIL && self.node(cand).key == key {
-            return Some(std::mem::replace(&mut self.nodes[cand].as_mut().unwrap().val, val));
+            return Some(std::mem::replace(
+                &mut self.nodes[cand].as_mut().unwrap().val,
+                val,
+            ));
         }
         let level = self.random_level();
         while self.head.len() < level {
@@ -148,11 +161,19 @@ impl<K: Ord, V> SkipList<K, V> {
         Some(node.val)
     }
     fn iter(&self) -> Iter<'_, K, V> {
-        Iter { list: self, cur: self.head[0], hi: None }
+        Iter {
+            list: self,
+            cur: self.head[0],
+            hi: None,
+        }
     }
     /// Entries with lo <= key < hi, in order.
     fn range<'a>(&'a self, lo: &K, hi: &'a K) -> Iter<'a, K, V> {
-        Iter { list: self, cur: self.lower_bound(lo), hi: Some(hi) }
+        Iter {
+            list: self,
+            cur: self.lower_bound(lo),
+            hi: Some(hi),
+        }
     }
     fn height(&self) -> usize {
         self.head.len()
@@ -216,7 +237,10 @@ fn main() {
     }
     let all: Vec<_> = sl.iter().map(|(k, v)| (*k, *v)).collect();
     assert!(all.iter().copied().eq(oracle.iter().map(|(k, v)| (*k, *v))));
-    println!("differential test passed: 20000 ops, {} live entries, ordered iteration identical", sl.len);
+    println!(
+        "differential test passed: 20000 ops, {} live entries, ordered iteration identical",
+        sl.len
+    );
 
     // Height: expected ~ log_4(n); average tower ~ 1/(1-p) = 1.33 pointers per node.
     let mut big: SkipList<u32, ()> = SkipList::new(7);
@@ -225,11 +249,21 @@ fn main() {
         big.insert(i.wrapping_mul(2_654_435_761), ()); // scattered insertion order
     }
     let log4 = (n as f64).log(4.0);
-    println!("n={n}: height {} (log4 n = {log4:.1}), avg tower {:.2} (expect 1.33)", big.height(), big.avg_tower());
-    assert!(big.height() as f64 <= 2.0 * log4 + 3.0, "height should be O(log n)");
+    println!(
+        "n={n}: height {} (log4 n = {log4:.1}), avg tower {:.2} (expect 1.33)",
+        big.height(),
+        big.avg_tower()
+    );
+    assert!(
+        big.height() as f64 <= 2.0 * log4 + 3.0,
+        "height should be O(log n)"
+    );
     assert!(big.height() as f64 >= log4 - 4.0);
     assert!((1.2..1.5).contains(&big.avg_tower()));
-    assert!(big.iter().zip(big.iter().skip(1)).all(|(a, b)| a.0 < b.0), "iteration must be strictly sorted");
+    assert!(
+        big.iter().zip(big.iter().skip(1)).all(|(a, b)| a.0 < b.0),
+        "iteration must be strictly sorted"
+    );
 
     // Slot recycling: removing everything empties the list and shrinks the lanes back.
     let keys: Vec<u32> = big.iter().map(|(k, _)| *k).collect();
@@ -237,5 +271,8 @@ fn main() {
         big.remove(k).unwrap();
     }
     assert_eq!((big.len, big.height(), big.iter().count()), (0, 1, 0));
-    println!("emptied: arena kept {} slots on the free list for reuse", big.free.len());
+    println!(
+        "emptied: arena kept {} slots on the free list for reuse",
+        big.free.len()
+    );
 }

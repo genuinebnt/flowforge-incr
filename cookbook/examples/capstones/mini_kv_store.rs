@@ -49,17 +49,23 @@ fn crc32(data: &[u8]) -> u32 {
 
 // ---------- bounds-checked decoding: every read of untrusted bytes goes through `take` ----------
 fn take<'a>(buf: &'a [u8], pos: &mut usize, n: usize) -> Result<&'a [u8]> {
-    let end = pos.checked_add(n).ok_or(KvError::Corrupt("length overflow"))?;
+    let end = pos
+        .checked_add(n)
+        .ok_or(KvError::Corrupt("length overflow"))?;
     let s = buf.get(*pos..end).ok_or(KvError::Corrupt("short buffer"))?;
     *pos = end;
     Ok(s)
 }
 fn take_u32(buf: &[u8], pos: &mut usize) -> Result<u32> {
-    let b = take(buf, pos, 4)?.try_into().map_err(|_| KvError::Corrupt("u32"))?;
+    let b = take(buf, pos, 4)?
+        .try_into()
+        .map_err(|_| KvError::Corrupt("u32"))?;
     Ok(u32::from_le_bytes(b))
 }
 fn take_u64(buf: &[u8], pos: &mut usize) -> Result<u64> {
-    let b = take(buf, pos, 8)?.try_into().map_err(|_| KvError::Corrupt("u64"))?;
+    let b = take(buf, pos, 8)?
+        .try_into()
+        .map_err(|_| KvError::Corrupt("u64"))?;
     Ok(u64::from_le_bytes(b))
 }
 
@@ -95,10 +101,14 @@ struct Wal {
 fn replay(bytes: &[u8]) -> Result<(Vec<Entry>, u64)> {
     let (mut out, mut pos) = (vec![], 0usize);
     loop {
-        let Some(h) = bytes.get(pos..pos + 8) else { break };
+        let Some(h) = bytes.get(pos..pos + 8) else {
+            break;
+        };
         let len = u32::from_le_bytes([h[0], h[1], h[2], h[3]]) as usize;
         let crc = u32::from_le_bytes([h[4], h[5], h[6], h[7]]);
-        let Some(payload) = bytes.get(pos + 8..pos + 8 + len) else { break };
+        let Some(payload) = bytes.get(pos + 8..pos + 8 + len) else {
+            break;
+        };
         if crc32(payload) != crc {
             break;
         }
@@ -159,7 +169,10 @@ impl Bloom {
     /// ~10 bits per key with 4 probes gives about a 1-2% false-positive rate; false NEGATIVES are impossible by construction.
     fn build(entries: &[Entry]) -> Bloom {
         let nbytes = (entries.len() * 10).max(64).div_ceil(8);
-        let mut bloom = Bloom { bits: vec![0; nbytes], k: 4 };
+        let mut bloom = Bloom {
+            bits: vec![0; nbytes],
+            k: 4,
+        };
         for (key, _) in entries {
             for p in bloom.probes(key).collect::<Vec<_>>() {
                 bloom.bits[p / 8] |= 1 << (p % 8);
@@ -174,7 +187,8 @@ impl Bloom {
         (0..self.k as u64).map(move |i| (h1.wrapping_add(i.wrapping_mul(h2)) % nbits) as usize)
     }
     fn may_contain(&self, key: &[u8]) -> bool {
-        self.probes(key).all(|p| self.bits[p / 8] & (1 << (p % 8)) != 0)
+        self.probes(key)
+            .all(|p| self.bits[p / 8] & (1 << (p % 8)) != 0)
     }
     fn encode(&self, out: &mut Vec<u8>) {
         out.push(self.k);
@@ -243,13 +257,22 @@ impl SsTable {
         f.write_all(&buf)?;
         f.sync_all()?;
         fs::rename(&tmp, &path)?;
-        Ok(SsTable { id, path, index, data_end, bloom })
+        Ok(SsTable {
+            id,
+            path,
+            index,
+            data_end,
+            bloom,
+        })
     }
 
     /// load index + bloom into memory; data stays on disk. The whole-file checksum is verified once, here.
     fn open(path: &Path, id: u64) -> Result<SsTable> {
         let bytes = fs::read(path)?;
-        let body_len = bytes.len().checked_sub(FOOTER).ok_or(KvError::Corrupt("file too short"))?;
+        let body_len = bytes
+            .len()
+            .checked_sub(FOOTER)
+            .ok_or(KvError::Corrupt("file too short"))?;
         let mut pos = body_len;
         let (data_end, bloom_off) = (take_u64(&bytes, &mut pos)?, take_u64(&bytes, &mut pos)?);
         let _count = take_u64(&bytes, &mut pos)?;
@@ -270,7 +293,13 @@ impl SsTable {
             index.push((key, take_u64(&bytes, &mut pos)?));
         }
         let bloom = Bloom::decode(&bytes[bloom_off_u..body_len])?;
-        Ok(SsTable { id, path: path.to_path_buf(), index, data_end, bloom })
+        Ok(SsTable {
+            id,
+            path: path.to_path_buf(),
+            index,
+            data_end,
+            bloom,
+        })
     }
 
     fn read_range(&self, start: u64, end: u64) -> Result<Vec<u8>> {
@@ -367,15 +396,29 @@ impl Store {
         let mut found = Vec::new();
         for ent in fs::read_dir(dir)? {
             let path = ent?.path();
-            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_string();
             if name.ends_with(".tmp") {
                 fs::remove_file(&path)?; // crash during a flush or compaction: the table never became visible
-            } else if let Some(id) = name.strip_prefix("sst_").and_then(|n| n.strip_suffix(".sst")) {
-                found.push((id.parse::<u64>().map_err(|_| KvError::Corrupt("bad table name"))?, path));
+            } else if let Some(id) = name
+                .strip_prefix("sst_")
+                .and_then(|n| n.strip_suffix(".sst"))
+            {
+                found.push((
+                    id.parse::<u64>()
+                        .map_err(|_| KvError::Corrupt("bad table name"))?,
+                    path,
+                ));
             }
         }
         found.sort();
-        let tables = found.iter().map(|(id, p)| SsTable::open(p, *id)).collect::<Result<Vec<_>>>()?;
+        let tables = found
+            .iter()
+            .map(|(id, p)| SsTable::open(p, *id))
+            .collect::<Result<Vec<_>>>()?;
         let next_id = tables.last().map_or(1, |t| t.id + 1);
         let (wal, entries) = Wal::open(&dir.join("wal.log"))?;
         let mut store = Store {
@@ -445,10 +488,16 @@ impl Store {
                 }
             }
         }
-        for (k, v) in self.memtable.range::<[u8], _>((Bound::Included(from), Bound::Excluded(to))) {
+        for (k, v) in self
+            .memtable
+            .range::<[u8], _>((Bound::Included(from), Bound::Excluded(to)))
+        {
             merged.insert(k.clone(), v.clone());
         }
-        Ok(merged.into_iter().filter_map(|(k, v)| v.map(|v| (k, v))).collect())
+        Ok(merged
+            .into_iter()
+            .filter_map(|(k, v)| v.map(|v| (k, v)))
+            .collect())
     }
 
     /// table first, WAL reset second: a crash in between replays records that are already in the table, which is harmless
@@ -456,8 +505,13 @@ impl Store {
         if self.memtable.is_empty() {
             return Ok(());
         }
-        let entries: Vec<Entry> = self.memtable.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-        self.tables.push(SsTable::write(&self.dir, self.next_id, &entries)?);
+        let entries: Vec<Entry> = self
+            .memtable
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        self.tables
+            .push(SsTable::write(&self.dir, self.next_id, &entries)?);
         self.next_id += 1;
         self.memtable.clear();
         self.mem_bytes = 0;
@@ -470,9 +524,18 @@ impl Store {
         if self.tables.len() < 2 {
             return Ok(());
         }
-        let sources = self.tables.iter().rev().map(SsTable::read_all).collect::<Result<Vec<_>>>()?;
+        let sources = self
+            .tables
+            .iter()
+            .rev()
+            .map(SsTable::read_all)
+            .collect::<Result<Vec<_>>>()?;
         let merged = merge_sources(sources, true);
-        let new_table = if merged.is_empty() { None } else { Some(SsTable::write(&self.dir, self.next_id, &merged)?) };
+        let new_table = if merged.is_empty() {
+            None
+        } else {
+            Some(SsTable::write(&self.dir, self.next_id, &merged)?)
+        };
         self.next_id += 1;
         for old in self.tables.drain(..) {
             fs::remove_file(&old.path)?;
@@ -482,8 +545,13 @@ impl Store {
     }
 
     fn sst_files_on_disk(&self) -> Result<usize> {
-        let names = fs::read_dir(&self.dir)?.map(|e| e.map(|e| e.file_name())).collect::<std::io::Result<Vec<_>>>()?;
-        Ok(names.iter().filter(|n| n.to_string_lossy().ends_with(".sst")).count())
+        let names = fs::read_dir(&self.dir)?
+            .map(|e| e.map(|e| e.file_name()))
+            .collect::<std::io::Result<Vec<_>>>()?;
+        Ok(names
+            .iter()
+            .filter(|n| n.to_string_lossy().ends_with(".sst"))
+            .count())
     }
 }
 
@@ -574,7 +642,12 @@ fn model_test(dir: &Path, seed: u64, ops: usize) -> Result<(Store, Tally)> {
                 }
                 // only a record still sitting in the WAL (no flush happened) can be torn by a crash
                 let after = store.wal_len();
-                last = (after > before).then(|| LastMutation { key, prev, before, after });
+                last = (after > before).then(|| LastMutation {
+                    key,
+                    prev,
+                    before,
+                    after,
+                });
             }
             65..85 => assert_eq!(store.get(&key)?, model.get(&key).cloned(), "get {key:?}"),
             85..90 => {
@@ -582,7 +655,10 @@ fn model_test(dir: &Path, seed: u64, ops: usize) -> Result<(Store, Tally)> {
                 if a > b {
                     std::mem::swap(&mut a, &mut b);
                 }
-                let want: Vec<_> = model.range(a.clone()..b.clone()).map(|(k, v)| (k.clone(), v.clone())).collect();
+                let want: Vec<_> = model
+                    .range(a.clone()..b.clone())
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
                 assert_eq!(store.scan(&a, &b)?, want, "scan {a:?}..{b:?}");
             }
             90..93 => {
@@ -593,8 +669,15 @@ fn model_test(dir: &Path, seed: u64, ops: usize) -> Result<(Store, Tally)> {
                 let n = store.tables.len();
                 store.compact()?;
                 if n >= 2 {
-                    assert!(store.tables.len() < n, "compaction must reduce the file count");
-                    assert_eq!(store.sst_files_on_disk()?, store.tables.len(), "old files deleted");
+                    assert!(
+                        store.tables.len() < n,
+                        "compaction must reduce the file count"
+                    );
+                    assert_eq!(
+                        store.sst_files_on_disk()?,
+                        store.tables.len(),
+                        "old files deleted"
+                    );
                 }
                 (tally.compactions, last) = (tally.compactions + 1, None);
             }
@@ -604,7 +687,10 @@ fn model_test(dir: &Path, seed: u64, ops: usize) -> Result<(Store, Tally)> {
                 if let Some(l) = last.take().filter(|_| rng.below(2) == 0) {
                     // tear the last record only: cut 1..=4 bytes off its end (never into earlier records)
                     let cut = 1 + rng.below(4.min((l.after - l.before - 1) as usize)) as u64;
-                    OpenOptions::new().write(true).open(dir.join("wal.log"))?.set_len(l.after - cut)?;
+                    OpenOptions::new()
+                        .write(true)
+                        .open(dir.join("wal.log"))?
+                        .set_len(l.after - cut)?;
                     match l.prev {
                         Some(v) => model.insert(l.key, v),
                         None => model.remove(&l.key),
@@ -628,7 +714,14 @@ fn model_test(dir: &Path, seed: u64, ops: usize) -> Result<(Store, Tally)> {
     drop(store);
     let mut store = Store::open(dir, THRESHOLD)?;
     let all = store.scan(b"", b"\xff")?;
-    assert_eq!(all, model.iter().map(|(k, v)| (k.clone(), v.clone())).collect::<Vec<_>>(), "final scan");
+    assert_eq!(
+        all,
+        model
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect::<Vec<_>>(),
+        "final scan"
+    );
     for i in 0..200 {
         let k = format!("k{i:03}").into_bytes();
         assert_eq!(store.get(&k)?, model.get(&k).cloned(), "final get {k:?}");
@@ -651,13 +744,24 @@ fn demo(dir: &Path) -> Result<()> {
     s.put(b"cherry", b"dark")?; // memtable + WAL only
     drop(s); // simulated crash
     let mut s = Store::open(dir, 1 << 20)?;
-    assert_eq!(s.get(b"cherry")?, Some(b"dark".to_vec()), "WAL replay restored the unflushed write");
+    assert_eq!(
+        s.get(b"cherry")?,
+        Some(b"dark".to_vec()),
+        "WAL replay restored the unflushed write"
+    );
     let before = s.tables.len();
     s.compact()?;
     assert_eq!(s.tables.len(), 1);
     let kept = s.tables[0].read_all()?;
-    assert_eq!(kept, vec![(b"apple".to_vec(), Some(b"green".to_vec()))], "old versions and the tombstone are gone");
-    println!("demo: {before} tables -> {} after compaction; recovered unflushed write from the WAL", s.tables.len());
+    assert_eq!(
+        kept,
+        vec![(b"apple".to_vec(), Some(b"green".to_vec()))],
+        "old versions and the tombstone are gone"
+    );
+    println!(
+        "demo: {before} tables -> {} after compaction; recovered unflushed write from the WAL",
+        s.tables.len()
+    );
     Ok(())
 }
 
@@ -667,8 +771,18 @@ fn main() -> anyhow::Result<()> {
 
     // merge unit check: newest version wins, tombstone dropped only when asked
     let newer = vec![(b"a".to_vec(), Some(b"2".to_vec())), (b"b".to_vec(), None)];
-    let older = vec![(b"a".to_vec(), Some(b"1".to_vec())), (b"b".to_vec(), Some(b"x".to_vec())), (b"c".to_vec(), Some(b"3".to_vec()))];
-    assert_eq!(merge_sources(vec![newer.clone(), older.clone()], true), vec![(b"a".to_vec(), Some(b"2".to_vec())), (b"c".to_vec(), Some(b"3".to_vec()))]);
+    let older = vec![
+        (b"a".to_vec(), Some(b"1".to_vec())),
+        (b"b".to_vec(), Some(b"x".to_vec())),
+        (b"c".to_vec(), Some(b"3".to_vec())),
+    ];
+    assert_eq!(
+        merge_sources(vec![newer.clone(), older.clone()], true),
+        vec![
+            (b"a".to_vec(), Some(b"2".to_vec())),
+            (b"c".to_vec(), Some(b"3".to_vec()))
+        ]
+    );
     assert_eq!(merge_sources(vec![newer, older], false).len(), 3);
 
     // a corrupted table must be detected, not silently served
@@ -681,7 +795,10 @@ fn main() -> anyhow::Result<()> {
     let mut bytes = fs::read(&sst)?;
     bytes[2] ^= 0xFF;
     fs::write(&sst, bytes)?;
-    assert!(matches!(Store::open(&cdir, 1 << 20), Err(KvError::Corrupt(_))));
+    assert!(matches!(
+        Store::open(&cdir, 1 << 20),
+        Err(KvError::Corrupt(_))
+    ));
 
     let (mut total, mut final_store) = (Tally::default(), None);
     for seed in [0xC0FFEE_u64, 0xBADC0DE, 0x5EED_1234] {
@@ -698,13 +815,26 @@ fn main() -> anyhow::Result<()> {
     let before = store.tables.len();
     store.compact()?;
     assert!(store.tables.len() <= 1 && (before < 2 || store.tables.len() < before));
-    assert!(total.crashes > 50 && total.torn > 10, "crash paths exercised: {total:?}");
-    assert!(total.flushes > 50 && total.compactions > 50 && total.max_tables >= 3, "{total:?}");
+    assert!(
+        total.crashes > 50 && total.torn > 10,
+        "crash paths exercised: {total:?}"
+    );
+    assert!(
+        total.flushes > 50 && total.compactions > 50 && total.max_tables >= 3,
+        "{total:?}"
+    );
     assert!(store.stats.bloom_skips + store.stats.table_reads > 0);
     let fp_rate = total.fp as f64 / total.probes as f64;
-    assert!(fp_rate < 0.05, "bloom false-positive rate too high: {fp_rate}");
+    assert!(
+        fp_rate < 0.05,
+        "bloom false-positive rate too high: {fp_rate}"
+    );
     println!("model test: 3 seeds x 7000 ops OK; {total:?}");
-    println!("bloom false-positive rate {:.2}% (no false negatives); final compaction {before} -> {} table(s)", fp_rate * 100.0, store.tables.len());
+    println!(
+        "bloom false-positive rate {:.2}% (no false negatives); final compaction {before} -> {} table(s)",
+        fp_rate * 100.0,
+        store.tables.len()
+    );
     println!("ALL OK");
     Ok(())
 }

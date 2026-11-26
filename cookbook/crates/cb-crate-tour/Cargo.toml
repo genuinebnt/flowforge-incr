@@ -9,8 +9,9 @@ autoexamples = true
 [dependencies]
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
-time = { version = "0.3", features = ["formatting", "parsing", "macros", "serde", "local-offset"] }
+time = { version = "0.3", features = ["formatting", "parsing", "macros", "serde", "serde-well-known", "local-offset"] }
 serde = { version = "1", features = ["derive"] }
+serde_bytes = "0.11"
 serde_json = { version = "1", features = ["raw_value"] }
 toml = "0.8"
 serde_yaml_ng = "0.10"
@@ -34,6 +35,8 @@ hashbrown = "0.15"
 ahash = "0.8"
 rustc-hash = "2"
 bitflags = "2"
+bit-set = "0.11"
+bitvec = "1"
 url = "2"
 base64 = "0.22"
 hex = "0.4"
@@ -41,6 +44,8 @@ percent-encoding = "2"
 data-encoding = "2"
 thiserror = "2"
 anyhow = "1"
+eyre = "0.6"
+miette = "7"
 clap = { version = "4", features = ["derive", "env"] }
 clap_complete = "4"
 tracing = "0.1"
@@ -50,6 +55,7 @@ tokio-util = "0.7"
 futures-util = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "multipart", "cookies"] }
 axum = { version = "0.8", features = ["multipart"] }
+tower = { version = "0.5", features = ["util"] }
 tempfile = "3"
 walkdir = "2"
 globset = "0.4"
@@ -57,7 +63,7 @@ ignore = "0.4"
 same-file = "1"
 dirs = "6"
 proptest = "1"
-insta = "1"
+insta = { version = "1", features = ["filters"] }
 assert_cmd = "2"
 predicates = "3"
 criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }

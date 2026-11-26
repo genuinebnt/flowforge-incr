@@ -23,7 +23,12 @@ trait Machine {
 
 /// Fold an event log into a state; on failure report WHICH event index broke the rules.
 fn replay<M: Machine>(events: &[M::Event]) -> Result<M::State, (usize, M::Error)> {
-    events.iter().enumerate().try_fold(M::initial(), |s, (i, e)| M::step(&s, e).map_err(|err| (i, err)))
+    events
+        .iter()
+        .enumerate()
+        .try_fold(M::initial(), |s, (i, e)| {
+            M::step(&s, e).map_err(|err| (i, err))
+        })
 }
 
 /// Every intermediate state (useful for debugging and for property tests).
@@ -90,17 +95,35 @@ impl Machine for Account {
     type Event = Tx;
     type Error = TxError;
     fn initial() -> Balance {
-        Balance { open: false, cents: 0 }
+        Balance {
+            open: false,
+            cents: 0,
+        }
     }
     fn step(s: &Balance, e: &Tx) -> Result<Balance, TxError> {
         match (s.open, e) {
-            (false, Tx::Open) => Ok(Balance { open: true, cents: 0 }),
+            (false, Tx::Open) => Ok(Balance {
+                open: true,
+                cents: 0,
+            }),
             (true, Tx::Open) => Err(TxError::AlreadyOpen),
             (false, _) => Err(TxError::NotOpen),
-            (true, Tx::Deposit(n)) => Ok(Balance { cents: s.cents + n, ..s.clone() }),
-            (true, Tx::Withdraw(n)) if *n <= s.cents => Ok(Balance { cents: s.cents - n, ..s.clone() }),
-            (true, Tx::Withdraw(n)) => Err(TxError::Insufficient { need: *n, have: s.cents }),
-            (true, Tx::Close) if s.cents == 0 => Ok(Balance { open: false, cents: 0 }),
+            (true, Tx::Deposit(n)) => Ok(Balance {
+                cents: s.cents + n,
+                ..s.clone()
+            }),
+            (true, Tx::Withdraw(n)) if *n <= s.cents => Ok(Balance {
+                cents: s.cents - n,
+                ..s.clone()
+            }),
+            (true, Tx::Withdraw(n)) => Err(TxError::Insufficient {
+                need: *n,
+                have: s.cents,
+            }),
+            (true, Tx::Close) if s.cents == 0 => Ok(Balance {
+                open: false,
+                cents: 0,
+            }),
             (true, Tx::Close) => Err(TxError::NonZeroClose),
         }
     }
@@ -115,28 +138,53 @@ impl<S: Copy + Eq + Hash + Debug, E: Copy + Eq + Hash + Debug> Table<S, E> {
     fn run(&self, events: &[E]) -> Result<S, String> {
         let mut s = self.start;
         for e in events {
-            s = *self.rules.get(&(s, *e)).ok_or_else(|| format!("no rule for {s:?} on {e:?}"))?;
+            s = *self
+                .rules
+                .get(&(s, *e))
+                .ok_or_else(|| format!("no rule for {s:?} on {e:?}"))?;
         }
         Ok(s)
     }
 }
 
 fn main() {
-    println!("{:?}", replay::<Turnstile>(&[Input::Push, Input::Coin, Input::Push]));
-    println!("{:?}", trace::<Turnstile>(&[Input::Coin, Input::Push]).unwrap());
+    println!(
+        "{:?}",
+        replay::<Turnstile>(&[Input::Push, Input::Coin, Input::Push])
+    );
+    println!(
+        "{:?}",
+        trace::<Turnstile>(&[Input::Coin, Input::Push]).unwrap()
+    );
 
-    let ok = [Tx::Open, Tx::Deposit(500), Tx::Withdraw(200), Tx::Withdraw(300), Tx::Close];
+    let ok = [
+        Tx::Open,
+        Tx::Deposit(500),
+        Tx::Withdraw(200),
+        Tx::Withdraw(300),
+        Tx::Close,
+    ];
     println!("{:?}", replay::<Account>(&ok));
     let bad = [Tx::Open, Tx::Deposit(100), Tx::Withdraw(500)];
     println!("{:?}", replay::<Account>(&bad));
     println!("{:?}", replay::<Account>(&[Tx::Deposit(1)]));
 
     // INVARIANT: replaying a prefix then the rest equals replaying everything (determinism / event-sourcing law)
-    let events = [Tx::Open, Tx::Deposit(50), Tx::Deposit(25), Tx::Withdraw(10), Tx::Withdraw(65), Tx::Close];
+    let events = [
+        Tx::Open,
+        Tx::Deposit(50),
+        Tx::Deposit(25),
+        Tx::Withdraw(10),
+        Tx::Withdraw(65),
+        Tx::Close,
+    ];
     let full = replay::<Account>(&events).unwrap();
     for k in 0..=events.len() {
         let prefix_state = replay::<Account>(&events[..k]).unwrap();
-        let continued = events[k..].iter().try_fold(prefix_state, |s, e| Account::step(&s, e)).unwrap();
+        let continued = events[k..]
+            .iter()
+            .try_fold(prefix_state, |s, e| Account::step(&s, e))
+            .unwrap();
         assert_eq!(continued, full, "split at {k}");
     }
     // INVARIANT via brute force: no event sequence can make the balance go negative (u64 + checks) or reopen a closed...
@@ -169,8 +217,24 @@ fn main() {
         }
         valid += ok as u32;
     }
-    println!("{} of {} length-5 sequences are fully valid", valid, seqs.len());
+    println!(
+        "{} of {} length-5 sequences are fully valid",
+        valid,
+        seqs.len()
+    );
 
-    let door: Table<&str, &str> = Table { start: "closed", rules: HashMap::from([(("closed", "open"), "open"), (("open", "close"), "closed"), (("closed", "lock"), "locked"), (("locked", "unlock"), "closed")]) };
-    println!("{:?} {:?}", door.run(&["open", "close", "lock"]), door.run(&["lock", "open"]));
+    let door: Table<&str, &str> = Table {
+        start: "closed",
+        rules: HashMap::from([
+            (("closed", "open"), "open"),
+            (("open", "close"), "closed"),
+            (("closed", "lock"), "locked"),
+            (("locked", "unlock"), "closed"),
+        ]),
+    };
+    println!(
+        "{:?} {:?}",
+        door.run(&["open", "close", "lock"]),
+        door.run(&["lock", "open"])
+    );
 }

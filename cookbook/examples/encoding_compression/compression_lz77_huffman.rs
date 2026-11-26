@@ -58,11 +58,17 @@ fn crc32(data: &[u8]) -> u32 {
     for (i, slot) in table.iter_mut().enumerate() {
         let mut c = i as u32;
         for _ in 0..8 {
-            c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            c = if c & 1 != 0 {
+                0xEDB8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
         }
         *slot = c;
     }
-    !data.iter().fold(!0u32, |c, &b| table[((c ^ b as u32) & 0xff) as usize] ^ (c >> 8))
+    !data.iter().fold(!0u32, |c, &b| {
+        table[((c ^ b as u32) & 0xff) as usize] ^ (c >> 8)
+    })
 }
 
 // ---------- bit IO (MSB-first so Huffman codes are written as-is) ----------
@@ -126,7 +132,11 @@ struct MatchFinder<'a> {
 }
 impl<'a> MatchFinder<'a> {
     fn new(data: &'a [u8]) -> Self {
-        MatchFinder { data, head: vec![NONE; 1 << HASH_BITS], prev: vec![NONE; data.len()] }
+        MatchFinder {
+            data,
+            head: vec![NONE; 1 << HASH_BITS],
+            prev: vec![NONE; data.len()],
+        }
     }
     fn hash(&self, i: usize) -> usize {
         let d = self.data;
@@ -157,7 +167,9 @@ impl<'a> MatchFinder<'a> {
             if dist > WINDOW {
                 break; // chain only gets older from here
             }
-            let l = (0..max_len).take_while(|&k| self.data[c + k] == self.data[i + k]).count();
+            let l = (0..max_len)
+                .take_while(|&k| self.data[c + k] == self.data[i + k])
+                .count();
             if l > best_len {
                 (best_len, best_dist) = (l, dist);
                 if l == max_len {
@@ -331,7 +343,12 @@ impl HuffDecoder {
         }
         let mut symbols = Vec::new();
         for l in 1..=MAX_CODE_LEN as u8 {
-            symbols.extend(lens.iter().enumerate().filter(|(_, x)| **x == l).map(|(s, _)| s as u16));
+            symbols.extend(
+                lens.iter()
+                    .enumerate()
+                    .filter(|(_, x)| **x == l)
+                    .map(|(s, _)| s as u16),
+            );
         }
         Ok(HuffDecoder { count, symbols })
     }
@@ -510,8 +527,9 @@ fn random_bytes(rng: &mut Rng, n: usize) -> Vec<u8> {
 
 fn text_like(rng: &mut Rng, words: usize) -> Vec<u8> {
     const W: [&str; 24] = [
-        "the", "of", "and", "stream", "token", "match", "window", "to", "in", "is", "compress", "huffman", "code",
-        "length", "distance", "a", "that", "with", "for", "data", "entropy", "bit", "table", "symbol",
+        "the", "of", "and", "stream", "token", "match", "window", "to", "in", "is", "compress",
+        "huffman", "code", "length", "distance", "a", "that", "with", "for", "data", "entropy",
+        "bit", "table", "symbol",
     ];
     let mut s = String::new();
     for _ in 0..words {
@@ -528,12 +546,20 @@ fn entropy(data: &[u8]) -> f64 {
     let mut freq = [0usize; 256];
     data.iter().for_each(|&b| freq[b as usize] += 1);
     let n = data.len() as f64;
-    freq.iter().filter(|&&f| f > 0).map(|&f| -(f as f64 / n) * (f as f64 / n).log2()).sum()
+    freq.iter()
+        .filter(|&&f| f > 0)
+        .map(|&f| -(f as f64 / n) * (f as f64 / n).log2())
+        .sum()
 }
 
 fn roundtrip(data: &[u8]) -> usize {
     let c = compress(data);
-    assert_eq!(decompress(&c).as_deref(), Ok(data), "round trip failed for len {}", data.len());
+    assert_eq!(
+        decompress(&c).as_deref(),
+        Ok(data),
+        "round trip failed for len {}",
+        data.len()
+    );
     assert_eq!(rle_decode(&rle_encode(data)).as_deref(), Ok(data));
     c.len()
 }
@@ -548,20 +574,31 @@ fn main() {
     roundtrip(&vec![0u8; 100_000]);
     roundtrip(b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     let zeros = compress(&vec![0u8; 100_000]);
-    assert!(zeros.len() < 700, "all-zero input should collapse: {}", zeros.len());
+    assert!(
+        zeros.len() < 700,
+        "all-zero input should collapse: {}",
+        zeros.len()
+    );
 
     // Tokenizer alone must be lossless, and overlapping matches must occur on run-heavy input.
     let sample = b"abcabcabcabcabc-abcabcabcabcabc";
     let toks = tokenize(sample);
     assert_eq!(untokenize(&toks), sample);
-    assert!(toks.iter().any(|t| matches!(t, Token::Match { len, dist } if dist < len)));
+    assert!(
+        toks.iter()
+            .any(|t| matches!(t, Token::Match { len, dist } if dist < len))
+    );
 
     // Length-limited Huffman: Fibonacci frequencies force a very deep optimal tree.
     let mut fib = vec![1u64, 1];
     for i in 2..40 {
         fib.push(fib[i - 1] + fib[i - 2]);
     }
-    assert!(huffman_lengths_unbounded(&fib).iter().any(|&l| l as usize > MAX_CODE_LEN));
+    assert!(
+        huffman_lengths_unbounded(&fib)
+            .iter()
+            .any(|&l| l as usize > MAX_CODE_LEN)
+    );
     let lens = huffman_lengths(&fib, MAX_CODE_LEN);
     assert!(lens.iter().all(|&l| l as usize <= MAX_CODE_LEN && l > 0));
     let kraft: f64 = lens.iter().map(|&l| 0.5f64.powi(l as i32)).sum();
@@ -590,14 +627,20 @@ fn main() {
     let victim = compress(&victim_src);
     assert_eq!(victim[4], 1, "victim should be Huffman mode");
     for cut in 0..victim.len() {
-        assert!(decompress(&victim[..cut]).is_err(), "truncation at {cut} accepted");
+        assert!(
+            decompress(&victim[..cut]).is_err(),
+            "truncation at {cut} accepted"
+        );
     }
     for byte in 0..victim.len() {
         for bit in 0..8 {
             let mut bad = victim.clone();
             bad[byte] ^= 1 << bit;
             if let Ok(out) = decompress(&bad) {
-                assert_eq!(out, victim_src, "corruption at {byte}:{bit} went undetected");
+                assert_eq!(
+                    out, victim_src,
+                    "corruption at {byte}:{bit} went undetected"
+                );
             }
         }
     }
@@ -615,9 +658,19 @@ fn main() {
     let text = text_like(&mut rng, 20_000);
     let repetitive: Vec<u8> = b"GET /index.html HTTP/1.1\r\nHost: example.org\r\n\r\n".repeat(2000);
     let random = random_bytes(&mut rng, 100_000);
-    let runs: Vec<u8> = (0..100_000).map(|i| b"AAAAABBBBBBBBBBBCC"[i / 7 % 18]).collect();
-    println!("{:<12} {:>8} {:>9} {:>9} {:>9} {:>8}", "input", "bytes", "H bits/B", "RLE", "LZ+Huff", "ratio");
-    for (name, data) in [("text-like", &text), ("repetitive", &repetitive), ("random", &random), ("runs", &runs)] {
+    let runs: Vec<u8> = (0..100_000)
+        .map(|i| b"AAAAABBBBBBBBBBBCC"[i / 7 % 18])
+        .collect();
+    println!(
+        "{:<12} {:>8} {:>9} {:>9} {:>9} {:>8}",
+        "input", "bytes", "H bits/B", "RLE", "LZ+Huff", "ratio"
+    );
+    for (name, data) in [
+        ("text-like", &text),
+        ("repetitive", &repetitive),
+        ("random", &random),
+        ("runs", &runs),
+    ] {
         let c = roundtrip(data);
         println!(
             "{:<12} {:>8} {:>9.2} {:>9} {:>9} {:>7.1}%",
@@ -632,6 +685,8 @@ fn main() {
     assert!(roundtrip(&text) < text.len() / 2);
     assert!(roundtrip(&repetitive) < repetitive.len() / 50);
     assert!(roundtrip(&random) <= random.len() + HEADER_LEN);
-    println!("entropy: random ~8 bits/byte => incompressible; text < 8 => Huffman wins; repeats => LZ77 wins big.");
+    println!(
+        "entropy: random ~8 bits/byte => incompressible; text < 8 => Huffman wins; repeats => LZ77 wins big."
+    );
     println!("ok");
 }

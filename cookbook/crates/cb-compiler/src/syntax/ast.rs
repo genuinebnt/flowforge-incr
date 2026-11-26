@@ -122,11 +122,17 @@ pub struct Type {
 #[derive(Clone, Debug)]
 pub enum TypeKind {
     /// `int`, `Point`, `Option<int>`; builtin names are resolved by sema.
-    Path { name: Ident, args: Vec<Type> },
+    Path {
+        name: Ident,
+        args: Vec<Type>,
+    },
     Array(Box<Type>),
     /// `()` is the empty tuple.
     Tuple(Vec<Type>),
-    Fn { params: Vec<Type>, ret: Option<Box<Type>> },
+    Fn {
+        params: Vec<Type>,
+        ret: Option<Box<Type>>,
+    },
     Never,
     Error,
 }
@@ -149,9 +155,16 @@ pub struct Stmt {
 
 #[derive(Clone, Debug)]
 pub enum StmtKind {
-    Let { pat: Pattern, ty: Option<Type>, init: Option<Expr> },
+    Let {
+        pat: Pattern,
+        ty: Option<Type>,
+        init: Option<Expr>,
+    },
     /// `semi == false` only for block-like expressions (`if`, `match`, loops, blocks).
-    Expr { expr: Expr, semi: bool },
+    Expr {
+        expr: Expr,
+        semi: bool,
+    },
     Error,
 }
 
@@ -206,7 +219,10 @@ impl BinOp {
         }
     }
     pub fn is_comparison(self) -> bool {
-        matches!(self, BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
+        matches!(
+            self,
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+        )
     }
 }
 
@@ -240,20 +256,44 @@ pub enum ExprKind {
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
     /// `target = value` (`op == None`) or `target op= value`.
-    Assign { op: Option<BinOp>, target: Box<Expr>, value: Box<Expr> },
-    Call { callee: Box<Expr>, args: Vec<Expr> },
-    MethodCall { recv: Box<Expr>, method: Ident, args: Vec<Expr> },
+    Assign {
+        op: Option<BinOp>,
+        target: Box<Expr>,
+        value: Box<Expr>,
+    },
+    Call {
+        callee: Box<Expr>,
+        args: Vec<Expr>,
+    },
+    MethodCall {
+        recv: Box<Expr>,
+        method: Ident,
+        args: Vec<Expr>,
+    },
     Field(Box<Expr>, Ident),
     /// `t.0`; the span covers the digits.
     TupleField(Box<Expr>, u32, Span),
     Index(Box<Expr>, Box<Expr>),
-    Struct { path: Path, fields: Vec<FieldInit> },
+    Struct {
+        path: Path,
+        fields: Vec<FieldInit>,
+    },
     Tuple(Vec<Expr>),
     Array(Vec<Expr>),
-    If { cond: Box<Expr>, then: Block, els: Option<Box<Expr>> },
-    Match { scrut: Box<Expr>, arms: Vec<MatchArm> },
+    If {
+        cond: Box<Expr>,
+        then: Block,
+        els: Option<Box<Expr>>,
+    },
+    Match {
+        scrut: Box<Expr>,
+        arms: Vec<MatchArm>,
+    },
     Block(Block),
-    While { cond: Box<Expr>, body: Block },
+    While {
+        cond: Box<Expr>,
+        body: Block,
+    },
     Loop(Block),
     Break(Option<Box<Expr>>),
     Continue,
@@ -273,12 +313,18 @@ pub struct Pattern {
 #[derive(Clone, Debug)]
 pub enum PatKind {
     Wild,
-    Binding { mutable: bool, name: Ident },
+    Binding {
+        mutable: bool,
+        name: Ident,
+    },
     Lit(Lit),
     Tuple(Vec<Pattern>),
     /// A struct or enum-variant pattern, decided by name resolution:
     /// `Point { x, .. }`, `Shape::Circle(r)`, `Option::None`.
-    Adt { path: Path, fields: PatFields },
+    Adt {
+        path: Path,
+        fields: PatFields,
+    },
     Or(Vec<Pattern>),
     Error,
 }
@@ -477,7 +523,9 @@ impl<'a> Node<'a> {
                     v.push(Node::Expr(cond));
                     v.push(Node::Block(body));
                 }
-                ExprKind::Break(x) | ExprKind::Return(x) => v.extend(x.iter().map(|e| Node::Expr(e))),
+                ExprKind::Break(x) | ExprKind::Return(x) => {
+                    v.extend(x.iter().map(|e| Node::Expr(e)))
+                }
                 ExprKind::Cast(a, t) => {
                     v.push(Node::Expr(a));
                     v.push(Node::Type(t));
@@ -501,7 +549,9 @@ impl<'a> Node<'a> {
                     match fields {
                         PatFields::Unit => {}
                         PatFields::Tuple(ps) => v.extend(ps.iter().map(Node::Pattern)),
-                        PatFields::Struct { fields, .. } => v.extend(fields.iter().map(Node::FieldPat)),
+                        PatFields::Struct { fields, .. } => {
+                            v.extend(fields.iter().map(Node::FieldPat))
+                        }
                     }
                 }
             },

@@ -161,7 +161,9 @@ fn execute(s: &Sqe, files: &Files, bufs: &Buffers, st: &KStats) -> i32 {
         Op::Nop => 0,
         Op::Read => {
             let files = files.lock().unwrap();
-            let Some(f) = files.get(&s.fd) else { return -EBADF };
+            let Some(f) = files.get(&s.fd) else {
+                return -EBADF;
+            };
             let mut b = bufs[s.buf as usize].lock().unwrap();
             let off = (s.off as usize).min(f.len());
             let n = (s.len as usize).min(f.len() - off).min(b.len());
@@ -170,7 +172,9 @@ fn execute(s: &Sqe, files: &Files, bufs: &Buffers, st: &KStats) -> i32 {
         }
         Op::Write => {
             let mut files = files.lock().unwrap();
-            let Some(f) = files.get_mut(&s.fd) else { return -EBADF };
+            let Some(f) = files.get_mut(&s.fd) else {
+                return -EBADF;
+            };
             let b = bufs[s.buf as usize].lock().unwrap();
             let (off, n) = (s.off as usize, (s.len as usize).min(b.len()));
             if f.len() < off + n {
@@ -201,7 +205,13 @@ fn kernel_batch(batch: &[Sqe], files: &Files, bufs: &Buffers, st: &KStats) -> Ve
         } else {
             broken = false;
         }
-        done.push((clock, Cqe { user_data: s.user_data, res }));
+        done.push((
+            clock,
+            Cqe {
+                user_data: s.user_data,
+                res,
+            },
+        ));
         if !linked {
             clock = 0;
         }
@@ -230,7 +240,10 @@ fn kernel_thread(
         while sent < cqes.len() {
             sent += cq.push_batch(&cqes[sent..]);
             if sent < cqes.len() {
-                assert!(t.elapsed() < Duration::from_secs(5), "CQ overflow: app is not reaping");
+                assert!(
+                    t.elapsed() < Duration::from_secs(5),
+                    "CQ overflow: app is not reaping"
+                );
                 thread::yield_now();
             }
         }
@@ -306,10 +319,17 @@ impl Uring {
             inflight: 0,
             tx,
             done_rx,
-            sys: Syscalls { register: 1, ..Default::default() }, // io_uring_register(BUFFERS) once
+            sys: Syscalls {
+                register: 1,
+                ..Default::default()
+            }, // io_uring_register(BUFFERS) once
             kernel: Some(h),
         };
-        Uring { inner: Rc::new(RefCell::new(inner)), bufs, kstats }
+        Uring {
+            inner: Rc::new(RefCell::new(inner)),
+            bufs,
+            kstats,
+        }
     }
 
     /// Queue SQEs locally (no syscall). Returns a future for all their results, in order.
@@ -320,11 +340,20 @@ impl Uring {
             s.user_data = i.next_ud;
             i.next_ud += 1;
             ids.push(s.user_data);
-            i.slots.insert(s.user_data, Slot { res: None, waker: None });
+            i.slots.insert(
+                s.user_data,
+                Slot {
+                    res: None,
+                    waker: None,
+                },
+            );
         }
         i.inflight += sqes.len();
         i.pending.extend(sqes);
-        Completion { ring: self.clone(), ids }
+        Completion {
+            ring: self.clone(),
+            ids,
+        }
     }
 
     /// Publish the pending batch into the SQ (one Release store) and do ONE "io_uring_enter".
@@ -367,7 +396,9 @@ impl Uring {
         {
             let mut i = self.inner.borrow_mut();
             i.sys.wait_enters += 1;
-            i.done_rx.recv_timeout(Duration::from_secs(5)).expect("kernel never completed");
+            i.done_rx
+                .recv_timeout(Duration::from_secs(5))
+                .expect("kernel never completed");
         }
         self.reap();
     }
@@ -377,12 +408,29 @@ impl Uring {
     }
 
     fn sqe(&self, opcode: Op, fd: i32, off: u64, buf: u32, len: u32, flags: u8) -> Sqe {
-        Sqe { opcode, fd, off, buf, len, user_data: 0, flags }
+        Sqe {
+            opcode,
+            fd,
+            off,
+            buf,
+            len,
+            user_data: 0,
+            flags,
+        }
     }
 
-    async fn read_at(&self, fd: i32, off: u64, len: u32, buf: u32, fixed: bool) -> std::io::Result<Vec<u8>> {
+    async fn read_at(
+        &self,
+        fd: i32,
+        off: u64,
+        len: u32,
+        buf: u32,
+        fixed: bool,
+    ) -> std::io::Result<Vec<u8>> {
         let f = if fixed { SQE_FIXED_BUF } else { 0 };
-        let res = self.submit(vec![self.sqe(Op::Read, fd, off, buf, len, f)]).await[0];
+        let res = self
+            .submit(vec![self.sqe(Op::Read, fd, off, buf, len, f)])
+            .await[0];
         if res < 0 {
             return Err(std::io::Error::from_raw_os_error(-res));
         }
@@ -408,7 +456,12 @@ impl Future for Completion {
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Vec<i32>> {
         let mut i = self.ring.inner.borrow_mut();
         if self.ids.iter().all(|id| i.slots[id].res.is_some()) {
-            return Poll::Ready(self.ids.iter().map(|id| i.slots.remove(id).unwrap().res.unwrap()).collect());
+            return Poll::Ready(
+                self.ids
+                    .iter()
+                    .map(|id| i.slots.remove(id).unwrap().res.unwrap())
+                    .collect(),
+            );
         }
         for id in &self.ids {
             i.slots.get_mut(id).unwrap().waker = Some(cx.waker().clone()); // user_data -> Waker
@@ -432,7 +485,14 @@ type Task = Pin<Box<dyn Future<Output = ()>>>;
 
 fn run_all(ring: &Uring, tasks: Vec<Task>) {
     let queue = Arc::new(Mutex::new((0..tasks.len()).collect::<VecDeque<_>>()));
-    let wakers: Vec<Waker> = (0..tasks.len()).map(|id| Waker::from(Arc::new(TaskWaker { id, queue: queue.clone() }))).collect();
+    let wakers: Vec<Waker> = (0..tasks.len())
+        .map(|id| {
+            Waker::from(Arc::new(TaskWaker {
+                id,
+                queue: queue.clone(),
+            }))
+        })
+        .collect();
     let mut tasks: Vec<Option<Task>> = tasks.into_iter().map(Some).collect();
     let (mut remaining, deadline) = (tasks.len(), Instant::now() + Duration::from_secs(15));
     while remaining > 0 {
@@ -441,7 +501,10 @@ fn run_all(ring: &Uring, tasks: Vec<Task>) {
             let next = queue.lock().unwrap().pop_front();
             let Some(id) = next else { break };
             if let Some(t) = tasks[id].as_mut() {
-                if t.as_mut().poll(&mut Context::from_waker(&wakers[id])).is_ready() {
+                if t.as_mut()
+                    .poll(&mut Context::from_waker(&wakers[id]))
+                    .is_ready()
+                {
                     tasks[id] = None;
                     remaining -= 1;
                 }
@@ -459,14 +522,24 @@ fn file_byte(fd: i32, j: usize) -> u8 {
     (fd as usize * 31 + j) as u8
 }
 fn make_files() -> HashMap<i32, Vec<u8>> {
-    (3..=6).map(|fd| (fd, (0..4096).map(|j| file_byte(fd, j)).collect())).collect()
+    (3..=6)
+        .map(|fd| (fd, (0..4096).map(|j| file_byte(fd, j)).collect()))
+        .collect()
 }
 
 fn demo_rings() {
     let (mut p, mut c) = ring::<u32>(4);
-    assert_eq!(p.push_batch(&[1, 2, 3, 4, 5, 6]), 4, "only 4 slots: the rest is refused, not overwritten");
+    assert_eq!(
+        p.push_batch(&[1, 2, 3, 4, 5, 6]),
+        4,
+        "only 4 slots: the rest is refused, not overwritten"
+    );
     assert_eq!((c.pop(), c.pop()), (Some(1), Some(2)));
-    assert_eq!(p.push_batch(&[7, 8, 9]), 2, "freed slots are reusable (wraparound)");
+    assert_eq!(
+        p.push_batch(&[7, 8, 9]),
+        2,
+        "freed slots are reusable (wraparound)"
+    );
     let rest: Vec<u32> = std::iter::from_fn(|| c.pop()).collect();
     assert_eq!(rest, [3, 4, 7, 8]);
     // two threads, a million-ish transfers, order preserved
@@ -499,7 +572,10 @@ fn demo_out_of_order() {
         .map(|k| {
             let (ring, order) = (ring.clone(), order.clone());
             Box::pin(async move {
-                let data = ring.read_at(3 + (k % 4) as i32, 8, 16, k, true).await.unwrap();
+                let data = ring
+                    .read_at(3 + (k % 4) as i32, 8, 16, k, true)
+                    .await
+                    .unwrap();
                 assert_eq!(data[0], file_byte(3 + (k % 4) as i32, 8));
                 order.borrow_mut().push(k);
             }) as Task
@@ -509,11 +585,22 @@ fn demo_out_of_order() {
     let order = order.borrow().clone();
     let mut sorted = order.clone();
     sorted.sort();
-    assert_eq!(sorted, (0..16).collect::<Vec<_>>(), "every op completed exactly once");
+    assert_eq!(
+        sorted,
+        (0..16).collect::<Vec<_>>(),
+        "every op completed exactly once"
+    );
     assert_ne!(order, sorted, "completions arrive out of submission order");
     let s = ring.sys();
-    assert_eq!((s.submit_enters, s.sqes), (1, 16), "16 SQEs, ONE submit syscall");
-    println!("out-of-order: 16 reads in {} submit syscall; completion order {order:?}", s.submit_enters);
+    assert_eq!(
+        (s.submit_enters, s.sqes),
+        (1, 16),
+        "16 SQEs, ONE submit syscall"
+    );
+    println!(
+        "out-of-order: 16 reads in {} submit syscall; completion order {order:?}",
+        s.submit_enters
+    );
 }
 
 fn demo_links() {
@@ -526,7 +613,10 @@ fn demo_links() {
     let (r1, r2, r3) = (r.clone(), r.clone(), r.clone());
     let tasks: Vec<Task> = vec![
         Box::pin(async move {
-            let steps = vec![a.sqe(Op::Read, 3, 0, 0, 128, SQE_FIXED_BUF), a.sqe(Op::Write, 5, 0, 0, 128, SQE_FIXED_BUF)];
+            let steps = vec![
+                a.sqe(Op::Read, 3, 0, 0, 128, SQE_FIXED_BUF),
+                a.sqe(Op::Write, 5, 0, 0, 128, SQE_FIXED_BUF),
+            ];
             r1.borrow_mut().0 = a.chain(steps).await;
         }),
         Box::pin(async move {
@@ -545,11 +635,18 @@ fn demo_links() {
     run_all(&ring, tasks);
     let (c1, c2, c3) = r.borrow().clone();
     assert_eq!(c1, [128, 128]);
-    assert_eq!(c2, [64, -EBADF, -ECANCELED, -ECANCELED], "a failure cancels the rest of ITS chain only");
+    assert_eq!(
+        c2,
+        [64, -EBADF, -ECANCELED, -ECANCELED],
+        "a failure cancels the rest of ITS chain only"
+    );
     assert_eq!(c3, 32);
     assert_eq!(ring.kstats.cancelled.load(Ordering::Relaxed), 2);
     let copied = ring.bufs[0].lock().unwrap()[..128].to_vec();
-    assert_eq!(copied, (0..128).map(|j| file_byte(3, j)).collect::<Vec<_>>());
+    assert_eq!(
+        copied,
+        (0..128).map(|j| file_byte(3, j)).collect::<Vec<_>>()
+    );
     // the cancelled write to fd 6 never happened: re-read fd 6 and compare with the pristine content
     let ring2 = ring.clone();
     let ok = Rc::new(RefCell::new(false));
@@ -561,7 +658,10 @@ fn demo_links() {
             *ok2.borrow_mut() = d == (0..64).map(|j| file_byte(6, j)).collect::<Vec<_>>();
         })],
     );
-    assert!(*ok.borrow(), "cancelled write must not have modified the file");
+    assert!(
+        *ok.borrow(),
+        "cancelled write must not have modified the file"
+    );
     println!("links: chain1 {c1:?}  chain2 {c2:?}  (independent op unaffected: {c3} bytes)");
 }
 
@@ -622,7 +722,10 @@ fn real_probe() {
         }
         return;
     }
-    println!("real io_uring: ring fd {fd}, sq_entries={}, cq_entries={}, features={:#x}", p.sq_entries, p.cq_entries, p.features);
+    println!(
+        "real io_uring: ring fd {fd}, sq_entries={}, cq_entries={}, features={:#x}",
+        p.sq_entries, p.cq_entries, p.features
+    );
     assert_eq!(std::mem::size_of::<IoUringParams>(), 120);
     // SAFETY: `fd` is a valid descriptor we just created and own; closed exactly once.
     unsafe { libc::close(fd as i32) };
@@ -637,7 +740,10 @@ fn main() {
     let (sys, maps_fixed) = workload(true, ops as usize);
     let epoll = readiness_syscalls(ops, 128);
     assert_eq!(sys.sqes, ops);
-    assert!(sys.total() * 10 < epoll, "batched submission should cut syscalls >10x: {sys:?} vs {epoll}");
+    assert!(
+        sys.total() * 10 < epoll,
+        "batched submission should cut syscalls >10x: {sys:?} vs {epoll}"
+    );
     assert_eq!(maps_fixed, 0, "registered buffers: no per-op mapping");
     println!(
         "10k reads: io_uring model = {} syscalls ({} submit + {} wait + {} register), readiness model = {} ({:.0}x more)",
@@ -650,7 +756,9 @@ fn main() {
     );
     let (_, maps_plain) = workload(false, 1000);
     assert_eq!(maps_plain, 1000);
-    println!("buffer maps: registered={maps_fixed} per 10k ops, unregistered={maps_plain} per 1k ops");
+    println!(
+        "buffer maps: registered={maps_fixed} per 10k ops, unregistered={maps_plain} per 1k ops"
+    );
 
     #[cfg(target_os = "linux")]
     real_probe();

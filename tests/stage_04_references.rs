@@ -7,23 +7,45 @@ use support::workloads::*;
 
 #[test]
 fn s04_t1_valid_references_pass() {
-    let wf = workflow(vec![task("a", &[]), task("b", &["a"]), task("c", &["a", "b"])]);
+    let wf = workflow(vec![
+        task("a", &[]),
+        task("b", &["a"]),
+        task("c", &["a", "b"]),
+    ]);
     assert_eq!(CliEngine.validate(&wf).map_err(|f| f.message), Ok(3));
 }
 
 #[test]
 fn s04_t2_unknown_dependency_is_named() {
     let wf = workflow(vec![task("a", &[]), task("b", &["ghost"])]);
-    let f = CliEngine.validate(&wf).expect_err("STAGE 4 HINT: `b` depends on a task that doesn't exist");
-    assert_eq!(f.kind, FailureKind::UnknownDependency, "stderr must contain `unknown dependency`. {}", f.message);
-    assert!(f.message.contains("ghost"), "STAGE 4 HINT: name the missing id in the error. {}", f.message);
+    let f = CliEngine
+        .validate(&wf)
+        .expect_err("STAGE 4 HINT: `b` depends on a task that doesn't exist");
+    assert_eq!(
+        f.kind,
+        FailureKind::UnknownDependency,
+        "stderr must contain `unknown dependency`. {}",
+        f.message
+    );
+    assert!(
+        f.message.contains("ghost"),
+        "STAGE 4 HINT: name the missing id in the error. {}",
+        f.message
+    );
 }
 
 #[test]
 fn s04_t3_duplicate_id_is_named() {
     let wf = workflow(vec![task("a", &[]), task("dup", &[]), task("dup", &["a"])]);
-    let f = CliEngine.validate(&wf).expect_err("two tasks share the id `dup`");
-    assert_eq!(f.kind, FailureKind::DuplicateTask, "stderr must contain `duplicate`. {}", f.message);
+    let f = CliEngine
+        .validate(&wf)
+        .expect_err("two tasks share the id `dup`");
+    assert_eq!(
+        f.kind,
+        FailureKind::DuplicateTask,
+        "stderr must contain `duplicate`. {}",
+        f.message
+    );
     assert!(f.message.contains("dup"), "{}", f.message);
 }
 

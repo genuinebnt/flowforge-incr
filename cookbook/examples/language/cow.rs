@@ -20,7 +20,11 @@ fn normalize(id: &str) -> Cow<'_, str> {
 fn main() {
     for id in ["upload", "Upload Video", "thumbnail-small"] {
         let n = normalize(id);
-        let kind = if matches!(n, Cow::Borrowed(_)) { "borrowed (no alloc)" } else { "owned (allocated)" };
+        let kind = if matches!(n, Cow::Borrowed(_)) {
+            "borrowed (no alloc)"
+        } else {
+            "owned (allocated)"
+        };
         println!("{id:>16} -> {n:<16} {kind}");
     }
 }

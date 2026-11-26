@@ -31,8 +31,12 @@ impl Rng {
         self.0 ^= self.0 << 17;
         self.0
     }
-    fn below(&mut self, n: usize) -> usize { (self.next() % n as u64) as usize }
-    fn f64(&mut self) -> f64 { (self.next() >> 11) as f64 / (1u64 << 53) as f64 }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    fn f64(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1u64 << 53) as f64
+    }
 }
 // ================================================================ 1. bin packing
 fn ffd(items: &[u32], cap: u32) -> usize {
@@ -78,7 +82,10 @@ fn bp_exact(items: &[u32], cap: u32) -> usize {
 fn greedy_cover(universe: u32, sets: &[u32]) -> usize {
     let (mut covered, mut used) = (0u32, 0);
     while covered != universe {
-        let best = sets.iter().max_by_key(|s| (**s & !covered).count_ones()).unwrap();
+        let best = sets
+            .iter()
+            .max_by_key(|s| (**s & !covered).count_ones())
+            .unwrap();
         covered |= best;
         used += 1;
     }
@@ -91,7 +98,9 @@ fn exact_cover(universe: u32, sets: &[u32]) -> usize {
         if k >= best {
             continue;
         }
-        let cov = (0..sets.len()).filter(|i| mask >> i & 1 == 1).fold(0, |a, i| a | sets[i]);
+        let cov = (0..sets.len())
+            .filter(|i| mask >> i & 1 == 1)
+            .fold(0, |a, i| a | sets[i]);
         if cov == universe {
             best = k;
         }
@@ -100,9 +109,15 @@ fn exact_cover(universe: u32, sets: &[u32]) -> usize {
 }
 // ================================================================ 3. metric TSP
 type Pts = Vec<(f64, f64)>;
-fn d(p: &Pts, a: usize, b: usize) -> f64 { ((p[a].0 - p[b].0).powi(2) + (p[a].1 - p[b].1).powi(2)).sqrt() }
-fn tour_len(p: &Pts, t: &[usize]) -> f64 { (0..t.len()).map(|i| d(p, t[i], t[(i + 1) % t.len()])).sum() }
-fn rand_pts(r: &mut Rng, n: usize) -> Pts { (0..n).map(|_| (r.f64() * 100.0, r.f64() * 100.0)).collect() }
+fn d(p: &Pts, a: usize, b: usize) -> f64 {
+    ((p[a].0 - p[b].0).powi(2) + (p[a].1 - p[b].1).powi(2)).sqrt()
+}
+fn tour_len(p: &Pts, t: &[usize]) -> f64 {
+    (0..t.len()).map(|i| d(p, t[i], t[(i + 1) % t.len()])).sum()
+}
+fn rand_pts(r: &mut Rng, n: usize) -> Pts {
+    (0..n).map(|_| (r.f64() * 100.0, r.f64() * 100.0)).collect()
+}
 fn held_karp(p: &Pts) -> f64 {
     let n = p.len();
     let full = 1usize << (n - 1); // city n-1 is the fixed start; subsets over the other n-1 cities
@@ -127,7 +142,9 @@ fn held_karp(p: &Pts) -> f64 {
             }
         }
     }
-    (0..n - 1).map(|j| dp[full - 1][j] + d(p, j, n - 1)).fold(f64::INFINITY, f64::min)
+    (0..n - 1)
+        .map(|j| dp[full - 1][j] + d(p, j, n - 1))
+        .fold(f64::INFINITY, f64::min)
 }
 /// 2-approximation: MST (Prim), then a preorder walk (shortcuts via the triangle inequality). Tour <= 2*MST <= 2*OPT.
 fn mst_double_tour(p: &Pts) -> Vec<usize> {
@@ -135,7 +152,10 @@ fn mst_double_tour(p: &Pts) -> Vec<usize> {
     let (mut in_t, mut parent, mut key) = (vec![false; n], vec![0; n], vec![f64::INFINITY; n]);
     key[0] = 0.0;
     for _ in 0..n {
-        let u = (0..n).filter(|&i| !in_t[i]).min_by(|&a, &b| key[a].partial_cmp(&key[b]).unwrap()).unwrap();
+        let u = (0..n)
+            .filter(|&i| !in_t[i])
+            .min_by(|&a, &b| key[a].partial_cmp(&key[b]).unwrap())
+            .unwrap();
         in_t[u] = true;
         for v in 0..n {
             if !in_t[v] && d(p, u, v) < key[v] {
@@ -178,7 +198,14 @@ fn two_opt(p: &Pts, mut t: Vec<usize>) -> Vec<usize> {
     }
 }
 /// Simulated annealing with a geometric cooling schedule T <- alpha*T. Accept worse moves with prob exp(-delta/T).
-fn anneal(p: &Pts, r: &mut Rng, t0: f64, alpha: f64, per_temp: usize, trace: &mut Vec<(f64, f64)>) -> f64 {
+fn anneal(
+    p: &Pts,
+    r: &mut Rng,
+    t0: f64,
+    alpha: f64,
+    per_temp: usize,
+    trace: &mut Vec<(f64, f64)>,
+) -> f64 {
     let n = p.len();
     let mut cur: Vec<usize> = (0..n).collect();
     let (mut cur_len, mut best, mut temp) = (tour_len(p, &cur), f64::INFINITY, t0);
@@ -221,7 +248,9 @@ fn beam_tsp(p: &Pts, w: usize) -> f64 {
         next.truncate(w);
         beam = next;
     }
-    beam.iter().map(|&(c, last, _)| c + d(p, last, 0)).fold(f64::INFINITY, f64::min)
+    beam.iter()
+        .map(|&(c, last, _)| c + d(p, last, 0))
+        .fold(f64::INFINITY, f64::min)
 }
 // ================================================================ hill climbing with restarts
 fn landscape(x: i64) -> f64 {
@@ -231,7 +260,10 @@ fn landscape(x: i64) -> f64 {
 }
 fn climb(mut x: i64) -> i64 {
     loop {
-        let best = [x - 1, x + 1].into_iter().filter(|c| (0..10_000).contains(c)).max_by(|a, b| landscape(*a).partial_cmp(&landscape(*b)).unwrap());
+        let best = [x - 1, x + 1]
+            .into_iter()
+            .filter(|c| (0..10_000).contains(c))
+            .max_by(|a, b| landscape(*a).partial_cmp(&landscape(*b)).unwrap());
         match best {
             Some(c) if landscape(c) > landscape(x) => x = c,
             _ => return x,
@@ -260,7 +292,9 @@ fn ga_knapsack(r: &mut Rng, w: &[usize], v: &[u32], cap: usize) -> u32 {
         }
         if ww <= cap { vv } else { 0 } // infeasible genomes die
     };
-    let mut pop: Vec<u32> = (0..60).map(|_| (r.next() as u32) & ((1 << n) - 1) & (r.next() as u32)).collect();
+    let mut pop: Vec<u32> = (0..60)
+        .map(|_| (r.next() as u32) & ((1 << n) - 1) & (r.next() as u32))
+        .collect();
     for _ in 0..120 {
         pop.sort_by_key(|&g| Reverse(fit(g)));
         let mut next = pop[..4].to_vec(); // elitism
@@ -345,7 +379,9 @@ impl Grid {
         None
     }
 }
-fn manhattan(n: usize, goal: usize) -> impl Fn(usize) -> usize { move |i| (i % n).abs_diff(goal % n) + (i / n).abs_diff(goal / n) }
+fn manhattan(n: usize, goal: usize) -> impl Fn(usize) -> usize {
+    move |i| (i % n).abs_diff(goal % n) + (i / n).abs_diff(goal / n)
+}
 /// (admissible, consistent) over all reachable cells.
 fn check_heuristic(g: &Grid, goal: usize, h: &dyn Fn(usize) -> usize) -> (bool, bool) {
     let dist = g.dist_to(goal);
@@ -369,27 +405,40 @@ fn main() {
         let n = 6 + r.below(7); // 6..=12 items
         let items: Vec<u32> = (0..n).map(|_| 10 + r.below(55) as u32).collect();
         let (h, opt) = (ffd(&items, 100), bp_exact(&items, 100));
-        assert!(opt <= h && h * 9 <= 11 * opt + 9, "FFD bound violated: {h} vs {opt}"); // FFD <= 11/9 OPT + 1
+        assert!(
+            opt <= h && h * 9 <= 11 * opt + 9,
+            "FFD bound violated: {h} vs {opt}"
+        ); // FFD <= 11/9 OPT + 1
         worst = worst.max(h as f64 / opt as f64);
         tight += (h == opt) as usize;
     }
-    println!("bin packing: FFD optimal in {tight}/300 instances, worst ratio {worst:.3} (bound 11/9 OPT + 1)");
+    println!(
+        "bin packing: FFD optimal in {tight}/300 instances, worst ratio {worst:.3} (bound 11/9 OPT + 1)"
+    );
     // 2. set cover
     let h_n = |n: u32| (1..=n).map(|i| 1.0 / i as f64).sum::<f64>();
     let mut worst = 0.0f64;
     for _ in 0..300 {
         let (n, m) = (8 + r.below(5) as u32, 6 + r.below(8));
         let universe = (1u32 << n) - 1;
-        let mut sets: Vec<u32> = (0..m).map(|_| (r.next() as u32) & (r.next() as u32) & universe).collect();
+        let mut sets: Vec<u32> = (0..m)
+            .map(|_| (r.next() as u32) & (r.next() as u32) & universe)
+            .collect();
         sets.push(universe & !sets.iter().fold(0, |a, s| a | s)); // guarantee coverage
         sets.retain(|&s| s != 0);
         sets.truncate(14);
         let universe = sets.iter().fold(0, |a, s| a | s);
         let (g, opt) = (greedy_cover(universe, &sets), exact_cover(universe, &sets));
-        assert!(g >= opt && g as f64 <= opt as f64 * h_n(universe.count_ones()) + 1e-9, "greedy cover exceeded H(n)");
+        assert!(
+            g >= opt && g as f64 <= opt as f64 * h_n(universe.count_ones()) + 1e-9,
+            "greedy cover exceeded H(n)"
+        );
         worst = worst.max(g as f64 / opt as f64);
     }
-    println!("set cover: greedy worst ratio {worst:.2} (guarantee H(n) = {:.2} for n=12)", h_n(12));
+    println!(
+        "set cover: greedy worst ratio {worst:.2} (guarantee H(n) = {:.2} for n=12)",
+        h_n(12)
+    );
     // 3. metric TSP: MST doubling, 2-opt, beam, annealing vs Held-Karp
     let (mut r_mst, mut r_2opt, mut r_nn, mut r_beam, mut worst_mst) = (0.0, 0.0, 0.0, 0.0, 0.0f64);
     let trials = 60;
@@ -398,7 +447,10 @@ fn main() {
         let opt = held_karp(&p);
         let mst = mst_double_tour(&p);
         let (lm, l2) = (tour_len(&p, &mst), tour_len(&p, &two_opt(&p, mst.clone())));
-        assert!(lm <= 2.0 * opt + 1e-9 && lm >= opt - 1e-9, "MST doubling must be within 2*OPT");
+        assert!(
+            lm <= 2.0 * opt + 1e-9 && lm >= opt - 1e-9,
+            "MST doubling must be within 2*OPT"
+        );
         assert!(l2 <= lm + 1e-9 && l2 >= opt - 1e-9);
         let (nn, beam) = (beam_tsp(&p, 1), beam_tsp(&p, 40));
         assert!(nn >= opt - 1e-9 && beam >= opt - 1e-9);
@@ -416,9 +468,15 @@ fn main() {
         r_nn / t,
         r_beam / t
     );
-    assert!(r_2opt <= r_mst && r_beam <= r_nn, "local search and wider beams help on average");
+    assert!(
+        r_2opt <= r_mst && r_beam <= r_nn,
+        "local search and wider beams help on average"
+    );
     let p8 = rand_pts(&mut r, 8);
-    assert!((beam_tsp(&p8, 1_000_000) - held_karp(&p8)).abs() < 1e-9, "unbounded beam = exhaustive = exact");
+    assert!(
+        (beam_tsp(&p8, 1_000_000) - held_karp(&p8)).abs() < 1e-9,
+        "unbounded beam = exhaustive = exact"
+    );
     // simulated annealing, geometric cooling
     let p = rand_pts(&mut r, 11);
     let opt = held_karp(&p);
@@ -438,10 +496,22 @@ fn main() {
     for k in (0..trace.len()).step_by(trace.len() / 8) {
         println!("  T={:>8.3}  current tour {:>7.2}", trace[k].0, trace[k].1);
     }
-    println!("  random avg {random_avg:.1}, annealed best {best:.2}, optimal {opt:.2} (ratio {:.3})", best / opt);
-    assert!(best < random_avg * 0.6, "annealing must beat random tours clearly");
-    assert!(best <= opt * 1.10 + 1e-9, "annealing should be close to optimal at n=11");
-    assert!(trace.first().unwrap().1 > trace.last().unwrap().1, "tour cost falls as the system cools");
+    println!(
+        "  random avg {random_avg:.1}, annealed best {best:.2}, optimal {opt:.2} (ratio {:.3})",
+        best / opt
+    );
+    assert!(
+        best < random_avg * 0.6,
+        "annealing must beat random tours clearly"
+    );
+    assert!(
+        best <= opt * 1.10 + 1e-9,
+        "annealing should be close to optimal at n=11"
+    );
+    assert!(
+        trace.first().unwrap().1 > trace.last().unwrap().1,
+        "tour cost falls as the system cools"
+    );
     // hill climbing with random restarts
     let global = (0..10_000).map(landscape).fold(f64::NEG_INFINITY, f64::max);
     let single = landscape(climb(1000));
@@ -451,9 +521,18 @@ fn main() {
         local_maxima.insert(x);
         best_r = best_r.max(landscape(x));
     }
-    println!("\nhill climbing: global max {global:.2}; one start {single:.2}; 100 restarts {best_r:.2} ({} distinct local maxima found)", local_maxima.len());
-    assert!(local_maxima.len() > 5 && single < global - 1.0, "a single climb gets stuck in a local maximum");
-    assert!(best_r >= single && global - best_r < 1.0, "restarts escape the trap");
+    println!(
+        "\nhill climbing: global max {global:.2}; one start {single:.2}; 100 restarts {best_r:.2} ({} distinct local maxima found)",
+        local_maxima.len()
+    );
+    assert!(
+        local_maxima.len() > 5 && single < global - 1.0,
+        "a single climb gets stuck in a local maximum"
+    );
+    assert!(
+        best_r >= single && global - best_r < 1.0,
+        "restarts escape the trap"
+    );
     // genetic algorithm vs knapsack DP
     let (mut worst_ga, trials) = (1.0f64, 20);
     for _ in 0..trials {
@@ -462,7 +541,10 @@ fn main() {
         let v: Vec<u32> = (0..n).map(|_| 10 + r.below(90) as u32).collect();
         let cap = w.iter().sum::<usize>() / 2;
         let (opt, ga) = (knapsack_dp(&w, &v, cap), ga_knapsack(&mut r, &w, &v, cap));
-        assert!(ga <= opt, "a feasible GA solution can never beat the exact optimum");
+        assert!(
+            ga <= opt,
+            "a feasible GA solution can never beat the exact optimum"
+        );
         worst_ga = worst_ga.min(ga as f64 / opt as f64);
     }
     println!("genetic knapsack n=18: worst GA/OPT over {trials} instances = {worst_ga:.3}");
@@ -474,19 +556,37 @@ fn main() {
         let goal = g.n * g.n - 1;
         let man = manhattan(g.n, goal);
         let inflated = |i: usize| 3 * man(i);
-        assert_eq!(check_heuristic(&g, goal, &man), (true, true), "Manhattan is admissible and consistent on a 4-connected unit grid");
-        let Some(opt) = g.astar(goal, &man) else { continue };
-        assert_eq!(opt, g.dist_to(goal)[0], "A* with an admissible heuristic is optimal");
+        assert_eq!(
+            check_heuristic(&g, goal, &man),
+            (true, true),
+            "Manhattan is admissible and consistent on a 4-connected unit grid"
+        );
+        let Some(opt) = g.astar(goal, &man) else {
+            continue;
+        };
+        assert_eq!(
+            opt,
+            g.dist_to(goal)[0],
+            "A* with an admissible heuristic is optimal"
+        );
         checked += 1;
         let (adm, _) = check_heuristic(&g, goal, &inflated);
         let weighted = g.astar(goal, &inflated).unwrap();
-        assert!(weighted >= opt && weighted <= 3 * opt, "weighted A* is bounded by w * OPT");
+        assert!(
+            weighted >= opt && weighted <= 3 * opt,
+            "weighted A* is bounded by w * OPT"
+        );
         if weighted > opt {
             suboptimal += 1;
-            assert!(!adm, "only an inadmissible heuristic can return a suboptimal path");
+            assert!(
+                !adm,
+                "only an inadmissible heuristic can return a suboptimal path"
+            );
         }
     }
-    println!("\nA* on {checked} random 12x12 grids: Manhattan admissible+consistent everywhere; 3x Manhattan returned a longer path on {suboptimal} grids");
+    println!(
+        "\nA* on {checked} random 12x12 grids: Manhattan admissible+consistent everywhere; 3x Manhattan returned a longer path on {suboptimal} grids"
+    );
     assert!(suboptimal > 0);
     println!("all assertions passed");
 }

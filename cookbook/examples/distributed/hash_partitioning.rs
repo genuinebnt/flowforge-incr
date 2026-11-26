@@ -48,14 +48,24 @@ impl Partitioner for Modulo {
 struct Ring(BTreeMap<u64, usize>);
 impl Ring {
     fn new(nodes: usize, vnodes: u64) -> Self {
-        Ring((0..nodes).flat_map(|n| (0..vnodes).map(move |v| (node_hash(n, v), n))).collect())
+        Ring(
+            (0..nodes)
+                .flat_map(|n| (0..vnodes).map(move |v| (node_hash(n, v), n)))
+                .collect(),
+        )
     }
 }
 impl Partitioner for Ring {
     fn assign(&self, key: u64) -> usize {
         let h = mix(key);
         // first point at or after h, wrapping to the smallest point
-        *self.0.range(h..).next().or_else(|| self.0.iter().next()).unwrap().1
+        *self
+            .0
+            .range(h..)
+            .next()
+            .or_else(|| self.0.iter().next())
+            .unwrap()
+            .1
     }
 }
 
@@ -64,7 +74,9 @@ impl Partitioner for Rendezvous {
     fn assign(&self, key: u64) -> usize {
         let h = mix(key);
         // each node's weight for this key is independent of the other nodes, so removing a node only affects keys it won
-        (0..self.0).max_by_key(|&n| mix(h ^ node_hash(n, 77))).unwrap()
+        (0..self.0)
+            .max_by_key(|&n| mix(h ^ node_hash(n, 77)))
+            .unwrap()
     }
 }
 
@@ -91,8 +103,14 @@ impl Maglev {
     fn new(nodes: usize) -> Self {
         let m = Self::M;
         // each node walks its own permutation: slot_j = (offset + j*skip) mod M; skip in 1..M-1 is coprime to prime M so it visits every slot
-        let perms: Vec<(usize, usize)> =
-            (0..nodes).map(|n| ((node_hash(n, 1) % m as u64) as usize, (node_hash(n, 2) % (m as u64 - 1)) as usize + 1)).collect();
+        let perms: Vec<(usize, usize)> = (0..nodes)
+            .map(|n| {
+                (
+                    (node_hash(n, 1) % m as u64) as usize,
+                    (node_hash(n, 2) % (m as u64 - 1)) as usize + 1,
+                )
+            })
+            .collect();
         let (mut next, mut table, mut filled) = (vec![0usize; nodes], vec![usize::MAX; m], 0);
         while filled < m {
             for n in 0..nodes {
@@ -155,37 +173,77 @@ fn ns_per_lookup(p: &dyn Partitioner) -> f64 {
 fn main() {
     const N: usize = 10;
     let schemes: [(&str, Box<dyn Fn(usize) -> Box<dyn Partitioner>>, &str); 5] = [
-        ("modulo", Box::new(|n| Box::new(Modulo(n))), "O(1) memory, O(1) time"),
-        ("ring v=200", Box::new(|n| Box::new(Ring::new(n, 200))), "N*200 points, O(log) time"),
-        ("rendezvous", Box::new(|n| Box::new(Rendezvous(n))), "O(N) memory/time per key"),
-        ("jump", Box::new(|n| Box::new(Jump(n))), "O(1) memory, O(ln N) time"),
-        ("maglev", Box::new(|n| Box::new(Maglev::new(n))), "65537-entry table, O(1) time"),
+        (
+            "modulo",
+            Box::new(|n| Box::new(Modulo(n))),
+            "O(1) memory, O(1) time",
+        ),
+        (
+            "ring v=200",
+            Box::new(|n| Box::new(Ring::new(n, 200))),
+            "N*200 points, O(log) time",
+        ),
+        (
+            "rendezvous",
+            Box::new(|n| Box::new(Rendezvous(n))),
+            "O(N) memory/time per key",
+        ),
+        (
+            "jump",
+            Box::new(|n| Box::new(Jump(n))),
+            "O(1) memory, O(ln N) time",
+        ),
+        (
+            "maglev",
+            Box::new(|n| Box::new(Maglev::new(n))),
+            "65537-entry table, O(1) time",
+        ),
     ];
-    println!("{:<12}{:>10}{:>12}{:>12}{:>10}   notes", "scheme", "max/mean", "moved(add)", "moved(rem)", "ns/key");
+    println!(
+        "{:<12}{:>10}{:>12}{:>12}{:>10}   notes",
+        "scheme", "max/mean", "moved(add)", "moved(rem)", "ns/key"
+    );
     let mut r = std::collections::HashMap::new();
     for (name, build, notes) in &schemes {
         let (base, plus, minus) = (build(N), build(N + 1), build(N - 1));
         let imb = imbalance(&*base, N);
         let (add, add_to_new) = moved(&*base, &*plus, Some(N));
         let (rem, _) = moved(&*base, &*minus, None);
-        println!("{name:<12}{imb:>10.3}{add:>12.3}{rem:>12.3}{:>10.1}   {notes}", ns_per_lookup(&*base));
+        println!(
+            "{name:<12}{imb:>10.3}{add:>12.3}{rem:>12.3}{:>10.1}   {notes}",
+            ns_per_lookup(&*base)
+        );
         r.insert(*name, (imb, add, rem, add_to_new));
     }
     let ideal = 1.0 / (N + 1) as f64;
     println!("ideal move fraction when adding the 11th node: {ideal:.3}");
 
-    assert!(r["modulo"].1 > 0.8 && r["modulo"].2 > 0.8, "modulo reshuffles most keys");
+    assert!(
+        r["modulo"].1 > 0.8 && r["modulo"].2 > 0.8,
+        "modulo reshuffles most keys"
+    );
     for s in ["jump", "rendezvous"] {
         assert!((0.06..0.13).contains(&r[s].1), "{s} add moved {}", r[s].1);
         assert!(r[s].3, "{s}: keys may only move to the NEW node");
         assert!(r[s].0 < 1.1, "{s} imbalance {}", r[s].0);
     }
     assert!((0.05..0.16).contains(&r["jump"].2) && (0.05..0.16).contains(&r["rendezvous"].2));
-    assert!(r["ring v=200"].0 < 1.4 && (0.04..0.2).contains(&r["ring v=200"].1) && r["ring v=200"].2 < 0.25);
-    assert!(r["maglev"].0 < 1.1 && r["maglev"].1 < 0.4 && r["maglev"].2 < 0.5, "maglev disruption: {:?}", r["maglev"]);
+    assert!(
+        r["ring v=200"].0 < 1.4
+            && (0.04..0.2).contains(&r["ring v=200"].1)
+            && r["ring v=200"].2 < 0.25
+    );
+    assert!(
+        r["maglev"].0 < 1.1 && r["maglev"].1 < 0.4 && r["maglev"].2 < 0.5,
+        "maglev disruption: {:?}",
+        r["maglev"]
+    );
 
     // Why vnodes: a ring with a single point per node is badly unbalanced.
-    let (one, many) = (imbalance(&Ring::new(N, 1), N), imbalance(&Ring::new(N, 200), N));
+    let (one, many) = (
+        imbalance(&Ring::new(N, 1), N),
+        imbalance(&Ring::new(N, 200), N),
+    );
     println!("ring imbalance: 1 vnode/node = {one:.2}, 200 vnodes/node = {many:.2}");
     assert!(one > many && many < 1.4);
 

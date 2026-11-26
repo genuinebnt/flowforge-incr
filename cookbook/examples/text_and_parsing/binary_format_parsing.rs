@@ -22,25 +22,64 @@ use std::fmt;
 
 #[derive(Debug, Clone, PartialEq)]
 enum ReadError {
-    Eof { offset: usize, wanted: usize, have: usize },
-    BitEof { bit_offset: usize },
-    VarintOverflow { offset: usize },
-    BadMagic { offset: usize },
-    BadCrc { offset: usize, expected: u32, actual: u32 },
-    InvalidValue { offset: usize, what: &'static str },
-    TrailingBytes { offset: usize },
+    Eof {
+        offset: usize,
+        wanted: usize,
+        have: usize,
+    },
+    BitEof {
+        bit_offset: usize,
+    },
+    VarintOverflow {
+        offset: usize,
+    },
+    BadMagic {
+        offset: usize,
+    },
+    BadCrc {
+        offset: usize,
+        expected: u32,
+        actual: u32,
+    },
+    InvalidValue {
+        offset: usize,
+        what: &'static str,
+    },
+    TrailingBytes {
+        offset: usize,
+    },
 }
 
 impl fmt::Display for ReadError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            ReadError::Eof { offset, wanted, have } => write!(f, "truncated at {offset:#x}: wanted {wanted} byte(s), have {have}"),
+            ReadError::Eof {
+                offset,
+                wanted,
+                have,
+            } => write!(
+                f,
+                "truncated at {offset:#x}: wanted {wanted} byte(s), have {have}"
+            ),
             ReadError::BitEof { bit_offset } => write!(f, "ran out of bits at bit {bit_offset}"),
-            ReadError::VarintOverflow { offset } => write!(f, "varint at {offset:#x} overflows u64"),
+            ReadError::VarintOverflow { offset } => {
+                write!(f, "varint at {offset:#x} overflows u64")
+            }
             ReadError::BadMagic { offset } => write!(f, "bad magic at {offset:#x}"),
-            ReadError::BadCrc { offset, expected, actual } => write!(f, "crc mismatch at {offset:#x}: stored {expected:08x}, computed {actual:08x}"),
-            ReadError::InvalidValue { offset, what } => write!(f, "invalid value at {offset:#x}: {what}"),
-            ReadError::TrailingBytes { offset } => write!(f, "unexpected trailing bytes at {offset:#x}"),
+            ReadError::BadCrc {
+                offset,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "crc mismatch at {offset:#x}: stored {expected:08x}, computed {actual:08x}"
+            ),
+            ReadError::InvalidValue { offset, what } => {
+                write!(f, "invalid value at {offset:#x}: {what}")
+            }
+            ReadError::TrailingBytes { offset } => {
+                write!(f, "unexpected trailing bytes at {offset:#x}")
+            }
         }
     }
 }
@@ -66,7 +105,11 @@ macro_rules! int_readers {
 
 impl<'a> Reader<'a> {
     fn new(buf: &'a [u8]) -> Self {
-        Reader { buf, pos: 0, base: 0 }
+        Reader {
+            buf,
+            pos: 0,
+            base: 0,
+        }
     }
     fn offset(&self) -> usize {
         self.base + self.pos
@@ -80,7 +123,11 @@ impl<'a> Reader<'a> {
 
     fn peek(&self, n: usize) -> Res<&'a [u8]> {
         if n > self.remaining() {
-            return Err(ReadError::Eof { offset: self.offset(), wanted: n, have: self.remaining() });
+            return Err(ReadError::Eof {
+                offset: self.offset(),
+                wanted: n,
+                have: self.remaining(),
+            });
         }
         Ok(&self.buf[self.pos..self.pos + n]) // cannot overflow: pos + n <= len was just checked
     }
@@ -128,7 +175,10 @@ impl<'a> Reader<'a> {
     /// a length that must fit `usize` (it will normally be checked against `remaining` by `take` right after)
     fn len(&mut self) -> Res<usize> {
         let at = self.offset();
-        usize::try_from(self.varint()?).map_err(|_| ReadError::InvalidValue { offset: at, what: "length too large" })
+        usize::try_from(self.varint()?).map_err(|_| ReadError::InvalidValue {
+            offset: at,
+            what: "length too large",
+        })
     }
     fn bytes_lp(&mut self) -> Res<&'a [u8]> {
         let n = self.len()?;
@@ -137,7 +187,11 @@ impl<'a> Reader<'a> {
     /// Carve out the next `n` bytes as an independent reader: the child cannot read past its section.
     fn sub_reader(&mut self, n: usize) -> Res<Reader<'a>> {
         let base = self.offset();
-        Ok(Reader { buf: self.take(n)?, pos: 0, base })
+        Ok(Reader {
+            buf: self.take(n)?,
+            pos: 0,
+            base,
+        })
     }
     /// Skip padding up to a multiple of `n` (relative to this reader's start). Non-zero padding is rejected:
     /// hidden bytes are a classic smuggling channel and make files non-canonical.
@@ -145,17 +199,29 @@ impl<'a> Reader<'a> {
         let pad = (n - self.pos % n) % n;
         let at = self.offset();
         if self.take(pad)?.iter().any(|&b| b != 0) {
-            return Err(ReadError::InvalidValue { offset: at, what: "non-zero padding" });
+            return Err(ReadError::InvalidValue {
+                offset: at,
+                what: "non-zero padding",
+            });
         }
         Ok(())
     }
     fn finish(&self) -> Res<()> {
-        if self.is_empty() { Ok(()) } else { Err(ReadError::TrailingBytes { offset: self.offset() }) }
+        if self.is_empty() {
+            Ok(())
+        } else {
+            Err(ReadError::TrailingBytes {
+                offset: self.offset(),
+            })
+        }
     }
 }
 
 fn utf8_at(b: &[u8], offset: usize) -> Res<&str> {
-    std::str::from_utf8(b).map_err(|e| ReadError::InvalidValue { offset: offset + e.valid_up_to(), what: "invalid utf-8" })
+    std::str::from_utf8(b).map_err(|e| ReadError::InvalidValue {
+        offset: offset + e.valid_up_to(),
+        what: "invalid utf-8",
+    })
 }
 
 fn put_varint(out: &mut Vec<u8>, mut v: u64) {
@@ -197,7 +263,9 @@ fn encode_record(r: &Record, out: &mut Vec<u8>) {
         put_tlv(out, TAG_SCORE, &s.to_be_bytes());
     }
     let mut labels = Vec::new();
-    r.labels.iter().for_each(|l| put_tlv(&mut labels, 1, l.as_bytes()));
+    r.labels
+        .iter()
+        .for_each(|l| put_tlv(&mut labels, 1, l.as_bytes()));
     put_tlv(out, TAG_LABELS, &labels);
 }
 
@@ -222,8 +290,17 @@ fn decode_record<'a>(r: &mut Reader<'a>) -> Res<Record<'a>> {
             _ => skipped += 1, // unknown tag: its bytes were already consumed by sub_reader
         }
     }
-    let name = name.ok_or(ReadError::InvalidValue { offset: r.offset(), what: "missing name" })?;
-    Ok(Record { name, id, scores, labels, skipped })
+    let name = name.ok_or(ReadError::InvalidValue {
+        offset: r.offset(),
+        what: "missing name",
+    })?;
+    Ok(Record {
+        name,
+        id,
+        scores,
+        labels,
+        skipped,
+    })
 }
 
 fn decode_labels<'a>(v: &mut Reader<'a>, labels: &mut Vec<&'a str>) -> Res<()> {
@@ -259,7 +336,11 @@ const CRC_TABLE: [u32; 256] = {
     while i < 256 {
         let (mut c, mut k) = (i as u32, 0);
         while k < 8 {
-            c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+            c = if c & 1 != 0 {
+                0xEDB8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
             k += 1;
         }
         t[i] = c;
@@ -306,7 +387,8 @@ fn encode_container(h: &Header, text: &[&str], data: &[&[u8]]) -> Vec<u8> {
     head.extend_from_slice(&h.height.to_be_bytes());
     head.push(h.depth);
     write_chunk(&mut out, b"HEAD", &head);
-    text.iter().for_each(|t| write_chunk(&mut out, b"tEXt", t.as_bytes()));
+    text.iter()
+        .for_each(|t| write_chunk(&mut out, b"tEXt", t.as_bytes()));
     data.iter().for_each(|d| write_chunk(&mut out, b"DATA", d));
     write_chunk(&mut out, b"IEND", &[]);
     out
@@ -323,24 +405,42 @@ fn read_chunk<'a>(r: &mut Reader<'a>) -> Res<Chunk<'a>> {
     let len = r.u32_be()? as usize;
     let kind: [u8; 4] = r.array()?;
     if !kind.iter().all(u8::is_ascii_alphabetic) {
-        return Err(ReadError::InvalidValue { offset: offset + 4, what: "chunk type must be ASCII letters" });
+        return Err(ReadError::InvalidValue {
+            offset: offset + 4,
+            what: "chunk type must be ASCII letters",
+        });
     }
     let data = r.take(len)?; // a lying `len` just fails here; nothing is allocated from it
     let crc_at = r.offset();
     let expected = r.u32_be()?;
     let actual = crc32_parts(&[&kind, data]);
     if expected != actual {
-        return Err(ReadError::BadCrc { offset: crc_at, expected, actual });
+        return Err(ReadError::BadCrc {
+            offset: crc_at,
+            expected,
+            actual,
+        });
     }
     Ok(Chunk { kind, data, offset })
 }
 
 fn parse_header(c: &Chunk) -> Res<Header> {
-    let mut r = Reader { buf: c.data, pos: 0, base: c.offset + 8 };
-    let h = Header { width: r.u32_be()?, height: r.u32_be()?, depth: r.u8()? };
+    let mut r = Reader {
+        buf: c.data,
+        pos: 0,
+        base: c.offset + 8,
+    };
+    let h = Header {
+        width: r.u32_be()?,
+        height: r.u32_be()?,
+        depth: r.u8()?,
+    };
     r.finish()?;
     if !matches!(h.depth, 1 | 2 | 4 | 8 | 16) {
-        return Err(ReadError::InvalidValue { offset: c.offset + 16, what: "bad bit depth" });
+        return Err(ReadError::InvalidValue {
+            offset: c.offset + 16,
+            what: "bad bit depth",
+        });
     }
     Ok(h)
 }
@@ -352,13 +452,26 @@ fn parse_container(buf: &[u8]) -> Res<Container<'_>> {
     }
     let first = read_chunk(&mut r)?;
     if &first.kind != b"HEAD" {
-        return Err(ReadError::InvalidValue { offset: first.offset, what: "first chunk must be HEAD" });
+        return Err(ReadError::InvalidValue {
+            offset: first.offset,
+            what: "first chunk must be HEAD",
+        });
     }
-    let mut c = Container { header: parse_header(&first)?, data: vec![], text: vec![], ignored: 0 };
+    let mut c = Container {
+        header: parse_header(&first)?,
+        data: vec![],
+        text: vec![],
+        ignored: 0,
+    };
     loop {
         let ch = read_chunk(&mut r)?; // running out of input before IEND is an error: catches every truncation
         match &ch.kind {
-            b"IEND" if !ch.data.is_empty() => return Err(ReadError::InvalidValue { offset: ch.offset, what: "IEND must be empty" }),
+            b"IEND" if !ch.data.is_empty() => {
+                return Err(ReadError::InvalidValue {
+                    offset: ch.offset,
+                    what: "IEND must be empty",
+                });
+            }
             b"IEND" => {
                 r.finish()?;
                 return Ok(c);
@@ -366,7 +479,12 @@ fn parse_container(buf: &[u8]) -> Res<Container<'_>> {
             b"DATA" => c.data.push(ch.data),
             b"tEXt" => c.text.push(utf8_at(ch.data, ch.offset + 8)?),
             k if k[0].is_ascii_lowercase() => c.ignored += 1, // ancillary: safe to skip
-            _ => return Err(ReadError::InvalidValue { offset: ch.offset, what: "unknown critical chunk" }),
+            _ => {
+                return Err(ReadError::InvalidValue {
+                    offset: ch.offset,
+                    what: "unknown critical chunk",
+                });
+            }
         }
     }
 }
@@ -387,17 +505,24 @@ impl<'a> BitReader<'a> {
         self.buf.len() * 8 - self.bit
     }
     fn read_bit(&mut self) -> Res<u8> {
-        let byte = *self.buf.get(self.bit / 8).ok_or(ReadError::BitEof { bit_offset: self.bit })?;
+        let byte = *self.buf.get(self.bit / 8).ok_or(ReadError::BitEof {
+            bit_offset: self.bit,
+        })?;
         let b = (byte >> (7 - self.bit % 8)) & 1;
         self.bit += 1;
         Ok(b)
     }
     fn read_bits(&mut self, n: u32) -> Res<u64> {
         if n > 64 {
-            return Err(ReadError::InvalidValue { offset: self.bit / 8, what: "more than 64 bits requested" });
+            return Err(ReadError::InvalidValue {
+                offset: self.bit / 8,
+                what: "more than 64 bits requested",
+            });
         }
         if n as usize > self.bits_left() {
-            return Err(ReadError::BitEof { bit_offset: self.bit }); // all-or-nothing: position unchanged
+            return Err(ReadError::BitEof {
+                bit_offset: self.bit,
+            }); // all-or-nothing: position unchanged
         }
         (0..n).try_fold(0u64, |acc, _| Ok((acc << 1) | u64::from(self.read_bit()?)))
     }
@@ -408,7 +533,10 @@ impl<'a> BitReader<'a> {
         while self.read_bit()? == 0 {
             zeros += 1;
             if zeros > 31 {
-                return Err(ReadError::InvalidValue { offset: start / 8, what: "exp-golomb too long" });
+                return Err(ReadError::InvalidValue {
+                    offset: start / 8,
+                    what: "exp-golomb too long",
+                });
             }
         }
         Ok(((1u64 << zeros) - 1 + self.read_bits(zeros)?) as u32)
@@ -422,7 +550,10 @@ impl<'a> BitReader<'a> {
     fn align_byte(&mut self) -> Res<()> {
         while self.bit % 8 != 0 {
             if self.read_bit()? != 0 {
-                return Err(ReadError::InvalidValue { offset: self.bit / 8, what: "non-zero bit padding" });
+                return Err(ReadError::InvalidValue {
+                    offset: self.bit / 8,
+                    what: "non-zero bit padding",
+                });
             }
         }
         Ok(())
@@ -453,7 +584,11 @@ impl BitWriter {
         self.bits(x, len);
     }
     fn se(&mut self, v: i64) {
-        self.ue(if v > 0 { (2 * v - 1) as u32 } else { (-2 * v) as u32 });
+        self.ue(if v > 0 {
+            (2 * v - 1) as u32
+        } else {
+            (-2 * v) as u32
+        });
     }
 }
 
@@ -463,8 +598,22 @@ fn hexdump(data: &[u8]) -> String {
     data.chunks(16)
         .enumerate()
         .map(|(i, row)| {
-            let hex: String = (0..16).map(|j| row.get(j).map_or("   ".to_string(), |b| format!("{b:02x} "))).collect();
-            let asc: String = row.iter().map(|&b| if (0x20..0x7f).contains(&b) { b as char } else { '.' }).collect();
+            let hex: String = (0..16)
+                .map(|j| {
+                    row.get(j)
+                        .map_or("   ".to_string(), |b| format!("{b:02x} "))
+                })
+                .collect();
+            let asc: String = row
+                .iter()
+                .map(|&b| {
+                    if (0x20..0x7f).contains(&b) {
+                        b as char
+                    } else {
+                        '.'
+                    }
+                })
+                .collect();
             format!("{:08x}  {hex} |{asc}|", i * 16)
         })
         .collect::<Vec<_>>()
@@ -486,48 +635,87 @@ impl Rng {
         (0..n).map(|_| self.next() as u8).collect()
     }
     fn word(&mut self) -> String {
-        (0..self.below(10)).map(|_| char::from(b'a' + self.below(26) as u8)).collect()
+        (0..self.below(10))
+            .map(|_| char::from(b'a' + self.below(26) as u8))
+            .collect()
     }
 }
 
 fn sample_file(rng: &mut Rng) -> Vec<u8> {
-    let h = Header { width: rng.next() as u32, height: rng.next() as u32, depth: [1, 2, 4, 8, 16][rng.below(5)] };
+    let h = Header {
+        width: rng.next() as u32,
+        height: rng.next() as u32,
+        depth: [1, 2, 4, 8, 16][rng.below(5)],
+    };
     let texts: Vec<String> = (0..rng.below(3)).map(|_| rng.word()).collect();
-    let blobs: Vec<Vec<u8>> = (0..rng.below(4)).map(|_| { let n = rng.below(40); rng.bytes(n) }).collect();
-    let (t, b): (Vec<&str>, Vec<&[u8]>) = (texts.iter().map(|s| s.as_str()).collect(), blobs.iter().map(|v| v.as_slice()).collect());
+    let blobs: Vec<Vec<u8>> = (0..rng.below(4))
+        .map(|_| {
+            let n = rng.below(40);
+            rng.bytes(n)
+        })
+        .collect();
+    let (t, b): (Vec<&str>, Vec<&[u8]>) = (
+        texts.iter().map(|s| s.as_str()).collect(),
+        blobs.iter().map(|v| v.as_slice()).collect(),
+    );
     encode_container(&h, &t, &b)
 }
 
 // ---------------------------------------------------------------- self-checks
 
 fn test_reader_primitives() {
-    let mut r = Reader::new(&[0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0xAC, 0x02, 0x03, b'a', b'b', b'c', 0xFF]);
+    let mut r = Reader::new(&[
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0xAC, 0x02, 0x03, b'a', b'b', b'c', 0xFF,
+    ]);
     assert_eq!(r.u32_le().unwrap(), 0x0403_0201);
     assert_eq!(r.u32_be().unwrap(), 0x0506_0708);
     assert_eq!(r.varint().unwrap(), 300);
     assert_eq!(r.peek(4).unwrap(), b"\x03abc");
     assert_eq!(r.bytes_lp().unwrap(), b"abc");
     assert_eq!(r.remaining(), 1);
-    assert_eq!(r.u16_le(), Err(ReadError::Eof { offset: 14, wanted: 2, have: 1 }));
+    assert_eq!(
+        r.u16_le(),
+        Err(ReadError::Eof {
+            offset: 14,
+            wanted: 2,
+            have: 1
+        })
+    );
     assert_eq!(r.remaining(), 1, "a failed read must not consume");
     // sub-reader errors keep ABSOLUTE offsets and cannot escape their section
     let mut outer = Reader::new(&[9, 9, 1, 2, 3, 4]);
     outer.take(2).unwrap();
     let mut sub = outer.sub_reader(3).unwrap();
-    assert_eq!(sub.u32_le(), Err(ReadError::Eof { offset: 2, wanted: 4, have: 3 }));
+    assert_eq!(
+        sub.u32_le(),
+        Err(ReadError::Eof {
+            offset: 2,
+            wanted: 4,
+            have: 3
+        })
+    );
     // varint edge cases: max u64 ok, 11 bytes / overflowing 10th byte rejected, truncated rejected
     let mut max = Vec::new();
     put_varint(&mut max, u64::MAX);
     assert_eq!((max.len(), Reader::new(&max).varint()), (10, Ok(u64::MAX)));
-    assert!(matches!(Reader::new(&[0xff; 10]).varint(), Err(ReadError::VarintOverflow { .. })));
-    assert!(matches!(Reader::new(&[0x80, 0x80]).varint(), Err(ReadError::Eof { .. })));
+    assert!(matches!(
+        Reader::new(&[0xff; 10]).varint(),
+        Err(ReadError::VarintOverflow { .. })
+    ));
+    assert!(matches!(
+        Reader::new(&[0x80, 0x80]).varint(),
+        Err(ReadError::Eof { .. })
+    ));
     // a huge declared length must fail cleanly, not allocate or overflow
     let mut huge = Vec::new();
     put_varint(&mut huge, u64::MAX - 1);
     assert!(Reader::new(&huge).bytes_lp().is_err());
     // alignment
     let padded = [1, b'a', 0, 0, 2, b'b', b'c', 0, 3, b'x', 0, 0];
-    assert_eq!(decode_padded_strings(&mut Reader::new(&padded[..8])).unwrap(), ["a", "bc"]);
+    assert_eq!(
+        decode_padded_strings(&mut Reader::new(&padded[..8])).unwrap(),
+        ["a", "bc"]
+    );
     assert!(decode_padded_strings(&mut Reader::new(&[1, b'a', 0, 7])).is_err());
     assert!(decode_padded_strings(&mut Reader::new(&[1, b'a'])).is_err());
 }
@@ -538,7 +726,13 @@ fn test_tlv() {
         let name = rng.word();
         let labels: Vec<String> = (0..rng.below(4)).map(|_| rng.word()).collect();
         let scores: Vec<u32> = (0..rng.below(4)).map(|_| rng.next() as u32).collect();
-        let rec = Record { name: &name, id: rng.next() >> rng.below(64), scores, labels: labels.iter().map(String::as_str).collect(), skipped: 0 };
+        let rec = Record {
+            name: &name,
+            id: rng.next() >> rng.below(64),
+            scores,
+            labels: labels.iter().map(String::as_str).collect(),
+            skipped: 0,
+        };
         let mut enc = Vec::new();
         encode_record(&rec, &mut enc);
         assert_eq!(decode_record(&mut Reader::new(&enc)).unwrap(), rec);
@@ -555,7 +749,14 @@ fn test_tlv() {
         }
     }
     // a tag whose length runs past the end is reported with its offset
-    assert_eq!(decode_record(&mut Reader::new(&[TAG_NAME, 50, b'x'])), Err(ReadError::Eof { offset: 2, wanted: 50, have: 1 }));
+    assert_eq!(
+        decode_record(&mut Reader::new(&[TAG_NAME, 50, b'x'])),
+        Err(ReadError::Eof {
+            offset: 2,
+            wanted: 50,
+            have: 1
+        })
+    );
 }
 
 fn test_container() {
@@ -565,16 +766,31 @@ fn test_container() {
         let c = parse_container(&file).unwrap();
         // zero-copy: every returned slice points INTO `file`
         let range = file.as_ptr_range();
-        assert!(c.data.iter().all(|d| d.is_empty() || range.contains(&d.as_ptr())));
+        assert!(
+            c.data
+                .iter()
+                .all(|d| d.is_empty() || range.contains(&d.as_ptr()))
+        );
         // EVERY truncation errors
         for cut in 0..file.len() {
-            assert!(parse_container(&file[..cut]).is_err(), "truncated to {cut} of {} parsed", file.len());
+            assert!(
+                parse_container(&file[..cut]).is_err(),
+                "truncated to {cut} of {} parsed",
+                file.len()
+            );
         }
         // trailing garbage is rejected too
-        assert!(matches!(parse_container(&[file.clone(), vec![0]].concat()), Err(ReadError::TrailingBytes { .. })));
+        assert!(matches!(
+            parse_container(&[file.clone(), vec![0]].concat()),
+            Err(ReadError::TrailingBytes { .. })
+        ));
     }
     // forward compat: unknown ancillary chunk skipped, unknown critical chunk rejected
-    let h = Header { width: 2, height: 3, depth: 8 };
+    let h = Header {
+        width: 2,
+        height: 3,
+        depth: 8,
+    };
     let base = encode_container(&h, &["hi"], &[b"xyz"]);
     let body_end = base.len() - 12; // IEND chunk is 12 bytes
     for (kind, ok) in [(b"zzzz", true), (b"ZZZZ", false)] {
@@ -595,15 +811,25 @@ fn test_container() {
             assert_ne!(m, file); // accepted only if semantically harmless (none expected)
         }
     }
-    println!("bit flips: {rejected}/{} single-bit mutations rejected", file.len() * 8);
+    println!(
+        "bit flips: {rejected}/{} single-bit mutations rejected",
+        file.len() * 8
+    );
     assert_eq!(rejected, file.len() * 8);
     // random multi-byte mutations: no panic
     for _ in 0..5000 {
         let mut m = file.clone();
-        (0..1 + rng.below(4)).for_each(|_| { let at = rng.below(m.len()); m[at] = rng.next() as u8; });
+        (0..1 + rng.below(4)).for_each(|_| {
+            let at = rng.below(m.len());
+            m[at] = rng.next() as u8;
+        });
         let _ = parse_container(&m);
     }
-    assert_eq!(crc32_parts(&[b"1234", b"56789"]), 0xCBF4_3926, "standard CRC-32 check value");
+    assert_eq!(
+        crc32_parts(&[b"1234", b"56789"]),
+        0xCBF4_3926,
+        "standard CRC-32 check value"
+    );
 }
 
 fn test_bits() {
@@ -626,8 +852,16 @@ fn test_bits() {
     }
     assert_eq!(r.read_bits(48).unwrap(), 0xDEAD_BEEF_CAFE);
     assert!(r.align_byte().is_ok());
-    assert_eq!(r.read_bit(), Err(ReadError::BitEof { bit_offset: w.bytes.len() * 8 }));
-    assert!(BitReader::new(&[0, 0, 0, 0, 0]).ue().is_err(), "all-zero input must not loop or overflow");
+    assert_eq!(
+        r.read_bit(),
+        Err(ReadError::BitEof {
+            bit_offset: w.bytes.len() * 8
+        })
+    );
+    assert!(
+        BitReader::new(&[0, 0, 0, 0, 0]).ue().is_err(),
+        "all-zero input must not loop or overflow"
+    );
     assert!(BitReader::new(&[0b1000_0001]).read_bits(1).is_ok());
     let mut r = BitReader::new(&[0b1000_0001]);
     r.read_bits(1).unwrap();
@@ -648,7 +882,9 @@ fn test_fuzz() {
         let _ = decode_padded_strings(&mut Reader::new(&buf));
         let mut bits = BitReader::new(&buf);
         while bits.ue().is_ok() || bits.se().is_ok() {
-            if bits.bits_left() == 0 { break; }
+            if bits.bits_left() == 0 {
+                break;
+            }
         }
     }
     println!("fuzz: 20000 random inputs, 0 panics ({parsed} happened to decode as a TLV record)");
@@ -656,23 +892,53 @@ fn test_fuzz() {
 }
 
 fn main() {
-    let h = Header { width: 640, height: 480, depth: 8 };
+    let h = Header {
+        width: 640,
+        height: 480,
+        depth: 8,
+    };
     let file = encode_container(&h, &["made by r156"], &[b"pixels!", b"more pixels"]);
-    println!("--- container ({} bytes) ---\n{}", file.len(), hexdump(&file));
+    println!(
+        "--- container ({} bytes) ---\n{}",
+        file.len(),
+        hexdump(&file)
+    );
     let c = parse_container(&file).unwrap();
     println!("parsed: {c:?}");
-    assert_eq!((c.header, c.data.len(), c.text.clone()), (h, 2, vec!["made by r156"]));
+    assert_eq!(
+        (c.header, c.data.len(), c.text.clone()),
+        (h, 2, vec!["made by r156"])
+    );
 
     let mut bad = file.clone();
     bad[46] ^= 0x40;
     println!("corrupt byte 46  => {}", parse_container(&bad).unwrap_err());
-    println!("truncate to 40   => {}", parse_container(&file[..40]).unwrap_err());
-    println!("wrong magic      => {}", parse_container(b"GIF89a..........").unwrap_err());
+    println!(
+        "truncate to 40   => {}",
+        parse_container(&file[..40]).unwrap_err()
+    );
+    println!(
+        "wrong magic      => {}",
+        parse_container(b"GIF89a..........").unwrap_err()
+    );
 
     let mut tlv = Vec::new();
-    encode_record(&Record { name: "ada", id: 300, scores: vec![7, 9], labels: vec!["x", "yz"], skipped: 0 }, &mut tlv);
+    encode_record(
+        &Record {
+            name: "ada",
+            id: 300,
+            scores: vec![7, 9],
+            labels: vec!["x", "yz"],
+            skipped: 0,
+        },
+        &mut tlv,
+    );
     put_tlv(&mut tlv, 99, b"from the future");
-    println!("--- TLV ---\n{}\n{:?}", hexdump(&tlv), decode_record(&mut Reader::new(&tlv)).unwrap());
+    println!(
+        "--- TLV ---\n{}\n{:?}",
+        hexdump(&tlv),
+        decode_record(&mut Reader::new(&tlv)).unwrap()
+    );
 
     test_reader_primitives();
     test_tlv();

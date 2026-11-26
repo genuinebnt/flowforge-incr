@@ -88,7 +88,10 @@ fn q1_static_vs_dynamic() {
     // The size of the pointee is recorded in the vtable:
     let shapes: [&dyn Shape; 2] = [&Sq(1.0), &Circle(1.0)];
     assert_eq!(size_of_val(shapes[0]), 8);
-    assert_eq!(shapes.iter().map(|s| s.name()).collect::<Vec<_>>(), ["sq", "shape"]);
+    assert_eq!(
+        shapes.iter().map(|s| s.name()).collect::<Vec<_>>(),
+        ["sq", "shape"]
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -218,7 +221,11 @@ fn q3_object_safety() {
 /// WRONG: "impl Trait return is dynamic dispatch / boxes".
 /// FOLLOW-UP: can `impl Trait` appear in a trait method return? Yes (RPITIT, stable since 1.75).
 fn show_all(items: &[impl Display]) -> String {
-    items.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",")
+    items
+        .iter()
+        .map(|i| i.to_string())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 fn evens(limit: u32) -> impl Iterator<Item = u32> {
     (0..limit).filter(|n| n % 2 == 0)
@@ -229,7 +236,11 @@ fn evens(limit: u32) -> impl Iterator<Item = u32> {
 //   }
 // FIXED 1: Box<dyn Iterator> (allocation + dynamic dispatch)
 fn pick_boxed(flag: bool) -> Box<dyn Iterator<Item = u32>> {
-    if flag { Box::new(0..3) } else { Box::new((0..6).filter(|n| n % 2 == 1)) }
+    if flag {
+        Box::new(0..3)
+    } else {
+        Box::new((0..6).filter(|n| n % 2 == 1))
+    }
 }
 // FIXED 2: make both branches one type
 fn pick_same(flag: bool) -> impl Iterator<Item = u32> {
@@ -416,7 +427,11 @@ fn q7_orphan_rule() {
     assert_eq!(n.to_string(), "[a, b]");
     assert_eq!(n.len(), 2); // Deref forwards Vec methods
     assert_eq!("hey".shout(), "HEY!");
-    assert_eq!(size_of::<Names>(), size_of::<Vec<String>>(), "newtype is free");
+    assert_eq!(
+        size_of::<Names>(),
+        size_of::<Vec<String>>(),
+        "newtype is free"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -550,7 +565,8 @@ fn op(kind: &str) -> Box<dyn Fn(i32) -> i32 + Send + 'static> {
 fn q10_storing_closures() {
     let add5 = adder(5);
     assert_eq!(add5(1), 6);
-    let pipeline: Vec<Box<dyn Fn(i32) -> i32 + Send>> = vec![op("double"), op("neg"), Box::new(adder(100))];
+    let pipeline: Vec<Box<dyn Fn(i32) -> i32 + Send>> =
+        vec![op("double"), op("neg"), Box::new(adder(100))];
     assert_eq!(pipeline.iter().fold(4, |acc, f| f(acc)), 92);
     // moved to another thread because of `Send`:
     let handle = std::thread::spawn(move || pipeline.iter().fold(1, |a, f| f(a)));
@@ -601,13 +617,19 @@ struct V2 {
 impl Add for V2 {
     type Output = V2;
     fn add(self, o: V2) -> V2 {
-        V2 { x: self.x + o.x, y: self.y + o.y }
+        V2 {
+            x: self.x + o.x,
+            y: self.y + o.y,
+        }
     }
 }
 impl Mul<f64> for V2 {
     type Output = V2;
     fn mul(self, k: f64) -> V2 {
-        V2 { x: self.x * k, y: self.y * k }
+        V2 {
+            x: self.x * k,
+            y: self.y * k,
+        }
     }
 }
 impl Mul<V2> for f64 {
@@ -620,7 +642,10 @@ impl Mul<V2> for f64 {
 impl Neg for V2 {
     type Output = V2;
     fn neg(self) -> V2 {
-        V2 { x: -self.x, y: -self.y }
+        V2 {
+            x: -self.x,
+            y: -self.y,
+        }
     }
 }
 impl AddAssign for V2 {
@@ -707,10 +732,24 @@ fn q12_eq_ord() {
     assert_eq!(w, [1.0, 2.0, 3.0]);
 
     assert!(Version { major: 1, minor: 9 } < Version { major: 2, minor: 0 });
-    assert_eq!(Version { major: 1, minor: 2 }.cmp(&Version { major: 1, minor: 2 }), Ordering::Equal);
-    let set: BTreeSet<ByLen> = ["ccc", "a", "bb", "aa"].iter().map(|s| ByLen(s.to_string())).collect();
-    assert_eq!(set.iter().map(|b| b.0.as_str()).collect::<Vec<_>>(), ["a", "aa", "bb", "ccc"]);
-    assert_eq!(Version { major: 1, minor: 0 }.max(Version { major: 0, minor: 9 }).major, 1);
+    assert_eq!(
+        Version { major: 1, minor: 2 }.cmp(&Version { major: 1, minor: 2 }),
+        Ordering::Equal
+    );
+    let set: BTreeSet<ByLen> = ["ccc", "a", "bb", "aa"]
+        .iter()
+        .map(|s| ByLen(s.to_string()))
+        .collect();
+    assert_eq!(
+        set.iter().map(|b| b.0.as_str()).collect::<Vec<_>>(),
+        ["a", "aa", "bb", "ccc"]
+    );
+    assert_eq!(
+        Version { major: 1, minor: 0 }
+            .max(Version { major: 0, minor: 9 })
+            .major,
+        1
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -743,7 +782,11 @@ struct Even(u32);
 impl TryFrom<u32> for Even {
     type Error = String;
     fn try_from(n: u32) -> Result<Self, String> {
-        if n % 2 == 0 { Ok(Even(n)) } else { Err(format!("{n} is odd")) }
+        if n % 2 == 0 {
+            Ok(Even(n))
+        } else {
+            Err(format!("{n} is odd"))
+        }
     }
 }
 fn greet(name: impl Into<String>) -> String {
@@ -751,8 +794,18 @@ fn greet(name: impl Into<String>) -> String {
     format!("hi {n}")
 }
 fn q13_default_from_into() {
-    let c = Config { retries: 3, ..Default::default() };
-    assert_eq!(c, Config { name: String::new(), retries: 3, verbose: false });
+    let c = Config {
+        retries: 3,
+        ..Default::default()
+    };
+    assert_eq!(
+        c,
+        Config {
+            name: String::new(),
+            retries: 3,
+            verbose: false
+        }
+    );
     let f: Fahrenheit = Celsius(100.0).into(); // Into from the blanket impl
     assert_eq!(f.0, 212.0);
     assert_eq!(Even::try_from(4), Ok(Even(4)));
@@ -821,7 +874,10 @@ fn describe_size<T: ?Sized + Debug>(t: &T) -> (String, usize) {
 }
 fn q15_sized() {
     assert_eq!(describe_size("héllo"), ("\"héllo\"".to_string(), 6)); // str: size = byte length
-    assert_eq!(describe_size(&[1u16, 2, 3][..]), ("[1, 2, 3]".to_string(), 6));
+    assert_eq!(
+        describe_size(&[1u16, 2, 3][..]),
+        ("[1, 2, 3]".to_string(), 6)
+    );
     assert_eq!(describe_size(&7u64), ("7".to_string(), 8));
     let dynv: &dyn Debug = &5u8;
     assert_eq!(describe_size(dynv), ("5".to_string(), 1));
@@ -845,7 +901,11 @@ fn q15_sized() {
 /// WRONG: "Any works for non-'static types" / "Any can call methods of the type".
 /// FOLLOW-UP: how does `catch_unwind` give you the panic message? `Box<dyn Any + Send>` downcast to `&str`/`String`.
 fn q16_any() {
-    let items: Vec<Box<dyn Any>> = vec![Box::new(5i32), Box::new(String::from("s")), Box::new(1.5f64)];
+    let items: Vec<Box<dyn Any>> = vec![
+        Box::new(5i32),
+        Box::new(String::from("s")),
+        Box::new(1.5f64),
+    ];
     let mut ints = 0;
     let mut strs = 0;
     for it in &items {
@@ -907,7 +967,10 @@ fn q17_marker_traits() {
         data: String,
         _pin: PhantomPinned,
     }
-    assert!(!P::<SelfRef>::UNPIN, "one !Unpin field makes the struct !Unpin");
+    assert!(
+        !P::<SelfRef>::UNPIN,
+        "one !Unpin field makes the struct !Unpin"
+    );
     // Any async block is !Unpin: pin it before polling (see the async QA file).
     let fut = async { 1 };
     fn unpin_of<T>(_: &T) -> bool {
@@ -915,7 +978,10 @@ fn q17_marker_traits() {
     }
     assert!(!unpin_of(&fut));
     let pinned = Box::pin(fut);
-    assert!(P::<std::pin::Pin<Box<()>>>::UNPIN, "Pin<Box<T>> is Unpin: the box pointer can move, the target cannot");
+    assert!(
+        P::<std::pin::Pin<Box<()>>>::UNPIN,
+        "Pin<Box<T>> is Unpin: the box pointer can move, the target cannot"
+    );
     drop(pinned);
 }
 

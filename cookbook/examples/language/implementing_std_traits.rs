@@ -172,15 +172,22 @@ fn collections_demo() {
     let mut rng = Rng(0x1234_5678_9abc_def1);
     // law: collect == new + insert one by one; the result is sorted; extend == collect of the concatenation
     for _ in 0..200 {
-        let xs: Vec<i32> = (0..rng.below(40)).map(|_| rng.below(50) as i32 - 25).collect();
-        let ys: Vec<i32> = (0..rng.below(20)).map(|_| rng.below(50) as i32 - 25).collect();
+        let xs: Vec<i32> = (0..rng.below(40))
+            .map(|_| rng.below(50) as i32 - 25)
+            .collect();
+        let ys: Vec<i32> = (0..rng.below(20))
+            .map(|_| rng.below(50) as i32 - 25)
+            .collect();
         let collected: SortedVec<i32> = xs.iter().copied().collect();
         let mut inserted = SortedVec::new();
         for &x in &xs {
             inserted.insert(x);
         }
         assert_eq!(collected, inserted, "FromIterator and insert agree");
-        assert!(collected.windows(2).all(|w| w[0] <= w[1]), "sorted invariant (via Deref)");
+        assert!(
+            collected.windows(2).all(|w| w[0] <= w[1]),
+            "sorted invariant (via Deref)"
+        );
 
         let mut extended = collected.clone();
         extended.extend(&ys); // Extend<&T>
@@ -203,7 +210,9 @@ fn collections_demo() {
     bag.extend([5]);
     assert_eq!(format!("{bag:?}"), "[40, 30, 20, 7, 5]");
     assert_eq!(bag.into_iter().sum::<i32>(), 102);
-    println!("1. collections: FromIterator/Extend/IntoIterator x3/Deref verified on 200 random cases");
+    println!(
+        "1. collections: FromIterator/Extend/IntoIterator x3/Deref verified on 200 random cases"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -220,7 +229,11 @@ struct Matrix {
 }
 impl Matrix {
     fn zeros(rows: usize, cols: usize) -> Self {
-        Matrix { rows, cols, data: vec![0.0; rows * cols] }
+        Matrix {
+            rows,
+            cols,
+            data: vec![0.0; rows * cols],
+        }
     }
     fn offset(&self, r: usize, c: usize) -> Option<usize> {
         // check each axis: `r * cols + c` alone would let (0, cols) alias (1, 0)
@@ -237,13 +250,19 @@ impl Index<(usize, usize)> for Matrix {
     type Output = f64;
     fn index(&self, (r, c): (usize, usize)) -> &f64 {
         // `Index` must return a reference, so it cannot return Option: the panic is the contract.
-        self.get(r, c).unwrap_or_else(|| panic!("index ({r}, {c}) out of range for {}x{} matrix", self.rows, self.cols))
+        self.get(r, c).unwrap_or_else(|| {
+            panic!(
+                "index ({r}, {c}) out of range for {}x{} matrix",
+                self.rows, self.cols
+            )
+        })
     }
 }
 impl IndexMut<(usize, usize)> for Matrix {
     fn index_mut(&mut self, (r, c): (usize, usize)) -> &mut f64 {
         let (rows, cols) = (self.rows, self.cols);
-        self.get_mut(r, c).unwrap_or_else(|| panic!("index ({r}, {c}) out of range for {rows}x{cols} matrix"))
+        self.get_mut(r, c)
+            .unwrap_or_else(|| panic!("index ({r}, {c}) out of range for {rows}x{cols} matrix"))
     }
 }
 
@@ -264,7 +283,11 @@ fn index_demo() {
     });
     std::panic::set_hook(prev);
     assert!(r.is_err(), "out-of-range Index must panic");
-    println!("2. index: m[(1,2)]={} get(0,3)={:?}, out-of-range index panics", m[(1, 2)], m.get(0, 3));
+    println!(
+        "2. index: m[(1,2)]={} get(0,3)={:?}, out-of-range index panics",
+        m[(1, 2)],
+        m.get(0, 3)
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -339,10 +362,18 @@ fn hash_demo() {
     let mut rng = Rng(42);
     // random check of the law for the good type: eq => same hash
     for _ in 0..2000 {
-        let base: String = (0..rng.below(12)).map(|_| (b'a' + rng.below(26) as u8) as char).collect();
+        let base: String = (0..rng.below(12))
+            .map(|_| (b'a' + rng.below(26) as u8) as char)
+            .collect();
         let flipped: String = base
             .chars()
-            .map(|c| if rng.below(2) == 0 { c.to_ascii_uppercase() } else { c })
+            .map(|c| {
+                if rng.below(2) == 0 {
+                    c.to_ascii_uppercase()
+                } else {
+                    c
+                }
+            })
             .collect();
         let (a, b) = (Ci(base), Ci(flipped));
         assert_eq!(a, b);
@@ -355,21 +386,39 @@ fn hash_demo() {
         good.insert(Ci(w.clone()), i);
         bad.insert(BadCi(w.clone()), i);
     }
-    let found_good = words.iter().filter(|w| good.contains_key(&Ci(w.to_uppercase()))).count();
-    let found_bad = words.iter().filter(|w| bad.contains_key(&BadCi(w.to_uppercase()))).count();
-    assert_eq!(found_good, 100, "consistent Hash/Eq: every upper-case lookup succeeds");
-    assert!(found_bad < 100, "inconsistent Hash/Eq: lookups of equal keys fail (found {found_bad}/100)");
+    let found_good = words
+        .iter()
+        .filter(|w| good.contains_key(&Ci(w.to_uppercase())))
+        .count();
+    let found_bad = words
+        .iter()
+        .filter(|w| bad.contains_key(&BadCi(w.to_uppercase())))
+        .count();
+    assert_eq!(
+        found_good, 100,
+        "consistent Hash/Eq: every upper-case lookup succeeds"
+    );
+    assert!(
+        found_bad < 100,
+        "inconsistent Hash/Eq: lookups of equal keys fail (found {found_bad}/100)"
+    );
     // and the BadCi map even holds "duplicates" of equal keys
     bad.insert(BadCi("KEY1".into()), 999);
     assert!(bad.len() > 100 || bad.get(&BadCi("KEY1".into())).is_some());
 
     let mut names: HashMap<Name, u32> = HashMap::new();
     names.insert(Name("alice".into()), 1);
-    assert_eq!(names.get("alice"), Some(&1), "Borrow<str> lets &str query a map keyed by Name");
+    assert_eq!(
+        names.get("alice"),
+        Some(&1),
+        "Borrow<str> lets &str query a map keyed by Name"
+    );
     assert_eq!(shout("abc"), "ABC");
     assert_eq!(shout(String::from("x")), "X");
     assert_eq!(shout(Name("n".into())), "N");
-    println!("3. hash/eq: good map found {found_good}/100, broken map found only {found_bad}/100 equal keys");
+    println!(
+        "3. hash/eq: good map found {found_good}/100, broken map found only {found_bad}/100 equal keys"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -408,8 +457,16 @@ fn ordering_demo() {
     assert!(nan != nan, "not reflexive, hence not Eq");
     let mut rng = Rng(7);
     // random bit patterns hit NaNs (with payloads), infinities, subnormals and both zeros
-    let mut v: Vec<Total> = (0..2000).map(|_| Total(f64::from_bits(rng.next()))).collect();
-    v.extend([Total(0.0), Total(-0.0), Total(f64::NAN), Total(f64::INFINITY), Total(f64::NEG_INFINITY)]);
+    let mut v: Vec<Total> = (0..2000)
+        .map(|_| Total(f64::from_bits(rng.next())))
+        .collect();
+    v.extend([
+        Total(0.0),
+        Total(-0.0),
+        Total(f64::NAN),
+        Total(f64::INFINITY),
+        Total(f64::NEG_INFINITY),
+    ]);
     v.sort();
     assert!(v.windows(2).all(|w| w[0] <= w[1]));
     // sort and binary_search agree: every element is found at an index holding an equal element
@@ -426,13 +483,19 @@ fn ordering_demo() {
         assert_eq!(a.partial_cmp(&b), Some(a.cmp(&b)));
         assert_eq!(a.cmp(&b), b.cmp(&a).reverse(), "antisymmetry");
     }
-    assert!(Total(-0.0) < Total(0.0), "total order distinguishes signed zeros");
+    assert!(
+        Total(-0.0) < Total(0.0),
+        "total order distinguishes signed zeros"
+    );
     // without a wrapper, the one-liner for ad hoc sorting:
     let mut raw = vec![3.0, f64::NAN, -1.0];
     raw.sort_by(f64::total_cmp);
     assert_eq!(raw[0], -1.0);
     assert!(raw[2].is_nan());
-    println!("4. ordering: {} floats incl. NaN/-0 sorted; binary_search agrees with sort", v.len());
+    println!(
+        "4. ordering: {} floats incl. NaN/-0 sorted; binary_search agrees with sort",
+        v.len()
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -468,7 +531,10 @@ impl fmt::Debug for Account {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Account")
             .field("user", &self.user)
-            .field("token", &format_args!("<{} chars redacted>", self.token.len()))
+            .field(
+                "token",
+                &format_args!("<{} chars redacted>", self.token.len()),
+            )
             .field("attempts", &self.attempts)
             .finish()
     }
@@ -498,9 +564,17 @@ fn formatting_demo() {
             write!(f, "ab")
         }
     }
-    assert_eq!(format!("{:>6}", Naive), "ab", "write! ignores width: pad yourself or use f.pad");
+    assert_eq!(
+        format!("{:>6}", Naive),
+        "ab",
+        "write! ignores width: pad yourself or use f.pad"
+    );
 
-    let a = Account { user: "ann".into(), token: "s3cr3t-token".into(), attempts: 2 };
+    let a = Account {
+        user: "ann".into(),
+        token: "s3cr3t-token".into(),
+        attempts: 2,
+    };
     let dbg = format!("{a:?}");
     assert!(!dbg.contains("s3cr3t") && dbg.contains("12 chars redacted"));
     assert!(format!("{a:#?}").contains("\n    attempts: 2,"));
@@ -626,8 +700,12 @@ fn parse_line(line: usize, s: &str) -> Result<(Rgb, u32), ConfigError> {
     let (Some(c), Some(w), None) = (it.next(), it.next(), it.next()) else {
         return Err(ConfigError::Shape(line));
     };
-    let colour = c.parse().map_err(|source| ConfigError::BadColour { line, source })?;
-    let width = w.parse().map_err(|source| ConfigError::BadWidth { line, source })?;
+    let colour = c
+        .parse()
+        .map_err(|source| ConfigError::BadColour { line, source })?;
+    let width = w
+        .parse()
+        .map_err(|source| ConfigError::BadWidth { line, source })?;
     Ok((colour, width))
 }
 fn chain(e: &dyn Error) -> Vec<String> {
@@ -651,14 +729,23 @@ fn conversion_demo() {
     }
     assert_eq!("ff0000".parse::<Rgb>(), Err(ParseRgbError::MissingHash));
     assert_eq!("#ff00".parse::<Rgb>(), Err(ParseRgbError::Length(4)));
-    assert_eq!("#ff00zz".parse::<Rgb>(), Err(ParseRgbError::BadDigit { pos: 5, ch: 'z' }));
-    assert_eq!("#+1+1+1".parse::<Rgb>(), Err(ParseRgbError::BadDigit { pos: 1, ch: '+' }));
+    assert_eq!(
+        "#ff00zz".parse::<Rgb>(),
+        Err(ParseRgbError::BadDigit { pos: 5, ch: 'z' })
+    );
+    assert_eq!(
+        "#+1+1+1".parse::<Rgb>(),
+        Err(ParseRgbError::BadDigit { pos: 1, ch: '+' })
+    );
     assert_eq!(Rgb::try_from(0x1_00_00_00), Err(OutOfRange(0x100_0000)));
     assert_eq!(Rgb::default().to_string(), "#000000");
 
     assert_eq!(parse_line(1, "#00ff00 3").unwrap(), (Rgb(0, 255, 0), 3));
     let e = parse_line(2, "#00ff0 3").unwrap_err();
-    assert_eq!(chain(&e), vec!["line 2: bad colour", "expected 6 hex digits, found 5"]);
+    assert_eq!(
+        chain(&e),
+        vec!["line 2: bad colour", "expected 6 hex digits, found 5"]
+    );
     let e = parse_line(3, "#00ff00 -4").unwrap_err();
     assert_eq!(chain(&e).len(), 2, "ParseIntError is the source");
     assert!(parse_line(4, "#00ff00").unwrap_err().source().is_none());
@@ -668,7 +755,10 @@ fn conversion_demo() {
         Ok(())
     }
     assert!(boxed().is_err());
-    println!("6. conversions: 2000 round trips ok; error chain = {:?}", chain(&parse_line(2, "#00ff0 3").unwrap_err()));
+    println!(
+        "6. conversions: 2000 round trips ok; error chain = {:?}",
+        chain(&parse_line(2, "#00ff0 3").unwrap_err())
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -701,7 +791,10 @@ struct Counted {
 impl Clone for Counted {
     fn clone(&self) -> Self {
         *self.clones.borrow_mut() += 1;
-        Counted { payload: self.payload.clone(), clones: Rc::clone(&self.clones) }
+        Counted {
+            payload: self.payload.clone(),
+            clones: Rc::clone(&self.clones),
+        }
     }
 }
 
@@ -710,7 +803,10 @@ fn drop_demo() {
     {
         let _a = Noisy("local-a", log.clone());
         let _b = Noisy("local-b", log.clone());
-        let _pair = Pair { first: Noisy("field-1", log.clone()), second: Noisy("field-2", log.clone()) };
+        let _pair = Pair {
+            first: Noisy("field-1", log.clone()),
+            second: Noisy("field-2", log.clone()),
+        };
         let _v = vec![Noisy("vec-0", log.clone()), Noisy("vec-1", log.clone())];
         let _t = (Noisy("tuple-0", log.clone()), Noisy("tuple-1", log.clone()));
         let moved = Noisy("moved", log.clone());
@@ -722,20 +818,37 @@ fn drop_demo() {
     // locals drop in REVERSE declaration order; fields, tuple and Vec elements drop in DECLARATION order
     assert_eq!(
         *log.borrow(),
-        ["moved", "underscore", "tuple-0", "tuple-1", "vec-0", "vec-1", "field-1", "field-2", "local-b", "local-a"]
+        [
+            "moved",
+            "underscore",
+            "tuple-0",
+            "tuple-1",
+            "vec-0",
+            "vec-1",
+            "field-1",
+            "field-2",
+            "local-b",
+            "local-a"
+        ]
     );
 
     let p = Point { x: 1, y: 2 };
     let q = p; // copy, p still usable
     assert_eq!(p, q);
     let clones = Rc::new(RefCell::new(0));
-    let c = Counted { payload: vec![1, 2, 3], clones: clones.clone() };
+    let c = Counted {
+        payload: vec![1, 2, 3],
+        clones: clones.clone(),
+    };
     let d = c.clone();
     let _e = d.clone();
     assert_eq!(*clones.borrow(), 2);
     assert_eq!(c.payload, d.payload);
     // let moved_twice = c; let again = c;  // error[E0382]: use of moved value `c` (Counted is Clone, not Copy)
-    println!("7. drop order verified: {:?}", RefCell::borrow(&log).iter().skip(2).collect::<Vec<_>>());
+    println!(
+        "7. drop order verified: {:?}",
+        RefCell::borrow(&log).iter().skip(2).collect::<Vec<_>>()
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -784,16 +897,27 @@ fn iterator_demo() {
         let it = Squares { lo, hi };
         assert_eq!(it.len(), (hi - lo) as usize);
         let fwd: Vec<u64> = it.clone().collect();
-        assert_eq!(fwd.len(), it.len(), "len matches the number of items actually produced");
+        assert_eq!(
+            fwd.len(),
+            it.len(),
+            "len matches the number of items actually produced"
+        );
         let mut back: Vec<u64> = it.clone().rev().collect();
         back.reverse();
-        assert_eq!(fwd, back, "rev() yields the same items in the opposite order");
+        assert_eq!(
+            fwd, back,
+            "rev() yields the same items in the opposite order"
+        );
         // interleave next / next_back until they meet: each item exactly once, len decreasing by one each step
         let mut it2 = it.clone();
         let mut seen = Vec::new();
         let mut left = it2.len();
         loop {
-            let item = if seen.len() % 2 == 0 { it2.next() } else { it2.next_back() };
+            let item = if seen.len() % 2 == 0 {
+                it2.next()
+            } else {
+                it2.next_back()
+            };
             match item {
                 Some(x) => {
                     left -= 1;
@@ -812,7 +936,9 @@ fn iterator_demo() {
     // payoff of ExactSizeIterator: `enumerate().rev()` and `zip().rev()` only compile with exact sizes
     let ranked: Vec<(usize, u64)> = Squares { lo: 1, hi: 5 }.enumerate().rev().collect();
     assert_eq!(ranked, vec![(3, 16), (2, 9), (1, 4), (0, 1)]);
-    println!("8. iterator: 500 random ranges, len/rev/interleaving verified; enumerate().rev() = {ranked:?}");
+    println!(
+        "8. iterator: 500 random ranges, len/rev/interleaving verified; enumerate().rev() = {ranked:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -823,17 +949,17 @@ fn assert_send_sync<T: Send + Sync>() {}
 fn assert_send<T: Send>() {}
 
 /*  Send/Sync are AUTO traits: a struct is Send/Sync iff all fields are. You almost never implement them; you
-    *lose* them by adding a field that is not thread-safe. This does NOT compile:
+*lose* them by adding a field that is not thread-safe. This does NOT compile:
 
-        use std::rc::Rc;
-        struct Handle { shared: Rc<i32> }        // Rc has a non-atomic refcount => !Send, !Sync
-        fn needs_send<T: Send>(_: T) {}
-        needs_send(Handle { shared: Rc::new(1) });
-        // error[E0277]: `Rc<i32>` cannot be sent between threads safely
-        //   = help: within `Handle`, the trait `Send` is not implemented for `Rc<i32>`
+    use std::rc::Rc;
+    struct Handle { shared: Rc<i32> }        // Rc has a non-atomic refcount => !Send, !Sync
+    fn needs_send<T: Send>(_: T) {}
+    needs_send(Handle { shared: Rc::new(1) });
+    // error[E0277]: `Rc<i32>` cannot be sent between threads safely
+    //   = help: within `Handle`, the trait `Send` is not implemented for `Rc<i32>`
 
-    Likewise `Cell`/`RefCell` are Send but !Sync (interior mutability without locks), and a raw pointer field makes a
-    type neither. Fix by choosing Arc/Mutex/atomics, never by `unsafe impl Send` unless you can prove the invariant. */
+Likewise `Cell`/`RefCell` are Send but !Sync (interior mutability without locks), and a raw pointer field makes a
+type neither. Fix by choosing Arc/Mutex/atomics, never by `unsafe impl Send` unless you can prove the invariant. */
 
 fn send_sync_demo() {
     assert_send_sync::<SortedVec<i32>>(); // Vec<i32> inside, so automatically both
@@ -901,18 +1027,31 @@ impl Product for Factor {
 
 fn operator_demo() {
     let mut rng = Rng(1);
-    let xs: Vec<Money> = (0..300).map(|_| Money(rng.below(10_000) as i64 - 5_000)).collect();
+    let xs: Vec<Money> = (0..300)
+        .map(|_| Money(rng.below(10_000) as i64 - 5_000))
+        .collect();
     let total: Money = xs.iter().sum();
     assert_eq!(total, xs.iter().copied().sum::<Money>());
     assert_eq!(total, Money(xs.iter().map(|m| m.0).sum()));
     // laws: identity and associativity
-    assert_eq!(Vec::<Money>::new().into_iter().sum::<Money>(), Money::default());
+    assert_eq!(
+        Vec::<Money>::new().into_iter().sum::<Money>(),
+        Money::default()
+    );
     let (a, b, c) = (xs[0], xs[1], xs[2]);
     assert_eq!((a + b) + c, a + (b + c));
-    assert_eq!(Vec::<Factor>::new().into_iter().product::<Factor>(), Factor(1.0));
-    let p: Factor = [Factor(2.0), Factor(3.0), Factor(0.5)].into_iter().product();
+    assert_eq!(
+        Vec::<Factor>::new().into_iter().product::<Factor>(),
+        Factor(1.0)
+    );
+    let p: Factor = [Factor(2.0), Factor(3.0), Factor(0.5)]
+        .into_iter()
+        .product();
     assert_eq!(p, Factor(3.0));
-    println!("10. operators: sum of 300 Money = {:?}, product = {:?}", total, p);
+    println!(
+        "10. operators: sum of 300 Money = {:?}, product = {:?}",
+        total, p
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -967,7 +1106,9 @@ fn io_demo() {
     assert_eq!(copied, 30);
     let lines: Vec<String> = BufReader::new(dst).lines().map(Result::unwrap).collect();
     assert_eq!(lines, ["row 0", "row 1", "row 2", "row 3", "row 4"]);
-    println!("11. io: Pipe works with writeln!, read_to_end, io::copy and BufReader::lines ({copied} bytes)");
+    println!(
+        "11. io: Pipe works with writeln!, read_to_end, io::copy and BufReader::lines ({copied} bytes)"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -978,25 +1119,92 @@ fn checklist() {
     // From the API Guidelines C-COMMON-TRAITS, C-CONV-TRAITS, C-COLLECT, C-SEND-SYNC, C-GOOD-ERR, C-DEREF:
     // https://rust-lang.github.io/api-guidelines/interoperability.html
     let rows = [
-        ("Debug", "every public type", "derive; hand-write to redact secrets (C-DEBUG)"),
-        ("Clone", "owned data, non-resource", "derive; Copy only if small, no Drop, all fields Copy"),
-        ("PartialEq/Eq", "values compared by content", "derive; Eq unless floats; keep == and Hash in step"),
-        ("Hash", "if used as a map key", "must agree with Eq; hash what Eq compares"),
-        ("PartialOrd/Ord", "if there is a natural order", "Ord = total, agree with Eq; floats need total_cmp"),
-        ("Default", "when an obvious 'empty' exists", "derive if zero values are right, else manual"),
-        ("Display", "user-facing text", "use f.pad / pad_integral to honour width, fill, precision"),
-        ("FromStr", "has a canonical text form", "round trip with Display; real error type"),
-        ("From/TryFrom", "lossless / fallible conversions", "never impl Into; TryFrom for validation"),
-        ("AsRef/Borrow", "cheap view / map-key lookup", "Borrow only if Eq+Hash+Ord match the borrowed form"),
-        ("FromIterator/Extend", "any collection", "collect() and extend() of the same items agree"),
-        ("IntoIterator x3", "any collection", "owned, &, and &mut only if no invariant is at risk"),
-        ("Deref", "smart pointers only", "read-only unless any &mut [T] is safe; not for inheritance"),
-        ("Error", "every error type", "Display = this level, source() = cause; Send+Sync+'static"),
-        ("Send/Sync", "automatic", "check with assert_send_sync::<T>(); avoid unsafe impl"),
-        ("Read/Write", "byte sources and sinks", "short reads/writes are legal; Ok(0) read = EOF"),
+        (
+            "Debug",
+            "every public type",
+            "derive; hand-write to redact secrets (C-DEBUG)",
+        ),
+        (
+            "Clone",
+            "owned data, non-resource",
+            "derive; Copy only if small, no Drop, all fields Copy",
+        ),
+        (
+            "PartialEq/Eq",
+            "values compared by content",
+            "derive; Eq unless floats; keep == and Hash in step",
+        ),
+        (
+            "Hash",
+            "if used as a map key",
+            "must agree with Eq; hash what Eq compares",
+        ),
+        (
+            "PartialOrd/Ord",
+            "if there is a natural order",
+            "Ord = total, agree with Eq; floats need total_cmp",
+        ),
+        (
+            "Default",
+            "when an obvious 'empty' exists",
+            "derive if zero values are right, else manual",
+        ),
+        (
+            "Display",
+            "user-facing text",
+            "use f.pad / pad_integral to honour width, fill, precision",
+        ),
+        (
+            "FromStr",
+            "has a canonical text form",
+            "round trip with Display; real error type",
+        ),
+        (
+            "From/TryFrom",
+            "lossless / fallible conversions",
+            "never impl Into; TryFrom for validation",
+        ),
+        (
+            "AsRef/Borrow",
+            "cheap view / map-key lookup",
+            "Borrow only if Eq+Hash+Ord match the borrowed form",
+        ),
+        (
+            "FromIterator/Extend",
+            "any collection",
+            "collect() and extend() of the same items agree",
+        ),
+        (
+            "IntoIterator x3",
+            "any collection",
+            "owned, &, and &mut only if no invariant is at risk",
+        ),
+        (
+            "Deref",
+            "smart pointers only",
+            "read-only unless any &mut [T] is safe; not for inheritance",
+        ),
+        (
+            "Error",
+            "every error type",
+            "Display = this level, source() = cause; Send+Sync+'static",
+        ),
+        (
+            "Send/Sync",
+            "automatic",
+            "check with assert_send_sync::<T>(); avoid unsafe impl",
+        ),
+        (
+            "Read/Write",
+            "byte sources and sinks",
+            "short reads/writes are legal; Ok(0) read = EOF",
+        ),
     ];
     println!("12. which traits should my type implement?");
-    println!("    {:<20} {:<32} {}", "trait", "implement when", "law / note");
+    println!(
+        "    {:<20} {:<32} {}",
+        "trait", "implement when", "law / note"
+    );
     for (t, when, note) in rows {
         println!("    {t:<20} {when:<32} {note}");
     }

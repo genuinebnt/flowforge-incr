@@ -2,9 +2,10 @@
 //! LEVEL: advanced
 //! Use in: interview preparation for systems/backend roles, reviewing hand-rolled synchronisation, teaching Mutex+Condvar patterns.   Run: cargo run --release --example concurrency_interview_questions
 //! COMMON USES: every primitive here is something production code re-implements or wraps: bounded channels, token buckets in API gateways, sharded caches, thread pools, singleflight in caches (Go's `singleflight`, Rust's `moka`), lock-order checkers (Linux lockdep).
+//! SPOILER: Q11 (lock-order graph) contains graph cycle detection; skip Q11 if you have not yet solved FlowForge's cycle-detection stage yourself.
 #![allow(dead_code)]
 //! Read: https://marabos.nl/atomics/ (Rust Atomics and Locks) and https://doc.rust-lang.org/nomicon/send-and-sync.html and https://doc.rust-lang.org/std/sync/struct.Condvar.html
-//! Read: https://leetcode.com/problem-list/concurrency/ (the FooBar / ZeroEvenOdd / print-in-order family; problem statements, not solutions)
+//! Practice: the LeetCode "Concurrency" problem list (FooBar, ZeroEvenOdd, print in order); named only, the site refuses automated link checks.
 //!
 //! TRY NEXT:
 //!   - [S] In Q1 replace the `while` around `Condvar::wait` with an `if`, add a second consumer, and predict which assertion fires; then restore it and explain why Q21's lost-wakeup demo is the same bug.
@@ -90,7 +91,13 @@ struct BoundedQueue<T> {
 }
 impl<T> BoundedQueue<T> {
     fn new(cap: usize) -> Self {
-        BoundedQueue { state: Mutex::new((VecDeque::new(), false)), not_empty: Condvar::new(), not_full: Condvar::new(), cap, max_len_seen: AtomicUsize::new(0) }
+        BoundedQueue {
+            state: Mutex::new((VecDeque::new(), false)),
+            not_empty: Condvar::new(),
+            not_full: Condvar::new(),
+            cap,
+            max_len_seen: AtomicUsize::new(0),
+        }
     }
     fn push(&self, v: T) -> Result<(), T> {
         let mut g = self.state.lock().unwrap();
@@ -148,7 +155,9 @@ fn q1_bounded_queue() {
     q.close(); // all items are in; consumers drain then see None
     let popped: usize = consumers.into_iter().map(|h| h.join().unwrap()).sum();
     assert_eq!(popped, 20_000);
-    let expect: u64 = (0..4u64).map(|p| (0..5000u64).map(|i| p * 10_000 + i).sum::<u64>()).sum();
+    let expect: u64 = (0..4u64)
+        .map(|p| (0..5000u64).map(|i| p * 10_000 + i).sum::<u64>())
+        .sum();
     assert_eq!(sum.load(Relaxed), expect, "lost or duplicated items");
     assert!(q.max_len_seen.load(Relaxed) <= 8, "capacity exceeded");
     assert_eq!(q.push(1), Err(1), "push after close is rejected");
@@ -172,7 +181,11 @@ struct TokenBucket {
 }
 impl TokenBucket {
     fn new(burst: u64, rate_per_s: u64) -> Self {
-        TokenBucket { state: Mutex::new((burst * 1000, 0)), burst_milli: burst * 1000, rate_milli_per_s: rate_per_s * 1000 }
+        TokenBucket {
+            state: Mutex::new((burst * 1000, 0)),
+            burst_milli: burst * 1000,
+            rate_milli_per_s: rate_per_s * 1000,
+        }
     }
     fn try_acquire(&self, now_ns: u64, n: u64) -> bool {
         let mut g = self.state.lock().unwrap();
@@ -192,10 +205,22 @@ impl TokenBucket {
 }
 fn q2_token_bucket() {
     let b = TokenBucket::new(10, 100); // burst 10, 100 tokens/s
-    assert_eq!((0..11).filter(|_| b.try_acquire(0, 1)).count(), 10, "burst then deny");
-    assert_eq!((0..9).filter(|_| b.try_acquire(50_000_000, 1)).count(), 5, "50 ms at 100/s refills 5");
+    assert_eq!(
+        (0..11).filter(|_| b.try_acquire(0, 1)).count(),
+        10,
+        "burst then deny"
+    );
+    assert_eq!(
+        (0..9).filter(|_| b.try_acquire(50_000_000, 1)).count(),
+        5,
+        "50 ms at 100/s refills 5"
+    );
     assert!(!b.try_acquire(50_000_000, 1));
-    assert_eq!((0..99).filter(|_| b.try_acquire(10_000_000_000, 1)).count(), 10, "refill is capped at the burst");
+    assert_eq!(
+        (0..99).filter(|_| b.try_acquire(10_000_000_000, 1)).count(),
+        10,
+        "refill is capped at the burst"
+    );
     // 8 threads at the same instant: exactly `burst` admissions, never more
     let b = Arc::new(TokenBucket::new(25, 10));
     let admitted = Arc::new(AtomicUsize::new(0));
@@ -234,7 +259,12 @@ struct Lru<K, V> {
 }
 impl<K: Hash + Eq + Clone, V: Clone> Lru<K, V> {
     fn new(cap: usize) -> Self {
-        Lru { cap, tick: 0, map: HashMap::new(), order: BTreeMap::new() }
+        Lru {
+            cap,
+            tick: 0,
+            map: HashMap::new(),
+            order: BTreeMap::new(),
+        }
     }
     fn touch(&mut self, k: &K) {
         self.tick += 1;
@@ -273,12 +303,18 @@ struct ShardedLru<V> {
 }
 impl<V: Clone> ShardedLru<V> {
     fn new(shards: usize, cap_each: usize) -> Self {
-        ShardedLru { shards: (0..shards).map(|_| Mutex::new(Lru::new(cap_each))).collect() }
+        ShardedLru {
+            shards: (0..shards)
+                .map(|_| Mutex::new(Lru::new(cap_each)))
+                .collect(),
+        }
     }
     fn shard(&self, k: u64) -> MutexGuard<'_, Lru<u64, V>> {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         k.hash(&mut h);
-        self.shards[h.finish() as usize % self.shards.len()].lock().unwrap()
+        self.shards[h.finish() as usize % self.shards.len()]
+            .lock()
+            .unwrap()
     }
 }
 fn q3_lru() {
@@ -324,7 +360,10 @@ fn q3_lru() {
         })
         .collect();
     hs.into_iter().for_each(|h| h.join().unwrap());
-    assert!(sh.shards.iter().all(|s| s.lock().unwrap().len() <= 64), "a shard exceeded its capacity");
+    assert!(
+        sh.shards.iter().all(|s| s.lock().unwrap().len() <= 64),
+        "a shard exceeded its capacity"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -344,7 +383,10 @@ struct WpRwLock {
 }
 impl WpRwLock {
     fn new() -> Self {
-        WpRwLock { st: Mutex::new((0, false, 0)), cv: Condvar::new() }
+        WpRwLock {
+            st: Mutex::new((0, false, 0)),
+            cv: Condvar::new(),
+        }
     }
     fn read_lock(&self) {
         let mut g = self.st.lock().unwrap();
@@ -402,7 +444,10 @@ fn q4_rwlock() {
         })
     };
     thread::sleep(Duration::from_millis(30));
-    assert!(log.lock().unwrap().is_empty(), "reader B must not overtake the queued writer");
+    assert!(
+        log.lock().unwrap().is_empty(),
+        "reader B must not overtake the queued writer"
+    );
     l.read_unlock(); // A leaves: writer goes first, then B
     w.join().unwrap();
     b.join().unwrap();
@@ -422,7 +467,11 @@ fn q4_rwlock() {
                         l.write_unlock();
                     } else {
                         l.read_lock();
-                        assert_eq!(a.load(Relaxed), b.load(Relaxed), "reader observed a writer mid-update");
+                        assert_eq!(
+                            a.load(Relaxed),
+                            b.load(Relaxed),
+                            "reader observed a writer mid-update"
+                        );
                         l.read_unlock();
                     }
                 }
@@ -458,7 +507,11 @@ fn q5_philosophers() {
                     let _a = forks[first].lock().unwrap();
                     let _b = forks[second].lock().unwrap();
                     eating[i].store(true, SeqCst);
-                    assert!(!eating[l.checked_sub(1).unwrap_or(N - 1)].load(SeqCst) && !eating[r].load(SeqCst), "two neighbours eating at once");
+                    assert!(
+                        !eating[l.checked_sub(1).unwrap_or(N - 1)].load(SeqCst)
+                            && !eating[r].load(SeqCst),
+                        "two neighbours eating at once"
+                    );
                     meals[i].fetch_add(1, Relaxed);
                     eating[i].store(false, SeqCst);
                 }
@@ -486,7 +539,9 @@ fn q6_foobar() {
         let (st, out) = (st.clone(), out.clone());
         thread::spawn(move || {
             for _ in 0..n {
-                let g = st.1.wait_while(st.0.lock().unwrap(), |turn| *turn != is_foo).unwrap();
+                let g =
+                    st.1.wait_while(st.0.lock().unwrap(), |turn| *turn != is_foo)
+                        .unwrap();
                 out.lock().unwrap().push_str(word);
                 let mut g = g;
                 *g = !is_foo;
@@ -522,7 +577,9 @@ fn zero_even_odd(n: u32) -> String {
         let (st, out) = (st.clone(), out.clone());
         thread::spawn(move || {
             for _ in 1..=n {
-                let mut g = st.1.wait_while(st.0.lock().unwrap(), |s| s.0 != Turn::Zero).unwrap();
+                let mut g =
+                    st.1.wait_while(st.0.lock().unwrap(), |s| s.0 != Turn::Zero)
+                        .unwrap();
                 out.lock().unwrap().push('0');
                 g.0 = if g.1 % 2 == 1 { Turn::Odd } else { Turn::Even };
                 st.1.notify_all();
@@ -533,7 +590,9 @@ fn zero_even_odd(n: u32) -> String {
         let (st, out) = (st.clone(), out.clone());
         thread::spawn(move || {
             for k in (start..=n).step_by(2) {
-                let mut g = st.1.wait_while(st.0.lock().unwrap(), |s| s.0 != me).unwrap();
+                let mut g =
+                    st.1.wait_while(st.0.lock().unwrap(), |s| s.0 != me)
+                        .unwrap();
                 out.lock().unwrap().push_str(&k.to_string());
                 g.1 += 1;
                 g.0 = Turn::Zero;
@@ -573,7 +632,11 @@ struct Barrier {
 }
 impl Barrier {
     fn new(n: usize) -> Self {
-        Barrier { st: Mutex::new((0, 0)), cv: Condvar::new(), n }
+        Barrier {
+            st: Mutex::new((0, 0)),
+            cv: Condvar::new(),
+            n,
+        }
     }
     fn wait(&self) -> bool {
         let mut g = self.st.lock().unwrap();
@@ -608,7 +671,10 @@ fn q8_barrier() {
                     // after the barrier EVERY thread has finished this phase; nobody can be more than one phase ahead
                     for j in 0..T {
                         let v = p[j].load(SeqCst);
-                        assert!(v == phase || v == phase + 1, "thread {j} at phase {v} while we are past phase {phase}");
+                        assert!(
+                            v == phase || v == phase + 1,
+                            "thread {j} at phase {v} while we are past phase {phase}"
+                        );
                     }
                     b.wait(); // second barrier so nobody starts the next phase's store early (keeps the check above exact)
                 }
@@ -616,7 +682,11 @@ fn q8_barrier() {
         })
         .collect();
     hs.into_iter().for_each(|h| h.join().unwrap());
-    assert_eq!(leaders.load(Relaxed), PHASES, "exactly one leader per round");
+    assert_eq!(
+        leaders.load(Relaxed),
+        PHASES,
+        "exactly one leader per round"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -636,10 +706,16 @@ struct Semaphore {
 struct Permit<'a>(&'a Semaphore);
 impl Semaphore {
     fn new(n: usize) -> Self {
-        Semaphore { permits: Mutex::new(n), cv: Condvar::new() }
+        Semaphore {
+            permits: Mutex::new(n),
+            cv: Condvar::new(),
+        }
     }
     fn acquire(&self) -> Permit<'_> {
-        let mut g = self.cv.wait_while(self.permits.lock().unwrap(), |p| *p == 0).unwrap();
+        let mut g = self
+            .cv
+            .wait_while(self.permits.lock().unwrap(), |p| *p == 0)
+            .unwrap();
         *g -= 1;
         Permit(self)
     }
@@ -719,7 +795,12 @@ fn q10_lazy() {
         .collect();
     assert!(hs.into_iter().all(|h| h.join().unwrap() == 7));
     assert_eq!(CALLS.load(Relaxed), 1);
-    let l = Arc::new(ManualLazy { ready: AtomicBool::new(false), data: AtomicU64::new(0), lock: Mutex::new(()), inits: AtomicUsize::new(0) });
+    let l = Arc::new(ManualLazy {
+        ready: AtomicBool::new(false),
+        data: AtomicU64::new(0),
+        lock: Mutex::new(()),
+        inits: AtomicUsize::new(0),
+    });
     let hs: Vec<_> = (0..8)
         .map(|_| {
             let l = l.clone();
@@ -802,9 +883,14 @@ fn q11_lock_order() {
     g.release(1, 20);
     g.release(1, 10);
     assert!(g.acquire(2, 20).is_ok());
-    assert_eq!(g.acquire(2, 10), Err((20, 10)), "T2 takes B then A: potential deadlock reported WITHOUT it happening");
+    assert_eq!(
+        g.acquire(2, 10),
+        Err((20, 10)),
+        "T2 takes B then A: potential deadlock reported WITHOUT it happening"
+    );
     // randomised: the incremental detector fires iff the union of all threads' ordering edges has a cycle
     let mut r = Rng(99);
+    let mut outcomes = [0u32; 2]; // [clean histories, rejected histories]: both must occur or the comparison is vacuous
     for _ in 0..500 {
         let mut g = LockOrder::default();
         let mut edges = HashSet::new();
@@ -819,17 +905,32 @@ fn q11_lock_order() {
                 v
             };
             for (i, &l) in seq.iter().enumerate() {
+                // the oracle graph holds every ATTEMPTED ordering edge: record them before asking, because the
+                // rejected acquisition is exactly the one whose edges close the cycle
+                assert!(
+                    !has_cycle(&edges, 5),
+                    "the detector accepted an acquisition that closed a cycle"
+                );
+                (0..i).for_each(|j| {
+                    edges.insert((seq[j], l));
+                });
                 if g.acquire(th, l).is_err() {
                     detected = true;
                     break 'outer;
                 }
-                (0..i).for_each(|j| {
-                    edges.insert((seq[j], l));
-                });
             }
         }
-        assert_eq!(detected, has_cycle(&edges, 5), "incremental detector disagrees with the full-graph check");
+        assert_eq!(
+            detected,
+            has_cycle(&edges, 5),
+            "incremental detector disagrees with the full-graph check"
+        );
+        outcomes[usize::from(detected)] += 1;
     }
+    assert!(
+        outcomes.iter().all(|&n| n > 20),
+        "random histories must exercise both verdicts: {outcomes:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -855,18 +956,23 @@ impl Pool {
         let workers = (0..n)
             .map(|_| {
                 let rx = rx.clone();
-                thread::spawn(move || loop {
-                    let job = rx.lock().unwrap().recv(); // guard dropped at the end of this statement
-                    match job {
-                        Ok(job) => {
-                            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                thread::spawn(move || {
+                    loop {
+                        let job = rx.lock().unwrap().recv(); // guard dropped at the end of this statement
+                        match job {
+                            Ok(job) => {
+                                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                            }
+                            Err(_) => break, // sender dropped AND queue empty
                         }
-                        Err(_) => break, // sender dropped AND queue empty
                     }
                 })
             })
             .collect();
-        Pool { tx: Some(tx), workers }
+        Pool {
+            tx: Some(tx),
+            workers,
+        }
     }
     fn execute(&self, f: impl FnOnce() + Send + 'static) {
         self.tx.as_ref().unwrap().send(Box::new(f)).unwrap();
@@ -893,7 +999,11 @@ fn q12_pool() {
         }
         pool.shutdown(); // returns only after ALL queued jobs ran
     });
-    assert_eq!(done.load(Relaxed), 1000 - 10, "every non-panicking job ran before shutdown returned");
+    assert_eq!(
+        done.load(Relaxed),
+        1000 - 10,
+        "every non-panicking job ran before shutdown returned"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -969,9 +1079,15 @@ fn count_seq(words: &[&str]) -> HashMap<String, u64> {
     m
 }
 fn q14_word_count() {
-    let vocab = ["the", "quick", "brown", "fox", "jumps", "over", "lazy", "dog", "rust", "thread", "lock", "queue"];
+    let vocab = [
+        "the", "quick", "brown", "fox", "jumps", "over", "lazy", "dog", "rust", "thread", "lock",
+        "queue",
+    ];
     let mut r = Rng(3);
-    let text: String = (0..60_000).map(|_| vocab[(r.below(12) * r.below(12) / 11) as usize]).collect::<Vec<_>>().join(" ");
+    let text: String = (0..60_000)
+        .map(|_| vocab[(r.below(12) * r.below(12) / 11) as usize])
+        .collect::<Vec<_>>()
+        .join(" ");
     let words: Vec<&str> = text.split_whitespace().collect();
     let want = count_seq(&words);
     let chunks: Vec<&[&str]> = words.chunks(words.len() / 8 + 1).collect();
@@ -990,7 +1106,10 @@ fn q14_word_count() {
     assert_eq!(global.into_inner().unwrap(), want);
     // (2) per-thread maps merged
     let parts: Vec<HashMap<String, u64>> = thread::scope(|s| {
-        let hs: Vec<_> = chunks.iter().map(|c| s.spawn(move || count_seq(c))).collect();
+        let hs: Vec<_> = chunks
+            .iter()
+            .map(|c| s.spawn(move || count_seq(c)))
+            .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
     let mut merged: HashMap<String, u64> = HashMap::new();
@@ -1001,7 +1120,8 @@ fn q14_word_count() {
     }
     assert_eq!(merged, want);
     // (3) sharded by word hash
-    let shards: Vec<Mutex<HashMap<String, u64>>> = (0..8).map(|_| Mutex::new(HashMap::new())).collect();
+    let shards: Vec<Mutex<HashMap<String, u64>>> =
+        (0..8).map(|_| Mutex::new(HashMap::new())).collect();
     thread::scope(|s| {
         for c in &chunks {
             let shards = &shards;
@@ -1009,7 +1129,11 @@ fn q14_word_count() {
                 for w in *c {
                     let mut h = std::collections::hash_map::DefaultHasher::new();
                     w.hash(&mut h);
-                    *shards[h.finish() as usize % 8].lock().unwrap().entry(w.to_string()).or_insert(0) += 1;
+                    *shards[h.finish() as usize % 8]
+                        .lock()
+                        .unwrap()
+                        .entry(w.to_string())
+                        .or_insert(0) += 1;
                 }
             });
         }
@@ -1040,11 +1164,19 @@ fn q15_orderings() {
     let hs: Vec<_> = (0..8)
         .map(|_| {
             let c = c.clone();
-            thread::spawn(move || (0..100_000).for_each(|_| drop(c.fetch_add(1, Relaxed))))
+            thread::spawn(move || {
+                (0..100_000).for_each(|_| {
+                    c.fetch_add(1, Relaxed);
+                })
+            })
         })
         .collect();
     hs.into_iter().for_each(|h| h.join().unwrap());
-    assert_eq!(c.load(Relaxed), 800_000, "fetch_add never loses updates, even Relaxed");
+    assert_eq!(
+        c.load(Relaxed),
+        800_000,
+        "fetch_add never loses updates, even Relaxed"
+    );
     // load-then-store loses updates (the classic bug); we only assert the upper bound since the loss is probabilistic
     let c = Arc::new(AtomicU64::new(0));
     let hs: Vec<_> = (0..4)
@@ -1060,10 +1192,16 @@ fn q15_orderings() {
         .collect();
     hs.into_iter().for_each(|h| h.join().unwrap());
     assert!(c.load(Relaxed) <= 400_000);
-    println!("   (load+store counter ended at {} of 400000)", c.load(Relaxed));
+    println!(
+        "   (load+store counter ended at {} of 400000)",
+        c.load(Relaxed)
+    );
     // message passing: Release/Acquire publication, repeated many times
     for round in 0..2000u64 {
-        let (data, flag) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicBool::new(false)));
+        let (data, flag) = (
+            Arc::new(AtomicU64::new(0)),
+            Arc::new(AtomicBool::new(false)),
+        );
         let reader = {
             let (data, flag) = (data.clone(), flag.clone());
             thread::spawn(move || {
@@ -1075,7 +1213,11 @@ fn q15_orderings() {
         };
         data.store(round + 1, Relaxed);
         flag.store(true, Release);
-        assert_eq!(reader.join().unwrap(), round + 1, "data not published by Release/Acquire");
+        assert_eq!(
+            reader.join().unwrap(),
+            round + 1,
+            "data not published by Release/Acquire"
+        );
     }
 }
 
@@ -1092,7 +1234,7 @@ fn q15_orderings() {
 /// WRONG: "ABA only matters with malloc" (any reuse of an index/slot has it); "the tag solves it forever" (it wraps after 2^bits CASes).
 /// FOLLOW-UP: why does a garbage-collected language avoid it? The A node cannot be reused while T1 still references it.
 struct ArenaStack {
-    next: Vec<usize>, // next[i] = index below node i (0 = none); nodes are 1..
+    next: Vec<usize>,   // next[i] = index below node i (0 = none); nodes are 1..
     head: (usize, u32), // (node, tag)
 }
 impl ArenaStack {
@@ -1108,7 +1250,10 @@ impl ArenaStack {
     }
 }
 fn aba_scenario(tagged: bool) -> ArenaStack {
-    let mut s = ArenaStack { next: vec![0, 2, 3, 0], head: (1, 0) }; // A=1 -> B=2 -> C=3
+    let mut s = ArenaStack {
+        next: vec![0, 2, 3, 0],
+        head: (1, 0),
+    }; // A=1 -> B=2 -> C=3
     // T1 reads head and next, then is preempted
     let (t1_head, t1_next) = (s.head, s.next[s.head.0]);
     // T2 runs to completion: pop A, pop B, push A back on top of C
@@ -1123,14 +1268,23 @@ fn aba_scenario(tagged: bool) -> ArenaStack {
     assert!(s.cas(c_head, 1, tagged)); // push A: head = A (same node id as T1 saw)
     // T1 resumes
     let ok = s.cas(t1_head, t1_next, tagged);
-    assert_eq!(ok, !tagged, "untagged CAS succeeds wrongly; tagged CAS must fail");
+    assert_eq!(
+        ok, !tagged,
+        "untagged CAS succeeds wrongly; tagged CAS must fail"
+    );
     s
 }
 fn q16_aba() {
     let bad = aba_scenario(false);
-    assert_eq!(bad.head.0, 2, "head now points at B, which was popped: corruption");
+    assert_eq!(
+        bad.head.0, 2,
+        "head now points at B, which was popped: corruption"
+    );
     let good = aba_scenario(true);
-    assert_eq!(good.head.0, 1, "tagged CAS failed as it should; head is still A");
+    assert_eq!(
+        good.head.0, 1,
+        "tagged CAS failed as it should; head is still A"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1174,14 +1328,20 @@ fn q17_three_ways() {
     thread::scope(|s| {
         for &(a, b) in &slices {
             let at = &at;
-            s.spawn(move || (a..=b).for_each(|i| drop(at.fetch_add(i * i % 1000, Relaxed)))); // atomic per item
+            s.spawn(move || {
+                (a..=b).for_each(|i| {
+                    at.fetch_add(i * i % 1000, Relaxed); // atomic per item
+                })
+            });
         }
     });
     let t_atomic = t0.elapsed();
     assert_eq!(*m.lock().unwrap(), expect);
     assert_eq!(via_channel, expect);
     assert_eq!(at.load(Relaxed), expect);
-    println!("   mutex per item {t_mutex:?} | channel of partials {t_chan:?} | atomic per item {t_atomic:?} (printed only)");
+    println!(
+        "   mutex per item {t_mutex:?} | channel of partials {t_chan:?} | atomic per item {t_atomic:?} (printed only)"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1197,7 +1357,11 @@ fn q17_three_ways() {
 /// FOLLOW-UP: how many threads does tokio use by default? One worker per core (+ a blocking pool up to 512).
 fn q18_async_vs_threads() {
     use tokio::runtime::Builder;
-    let rt = Builder::new_multi_thread().worker_threads(2).enable_time().build().unwrap();
+    let rt = Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_time()
+        .build()
+        .unwrap();
     let ids = Arc::new(Mutex::new(HashSet::new()));
     rt.block_on(async {
         let hs: Vec<_> = (0..5000)
@@ -1213,7 +1377,10 @@ fn q18_async_vs_threads() {
             h.await.unwrap();
         }
     });
-    assert!(ids.lock().unwrap().len() <= 2, "5000 tasks ran on at most 2 worker threads");
+    assert!(
+        ids.lock().unwrap().len() <= 2,
+        "5000 tasks ran on at most 2 worker threads"
+    );
     let tids = Arc::new(Mutex::new(HashSet::new()));
     let hs: Vec<_> = (0..200)
         .map(|_| {
@@ -1225,7 +1392,11 @@ fn q18_async_vs_threads() {
         })
         .collect();
     hs.into_iter().for_each(|h| h.join().unwrap());
-    assert_eq!(tids.lock().unwrap().len(), 200, "200 tasks as threads = 200 OS threads");
+    assert_eq!(
+        tids.lock().unwrap().len(),
+        200,
+        "200 tasks as threads = 200 OS threads"
+    );
     // blocking inside async stalls the whole (single-threaded) executor
     let rt = Builder::new_current_thread().enable_time().build().unwrap();
     let elapsed = rt.block_on(async {
@@ -1241,7 +1412,10 @@ fn q18_async_vs_threads() {
         blocker.await.unwrap();
         done.duration_since(t0)
     });
-    assert!(elapsed >= Duration::from_millis(35), "a 1 ms timer finished only after the blocking task released the worker ({elapsed:?})");
+    assert!(
+        elapsed >= Duration::from_millis(35),
+        "a 1 ms timer finished only after the blocking task released the worker ({elapsed:?})"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1271,7 +1445,11 @@ impl CancelToken {
     }
     /// Sleep up to `d`, returning early (true) if cancelled.
     fn sleep(&self, d: Duration) -> bool {
-        let (g, _) = self.0.1.wait_timeout_while(self.0.0.lock().unwrap(), d, |c| !*c).unwrap();
+        let (g, _) = self
+            .0
+            .1
+            .wait_timeout_while(self.0.0.lock().unwrap(), d, |c| !*c)
+            .unwrap();
         *g
     }
 }
@@ -1297,7 +1475,10 @@ fn q19_cancellation() {
     thread::sleep(Duration::from_millis(20));
     tok.cancel();
     assert_eq!(t.join().unwrap(), 0);
-    assert!(t0.elapsed() < Duration::from_secs(2), "a condvar-based sleep wakes at once; an AtomicBool + sleep(10s) would not");
+    assert!(
+        t0.elapsed() < Duration::from_secs(2),
+        "a condvar-based sleep wakes at once; an AtomicBool + sleep(10s) would not"
+    );
     // scope-exit cancels children
     let tok = CancelToken::new();
     let h = {
@@ -1378,17 +1559,32 @@ fn q20_send_sync() {
     assert!(!is_send!(Rc<i32>) && !is_sync!(Rc<i32>));
     assert!(is_send!(Cell<i32>) && !is_sync!(Cell<i32>));
     assert!(is_send!(RefCell<i32>) && !is_sync!(RefCell<i32>));
-    assert!(is_send!(Mutex<Cell<i32>>) && is_sync!(Mutex<Cell<i32>>), "Mutex<T> is Sync if T: Send");
-    assert!(!is_send!(Mutex<Rc<i32>>), "a Mutex does not launder a non-Send payload");
+    assert!(
+        is_send!(Mutex<Cell<i32>>) && is_sync!(Mutex<Cell<i32>>),
+        "Mutex<T> is Sync if T: Send"
+    );
+    assert!(
+        !is_send!(Mutex<Rc<i32>>),
+        "a Mutex does not launder a non-Send payload"
+    );
     assert!(is_send!(Arc<Mutex<i32>>) && is_sync!(Arc<Mutex<i32>>));
-    assert!(!is_send!(Arc<RefCell<i32>>), "Arc<T> is Send only if T: Send + Sync");
+    assert!(
+        !is_send!(Arc<RefCell<i32>>),
+        "Arc<T> is Send only if T: Send + Sync"
+    );
     assert!(!is_send!(MutexGuard<'static, i32>) && is_sync!(MutexGuard<'static, i32>));
     assert!(!is_send!(*const u8) && !is_sync!(*const u8));
-    assert!(is_send!(RawBox) && !is_sync!(RawBox), "unsafe impl Send only; Sync stays off");
+    assert!(
+        is_send!(RawBox) && !is_sync!(RawBox),
+        "unsafe impl Send only; Sync stays off"
+    );
     assert!(!is_send!(&Cell<i32>), "&T is Send iff T: Sync");
     assert!(is_send!(&Mutex<i32>));
     assert!(is_send!(AtomicU64) && is_sync!(AtomicU64));
-    assert!(is_send!(dyn Fn() + Send) && !is_send!(dyn Fn()), "trait objects carry Send explicitly");
+    assert!(
+        is_send!(dyn Fn() + Send) && !is_send!(dyn Fn()),
+        "trait objects carry Send explicitly"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1409,13 +1605,25 @@ fn q21_wakeups() {
     *pair.0.lock().unwrap() = true;
     let g = pair.0.lock().unwrap();
     let (_g, res) = pair.1.wait_timeout(g, Duration::from_millis(30)).unwrap(); // BARE wait: sleeps although the state is already `true`
-    assert!(res.timed_out(), "a bare wait after a missed notify sleeps until the timeout (forever without one)");
+    assert!(
+        res.timed_out(),
+        "a bare wait after a missed notify sleeps until the timeout (forever without one)"
+    );
     drop(_g);
     // the predicate form returns immediately because it checks the state first
-    let t0 = Instant::now();
-    let g = pair.1.wait_while(pair.0.lock().unwrap(), |ready| !*ready).unwrap();
+    let mut predicate_calls = 0;
+    let g = pair
+        .1
+        .wait_while(pair.0.lock().unwrap(), |ready| {
+            predicate_calls += 1;
+            !*ready
+        })
+        .unwrap();
     drop(g);
-    assert!(t0.elapsed() < Duration::from_millis(500));
+    assert_eq!(
+        predicate_calls, 1,
+        "one check and no sleep: every wake-up would have re-run the predicate"
+    );
     // stress: many waiters, notifications racing with waits, none may be lost
     let st = Arc::new((Mutex::new(0u32), Condvar::new()));
     let hs: Vec<_> = (1..=8u32)
@@ -1453,7 +1661,10 @@ struct SingleFlight<V> {
 }
 impl<V: Clone> SingleFlight<V> {
     fn new() -> Self {
-        SingleFlight { inflight: Mutex::new(HashMap::new()), followers: AtomicUsize::new(0) }
+        SingleFlight {
+            inflight: Mutex::new(HashMap::new()),
+            followers: AtomicUsize::new(0),
+        }
     }
     fn call(&self, key: &str, load: impl FnOnce() -> V) -> V {
         let (slot, leader) = {
@@ -1475,7 +1686,10 @@ impl<V: Clone> SingleFlight<V> {
             v
         } else {
             self.followers.fetch_add(1, SeqCst);
-            let g = slot.1.wait_while(slot.0.lock().unwrap(), |v| v.is_none()).unwrap();
+            let g = slot
+                .1
+                .wait_while(slot.0.lock().unwrap(), |v| v.is_none())
+                .unwrap();
             g.clone().unwrap()
         }
     }
@@ -1498,8 +1712,16 @@ fn q22_singleflight() {
         })
         .collect();
     assert!(hs.into_iter().all(|h| h.join().unwrap() == 99));
-    assert_eq!(loads.load(SeqCst), 1, "8 concurrent requests collapsed into ONE load");
-    assert_eq!(sf.call("hot", || 100), 100, "after completion a new call loads again (no caching here)");
+    assert_eq!(
+        loads.load(SeqCst),
+        1,
+        "8 concurrent requests collapsed into ONE load"
+    );
+    assert_eq!(
+        sf.call("hot", || 100),
+        100,
+        "after completion a new call loads again (no caching here)"
+    );
     assert!(sf.inflight.lock().unwrap().is_empty());
 }
 

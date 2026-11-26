@@ -20,7 +20,9 @@ pub fn dce(f: &mut Func) -> bool {
             let mut keep = vec![true; blk.stmts.len()];
             for (i, s) in blk.stmts.iter().enumerate().rev() {
                 let dead = match &s.kind {
-                    StmtKind::Assign(d, rv) => !live.contains(*d) && !rv.may_trap_or_effect_with(&f.locals),
+                    StmtKind::Assign(d, rv) => {
+                        !live.contains(*d) && !rv.may_trap_or_effect_with(&f.locals)
+                    }
                     StmtKind::SetField(d, ..) => !live.contains(*d),
                     StmtKind::SetIndex(..) => false,
                 };

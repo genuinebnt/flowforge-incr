@@ -61,7 +61,12 @@ fn my_split_at_mut<T>(s: &mut [T], mid: usize) -> (&mut [T], &mut [T]) {
     let p = s.as_mut_ptr();
     // SAFETY: [0, mid) and [mid, len) do not overlap and both lie inside `s`, which we hold uniquely for the
     // returned lifetime. `p.add(mid)` is at most one-past-the-end, which is allowed (and the slice is then empty).
-    unsafe { (slice::from_raw_parts_mut(p, mid), slice::from_raw_parts_mut(p.add(mid), len - mid)) }
+    unsafe {
+        (
+            slice::from_raw_parts_mut(p, mid),
+            slice::from_raw_parts_mut(p.add(mid), len - mid),
+        )
+    }
 }
 
 // ---- swap via ptr::read/write: bitwise moves, no Drop runs, no clones ----
@@ -168,7 +173,10 @@ fn main() {
             let mut mine: Vec<Counted> = (0..n as u32).map(|k| Counted(&drops, k)).collect();
             let mut std_v: Vec<u32> = (0..n as u32).collect();
             for _ in 0..20 {
-                let (i, j) = ((rng.next() % n as u64) as usize, (rng.next() % n as u64) as usize);
+                let (i, j) = (
+                    (rng.next() % n as u64) as usize,
+                    (rng.next() % n as u64) as usize,
+                );
                 my_swap(&mut mine, i, j);
                 std_v.swap(i, j);
             }
@@ -179,7 +187,11 @@ fn main() {
         assert_eq!(drops.get(), n, "every element dropped exactly once");
     }
 
-    println!("static mut counter: {} then {}", bump_static(), bump_static());
+    println!(
+        "static mut counter: {} then {}",
+        bump_static(),
+        bump_static()
+    );
     let o = Owned::new(String::from("sent across threads"));
     let h = std::thread::spawn(move || o.get().len());
     assert_eq!(h.join().unwrap(), 19);

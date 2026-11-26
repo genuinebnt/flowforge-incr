@@ -29,7 +29,11 @@ use std::io::{self, Read, Write};
 
 /// Wraps a writer and counts how many times the underlying `write` is called.
 #[derive(Debug)]
-struct CountingWrite<W> { inner: W, calls: usize, bytes: usize }
+struct CountingWrite<W> {
+    inner: W,
+    calls: usize,
+    bytes: usize,
+}
 impl<W: Write> Write for CountingWrite<W> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.calls += 1;
@@ -37,9 +41,15 @@ impl<W: Write> Write for CountingWrite<W> {
         self.bytes += n;
         Ok(n)
     }
-    fn flush(&mut self) -> io::Result<()> { self.inner.flush() }
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
 }
-struct CountingRead<R> { inner: R, calls: usize, bytes: usize }
+struct CountingRead<R> {
+    inner: R,
+    calls: usize,
+    bytes: usize,
+}
 impl<R: Read> Read for CountingRead<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         self.calls += 1;
@@ -48,9 +58,17 @@ impl<R: Read> Read for CountingRead<R> {
         Ok(n)
     }
 }
-fn cw<W: Write>(inner: W) -> CountingWrite<W> { CountingWrite { inner, calls: 0, bytes: 0 } }
+fn cw<W: Write>(inner: W) -> CountingWrite<W> {
+    CountingWrite {
+        inner,
+        calls: 0,
+        bytes: 0,
+    }
+}
 
-fn errno() -> i32 { io::Error::last_os_error().raw_os_error().unwrap_or(0) }
+fn errno() -> i32 {
+    io::Error::last_os_error().raw_os_error().unwrap_or(0)
+}
 
 #[cfg(unix)]
 mod unix_part {
@@ -93,7 +111,11 @@ mod unix_part {
         let bad = write_fd(unsafe { BorrowedFd::borrow_raw(9999) }, b"x"); // SAFETY: fd is never dereferenced by Rust; the kernel just rejects it
         assert_eq!(bad, -1);
         assert_eq!(errno(), libc::EBADF);
-        println!("write(9999) = -1, errno = {} ({})", errno(), io::Error::last_os_error());
+        println!(
+            "write(9999) = -1, errno = {} ({})",
+            errno(),
+            io::Error::last_os_error()
+        );
 
         println!("\n== 2. raw libc::syscall ==");
         #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -115,7 +137,11 @@ mod unix_part {
         {
             // SAFETY: SYS_getpid takes no arguments. macOS marks `syscall` deprecated; libSystem is the stable ABI.
             #[allow(deprecated)]
-            let pid = unsafe { libc::syscall(20 /* BSD SYS_getpid; libc crate has no SYS_* table on macOS */) };
+            let pid = unsafe {
+                libc::syscall(
+                    20, /* BSD SYS_getpid; libc crate has no SYS_* table on macOS */
+                )
+            };
             assert_eq!(pid as u32, std::process::id());
             println!("macOS: syscall(SYS_getpid) = {pid} (works, but prefer libc::getpid)");
         }
@@ -133,7 +159,10 @@ mod unix_part {
         // SAFETY: dup of stdin yields a fresh fd we own; dup2 then atomically replaces it.
         let target = unsafe { OwnedFd::from_raw_fd(libc::dup(0)) };
         // SAFETY: both fds are valid and open.
-        assert_eq!(unsafe { libc::dup2(w.as_raw_fd(), target.as_raw_fd()) }, target.as_raw_fd());
+        assert_eq!(
+            unsafe { libc::dup2(w.as_raw_fd(), target.as_raw_fd()) },
+            target.as_raw_fd()
+        );
         write_fd(target.as_fd_(), b"via dup2");
         let n = read_fd(r.as_fd_(), &mut buf);
         assert_eq!(&buf[..n as usize], b"via dup2");
@@ -144,7 +173,10 @@ mod unix_part {
             assert!(libc::fcntl(raw, libc::F_GETFD) & libc::FD_CLOEXEC != 0);
             // NONBLOCK: read on an empty pipe returns EAGAIN instead of sleeping
             let fl = libc::fcntl(r.as_raw_fd(), libc::F_GETFL);
-            assert_eq!(libc::fcntl(r.as_raw_fd(), libc::F_SETFL, fl | libc::O_NONBLOCK), 0);
+            assert_eq!(
+                libc::fcntl(r.as_raw_fd(), libc::F_SETFL, fl | libc::O_NONBLOCK),
+                0
+            );
         }
         assert_eq!(read_fd(r.as_fd_(), &mut buf), -1);
         assert_eq!(errno(), libc::EAGAIN);
@@ -153,16 +185,26 @@ mod unix_part {
         let dead = dupd.as_raw_fd();
         drop(dupd);
         assert!(!fd_is_open(dead));
-        println!("after drop(OwnedFd) fd {dead} is closed; with a bare RawFd nothing would stop a double close");
+        println!(
+            "after drop(OwnedFd) fd {dead} is closed; with a bare RawFd nothing would stop a double close"
+        );
         // converting into std types transfers ownership: File closes it for us
         let mut f = File::from(w);
         f.write_all(b"file over pipe").unwrap();
         let n = read_fd(r.as_fd_(), &mut buf);
         assert_eq!(&buf[..n as usize], b"file over pipe");
-        assert_eq!(read_fd(r.as_fd_(), &mut buf), -1, "a write end (the dup2 target) is still open: EAGAIN, not EOF");
+        assert_eq!(
+            read_fd(r.as_fd_(), &mut buf),
+            -1,
+            "a write end (the dup2 target) is still open: EAGAIN, not EOF"
+        );
         drop(f);
         drop(target);
-        assert_eq!(read_fd(r.as_fd_(), &mut buf), 0, "EOF only once every write end is closed");
+        assert_eq!(
+            read_fd(r.as_fd_(), &mut buf),
+            0,
+            "EOF only once every write end is closed"
+        );
 
         println!("\n== 4. cost of a syscall (printed, machine dependent) ==");
         let iters = 200_000u32;
@@ -173,45 +215,89 @@ mod unix_part {
         }
         let sys = t.elapsed().as_nanos() as f64 / iters as f64;
         let t = Instant::now();
-        for _ in 0..iters { black_box(Instant::now()); }
+        for _ in 0..iters {
+            black_box(Instant::now());
+        }
         let clk = t.elapsed().as_nanos() as f64 / iters as f64;
         let t = Instant::now();
-        for i in 0..iters { black_box(i.wrapping_mul(2654435761)); }
+        for i in 0..iters {
+            black_box(i.wrapping_mul(2654435761));
+        }
         let base = t.elapsed().as_nanos() as f64 / iters as f64;
-        println!("getppid {sys:.0} ns/call | Instant::now (vDSO/commpage) {clk:.0} ns | plain arithmetic {base:.1} ns");
+        println!(
+            "getppid {sys:.0} ns/call | Instant::now (vDSO/commpage) {clk:.0} ns | plain arithmetic {base:.1} ns"
+        );
         // 1-byte write(2) to /dev/null: the cheapest IO syscall
         let mut devnull = File::create("/dev/null").unwrap();
         let t = Instant::now();
-        for _ in 0..iters { devnull.write_all(b"x").unwrap(); }
-        println!("1-byte write to /dev/null {:.0} ns/call", t.elapsed().as_nanos() as f64 / iters as f64);
+        for _ in 0..iters {
+            devnull.write_all(b"x").unwrap();
+        }
+        println!(
+            "1-byte write to /dev/null {:.0} ns/call",
+            t.elapsed().as_nanos() as f64 / iters as f64
+        );
 
         println!("\n== 5. counting the syscalls std makes ==");
         let lines = 1000;
         let mut unbuf = cw(Vec::new());
-        for i in 0..lines { writeln!(unbuf, "line {i}").unwrap(); }
+        for i in 0..lines {
+            writeln!(unbuf, "line {i}").unwrap();
+        }
         // each format piece is its own write_all: "line ", the number, "\n" (padding like {i:04} adds even more pieces!)
-        println!("unbuffered writeln!: {} write calls for {} lines ({} bytes)", unbuf.calls, lines, unbuf.bytes);
+        println!(
+            "unbuffered writeln!: {} write calls for {} lines ({} bytes)",
+            unbuf.calls, lines, unbuf.bytes
+        );
         assert_eq!(unbuf.calls, 3 * lines);
         let mut bw = io::BufWriter::new(cw(Vec::new()));
-        for i in 0..lines { writeln!(bw, "line {i}").unwrap(); }
+        for i in 0..lines {
+            writeln!(bw, "line {i}").unwrap();
+        }
         let inner = bw.into_inner().unwrap();
-        println!("BufWriter(8 KiB):    {} write calls for the same output", inner.calls);
+        println!(
+            "BufWriter(8 KiB):    {} write calls for the same output",
+            inner.calls
+        );
         assert_eq!(inner.bytes, unbuf.bytes);
         assert!(inner.calls <= inner.bytes / 8000 + 1 && inner.calls >= 1);
 
         let data = vec![7u8; 1 << 20];
-        let mut src = CountingRead { inner: &data[..], calls: 0, bytes: 0 };
+        let mut src = CountingRead {
+            inner: &data[..],
+            calls: 0,
+            bytes: 0,
+        };
         let mut dst = cw(io::sink());
         io::copy(&mut src, &mut dst).unwrap();
-        println!("io::copy of 1 MiB: {} reads, {} writes (8 KiB chunks + the EOF read)", src.calls, dst.calls);
+        println!(
+            "io::copy of 1 MiB: {} reads, {} writes (8 KiB chunks + the EOF read)",
+            src.calls, dst.calls
+        );
         assert_eq!(dst.bytes, 1 << 20);
         assert_eq!(src.calls, 129);
-        let mut one = CountingRead { inner: &data[..], calls: 0, bytes: 0 };
+        let mut one = CountingRead {
+            inner: &data[..],
+            calls: 0,
+            bytes: 0,
+        };
         let mut b = [0u8; 1];
-        for _ in 0..1000 { one.read_exact(&mut b).unwrap(); }
-        let mut buffered = io::BufReader::new(CountingRead { inner: &data[..], calls: 0, bytes: 0 });
-        for _ in 0..1000 { buffered.read_exact(&mut b).unwrap(); }
-        println!("1000 one-byte reads: unbuffered {} calls vs BufReader {} call", one.calls, buffered.get_ref().calls);
+        for _ in 0..1000 {
+            one.read_exact(&mut b).unwrap();
+        }
+        let mut buffered = io::BufReader::new(CountingRead {
+            inner: &data[..],
+            calls: 0,
+            bytes: 0,
+        });
+        for _ in 0..1000 {
+            buffered.read_exact(&mut b).unwrap();
+        }
+        println!(
+            "1000 one-byte reads: unbuffered {} calls vs BufReader {} call",
+            one.calls,
+            buffered.get_ref().calls
+        );
         assert_eq!((one.calls, buffered.get_ref().calls), (1000, 1));
         // a real file through the same counter
         let path = std::env::temp_dir().join(format!("r241_{}.bin", std::process::id()));
@@ -223,8 +309,14 @@ mod unix_part {
         table();
     }
     // helper so the code above reads cleanly on OwnedFd
-    trait AsFd_ { fn as_fd_(&self) -> BorrowedFd<'_>; }
-    impl AsFd_ for OwnedFd { fn as_fd_(&self) -> BorrowedFd<'_> { std::os::fd::AsFd::as_fd(self) } }
+    trait AsFd_ {
+        fn as_fd_(&self) -> BorrowedFd<'_>;
+    }
+    impl AsFd_ for OwnedFd {
+        fn as_fd_(&self) -> BorrowedFd<'_> {
+            std::os::fd::AsFd::as_fd(self)
+        }
+    }
 
     fn table() {
         println!("\n== 6. std call -> syscall (Linux / macOS) ==");
@@ -232,20 +324,54 @@ mod unix_part {
             ("File::open", "openat", "open/openat"),
             ("File::read", "read", "read"),
             ("File::write", "write", "write"),
-            ("FileExt::read_at / write_at", "pread64 / pwrite64", "pread / pwrite"),
-            ("write_vectored / read_vectored", "writev / readv", "writev / readv"),
-            ("io::copy File->File, fs::copy", "copy_file_range / sendfile", "fcopyfile / clonefile"),
-            ("fs::read_dir", "getdents64", "getdirentries64 (via readdir)"),
+            (
+                "FileExt::read_at / write_at",
+                "pread64 / pwrite64",
+                "pread / pwrite",
+            ),
+            (
+                "write_vectored / read_vectored",
+                "writev / readv",
+                "writev / readv",
+            ),
+            (
+                "io::copy File->File, fs::copy",
+                "copy_file_range / sendfile",
+                "fcopyfile / clonefile",
+            ),
+            (
+                "fs::read_dir",
+                "getdents64",
+                "getdirentries64 (via readdir)",
+            ),
             ("fs::metadata", "statx / newfstatat", "stat64 / fstatat"),
             ("memmap2::Mmap::map", "mmap", "mmap"),
-            ("Mutex/Condvar/park contended", "futex", "__ulock_wait / psynch"),
+            (
+                "Mutex/Condvar/park contended",
+                "futex",
+                "__ulock_wait / psynch",
+            ),
             ("mio/tokio poll", "epoll_wait", "kevent"),
-            ("Instant::now", "clock_gettime (vDSO, no trap)", "mach_absolute_time (commpage)"),
-            ("thread::sleep", "clock_nanosleep", "nanosleep / __semwait_signal"),
-        ] { println!("  {std_call:34} {linux:30} {mac}"); }
+            (
+                "Instant::now",
+                "clock_gettime (vDSO, no trap)",
+                "mach_absolute_time (commpage)",
+            ),
+            (
+                "thread::sleep",
+                "clock_nanosleep",
+                "nanosleep / __semwait_signal",
+            ),
+        ] {
+            println!("  {std_call:34} {linux:30} {mac}");
+        }
         println!("Trace them yourself:");
-        println!("  Linux: strace -f -c ./bin   (summary table)   strace -f -tt -e trace=%file,read,write ./bin   ltrace for libc calls");
-        println!("  macOS: sudo dtruss -f ./bin   sudo fs_usage -w -f filesys <pid>   Instruments 'System Trace' (SIP limits dtruss)");
+        println!(
+            "  Linux: strace -f -c ./bin   (summary table)   strace -f -tt -e trace=%file,read,write ./bin   ltrace for libc calls"
+        );
+        println!(
+            "  macOS: sudo dtruss -f ./bin   sudo fs_usage -w -f filesys <pid>   Instruments 'System Trace' (SIP limits dtruss)"
+        );
     }
 }
 
@@ -267,9 +393,29 @@ mod windows_part {
     const MEM_RELEASE: u32 = 0x8000;
     const PAGE_READWRITE: u32 = 0x04;
     unsafe extern "system" {
-        fn CreateFileW(name: *const u16, access: u32, share: u32, sec: *mut c_void, disp: u32, flags: u32, template: Handle) -> Handle;
-        fn ReadFile(h: Handle, buf: *mut c_void, n: u32, read: *mut u32, overlapped: *mut c_void) -> i32;
-        fn WriteFile(h: Handle, buf: *const c_void, n: u32, written: *mut u32, overlapped: *mut c_void) -> i32;
+        fn CreateFileW(
+            name: *const u16,
+            access: u32,
+            share: u32,
+            sec: *mut c_void,
+            disp: u32,
+            flags: u32,
+            template: Handle,
+        ) -> Handle;
+        fn ReadFile(
+            h: Handle,
+            buf: *mut c_void,
+            n: u32,
+            read: *mut u32,
+            overlapped: *mut c_void,
+        ) -> i32;
+        fn WriteFile(
+            h: Handle,
+            buf: *const c_void,
+            n: u32,
+            written: *mut u32,
+            overlapped: *mut c_void,
+        ) -> i32;
         fn CloseHandle(h: Handle) -> i32;
         fn GetLastError() -> u32;
         fn VirtualAlloc(addr: *mut c_void, size: usize, kind: u32, protect: u32) -> *mut c_void;
@@ -277,26 +423,70 @@ mod windows_part {
     }
     pub fn demo() {
         let invalid = -1isize as Handle; // INVALID_HANDLE_VALUE
-        let path: Vec<u16> = std::env::temp_dir().join("r241_win.bin").as_os_str().encode_wide().chain(Some(0)).collect();
+        let path: Vec<u16> = std::env::temp_dir()
+            .join("r241_win.bin")
+            .as_os_str()
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
         // SAFETY: `path` is NUL-terminated UTF-16; all other pointers are null or point to live locals.
         unsafe {
-            let h = CreateFileW(path.as_ptr(), GENERIC_WRITE, 0, std::ptr::null_mut(), CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, std::ptr::null_mut());
+            let h = CreateFileW(
+                path.as_ptr(),
+                GENERIC_WRITE,
+                0,
+                std::ptr::null_mut(),
+                CREATE_ALWAYS,
+                FILE_ATTRIBUTE_NORMAL,
+                std::ptr::null_mut(),
+            );
             assert!(h != invalid, "CreateFileW failed: {}", GetLastError());
             let mut written = 0u32;
-            assert!(WriteFile(h, b"hello".as_ptr().cast(), 5, &mut written, std::ptr::null_mut()) != 0);
+            assert!(
+                WriteFile(
+                    h,
+                    b"hello".as_ptr().cast(),
+                    5,
+                    &mut written,
+                    std::ptr::null_mut()
+                ) != 0
+            );
             CloseHandle(h);
-            let h = CreateFileW(path.as_ptr(), GENERIC_READ, 1, std::ptr::null_mut(), OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, std::ptr::null_mut());
+            let h = CreateFileW(
+                path.as_ptr(),
+                GENERIC_READ,
+                1,
+                std::ptr::null_mut(),
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                std::ptr::null_mut(),
+            );
             let mut buf = [0u8; 8];
             let mut got = 0u32;
-            assert!(ReadFile(h, buf.as_mut_ptr().cast(), 8, &mut got, std::ptr::null_mut()) != 0);
+            assert!(
+                ReadFile(
+                    h,
+                    buf.as_mut_ptr().cast(),
+                    8,
+                    &mut got,
+                    std::ptr::null_mut()
+                ) != 0
+            );
             assert_eq!(&buf[..got as usize], b"hello");
             CloseHandle(h);
-            let p = VirtualAlloc(std::ptr::null_mut(), 4096, MEM_COMMIT_RESERVE, PAGE_READWRITE); // ~ mmap(MAP_ANON)
+            let p = VirtualAlloc(
+                std::ptr::null_mut(),
+                4096,
+                MEM_COMMIT_RESERVE,
+                PAGE_READWRITE,
+            ); // ~ mmap(MAP_ANON)
             assert!(!p.is_null());
             VirtualFree(p, 0, MEM_RELEASE);
         }
         let _ = std::fs::remove_file(std::env::temp_dir().join("r241_win.bin"));
-        println!("windows: CreateFileW/WriteFile/ReadFile/VirtualAlloc ok (errors come from GetLastError, not errno)");
+        println!(
+            "windows: CreateFileW/WriteFile/ReadFile/VirtualAlloc ok (errors come from GetLastError, not errno)"
+        );
     }
 }
 

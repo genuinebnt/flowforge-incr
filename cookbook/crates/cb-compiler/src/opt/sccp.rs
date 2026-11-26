@@ -120,7 +120,11 @@ pub fn sccp(f: &mut Func) -> bool {
             let (l, new): (LocalId, L) = ($l, $new);
             let merged = meet(&val[l as usize], &new);
             // Lattice values only move down; `meet` with Top keeps `new`.
-            let next = if val[l as usize] == L::Top { new } else { merged };
+            let next = if val[l as usize] == L::Top {
+                new
+            } else {
+                merged
+            };
             if next != val[l as usize] {
                 val[l as usize] = next;
                 for &u in &users[l as usize] {
@@ -143,7 +147,9 @@ pub fn sccp(f: &mut Func) -> bool {
             }
             continue;
         }
-        let Some(site) = ssa_work.pop_front() else { break };
+        let Some(site) = ssa_work.pop_front() else {
+            break;
+        };
         match site {
             Site::Phi(b) => {
                 if !exec_block[b as usize] {
@@ -179,7 +185,11 @@ pub fn sccp(f: &mut Func) -> bool {
                         set!(*dest, L::Bot);
                         flow.push_back((b, *target));
                     }
-                    Terminator::Branch { cond, then_bb, else_bb } => match get(&val, cond) {
+                    Terminator::Branch {
+                        cond,
+                        then_bb,
+                        else_bb,
+                    } => match get(&val, cond) {
                         L::Const(Const::Bool(true)) => flow.push_back((b, *then_bb)),
                         L::Const(Const::Bool(false)) => flow.push_back((b, *else_bb)),
                         L::Top => {}
@@ -188,8 +198,15 @@ pub fn sccp(f: &mut Func) -> bool {
                             flow.push_back((b, *else_bb));
                         }
                     },
-                    Terminator::Switch { value, cases, default } => match get(&val, value) {
-                        L::Const(Const::Int(v)) => flow.push_back((b, cases.iter().find(|c| c.0 == v).map_or(*default, |c| c.1))),
+                    Terminator::Switch {
+                        value,
+                        cases,
+                        default,
+                    } => match get(&val, value) {
+                        L::Const(Const::Int(v)) => flow.push_back((
+                            b,
+                            cases.iter().find(|c| c.0 == v).map_or(*default, |c| c.1),
+                        )),
                         L::Top => {}
                         _ => {
                             for c in cases {
@@ -206,7 +223,16 @@ pub fn sccp(f: &mut Func) -> bool {
 
     // ---- rewrite
     let mut changed = false;
-    let map: Vec<Option<Operand>> = val.iter().map(|v| if let L::Const(c) = v { Some(Operand::Const(c.clone())) } else { None }).collect();
+    let map: Vec<Option<Operand>> = val
+        .iter()
+        .map(|v| {
+            if let L::Const(c) = v {
+                Some(Operand::Const(c.clone()))
+            } else {
+                None
+            }
+        })
+        .collect();
     let mut is_const_def = vec![false; nl];
     for (l, m) in map.iter().enumerate() {
         is_const_def[l] = m.is_some();
@@ -235,8 +261,18 @@ pub fn sccp(f: &mut Func) -> bool {
     // Fold branches whose condition is now constant (this also covers branches whose edges SCCP proved dead).
     for b in 0..nb {
         let new = match &f.blocks[b].term {
-            Terminator::Branch { cond: Operand::Const(Const::Bool(c)), then_bb, else_bb } => Some(Terminator::Goto(if *c { *then_bb } else { *else_bb })),
-            Terminator::Switch { value: Operand::Const(Const::Int(v)), cases, default } => Some(Terminator::Goto(cases.iter().find(|c| c.0 == *v).map_or(*default, |c| c.1))),
+            Terminator::Branch {
+                cond: Operand::Const(Const::Bool(c)),
+                then_bb,
+                else_bb,
+            } => Some(Terminator::Goto(if *c { *then_bb } else { *else_bb })),
+            Terminator::Switch {
+                value: Operand::Const(Const::Int(v)),
+                cases,
+                default,
+            } => Some(Terminator::Goto(
+                cases.iter().find(|c| c.0 == *v).map_or(*default, |c| c.1),
+            )),
             _ => None,
         };
         if let Some(t) = new {

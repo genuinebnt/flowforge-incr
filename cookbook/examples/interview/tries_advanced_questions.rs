@@ -40,13 +40,19 @@ impl Rng {
         self.0 = x;
         x
     }
-    fn range(&mut self, n: usize) -> usize { (self.next() % n as u64) as usize }
+    fn range(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
 }
 fn gen_word(r: &mut Rng, max_len: usize, alpha: usize) -> String {
     let n = 1 + r.range(max_len);
-    (0..n).map(|_| (b'a' + r.range(alpha) as u8) as char).collect()
+    (0..n)
+        .map(|_| (b'a' + r.range(alpha) as u8) as char)
+        .collect()
 }
-fn ix(b: u8) -> usize { (b - b'a') as usize }
+fn ix(b: u8) -> usize {
+    (b - b'a') as usize
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Q1. Word Search II (LeetCode 212): given a grid of letters and a word list, return every word that can be traced through
@@ -69,12 +75,17 @@ struct WNode {
     word: Option<String>,
 }
 impl WNode {
-    fn is_leaf(&self) -> bool { self.word.is_none() && self.kids.iter().all(|k| k.is_none()) }
+    fn is_leaf(&self) -> bool {
+        self.word.is_none() && self.kids.iter().all(|k| k.is_none())
+    }
 }
 const DIRS: [(i32, i32); 4] = [(0, 1), (1, 0), (0, -1), (-1, 0)];
 fn neighbours(b: &[Vec<u8>], r: usize, c: usize) -> impl Iterator<Item = (usize, usize)> {
     let (h, w) = (b.len() as i32, b[0].len() as i32);
-    DIRS.iter().map(move |&(dr, dc)| (r as i32 + dr, c as i32 + dc)).filter(move |&(nr, nc)| nr >= 0 && nc >= 0 && nr < h && nc < w).map(|(nr, nc)| (nr as usize, nc as usize))
+    DIRS.iter()
+        .map(move |&(dr, dc)| (r as i32 + dr, c as i32 + dc))
+        .filter(move |&(nr, nc)| nr >= 0 && nc >= 0 && nr < h && nc < w)
+        .map(|(nr, nc)| (nr as usize, nc as usize))
 }
 fn find_words(board: &[Vec<u8>], words: &[String], calls: &mut u64) -> Vec<String> {
     let mut root = WNode::default();
@@ -85,14 +96,23 @@ fn find_words(board: &[Vec<u8>], words: &[String], calls: &mut u64) -> Vec<Strin
         }
         cur.word = Some(w.clone());
     }
-    fn dfs(b: &mut Vec<Vec<u8>>, r: usize, c: usize, node: &mut WNode, out: &mut Vec<String>, calls: &mut u64) {
+    fn dfs(
+        b: &mut Vec<Vec<u8>>,
+        r: usize,
+        c: usize,
+        node: &mut WNode,
+        out: &mut Vec<String>,
+        calls: &mut u64,
+    ) {
         *calls += 1;
         let ch = b[r][c];
         if ch == b'#' {
             return;
         }
         let i = ix(ch);
-        let Some(child) = node.kids[i].as_mut() else { return };
+        let Some(child) = node.kids[i].as_mut() else {
+            return;
+        };
         if let Some(w) = child.word.take() {
             out.push(w); // take(): this word can never be reported again
         }
@@ -129,7 +149,9 @@ fn find_words_naive(board: &[Vec<u8>], words: &[String], calls: &mut u64) -> Vec
         let ch = b[r][c];
         b[r][c] = b'#';
         let ns: Vec<_> = neighbours(b, r, c).collect();
-        let found = ns.into_iter().any(|(nr, nc)| exists(b, nr, nc, &w[1..], calls));
+        let found = ns
+            .into_iter()
+            .any(|(nr, nc)| exists(b, nr, nc, &w[1..], calls));
         b[r][c] = ch;
         found
     }
@@ -137,7 +159,9 @@ fn find_words_naive(board: &[Vec<u8>], words: &[String], calls: &mut u64) -> Vec
     let mut out: Vec<String> = Vec::new();
     if !b.is_empty() {
         for w in words {
-            if (0..b.len()).any(|r| (0..b[0].len()).any(|c| exists(&mut b, r, c, w.as_bytes(), calls))) {
+            if (0..b.len())
+                .any(|r| (0..b[0].len()).any(|c| exists(&mut b, r, c, w.as_bytes(), calls)))
+            {
                 out.push(w.clone());
             }
         }
@@ -147,10 +171,15 @@ fn find_words_naive(board: &[Vec<u8>], words: &[String], calls: &mut u64) -> Vec
     out
 }
 fn rand_board(r: &mut Rng, h: usize, w: usize, alpha: usize) -> Vec<Vec<u8>> {
-    (0..h).map(|_| (0..w).map(|_| b'a' + r.range(alpha) as u8).collect()).collect()
+    (0..h)
+        .map(|_| (0..w).map(|_| b'a' + r.range(alpha) as u8).collect())
+        .collect()
 }
 fn q1() {
-    let board: Vec<Vec<u8>> = ["oaan", "etae", "ihkr", "iflv"].iter().map(|s| s.bytes().collect()).collect();
+    let board: Vec<Vec<u8>> = ["oaan", "etae", "ihkr", "iflv"]
+        .iter()
+        .map(|s| s.bytes().collect())
+        .collect();
     let words: Vec<String> = ["oath", "pea", "eat", "rain"].map(String::from).to_vec();
     let mut calls = 0;
     assert_eq!(find_words(&board, &words, &mut calls), vec!["eat", "oath"]);
@@ -159,14 +188,27 @@ fn q1() {
     for _ in 0..2000 {
         let (h, w) = (1 + r.range(4), 1 + r.range(4));
         let board = rand_board(&mut r, h, w, 3);
-        let set: BTreeSet<String> = (0..1 + r.range(10)).map(|_| gen_word(&mut r, 6, 3)).collect();
+        let set: BTreeSet<String> = (0..1 + r.range(10))
+            .map(|_| gen_word(&mut r, 6, 3))
+            .collect();
         let words: Vec<String> = set.into_iter().collect();
         let (mut c1, mut c2) = (0, 0);
-        assert_eq!(find_words(&board, &words, &mut c1), find_words_naive(&board, &words, &mut c2), "{board:?} {words:?}");
+        assert_eq!(
+            find_words(&board, &words, &mut c1),
+            find_words_naive(&board, &words, &mut c2),
+            "{board:?} {words:?}"
+        );
     }
     // speed: 12x12 board over 4 letters, 400 words
     let big = rand_board(&mut r, 12, 12, 4);
-    let set: BTreeSet<String> = (0..400).map(|_| { let n = 4 + r.range(5); (0..n).map(|_| (b'a' + r.range(4) as u8) as char).collect::<String>() }).collect();
+    let set: BTreeSet<String> = (0..400)
+        .map(|_| {
+            let n = 4 + r.range(5);
+            (0..n)
+                .map(|_| (b'a' + r.range(4) as u8) as char)
+                .collect::<String>()
+        })
+        .collect();
     let words: Vec<String> = set.into_iter().collect();
     let (mut c_trie, mut c_naive) = (0u64, 0u64);
     let t0 = Instant::now();
@@ -176,7 +218,11 @@ fn q1() {
     let b = find_words_naive(&big, &words, &mut c_naive);
     let t_naive = t0.elapsed();
     assert_eq!(a, b);
-    println!("    Q1: {} words found; DFS calls trie {c_trie} vs per-word {c_naive} ({:.1}x fewer); time {t_trie:?} vs {t_naive:?}", a.len(), c_naive as f64 / c_trie as f64);
+    println!(
+        "    Q1: {} words found; DFS calls trie {c_trie} vs per-word {c_naive} ({:.1}x fewer); time {t_trie:?} vs {t_naive:?}",
+        a.len(),
+        c_naive as f64 / c_trie as f64
+    );
     assert!(c_trie < c_naive);
 }
 
@@ -190,7 +236,13 @@ struct BitTrie {
     bits: u32,
 }
 impl BitTrie {
-    fn new(bits: u32) -> Self { BitTrie { ch: vec![[0; 2]], cnt: vec![0], bits } }
+    fn new(bits: u32) -> Self {
+        BitTrie {
+            ch: vec![[0; 2]],
+            cnt: vec![0],
+            bits,
+        }
+    }
     fn insert(&mut self, x: u32) {
         let mut cur = 0usize;
         self.cnt[0] += 1;
@@ -266,14 +318,21 @@ fn max_xor_pair(nums: &[u32]) -> u32 {
 }
 fn q2() {
     assert_eq!(max_xor_pair(&[3, 10, 5, 25, 2, 8]), 28);
-    assert_eq!(max_xor_pair(&[14, 70, 53, 83, 49, 91, 36, 80, 92, 51, 66, 70]), 127);
+    assert_eq!(
+        max_xor_pair(&[14, 70, 53, 83, 49, 91, 36, 80, 92, 51, 66, 70]),
+        127
+    );
     assert_eq!(max_xor_pair(&[7]), 0);
     assert_eq!(max_xor_pair(&[]), 0);
     let mut r = Rng(0x2222_FFFF_0000_1111);
     for _ in 0..2000 {
         let hi = [4usize, 64, 1 << 30][r.range(3)];
         let nums: Vec<u32> = (0..r.range(15)).map(|_| r.range(hi) as u32).collect();
-        let want = nums.iter().flat_map(|&a| nums.iter().map(move |&b| a ^ b)).max().unwrap_or(0);
+        let want = nums
+            .iter()
+            .flat_map(|&a| nums.iter().map(move |&b| a ^ b))
+            .max()
+            .unwrap_or(0);
         assert_eq!(max_xor_pair(&nums), want, "{nums:?}");
     }
 }
@@ -305,13 +364,30 @@ fn max_xor_queries(nums: &[u32], queries: &[(u32, u32)]) -> Vec<i64> {
     ans
 }
 fn q3() {
-    assert_eq!(max_xor_queries(&[0, 1, 2, 3, 4], &[(3, 1), (1, 3), (5, 6)]), vec![3, 3, 7]);
-    assert_eq!(max_xor_queries(&[5, 2, 4, 6, 6, 3], &[(12, 4), (8, 1), (6, 3)]), vec![15, -1, 5]);
+    assert_eq!(
+        max_xor_queries(&[0, 1, 2, 3, 4], &[(3, 1), (1, 3), (5, 6)]),
+        vec![3, 3, 7]
+    );
+    assert_eq!(
+        max_xor_queries(&[5, 2, 4, 6, 6, 3], &[(12, 4), (8, 1), (6, 3)]),
+        vec![15, -1, 5]
+    );
     let mut r = Rng(0x3333_0000_AAAA_BBBB);
     for _ in 0..2000 {
         let nums: Vec<u32> = (0..r.range(10)).map(|_| r.range(64) as u32).collect();
-        let qs: Vec<(u32, u32)> = (0..1 + r.range(8)).map(|_| (r.range(64) as u32, r.range(70) as u32)).collect();
-        let want: Vec<i64> = qs.iter().map(|&(x, m)| nums.iter().filter(|&&a| a <= m).map(|&a| (x ^ a) as i64).max().unwrap_or(-1)).collect();
+        let qs: Vec<(u32, u32)> = (0..1 + r.range(8))
+            .map(|_| (r.range(64) as u32, r.range(70) as u32))
+            .collect();
+        let want: Vec<i64> = qs
+            .iter()
+            .map(|&(x, m)| {
+                nums.iter()
+                    .filter(|&&a| a <= m)
+                    .map(|&a| (x ^ a) as i64)
+                    .max()
+                    .unwrap_or(-1)
+            })
+            .collect();
         assert_eq!(max_xor_queries(&nums, &qs), want);
     }
 }
@@ -382,7 +458,10 @@ fn q5() {
     let mut r = Rng(0x5555_0000_C0DE_0005);
     for _ in 0..2000 {
         let a: Vec<u32> = (0..r.range(14)).map(|_| r.range(64) as u32).collect();
-        let (low, high) = { let l = r.range(70) as u32; (l, l + r.range(40) as u32) };
+        let (low, high) = {
+            let l = r.range(70) as u32;
+            (l, l + r.range(40) as u32)
+        };
         let mut want = 0u64;
         for i in 0..a.len() {
             for j in i + 1..a.len() {
@@ -391,7 +470,11 @@ fn q5() {
                 }
             }
         }
-        assert_eq!(count_pairs_xor_in_range(&a, low, high), want, "{a:?} [{low},{high}]");
+        assert_eq!(
+            count_pairs_xor_in_range(&a, low, high),
+            want,
+            "{a:?} [{low},{high}]"
+        );
     }
 }
 
@@ -428,7 +511,11 @@ impl RevStream {
             }
             end[cur] = true;
         }
-        RevStream { go, end, hist: Vec::new() }
+        RevStream {
+            go,
+            end,
+            hist: Vec::new(),
+        }
     }
     fn query(&mut self, c: u8) -> bool {
         self.hist.push(c);
@@ -451,8 +538,8 @@ struct Aho {
     go: Vec<[u32; 26]>,
     fail: Vec<u32>,
     out: Vec<Vec<usize>>, // pattern ids ending exactly at this node
-    link: Vec<u32>,       // nearest proper fail-ancestor that has output (0 = none): "dictionary suffix link"
-    any: Vec<bool>,       // some pattern ends at this node or on its fail chain
+    link: Vec<u32>, // nearest proper fail-ancestor that has output (0 = none): "dictionary suffix link"
+    any: Vec<bool>, // some pattern ends at this node or on its fail chain
 }
 impl Aho {
     fn new(pats: &[String]) -> Self {
@@ -496,15 +583,27 @@ impl Aho {
                 }
             }
         }
-        Aho { go, fail, out, link, any }
+        Aho {
+            go,
+            fail,
+            out,
+            link,
+            any,
+        }
     }
-    fn step(&self, state: usize, b: u8) -> usize { self.go[state][ix(b)] as usize }
+    fn step(&self, state: usize, b: u8) -> usize {
+        self.go[state][ix(b)] as usize
+    }
     /// All (end index, pattern id) occurrences, sorted.
     fn find_all(&self, text: &str) -> Vec<(usize, usize)> {
         let (mut st, mut res) = (0usize, Vec::new());
         for (i, b) in text.bytes().enumerate() {
             st = self.step(st, b);
-            let mut s = if self.out[st].is_empty() { self.link[st] as usize } else { st };
+            let mut s = if self.out[st].is_empty() {
+                self.link[st] as usize
+            } else {
+                st
+            };
             while s != 0 {
                 res.extend(self.out[s].iter().map(|&id| (i, id)));
                 s = self.link[s] as usize;
@@ -518,11 +617,23 @@ fn q6() {
     let words: Vec<String> = ["cd", "f", "kl"].map(String::from).to_vec();
     let mut s = RevStream::new(&words);
     let got: Vec<bool> = "abcdefghijkl".bytes().map(|c| s.query(c)).collect();
-    assert_eq!(got, vec![false, false, false, true, false, true, false, false, false, false, false, true]);
+    assert_eq!(
+        got,
+        vec![
+            false, false, false, true, false, true, false, false, false, false, false, true
+        ]
+    );
     let mut r = Rng(0x6666_0606_0606_6666);
     for _ in 0..2000 {
-        let words: Vec<String> = (0..1 + r.range(5)).map(|_| gen_word(&mut r, 4, 3)).collect();
-        let (mut rs, aho, mut state, mut stream) = (RevStream::new(&words), Aho::new(&words), 0usize, String::new());
+        let words: Vec<String> = (0..1 + r.range(5))
+            .map(|_| gen_word(&mut r, 4, 3))
+            .collect();
+        let (mut rs, aho, mut state, mut stream) = (
+            RevStream::new(&words),
+            Aho::new(&words),
+            0usize,
+            String::new(),
+        );
         for _ in 0..30 {
             let c = b'a' + r.range(3) as u8;
             stream.push(c as char);
@@ -565,9 +676,20 @@ fn q7() {
     assert_eq!(aho.find_all("ushers"), vec![(3, 0), (3, 1), (5, 3)]);
     let mut r = Rng(0x7777_AC0C_0000_0007);
     for _ in 0..2000 {
-        let pats: Vec<String> = (0..1 + r.range(6)).map(|_| { let a = 2 + r.range(2); gen_word(&mut r, 4, a) }).collect(); // duplicates and nested patterns happen
-        let text: String = (0..r.range(25)).map(|_| (b'a' + r.range(3) as u8) as char).collect();
-        assert_eq!(Aho::new(&pats).find_all(&text), naive_find_all(&text, &pats), "{pats:?} in {text}");
+        let pats: Vec<String> = (0..1 + r.range(6))
+            .map(|_| {
+                let a = 2 + r.range(2);
+                gen_word(&mut r, 4, a)
+            })
+            .collect(); // duplicates and nested patterns happen
+        let text: String = (0..r.range(25))
+            .map(|_| (b'a' + r.range(3) as u8) as char)
+            .collect();
+        assert_eq!(
+            Aho::new(&pats).find_all(&text),
+            naive_find_all(&text, &pats),
+            "{pats:?} in {text}"
+        );
     }
 }
 
@@ -592,7 +714,10 @@ struct WordFilter {
 }
 impl WordFilter {
     fn new(words: &[String]) -> Self {
-        let mut nodes = vec![PsNode { kids: [0; 27], best: -1 }];
+        let mut nodes = vec![PsNode {
+            kids: [0; 27],
+            best: -1,
+        }];
         for (i, w) in words.iter().enumerate() {
             for s in 0..=w.len() {
                 let key = format!("{}{{{}", &w[s..], w);
@@ -601,7 +726,10 @@ impl WordFilter {
                 for b in key.bytes() {
                     let c = ix(b);
                     if nodes[cur].kids[c] == 0 {
-                        nodes.push(PsNode { kids: [0; 27], best: -1 });
+                        nodes.push(PsNode {
+                            kids: [0; 27],
+                            best: -1,
+                        });
                         let id = (nodes.len() - 1) as u32;
                         nodes[cur].kids[c] = id;
                     }
@@ -629,12 +757,20 @@ fn q8() {
     assert_eq!(wf.f("b", ""), -1);
     let mut r = Rng(0x8888_0F0F_8888_0F0F);
     for _ in 0..2000 {
-        let words: Vec<String> = (0..1 + r.range(8)).map(|_| gen_word(&mut r, 5, 3)).collect(); // duplicates allowed: the later index wins
+        let words: Vec<String> = (0..1 + r.range(8))
+            .map(|_| gen_word(&mut r, 5, 3))
+            .collect(); // duplicates allowed: the later index wins
         let wf = WordFilter::new(&words);
         for _ in 0..10 {
             let (p, s) = (gen_word(&mut r, 3, 3), gen_word(&mut r, 3, 3));
-            let (p, s) = (if r.range(5) == 0 { String::new() } else { p }, if r.range(5) == 0 { String::new() } else { s });
-            let want = words.iter().rposition(|w| w.starts_with(p.as_str()) && w.ends_with(s.as_str())).map_or(-1, |i| i as i32);
+            let (p, s) = (
+                if r.range(5) == 0 { String::new() } else { p },
+                if r.range(5) == 0 { String::new() } else { s },
+            );
+            let want = words
+                .iter()
+                .rposition(|w| w.starts_with(p.as_str()) && w.ends_with(s.as_str()))
+                .map_or(-1, |i| i as i32);
             assert_eq!(wf.f(&p, &s), want, "{words:?} {p}/{s}");
         }
     }
@@ -696,18 +832,38 @@ fn concatenated_words(words: &[String]) -> Vec<String> {
 }
 fn q9() {
     let d = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    assert_eq!(concatenated_words(&d(&["cat", "cats", "catsdogcats", "dog", "dogcatsdog", "hippopotamuses", "rat", "ratcatdogcat"])), vec!["catsdogcats", "dogcatsdog", "ratcatdogcat"]);
-    assert_eq!(concatenated_words(&d(&["cat", "dog", "catdog"])), vec!["catdog"]);
+    assert_eq!(
+        concatenated_words(&d(&[
+            "cat",
+            "cats",
+            "catsdogcats",
+            "dog",
+            "dogcatsdog",
+            "hippopotamuses",
+            "rat",
+            "ratcatdogcat"
+        ])),
+        vec!["catsdogcats", "dogcatsdog", "ratcatdogcat"]
+    );
+    assert_eq!(
+        concatenated_words(&d(&["cat", "dog", "catdog"])),
+        vec!["catdog"]
+    );
     assert!(concatenated_words(&d(&["a"])).is_empty());
-    fn brute(s: &str, set: &HashSet<&str>) -> bool { s.is_empty() || (1..=s.len()).any(|k| set.contains(&s[..k]) && brute(&s[k..], set)) }
+    fn brute(s: &str, set: &HashSet<&str>) -> bool {
+        s.is_empty() || (1..=s.len()).any(|k| set.contains(&s[..k]) && brute(&s[k..], set))
+    }
     let mut r = Rng(0x9999_4747_0000_2222);
     for _ in 0..2000 {
-        let set: BTreeSet<String> = (0..1 + r.range(8)).map(|_| gen_word(&mut r, 6, 2)).collect();
+        let set: BTreeSet<String> = (0..1 + r.range(8))
+            .map(|_| gen_word(&mut r, 6, 2))
+            .collect();
         let words: Vec<String> = set.iter().cloned().collect();
         let want: Vec<String> = words
             .iter()
             .filter(|w| {
-                let others: HashSet<&str> = set.iter().filter(|x| x != w).map(|x| x.as_str()).collect();
+                let others: HashSet<&str> =
+                    set.iter().filter(|x| x != w).map(|x| x.as_str()).collect();
                 brute(w, &others) // distinct words: a split into others needs at least two pieces
             })
             .cloned()
@@ -740,10 +896,16 @@ struct AutoSystem {
     cursor: Option<usize>,
     typed: String,
 }
-fn hot_cmp(a: &(u32, String), b: &(u32, String)) -> std::cmp::Ordering { b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)) }
+fn hot_cmp(a: &(u32, String), b: &(u32, String)) -> std::cmp::Ordering {
+    b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1))
+}
 impl AutoSystem {
     fn new(sentences: &[(String, u32)]) -> Self {
-        let mut s = AutoSystem { nodes: vec![SNode::default()], cursor: Some(0), typed: String::new() };
+        let mut s = AutoSystem {
+            nodes: vec![SNode::default()],
+            cursor: Some(0),
+            typed: String::new(),
+        };
         for (w, c) in sentences {
             s.record(w, *c);
         }
@@ -772,8 +934,12 @@ impl AutoSystem {
             return Vec::new();
         }
         self.typed.push(c);
-        self.cursor = self.cursor.and_then(|u| self.nodes[u].kids.get(&c).copied()); // O(log k): one edge, not a walk from the root
-        let Some(start) = self.cursor else { return Vec::new() };
+        self.cursor = self
+            .cursor
+            .and_then(|u| self.nodes[u].kids.get(&c).copied()); // O(log k): one edge, not a walk from the root
+        let Some(start) = self.cursor else {
+            return Vec::new();
+        };
         let mut all = Vec::new();
         let mut stack = vec![(start, self.typed.clone())];
         while let Some((u, s)) = stack.pop() {
@@ -791,30 +957,67 @@ impl AutoSystem {
     }
 }
 fn q10() {
-    let mut a = AutoSystem::new(&[("i love you".into(), 5), ("island".into(), 3), ("ironman".into(), 2), ("i love leetcode".into(), 2)]);
-    assert_eq!(a.input('i'), vec!["i love you", "island", "i love leetcode"]);
+    let mut a = AutoSystem::new(&[
+        ("i love you".into(), 5),
+        ("island".into(), 3),
+        ("ironman".into(), 2),
+        ("i love leetcode".into(), 2),
+    ]);
+    assert_eq!(
+        a.input('i'),
+        vec!["i love you", "island", "i love leetcode"]
+    );
     assert_eq!(a.input(' '), vec!["i love you", "i love leetcode"]);
     assert!(a.input('a').is_empty());
     assert!(a.input('#').is_empty());
-    assert_eq!(a.input('i'), vec!["i love you", "island", "i love leetcode"]);
+    assert_eq!(
+        a.input('i'),
+        vec!["i love you", "island", "i love leetcode"]
+    );
     assert_eq!(a.input(' '), vec!["i love you", "i love leetcode", "i a"]);
     let mut r = Rng(0xAA10_0000_0000_0A10);
     let alpha = ['a', 'b', ' '];
     for _ in 0..500 {
-        let init: BTreeMap<String, u32> = (0..r.range(6)).map(|_| ((0..1 + r.range(4)).map(|_| alpha[r.range(3)]).collect::<String>(), 1 + r.range(3) as u32)).collect();
-        let mut sys = AutoSystem::new(&init.iter().map(|(s, &c)| (s.clone(), c)).collect::<Vec<_>>());
+        let init: BTreeMap<String, u32> = (0..r.range(6))
+            .map(|_| {
+                (
+                    (0..1 + r.range(4))
+                        .map(|_| alpha[r.range(3)])
+                        .collect::<String>(),
+                    1 + r.range(3) as u32,
+                )
+            })
+            .collect();
+        let mut sys = AutoSystem::new(
+            &init
+                .iter()
+                .map(|(s, &c)| (s.clone(), c))
+                .collect::<Vec<_>>(),
+        );
         let (mut model, mut typed) = (init, String::new());
         for _ in 0..60 {
-            let c = if r.range(6) == 0 { '#' } else { alpha[r.range(3)] };
+            let c = if r.range(6) == 0 {
+                '#'
+            } else {
+                alpha[r.range(3)]
+            };
             let got = sys.input(c);
             if c == '#' {
                 *model.entry(std::mem::take(&mut typed)).or_insert(0) += 1;
                 assert!(got.is_empty());
             } else {
                 typed.push(c);
-                let mut all: Vec<(u32, String)> = model.iter().filter(|(s, _)| s.starts_with(typed.as_str())).map(|(s, &c)| (c, s.clone())).collect();
+                let mut all: Vec<(u32, String)> = model
+                    .iter()
+                    .filter(|(s, _)| s.starts_with(typed.as_str()))
+                    .map(|(s, &c)| (c, s.clone()))
+                    .collect();
                 all.sort_by(hot_cmp);
-                assert_eq!(got, all.into_iter().take(3).map(|x| x.1).collect::<Vec<_>>(), "typed {typed:?}");
+                assert_eq!(
+                    got,
+                    all.into_iter().take(3).map(|x| x.1).collect::<Vec<_>>(),
+                    "typed {typed:?}"
+                );
             }
         }
     }
@@ -840,7 +1043,9 @@ struct FsNode {
 struct Fs {
     root: FsNode,
 }
-fn parts(p: &str) -> impl Iterator<Item = &str> { p.split('/').filter(|s| !s.is_empty()) }
+fn parts(p: &str) -> impl Iterator<Item = &str> {
+    p.split('/').filter(|s| !s.is_empty())
+}
 impl Fs {
     fn walk_create(&mut self, path: &str) -> &mut FsNode {
         let mut cur = &mut self.root;
@@ -856,9 +1061,18 @@ impl Fs {
         }
         Some(cur)
     }
-    fn mkdir(&mut self, path: &str) { self.walk_create(path); }
-    fn add_content(&mut self, path: &str, text: &str) { self.walk_create(path).content.get_or_insert_with(String::new).push_str(text); }
-    fn read(&self, path: &str) -> Option<&str> { self.walk(path)?.content.as_deref() }
+    fn mkdir(&mut self, path: &str) {
+        self.walk_create(path);
+    }
+    fn add_content(&mut self, path: &str, text: &str) {
+        self.walk_create(path)
+            .content
+            .get_or_insert_with(String::new)
+            .push_str(text);
+    }
+    fn read(&self, path: &str) -> Option<&str> {
+        self.walk(path)?.content.as_deref()
+    }
     fn ls(&self, path: &str) -> Vec<String> {
         match self.walk(path) {
             None => vec![],
@@ -881,7 +1095,11 @@ fn q11() {
     // oracle: a flat model of directories (a set of paths) and files (a map path -> content)
     let mut r = Rng(0xF5F5_0000_1111_F5F5);
     for _ in 0..2000 {
-        let (mut fs, mut dirs, mut files) = (Fs::default(), BTreeSet::<String>::new(), BTreeMap::<String, String>::new());
+        let (mut fs, mut dirs, mut files) = (
+            Fs::default(),
+            BTreeSet::<String>::new(),
+            BTreeMap::<String, String>::new(),
+        );
         let dn = ["a", "b", "c"];
         let fnm = ["f", "g"];
         for _ in 0..25 {
@@ -899,7 +1117,15 @@ fn q11() {
                 }
                 1 => {
                     let f = fnm[r.range(2)];
-                    let path = format!("/{}", dir_path.iter().chain(std::iter::once(&f)).cloned().collect::<Vec<_>>().join("/"));
+                    let path = format!(
+                        "/{}",
+                        dir_path
+                            .iter()
+                            .chain(std::iter::once(&f))
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join("/")
+                    );
                     let text = ["x", "yz"][r.range(2)];
                     fs.add_content(&path, text);
                     add_dirs(&dir_path);
@@ -908,7 +1134,11 @@ fn q11() {
                 _ => {
                     let path = format!("/{}", dir_path.join("/"));
                     let want: Vec<String> = {
-                        let prefix = if path == "/" { "/".to_string() } else { format!("{path}/") };
+                        let prefix = if path == "/" {
+                            "/".to_string()
+                        } else {
+                            format!("{path}/")
+                        };
                         let mut names: BTreeSet<String> = BTreeSet::new();
                         for p in dirs.iter().chain(files.keys()) {
                             if let Some(rest) = p.strip_prefix(prefix.as_str()) {
@@ -948,7 +1178,9 @@ struct PNode {
     word: Option<usize>,
     pal: Vec<usize>,
 }
-fn is_pal(b: &[u8]) -> bool { b.iter().eq(b.iter().rev()) }
+fn is_pal(b: &[u8]) -> bool {
+    b.iter().eq(b.iter().rev())
+}
 fn palindrome_pairs(words: &[String]) -> Vec<(usize, usize)> {
     let mut nodes = vec![PNode::default()];
     for (j, w) in words.iter().enumerate() {
@@ -999,12 +1231,20 @@ fn palindrome_pairs(words: &[String]) -> Vec<(usize, usize)> {
 }
 fn q12() {
     let d = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    assert_eq!(palindrome_pairs(&d(&["abcd", "dcba", "lls", "s", "sssll"])), vec![(0, 1), (1, 0), (2, 4), (3, 2)]);
-    assert_eq!(palindrome_pairs(&d(&["bat", "tab", "cat"])), vec![(0, 1), (1, 0)]);
+    assert_eq!(
+        palindrome_pairs(&d(&["abcd", "dcba", "lls", "s", "sssll"])),
+        vec![(0, 1), (1, 0), (2, 4), (3, 2)]
+    );
+    assert_eq!(
+        palindrome_pairs(&d(&["bat", "tab", "cat"])),
+        vec![(0, 1), (1, 0)]
+    );
     assert_eq!(palindrome_pairs(&d(&["a", ""])), vec![(0, 1), (1, 0)]);
     let mut r = Rng(0x1212_AAAA_3434_BBBB);
     for _ in 0..2000 {
-        let mut set: BTreeSet<String> = (0..1 + r.range(9)).map(|_| gen_word(&mut r, 4, 2)).collect();
+        let mut set: BTreeSet<String> = (0..1 + r.range(9))
+            .map(|_| gen_word(&mut r, 4, 2))
+            .collect();
         if r.range(4) == 0 {
             set.insert(String::new());
         }
@@ -1062,12 +1302,17 @@ fn shortest_unique_prefixes(words: &[String]) -> Vec<String> {
 }
 fn q13() {
     let d = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    assert_eq!(shortest_unique_prefixes(&d(&["zebra", "dog", "duck", "dove"])), d(&["z", "dog", "du", "dov"]));
+    assert_eq!(
+        shortest_unique_prefixes(&d(&["zebra", "dog", "duck", "dove"])),
+        d(&["z", "dog", "du", "dov"])
+    );
     assert_eq!(shortest_unique_prefixes(&d(&["a", "ab"])), d(&["a", "ab"]));
     assert!(shortest_unique_prefixes(&[]).is_empty());
     let mut r = Rng(0x1313_5A5A_0000_1313);
     for _ in 0..2000 {
-        let set: BTreeSet<String> = (0..1 + r.range(10)).map(|_| gen_word(&mut r, 5, 3)).collect();
+        let set: BTreeSet<String> = (0..1 + r.range(10))
+            .map(|_| gen_word(&mut r, 5, 3))
+            .collect();
         let words: Vec<String> = set.into_iter().collect();
         let want: Vec<String> = words
             .iter()
@@ -1095,7 +1340,9 @@ fn q13() {
 // Follow-ups: sorted-array range instead of per-node lists (less memory); count squares only; non-square rectangles.
 // ---------------------------------------------------------------------------------------------------------------------
 fn word_squares(words: &[String]) -> Vec<Vec<String>> {
-    let Some(first) = words.first() else { return vec![] };
+    let Some(first) = words.first() else {
+        return vec![];
+    };
     let n = first.len();
     let mut kids: Vec<[u32; 26]> = vec![[0; 26]];
     let mut ids: Vec<Vec<usize>> = vec![Vec::new()];
@@ -1113,7 +1360,14 @@ fn word_squares(words: &[String]) -> Vec<Vec<String>> {
             ids[cur].push(i);
         }
     }
-    fn go(words: &[String], kids: &[[u32; 26]], ids: &[Vec<usize>], n: usize, rows: &mut Vec<usize>, out: &mut Vec<Vec<String>>) {
+    fn go(
+        words: &[String],
+        kids: &[[u32; 26]],
+        ids: &[Vec<usize>],
+        n: usize,
+        rows: &mut Vec<usize>,
+        out: &mut Vec<Vec<String>>,
+    ) {
         if rows.len() == n {
             out.push(rows.iter().map(|&i| words[i].clone()).collect());
             return;
@@ -1139,12 +1393,24 @@ fn word_squares(words: &[String]) -> Vec<Vec<String>> {
 }
 fn q14() {
     let d = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    assert_eq!(word_squares(&d(&["area", "lead", "wall", "lady", "ball"])), vec![d(&["ball", "area", "lead", "lady"]), d(&["wall", "area", "lead", "lady"])]);
+    assert_eq!(
+        word_squares(&d(&["area", "lead", "wall", "lady", "ball"])),
+        vec![
+            d(&["ball", "area", "lead", "lady"]),
+            d(&["wall", "area", "lead", "lady"])
+        ]
+    );
     assert!(word_squares(&[]).is_empty());
     let mut r = Rng(0x1414_0000_FEED_1414);
     for _ in 0..2000 {
         let n = 1 + r.range(3);
-        let set: BTreeSet<String> = (0..1 + r.range(6)).map(|_| (0..n).map(|_| (b'a' + r.range(2) as u8) as char).collect::<String>()).collect();
+        let set: BTreeSet<String> = (0..1 + r.range(6))
+            .map(|_| {
+                (0..n)
+                    .map(|_| (b'a' + r.range(2) as u8) as char)
+                    .collect::<String>()
+            })
+            .collect();
         let words: Vec<String> = set.into_iter().collect();
         // brute force: every n-tuple of words, check row k == column k
         let mut want = Vec::new();
@@ -1190,7 +1456,16 @@ struct Lru<V: Clone> {
     misses: u64,
 }
 impl<V: Clone> Lru<V> {
-    fn new(cap: usize) -> Self { Lru { cap, tick: 0, map: HashMap::new(), order: BTreeMap::new(), hits: 0, misses: 0 } }
+    fn new(cap: usize) -> Self {
+        Lru {
+            cap,
+            tick: 0,
+            map: HashMap::new(),
+            order: BTreeMap::new(),
+            hits: 0,
+            misses: 0,
+        }
+    }
     fn get(&mut self, k: &str) -> Option<V> {
         match self.map.get_mut(k) {
             Some((v, t)) => {
@@ -1302,7 +1577,10 @@ fn q15() {
     let mut total_hits = 0;
     for _ in 0..2000 {
         let cap = r.range(5);
-        let mut ca = CachedAutocomplete { trie: DictTrie::default(), cache: Lru::new(cap) };
+        let mut ca = CachedAutocomplete {
+            trie: DictTrie::default(),
+            cache: Lru::new(cap),
+        };
         let mut dict = BTreeSet::<String>::new();
         let mut queries = 0u64;
         for _ in 0..40 {
@@ -1316,7 +1594,12 @@ fn q15() {
                     p.clear();
                 }
                 queries += 1;
-                let want: Vec<String> = dict.iter().filter(|w| w.starts_with(p.as_str())).take(3).cloned().collect();
+                let want: Vec<String> = dict
+                    .iter()
+                    .filter(|w| w.starts_with(p.as_str()))
+                    .take(3)
+                    .cloned()
+                    .collect();
                 assert_eq!(ca.suggest(&p), want, "prefix {p:?}");
             }
             assert!(ca.cache.map.len() <= cap && ca.cache.order.len() == ca.cache.map.len());

@@ -18,7 +18,10 @@ fn normalise(mut v: Value) -> Value {
 fn run_transcript(text: &str) -> String {
     let mut server = Server::new(SyncKind::Incremental);
     let mut out = String::new();
-    for line in text.lines().filter(|l| l.trim_start().starts_with("{\"->\"")) {
+    for line in text
+        .lines()
+        .filter(|l| l.trim_start().starts_with("{\"->\""))
+    {
         let v: Value = serde_json::from_str(line).unwrap();
         out.push_str(&format!("{}\n", json!({"->": v["->"]})));
         for m in server.handle(v["->"].clone()) {
@@ -32,7 +35,11 @@ fn run_transcript(text: &str) -> String {
 fn transcripts_match() {
     big_stack(|| {
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/lsp");
-        let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "jsonl")).collect();
+        let mut files: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
+            .collect();
         files.sort();
         assert!(files.len() >= 4, "expected at least 4 transcripts");
         let bless = std::env::var_os("BLESS").is_some();
@@ -44,7 +51,11 @@ fn transcripts_match() {
                 std::fs::write(&f, &actual).unwrap();
             } else if text != actual {
                 // Compare line by line so the failure names the first differing exchange.
-                let first = text.lines().zip(actual.lines()).position(|(a, b)| a != b).unwrap_or(0);
+                let first = text
+                    .lines()
+                    .zip(actual.lines())
+                    .position(|(a, b)| a != b)
+                    .unwrap_or(0);
                 failures.push(format!(
                     "{}: first difference at line {}\n expected: {}\n actual:   {}",
                     f.display(),

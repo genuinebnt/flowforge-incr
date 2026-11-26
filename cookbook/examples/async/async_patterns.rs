@@ -20,7 +20,11 @@ async fn fetch(name: &str, ms: u64) -> String {
 }
 
 fn fib(n: u32) -> u64 {
-    if n < 2 { n as u64 } else { fib(n - 1) + fib(n - 2) }
+    if n < 2 {
+        n as u64
+    } else {
+        fib(n - 1) + fib(n - 2)
+    }
 }
 
 #[tokio::main]
@@ -29,11 +33,16 @@ async fn main() {
     let t = Instant::now();
     let (a, b, c) = tokio::join!(fetch("a", 100), fetch("b", 100), fetch("c", 100));
     let concurrent = t.elapsed();
-    println!("{a}, {b}, {c}: ~{}ms (sequential would be ~300)", concurrent.as_millis() / 10 * 10);
+    println!(
+        "{a}, {b}, {c}: ~{}ms (sequential would be ~300)",
+        concurrent.as_millis() / 10 * 10
+    );
     assert!(concurrent < Duration::from_millis(280));
 
     // try_join!: fail fast
-    let r: Result<(u32, u32), String> = tokio::try_join!(async { Ok(1) }, async { Err::<u32, _>("second failed".to_string()) });
+    let r: Result<(u32, u32), String> = tokio::try_join!(async { Ok(1) }, async {
+        Err::<u32, _>("second failed".to_string())
+    });
     println!("{r:?}");
 
     // JoinSet: results arrive in COMPLETION order
@@ -54,7 +63,10 @@ async fn main() {
     // a panic in one task is contained and reported
     std::panic::set_hook(Box::new(|_| {}));
     let res = tokio::spawn(async { if true { panic!("task exploded") } else { 1 } }).await;
-    println!("panicked task isolated: is_panic = {}", res.as_ref().err().map(|e| e.is_panic()).unwrap_or(false));
+    println!(
+        "panicked task isolated: is_panic = {}",
+        res.as_ref().err().map(|e| e.is_panic()).unwrap_or(false)
+    );
 
     // timeout wraps any future; the inner future is dropped (cancelled) on expiry
     let slow = timeout(Duration::from_millis(30), fetch("stuck", 5000)).await;
@@ -63,5 +75,8 @@ async fn main() {
     // abort a running task
     let h = tokio::spawn(fetch("long", 5000));
     h.abort();
-    println!("aborted: is_cancelled = {}", h.await.unwrap_err().is_cancelled());
+    println!(
+        "aborted: is_cancelled = {}",
+        h.await.unwrap_err().is_cancelled()
+    );
 }

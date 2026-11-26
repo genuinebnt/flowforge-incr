@@ -45,18 +45,33 @@ fn hex_decode(s: &str) -> Result<Vec<u8>, CodecError> {
     if s.len() % 2 != 0 {
         return Err(BadLength);
     }
-    s.as_bytes().chunks(2).map(|p| Ok(hex_val(p[0])? << 4 | hex_val(p[1])?)).collect()
+    s.as_bytes()
+        .chunks(2)
+        .map(|p| Ok(hex_val(p[0])? << 4 | hex_val(p[1])?))
+        .collect()
 }
 
 // ---------- base64 / base32 via one bit accumulator ----------
 struct Alphabet {
     chars: &'static [u8],
-    bits: u32,  // bits per character: 6 for base64, 5 for base32
+    bits: u32,    // bits per character: 6 for base64, 5 for base32
     group: usize, // padded output is a multiple of this many chars: 4 / 8
 }
-const B64: Alphabet = Alphabet { chars: b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", bits: 6, group: 4 };
-const B64URL: Alphabet = Alphabet { chars: b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", bits: 6, group: 4 };
-const B32: Alphabet = Alphabet { chars: b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", bits: 5, group: 8 };
+const B64: Alphabet = Alphabet {
+    chars: b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
+    bits: 6,
+    group: 4,
+};
+const B64URL: Alphabet = Alphabet {
+    chars: b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_",
+    bits: 6,
+    group: 4,
+};
+const B32: Alphabet = Alphabet {
+    chars: b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567",
+    bits: 5,
+    group: 8,
+};
 
 fn encode_with(a: &Alphabet, data: &[u8], pad: bool) -> String {
     let (mut out, mut acc, mut nb) = (String::new(), 0u32, 0u32);
@@ -145,8 +160,17 @@ fn utf8_encode(cp: u32) -> Result<Vec<u8>, CodecError> {
         0x110000.. => return Err(OutOfRange),
         0..=0x7F => vec![cp as u8],
         0x80..=0x7FF => vec![0xC0 | (cp >> 6) as u8, 0x80 | (cp & 0x3F) as u8],
-        0x800..=0xFFFF => vec![0xE0 | (cp >> 12) as u8, 0x80 | (cp >> 6 & 0x3F) as u8, 0x80 | (cp & 0x3F) as u8],
-        _ => vec![0xF0 | (cp >> 18) as u8, 0x80 | (cp >> 12 & 0x3F) as u8, 0x80 | (cp >> 6 & 0x3F) as u8, 0x80 | (cp & 0x3F) as u8],
+        0x800..=0xFFFF => vec![
+            0xE0 | (cp >> 12) as u8,
+            0x80 | (cp >> 6 & 0x3F) as u8,
+            0x80 | (cp & 0x3F) as u8,
+        ],
+        _ => vec![
+            0xF0 | (cp >> 18) as u8,
+            0x80 | (cp >> 12 & 0x3F) as u8,
+            0x80 | (cp >> 6 & 0x3F) as u8,
+            0x80 | (cp & 0x3F) as u8,
+        ],
     })
 }
 fn utf8_decode(b: &[u8]) -> Result<Vec<u32>, CodecError> {
@@ -245,7 +269,11 @@ fn leb_decode(buf: &[u8]) -> Result<(u64, usize), CodecError> {
         }
         v |= ((b & 0x7F) as u64) << (7 * i);
         if b & 0x80 == 0 {
-            return if b == 0 && i > 0 { Err(NonCanonical) } else { Ok((v, i + 1)) };
+            return if b == 0 && i > 0 {
+                Err(NonCanonical)
+            } else {
+                Ok((v, i + 1))
+            };
         }
     }
     Err(if buf.len() >= 10 { Overflow } else { Truncated })
@@ -265,7 +293,11 @@ fn crc32(data: &[u8]) -> u32 {
     for &x in data {
         crc ^= x as u32;
         for _ in 0..8 {
-            crc = if crc & 1 != 0 { 0xEDB8_8320 ^ (crc >> 1) } else { crc >> 1 };
+            crc = if crc & 1 != 0 {
+                0xEDB8_8320 ^ (crc >> 1)
+            } else {
+                crc >> 1
+            };
         }
     }
     !crc
@@ -289,12 +321,31 @@ impl Rng {
 }
 
 fn rfc4648_vectors() {
-    let b64 = [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg=="), ("fooba", "Zm9vYmE="), ("foobar", "Zm9vYmFy")];
-    let b32 = [("", ""), ("f", "MY======"), ("fo", "MZXQ===="), ("foo", "MZXW6==="), ("foob", "MZXW6YQ="), ("fooba", "MZXW6YTB"), ("foobar", "MZXW6YTBOI======")];
+    let b64 = [
+        ("", ""),
+        ("f", "Zg=="),
+        ("fo", "Zm8="),
+        ("foo", "Zm9v"),
+        ("foob", "Zm9vYg=="),
+        ("fooba", "Zm9vYmE="),
+        ("foobar", "Zm9vYmFy"),
+    ];
+    let b32 = [
+        ("", ""),
+        ("f", "MY======"),
+        ("fo", "MZXQ===="),
+        ("foo", "MZXW6==="),
+        ("foob", "MZXW6YQ="),
+        ("fooba", "MZXW6YTB"),
+        ("foobar", "MZXW6YTBOI======"),
+    ];
     for (raw, enc) in b64 {
         assert_eq!(encode_with(&B64, raw.as_bytes(), true), enc);
         assert_eq!(decode_with(&B64, enc, true).unwrap(), raw.as_bytes());
-        assert_eq!(encode_with(&B64, raw.as_bytes(), false), enc.trim_end_matches('='));
+        assert_eq!(
+            encode_with(&B64, raw.as_bytes(), false),
+            enc.trim_end_matches('=')
+        );
     }
     for (raw, enc) in b32 {
         assert_eq!(encode_with(&B32, raw.as_bytes(), true), enc);
@@ -342,24 +393,41 @@ fn fuzz_text_codecs(rng: &mut Rng) {
     let junk = b"ABCZaz059+/-_=== ABCDEFGH234567";
     let (mut accepted, mut rejected) = (0, 0);
     for _ in 0..200_000 {
-        let s: String = (0..rng.below(12)).map(|_| junk[rng.below(junk.len() as u64) as usize] as char).collect();
-        for (alpha, pad) in [(&B64, true), (&B64, false), (&B64URL, false), (&B32, true), (&B32, false)] {
+        let s: String = (0..rng.below(12))
+            .map(|_| junk[rng.below(junk.len() as u64) as usize] as char)
+            .collect();
+        for (alpha, pad) in [
+            (&B64, true),
+            (&B64, false),
+            (&B64URL, false),
+            (&B32, true),
+            (&B32, false),
+        ] {
             match decode_with(alpha, &s, pad) {
                 Ok(d) => {
-                    assert_eq!(encode_with(alpha, &d, pad), s, "non-canonical input accepted");
+                    assert_eq!(
+                        encode_with(alpha, &d, pad),
+                        s,
+                        "non-canonical input accepted"
+                    );
                     accepted += 1;
                 }
                 Err(_) => rejected += 1,
             }
         }
     }
-    println!("strict decoders: {accepted} garbage strings accepted (all canonical), {rejected} rejected");
+    println!(
+        "strict decoders: {accepted} garbage strings accepted (all canonical), {rejected} rejected"
+    );
 }
 
 fn fuzz_unicode(rng: &mut Rng) {
     // Every scalar value: our encoder equals std's, our decoder inverts it. Surrogates/out-of-range are errors.
     let mut buf = [0u8; 4];
-    for cp in (0..=0x10FFFFu32).step_by(7).chain([0x7F, 0x80, 0x7FF, 0x800, 0xFFFF, 0x10000, 0x10FFFF]) {
+    for cp in (0..=0x10FFFFu32)
+        .step_by(7)
+        .chain([0x7F, 0x80, 0x7FF, 0x800, 0xFFFF, 0x10000, 0x10FFFF])
+    {
         match char::from_u32(cp) {
             Some(c) => {
                 assert_eq!(utf8_encode(cp).unwrap(), c.encode_utf8(&mut buf).as_bytes());
@@ -367,7 +435,14 @@ fn fuzz_unicode(rng: &mut Rng) {
                 let mut u16buf = [0u16; 2];
                 assert_eq!(utf16_encode(&[cp]).unwrap(), c.encode_utf16(&mut u16buf));
             }
-            None => assert_eq!(utf8_encode(cp), Err(if cp >= 0x110000 { OutOfRange } else { Surrogate })),
+            None => assert_eq!(
+                utf8_encode(cp),
+                Err(if cp >= 0x110000 {
+                    OutOfRange
+                } else {
+                    Surrogate
+                })
+            ),
         }
     }
     assert_eq!(utf8_decode(&[0xC0, 0x80]), Err(Overlong));
@@ -377,11 +452,22 @@ fn fuzz_unicode(rng: &mut Rng) {
     assert_eq!(utf8_decode(&[0xE2, 0x82]), Err(Truncated));
     assert_eq!(utf8_decode(&[0x80]), Err(BadLead));
     // Differential: 100k byte strings biased toward interesting lead/continuation bytes.
-    const SPICY: [u8; 20] = [0x00, 0x41, 0x7F, 0x80, 0xBF, 0x9F, 0xA0, 0x8F, 0x90, 0xC0, 0xC1, 0xC2, 0xDF, 0xE0, 0xED, 0xEF, 0xF0, 0xF4, 0xF5, 0xFF];
+    const SPICY: [u8; 20] = [
+        0x00, 0x41, 0x7F, 0x80, 0xBF, 0x9F, 0xA0, 0x8F, 0x90, 0xC0, 0xC1, 0xC2, 0xDF, 0xE0, 0xED,
+        0xEF, 0xF0, 0xF4, 0xF5, 0xFF,
+    ];
     let mut valid = 0;
     for _ in 0..100_000 {
         let n = rng.below(7) as usize;
-        let b: Vec<u8> = (0..n).map(|_| if rng.below(4) == 0 { rng.next() as u8 } else { SPICY[rng.below(20) as usize] }).collect();
+        let b: Vec<u8> = (0..n)
+            .map(|_| {
+                if rng.below(4) == 0 {
+                    rng.next() as u8
+                } else {
+                    SPICY[rng.below(20) as usize]
+                }
+            })
+            .collect();
         match (std::str::from_utf8(&b), utf8_decode(&b)) {
             (Ok(s), Ok(cps)) => {
                 assert!(s.chars().map(|c| c as u32).eq(cps));
@@ -393,8 +479,12 @@ fn fuzz_unicode(rng: &mut Rng) {
     }
     // UTF-16 vs std, with units biased toward surrogates.
     for _ in 0..50_000 {
-        let u: Vec<u16> = (0..rng.below(5)).map(|_| [0x41, 0xD7FF, 0xD800, 0xDBFF, 0xDC00, 0xDFFF, 0xE000][rng.below(7) as usize]).collect();
-        let std_res: Result<Vec<u32>, _> = char::decode_utf16(u.iter().copied()).map(|r| r.map(|c| c as u32)).collect();
+        let u: Vec<u16> = (0..rng.below(5))
+            .map(|_| [0x41, 0xD7FF, 0xD800, 0xDBFF, 0xDC00, 0xDFFF, 0xE000][rng.below(7) as usize])
+            .collect();
+        let std_res: Result<Vec<u32>, _> = char::decode_utf16(u.iter().copied())
+            .map(|r| r.map(|c| c as u32))
+            .collect();
         assert_eq!(std_res.is_ok(), utf16_decode(&u).is_ok(), "{u:04x?}");
         if let (Ok(a), Ok(b)) = (std_res, utf16_decode(&u)) {
             assert_eq!(a, b);
@@ -406,7 +496,10 @@ fn fuzz_unicode(rng: &mut Rng) {
 
 fn varints_and_checksums(rng: &mut Rng) {
     let mut cases: Vec<i64> = vec![0, 1, -1, 63, -64, 64, -65, i64::MAX, i64::MIN, i64::MIN + 1];
-    cases.extend((0..2000).map(|_| (rng.next() >> rng.below(64)) as i64 * if rng.below(2) == 0 { 1 } else { -1 }));
+    cases
+        .extend((0..2000).map(|_| {
+            (rng.next() >> rng.below(64)) as i64 * if rng.below(2) == 0 { 1 } else { -1 }
+        }));
     for &n in &cases {
         assert_eq!(unzigzag(zigzag(n)), n);
         let mut b = Vec::new();
@@ -423,13 +516,19 @@ fn varints_and_checksums(rng: &mut Rng) {
     assert_eq!(leb_decode(&[0x80, 0x00]), Err(NonCanonical));
     assert_eq!(leb_decode(&[0x80]), Err(Truncated));
     assert_eq!(leb_decode(&[0xFF; 10]), Err(Overflow));
-    assert_eq!(leb_decode(&[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x02]), Err(Overflow));
+    assert_eq!(
+        leb_decode(&[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x02]),
+        Err(Overflow)
+    );
 
     assert_eq!(adler32(b"Wikipedia"), 0x11E6_0398);
     assert_eq!(adler32(b""), 1);
     assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
     assert_eq!(crc32(b""), 0);
-    assert_eq!(crc32(b"The quick brown fox jumps over the lazy dog"), 0x414F_A339);
+    assert_eq!(
+        crc32(b"The quick brown fox jumps over the lazy dog"),
+        0x414F_A339
+    );
 }
 
 fn main() {
@@ -439,8 +538,14 @@ fn main() {
     fuzz_text_codecs(&mut rng);
     fuzz_unicode(&mut rng);
     varints_and_checksums(&mut rng);
-    println!("base64(\"foobar\") = {}", encode_with(&B64, b"foobar", true));
-    println!("base32(\"foobar\") = {}", encode_with(&B32, b"foobar", true));
+    println!(
+        "base64(\"foobar\") = {}",
+        encode_with(&B64, b"foobar", true)
+    );
+    println!(
+        "base32(\"foobar\") = {}",
+        encode_with(&B32, b"foobar", true)
+    );
     println!("percent(\"a b/c\")  = {}", pct_encode(b"a b/c"));
     println!("zigzag(-3)={} leb128(300)={:02x?}", zigzag(-3), {
         let mut v = Vec::new();

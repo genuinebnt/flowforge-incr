@@ -75,7 +75,11 @@ fn analyse(p: &MirProgram) -> Info {
             false
         })
         .collect();
-    Info { recursive, direct_sites, address_taken }
+    Info {
+        recursive,
+        direct_sites,
+        address_taken,
+    }
 }
 
 pub fn inline(p: &mut MirProgram) -> bool {
@@ -86,14 +90,21 @@ pub fn inline(p: &mut MirProgram) -> bool {
         for ci in 0..p.funcs.len() {
             let orig = p.funcs[ci].blocks.len();
             for bi in 0..orig {
-                let Terminator::Call { callee: Callee::Direct(c), .. } = &p.funcs[ci].blocks[bi].term else { continue };
+                let Terminator::Call {
+                    callee: Callee::Direct(c),
+                    ..
+                } = &p.funcs[ci].blocks[bi].term
+                else {
+                    continue;
+                };
                 let c = *c as usize;
                 let callee = &p.funcs[c];
                 let size = callee.size();
                 let ok = c != ci
                     && !info.recursive[c]
                     && !callee.is_const
-                    && (size <= SMALL || (info.direct_sites[c] == 1 && !info.address_taken[c] && size <= SINGLE))
+                    && (size <= SMALL
+                        || (info.direct_sites[c] == 1 && !info.address_taken[c] && size <= SINGLE))
                     && p.funcs[ci].size() < CALLER_CAP;
                 if !ok {
                     continue;
@@ -119,16 +130,42 @@ fn shift(o: &mut Operand, lo: u32) {
 }
 
 fn inline_call(caller: &mut Func, bi: usize, callee: &Func) {
-    let Terminator::Call { args, dest, target, scope, span, .. } = std::mem::replace(&mut caller.blocks[bi].term, Terminator::Unreachable) else { return };
-    let (lo, bo, so) = (caller.locals.len() as u32, caller.blocks.len() as u32, caller.scopes.len() as u32);
+    let Terminator::Call {
+        args,
+        dest,
+        target,
+        scope,
+        span,
+        ..
+    } = std::mem::replace(&mut caller.blocks[bi].term, Terminator::Unreachable)
+    else {
+        return;
+    };
+    let (lo, bo, so) = (
+        caller.locals.len() as u32,
+        caller.blocks.len() as u32,
+        caller.scopes.len() as u32,
+    );
     caller.locals.extend(callee.locals.iter().cloned());
     for (i, s) in callee.scopes.iter().enumerate() {
-        let parent = if i == 0 { Some(scope) } else { s.parent.map(|p| p + so) };
+        let parent = if i == 0 {
+            Some(scope)
+        } else {
+            s.parent.map(|p| p + so)
+        };
         let call_site = if i == 0 { span } else { s.call_site };
-        caller.scopes.push(Scope { name: s.name.clone(), parent, call_site });
+        caller.scopes.push(Scope {
+            name: s.name.clone(),
+            parent,
+            call_site,
+        });
     }
     for (i, a) in args.into_iter().enumerate() {
-        caller.blocks[bi].stmts.push(Stmt::at(StmtKind::Assign(lo + i as u32, Rvalue::Use(a)), scope, span));
+        caller.blocks[bi].stmts.push(Stmt::at(
+            StmtKind::Assign(lo + i as u32, Rvalue::Use(a)),
+            scope,
+            span,
+        ));
     }
     caller.blocks[bi].term = Terminator::Goto(bo);
     for blk in &callee.blocks {
@@ -150,7 +187,8 @@ fn inline_call(caller: &mut Func, bi: usize, callee: &Func) {
             }
             Terminator::Return(o) => {
                 let v = o.clone();
-                nb.stmts.push(Stmt::at(StmtKind::Assign(dest, Rvalue::Use(v)), so, span));
+                nb.stmts
+                    .push(Stmt::at(StmtKind::Assign(dest, Rvalue::Use(v)), so, span));
                 nb.term = Terminator::Goto(target);
             }
             _ => {}
@@ -178,7 +216,11 @@ pub fn remove_dead_funcs(p: &mut MirProgram) -> bool {
             };
             blk.stmts.iter().for_each(|s| s.for_each_use(&mut note));
             blk.term.for_each_use(&mut note);
-            if let Terminator::Call { callee: Callee::Direct(c), .. } = &blk.term {
+            if let Terminator::Call {
+                callee: Callee::Direct(c),
+                ..
+            } = &blk.term
+            {
                 found.push(*c as usize);
             }
         }
@@ -200,7 +242,12 @@ pub fn remove_dead_funcs(p: &mut MirProgram) -> bool {
         }
     }
     let old = std::mem::take(&mut p.funcs);
-    p.funcs = old.into_iter().enumerate().filter(|(i, _)| live.contains(i)).map(|(_, f)| f).collect();
+    p.funcs = old
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| live.contains(i))
+        .map(|(_, f)| f)
+        .collect();
     p.main = new_id[p.main as usize];
     for f in &mut p.funcs {
         for blk in &mut f.blocks {
@@ -209,9 +256,15 @@ pub fn remove_dead_funcs(p: &mut MirProgram) -> bool {
                     *c = new_id[*c as usize];
                 }
             };
-            blk.stmts.iter_mut().for_each(|s| s.for_each_use_mut(&mut fix));
+            blk.stmts
+                .iter_mut()
+                .for_each(|s| s.for_each_use_mut(&mut fix));
             blk.term.for_each_use_mut(&mut fix);
-            if let Terminator::Call { callee: Callee::Direct(c), .. } = &mut blk.term {
+            if let Terminator::Call {
+                callee: Callee::Direct(c),
+                ..
+            } = &mut blk.term
+            {
                 *c = new_id[*c as usize];
             }
         }

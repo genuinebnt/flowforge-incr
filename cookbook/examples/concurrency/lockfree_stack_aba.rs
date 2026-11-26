@@ -53,16 +53,26 @@ struct IndexStack {
 
 impl IndexStack {
     fn new(tagged: bool) -> Self {
-        Self { head: AtomicU64::new(pack(0, NIL)), tagged }
+        Self {
+            head: AtomicU64::new(pack(0, NIL)),
+            tagged,
+        }
     }
     fn bump(&self, h: u64) -> u32 {
-        if self.tagged { tag_of(h).wrapping_add(1) } else { 0 }
+        if self.tagged {
+            tag_of(h).wrapping_add(1)
+        } else {
+            0
+        }
     }
     fn push(&self, nodes: &[Node], idx: u32) {
         let mut h = self.head.load(Relaxed); // only its index is used (as a value), never dereferenced
         loop {
             nodes[idx as usize].next.store(idx_of(h), Relaxed);
-            match self.head.compare_exchange_weak(h, pack(self.bump(h), idx), Release, Relaxed) {
+            match self
+                .head
+                .compare_exchange_weak(h, pack(self.bump(h), idx), Release, Relaxed)
+            {
                 Ok(_) => return,
                 Err(cur) => h = cur,
             }
@@ -76,7 +86,9 @@ impl IndexStack {
     }
     /// Second half: CAS head from the snapshot to `next`.
     fn pop_commit(&self, snapshot: u64, next: u32) -> bool {
-        self.head.compare_exchange(snapshot, pack(self.bump(snapshot), next), Acquire, Relaxed).is_ok()
+        self.head
+            .compare_exchange(snapshot, pack(self.bump(snapshot), next), Acquire, Relaxed)
+            .is_ok()
     }
     fn pop(&self, nodes: &[Node]) -> Option<u32> {
         loop {
@@ -98,7 +110,12 @@ impl IndexStack {
 }
 
 fn nodes_abc() -> Vec<Node> {
-    [10, 20, 30].map(|v| Node { value: AtomicU64::new(v), next: AtomicU32::new(NIL) }).into()
+    [10, 20, 30]
+        .map(|v| Node {
+            value: AtomicU64::new(v),
+            next: AtomicU32::new(NIL),
+        })
+        .into()
 }
 
 /// Hand-scheduled interleaving of two threads. Stack is A(0) -> B(1) -> C(2).
@@ -132,9 +149,17 @@ struct Arena {
 
 impl Arena {
     fn new(cap: u32) -> Self {
-        let nodes: Vec<Node> =
-            (0..cap).map(|_| Node { value: AtomicU64::new(0), next: AtomicU32::new(NIL) }).collect();
-        let a = Self { nodes, top: IndexStack::new(true), free: IndexStack::new(true) };
+        let nodes: Vec<Node> = (0..cap)
+            .map(|_| Node {
+                value: AtomicU64::new(0),
+                next: AtomicU32::new(NIL),
+            })
+            .collect();
+        let a = Self {
+            nodes,
+            top: IndexStack::new(true),
+            free: IndexStack::new(true),
+        };
         for i in 0..cap {
             a.free.push(&a.nodes, i);
         }
@@ -142,7 +167,9 @@ impl Arena {
     }
     /// Err(v) when the node pool is exhausted.
     fn push(&self, v: u64) -> Result<(), u64> {
-        let Some(i) = self.free.pop(&self.nodes) else { return Err(v) };
+        let Some(i) = self.free.pop(&self.nodes) else {
+            return Err(v);
+        };
         self.nodes[i as usize].value.store(v, Relaxed); // published by the Release CAS in top.push
         self.top.push(&self.nodes, i);
         Ok(())
@@ -192,9 +219,15 @@ fn stress(round: usize) {
 
 fn main() {
     let (ok, list) = aba_schedule(false);
-    println!("naive : stale CAS succeeded={ok}, stack now {list:?} (expected [0, 2]: A re-pushed, then C)");
+    println!(
+        "naive : stale CAS succeeded={ok}, stack now {list:?} (expected [0, 2]: A re-pushed, then C)"
+    );
     assert!(ok, "naive CAS is fooled");
-    assert_eq!(list, [1, 2], "head points at B, which T2 owns; the re-pushed A is lost: corruption");
+    assert_eq!(
+        list,
+        [1, 2],
+        "head points at B, which T2 owns; the re-pushed A is lost: corruption"
+    );
 
     let (ok, list) = aba_schedule(true);
     println!("tagged: stale CAS succeeded={ok}, stack still {list:?}");

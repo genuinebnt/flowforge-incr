@@ -55,7 +55,9 @@ pub struct Addr<A: Actor> {
 }
 impl<A: Actor> Clone for Addr<A> {
     fn clone(&self) -> Self {
-        Addr { tx: self.tx.clone() }
+        Addr {
+            tx: self.tx.clone(),
+        }
     }
 }
 impl<A: Actor> Addr<A> {
@@ -67,10 +69,12 @@ impl<A: Actor> Addr<A> {
         })
     }
     pub fn try_send(&self, m: A::Msg) -> Result<(), A::Msg> {
-        self.tx.try_send(Envelope::Msg(m)).map_err(|e| match e.into_inner() {
-            Envelope::Msg(m) => m,
-            Envelope::Stop => unreachable!(),
-        })
+        self.tx
+            .try_send(Envelope::Msg(m))
+            .map_err(|e| match e.into_inner() {
+                Envelope::Msg(m) => m,
+                Envelope::Stop => unreachable!(),
+            })
     }
     /// Request/reply: build the message around a oneshot sender, then await the answer. None = actor died before replying.
     pub async fn ask<R>(&self, f: impl FnOnce(oneshot::Sender<R>) -> A::Msg) -> Option<R> {
@@ -86,9 +90,9 @@ impl<A: Actor> Addr<A> {
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Exit {
-    Stopped,  // Stop requested, mailbox drained
-    Drained,  // every Addr dropped and the mailbox is empty
-    GaveUp,   // too many crashes
+    Stopped, // Stop requested, mailbox drained
+    Drained, // every Addr dropped and the mailbox is empty
+    GaveUp,  // too many crashes
 }
 #[derive(Debug, Clone, Copy)]
 pub struct Report {
@@ -108,7 +112,13 @@ async fn run<A: Actor>(mut actor: A, rx: Rx<A>) -> Exit {
     let mut stopping = false;
     loop {
         match rx.recv().await {
-            None => return if stopping { Exit::Stopped } else { Exit::Drained },
+            None => {
+                return if stopping {
+                    Exit::Stopped
+                } else {
+                    Exit::Drained
+                };
+            }
             Some(Envelope::Stop) => {
                 stopping = true;
                 rx.close(); // refuse new sends, keep draining what is queued
@@ -139,12 +149,20 @@ pub fn spawn_supervised<A: Actor>(
                 Err(e) if e.is_panic() => {
                     restarts += 1;
                     if restarts > policy.max_restarts {
-                        return Report { exit: Exit::GaveUp, restarts: restarts - 1 };
+                        return Report {
+                            exit: Exit::GaveUp,
+                            restarts: restarts - 1,
+                        };
                     }
                     let mult = 1u32 << (restarts - 1).min(3);
                     tokio::time::sleep(policy.backoff * mult).await;
                 }
-                Err(_) => return Report { exit: Exit::Stopped, restarts }, // cancelled
+                Err(_) => {
+                    return Report {
+                        exit: Exit::Stopped,
+                        restarts,
+                    };
+                } // cancelled
             }
         }
     });
@@ -166,7 +184,12 @@ impl Registry {
         true
     }
     pub fn lookup<A: Actor>(&self, name: &str) -> Option<Addr<A>> {
-        self.map.lock().unwrap().get(name)?.downcast_ref::<Addr<A>>().cloned()
+        self.map
+            .lock()
+            .unwrap()
+            .get(name)?
+            .downcast_ref::<Addr<A>>()
+            .cloned()
     }
     pub fn unregister(&self, name: &str) {
         self.map.lock().unwrap().remove(name);
@@ -205,7 +228,12 @@ impl Actor for Account {
 
 #[derive(Debug)]
 enum CoordMsg {
-    Transfer { from: usize, to: usize, amount: u64, reply: oneshot::Sender<bool> },
+    Transfer {
+        from: usize,
+        to: usize,
+        amount: u64,
+        reply: oneshot::Sender<bool>,
+    },
 }
 struct Coordinator {
     accounts: Vec<Addr<Account>>,
@@ -213,11 +241,22 @@ struct Coordinator {
 impl Actor for Coordinator {
     type Msg = CoordMsg;
     async fn handle(&mut self, msg: CoordMsg) -> Control {
-        let CoordMsg::Transfer { from, to, amount, reply } = msg;
+        let CoordMsg::Transfer {
+            from,
+            to,
+            amount,
+            reply,
+        } = msg;
         // withdraw first; only if that succeeded deposit, so money is never created. Money is "in flight" only inside this call.
-        let ok = self.accounts[from].ask(|r| AccMsg::Withdraw(amount, r)).await == Some(true);
+        let ok = self.accounts[from]
+            .ask(|r| AccMsg::Withdraw(amount, r))
+            .await
+            == Some(true);
         if ok {
-            self.accounts[to].send(AccMsg::Deposit(amount)).await.expect("account alive");
+            self.accounts[to]
+                .send(AccMsg::Deposit(amount))
+                .await
+                .expect("account alive");
         }
         let _ = reply.send(ok);
         Control::Continue
@@ -268,7 +307,10 @@ async fn main() {
     // --- bank: 8 accounts x 1000, 10k concurrent transfers with seeded random endpoints ---
     const N: usize = 8;
     const START: u64 = 1_000;
-    let pol = Policy { max_restarts: 0, backoff: Duration::from_millis(1) };
+    let pol = Policy {
+        max_restarts: 0,
+        backoff: Duration::from_millis(1),
+    };
     let mut accounts = Vec::new();
     let mut handles = Vec::new();
     for _ in 0..N {
@@ -277,23 +319,49 @@ async fn main() {
         handles.push(h);
     }
     let accs = accounts.clone();
-    let (coord, coord_h) = spawn_supervised(move || Coordinator { accounts: accs.clone() }, 64, pol);
+    let (coord, coord_h) = spawn_supervised(
+        move || Coordinator {
+            accounts: accs.clone(),
+        },
+        64,
+        pol,
+    );
     let reg = Registry::default();
     assert!(reg.register("coordinator", coord.clone()));
-    assert!(!reg.register("coordinator", coord.clone()), "names are unique");
-    assert!(reg.lookup::<Account>("coordinator").is_none(), "wrong type does not downcast");
+    assert!(
+        !reg.register("coordinator", coord.clone()),
+        "names are unique"
+    );
+    assert!(
+        reg.lookup::<Account>("coordinator").is_none(),
+        "wrong type does not downcast"
+    );
     drop(coord);
 
     let mut seed = 0x9E3779B97F4A7C15u64;
     let mut tasks = Vec::new();
     for _ in 0..10_000 {
-        let (from, mut to) = ((xorshift(&mut seed) % N as u64) as usize, (xorshift(&mut seed) % N as u64) as usize);
+        let (from, mut to) = (
+            (xorshift(&mut seed) % N as u64) as usize,
+            (xorshift(&mut seed) % N as u64) as usize,
+        );
         if to == from {
             to = (to + 1) % N;
         }
         let amount = xorshift(&mut seed) % 400 + 1;
-        let c = reg.lookup::<Coordinator>("coordinator").expect("registered");
-        tasks.push(tokio::spawn(async move { c.ask(|reply| CoordMsg::Transfer { from, to, amount, reply }).await.unwrap() }));
+        let c = reg
+            .lookup::<Coordinator>("coordinator")
+            .expect("registered");
+        tasks.push(tokio::spawn(async move {
+            c.ask(|reply| CoordMsg::Transfer {
+                from,
+                to,
+                amount,
+                reply,
+            })
+            .await
+            .unwrap()
+        }));
     }
     let mut ok = 0;
     for t in tasks {
@@ -305,11 +373,18 @@ async fn main() {
     }
     assert_eq!(total, N as u64 * START, "money must be conserved");
     assert!(ok > 0 && ok <= 10_000);
-    println!("bank: {ok}/10000 transfers succeeded, {} rejected (insufficient funds), total = {total} (conserved)", 10_000 - ok);
+    println!(
+        "bank: {ok}/10000 transfers succeeded, {} rejected (insufficient funds), total = {total} (conserved)",
+        10_000 - ok
+    );
     reg.unregister("coordinator");
     drop(accounts);
     let r = coord_h.await.unwrap();
-    assert_eq!(r.exit, Exit::Drained, "all Addrs dropped: coordinator drains and exits");
+    assert_eq!(
+        r.exit,
+        Exit::Drained,
+        "all Addrs dropped: coordinator drains and exits"
+    );
     for h in handles {
         assert_eq!(h.await.unwrap().exit, Exit::Drained);
     }
@@ -319,11 +394,16 @@ async fn main() {
     let processed = Arc::new(AtomicUsize::new(0));
     let built = Arc::new(AtomicUsize::new(0));
     let (p2, b2) = (processed.clone(), built.clone());
-    let pol = Policy { max_restarts: 10, backoff: Duration::from_millis(1) };
+    let pol = Policy {
+        max_restarts: 10,
+        backoff: Duration::from_millis(1),
+    };
     let (addr, h) = spawn_supervised(
         move || {
             b2.fetch_add(1, Ordering::SeqCst);
-            Flaky { processed: p2.clone() }
+            Flaky {
+                processed: p2.clone(),
+            }
         },
         8,
         pol,
@@ -334,25 +414,44 @@ async fn main() {
     drop(addr);
     let rep = h.await.unwrap();
     assert_eq!((rep.exit, rep.restarts), (Exit::Drained, 10));
-    assert_eq!(processed.load(Ordering::SeqCst), 40, "all non-crashing messages processed across restarts");
+    assert_eq!(
+        processed.load(Ordering::SeqCst),
+        40,
+        "all non-crashing messages processed across restarts"
+    );
     assert_eq!(built.load(Ordering::SeqCst), 11, "1 initial + 10 restarts");
-    println!("flaky: restarted {} times, {} messages processed, mailbox preserved", rep.restarts, processed.load(Ordering::SeqCst));
+    println!(
+        "flaky: restarted {} times, {} messages processed, mailbox preserved",
+        rep.restarts,
+        processed.load(Ordering::SeqCst)
+    );
 
     // --- restart limit: always-crashing input makes the supervisor give up and close the mailbox ---
     let (addr, h) = spawn_supervised(
-        || Flaky { processed: Arc::new(AtomicUsize::new(0)) },
+        || Flaky {
+            processed: Arc::new(AtomicUsize::new(0)),
+        },
         4,
-        Policy { max_restarts: 2, backoff: Duration::from_millis(1) },
+        Policy {
+            max_restarts: 2,
+            backoff: Duration::from_millis(1),
+        },
     );
     for i in [5u32, 10, 15, 20] {
         let _ = addr.send(FlakyMsg::Work(i)).await;
     }
     let rep = h.await.unwrap();
     assert_eq!((rep.exit, rep.restarts), (Exit::GaveUp, 2));
-    assert!(addr.send(FlakyMsg::Work(1)).await.is_err(), "mailbox closed after giving up");
+    assert!(
+        addr.send(FlakyMsg::Work(1)).await.is_err(),
+        "mailbox closed after giving up"
+    );
     assert!(addr.try_send(FlakyMsg::Work(1)).is_err());
     let _ = std::panic::take_hook();
-    println!("limit: gave up after {} restarts, sends now fail", rep.restarts);
+    println!(
+        "limit: gave up after {} restarts, sends now fail",
+        rep.restarts
+    );
 
     // --- graceful stop drains the mailbox; try_send shows back-pressure ---
     let seen = Arc::new(AtomicUsize::new(0));
@@ -375,9 +474,22 @@ async fn main() {
     let accepted = late_task.await.unwrap();
     let rep = h.await.unwrap();
     assert_eq!(rep.exit, Exit::Stopped);
-    assert_eq!(seen.load(Ordering::SeqCst), 100 + accepted, "everything accepted before close was drained");
-    println!("stop: processed {} = 100 + {accepted} late messages that were accepted", seen.load(Ordering::SeqCst));
-    let (full, h) = spawn_supervised(|| Counter { seen: Arc::new(AtomicUsize::new(0)) }, 2, pol);
+    assert_eq!(
+        seen.load(Ordering::SeqCst),
+        100 + accepted,
+        "everything accepted before close was drained"
+    );
+    println!(
+        "stop: processed {} = 100 + {accepted} late messages that were accepted",
+        seen.load(Ordering::SeqCst)
+    );
+    let (full, h) = spawn_supervised(
+        || Counter {
+            seen: Arc::new(AtomicUsize::new(0)),
+        },
+        2,
+        pol,
+    );
     let rejected = (0..1000).filter(|i| full.try_send(*i).is_err()).count();
     assert!(rejected > 0, "bounded mailbox rejects when full");
     drop(full);

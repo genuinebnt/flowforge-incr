@@ -86,7 +86,10 @@ struct IdxVec<I: Idx, T> {
 }
 impl<I: Idx, T> Default for IdxVec<I, T> {
     fn default() -> Self {
-        IdxVec { items: Vec::new(), _m: PhantomData }
+        IdxVec {
+            items: Vec::new(),
+            _m: PhantomData,
+        }
     }
 }
 impl<I: Idx, T> IdxVec<I, T> {
@@ -124,9 +127,17 @@ fn demo_arena() {
     let mut types: IdxVec<TypeId, &str> = IdxVec::default();
     let int = types.push("int");
     let mut nodes: IdxVec<NodeId, Node> = IdxVec::default();
-    let root = nodes.push(Node { ty: int, parent: None, children: vec![] });
+    let root = nodes.push(Node {
+        ty: int,
+        parent: None,
+        children: vec![],
+    });
     for _ in 0..3 {
-        let c = nodes.push(Node { ty: int, parent: Some(root), children: vec![] });
+        let c = nodes.push(Node {
+            ty: int,
+            parent: Some(root),
+            children: vec![],
+        });
         nodes[root].children.push(c);
     }
     let kid = nodes[root].children[1];
@@ -135,7 +146,11 @@ fn demo_arena() {
     // `nodes[int]` would not compile: TypeId is not NodeId. That is the whole point of the newtype.
     assert_eq!(nodes.iter_enumerated().count(), nodes.len());
     assert_eq!(size_of::<NodeId>(), 4);
-    assert_eq!(size_of::<Option<NodeId>>(), 8, "u32 has no niche: Option doubles it (use NonZeroU32 to fix)");
+    assert_eq!(
+        size_of::<Option<NodeId>>(),
+        8,
+        "u32 has no niche: Option doubles it (use NonZeroU32 to fix)"
+    );
     assert_eq!(size_of::<usize>(), 8);
 }
 
@@ -204,10 +219,17 @@ impl Particles {
         self.x.len() - 1
     }
     fn row(&self, i: usize) -> Row<'_> {
-        Row { x: &self.x[i], y: &self.y[i], mass: &self.mass[i] }
+        Row {
+            x: &self.x[i],
+            y: &self.y[i],
+            mass: &self.mass[i],
+        }
     }
     fn row_mut(&mut self, i: usize) -> RowMut<'_> {
-        RowMut { x: &mut self.x[i], y: &mut self.y[i] } // disjoint fields: the borrow checker allows both
+        RowMut {
+            x: &mut self.x[i],
+            y: &mut self.y[i],
+        } // disjoint fields: the borrow checker allows both
     }
 }
 struct ParticleAos {
@@ -231,7 +253,13 @@ fn demo_soa() {
     // bytes dragged through cache per row when only `x` is needed: AoS pays the whole struct (stride), SoA pays 4.
     assert_eq!(size_of::<ParticleAos>(), 16);
     assert_eq!(size_of::<f32>(), 4);
-    assert_eq!(allocs(|| Particles { x: Vec::with_capacity(100), ..Default::default() }), 1);
+    assert_eq!(
+        allocs(|| Particles {
+            x: Vec::with_capacity(100),
+            ..Default::default()
+        }),
+        1
+    );
 }
 
 // ----------------------------------------------------------- 4. zero-copy
@@ -250,7 +278,15 @@ fn parse(buf: &[u8]) -> Option<(Header<'_>, &[u8])> {
     let (name, rest) = rest.split_at_checked(nlen as usize)?;
     let (plen, rest) = rest.split_first_chunk::<2>()?;
     let (payload, rest) = rest.split_at_checked(u16::from_be_bytes(*plen) as usize)?;
-    Some((Header { version, flags, name: std::str::from_utf8(name).ok()?, payload }, rest))
+    Some((
+        Header {
+            version,
+            flags,
+            name: std::str::from_utf8(name).ok()?,
+            payload,
+        },
+        rest,
+    ))
 }
 fn demo_zero_copy() {
     let mut wire = vec![1u8, 0b101, 3];
@@ -262,12 +298,23 @@ fn demo_zero_copy() {
     let n = allocs(|| out = parse(&wire));
     assert_eq!(n, 0, "parsing borrows; it never copies");
     let (h, rest) = out.unwrap();
-    assert_eq!(h, Header { version: 1, flags: 5, name: "abc", payload: b"hello" });
+    assert_eq!(
+        h,
+        Header {
+            version: 1,
+            flags: 5,
+            name: "abc",
+            payload: b"hello"
+        }
+    );
     assert_eq!(rest, b"TRAILING");
     // the view really points INTO the buffer
     let base = wire.as_ptr() as usize;
     assert_eq!(h.payload.as_ptr() as usize, base + 3 + 3 + 2);
-    assert!(parse(&wire[..8]).is_none(), "truncated input is an Option, not a panic");
+    assert!(
+        parse(&wire[..8]).is_none(),
+        "truncated input is an Option, not a panic"
+    );
 }
 
 // --------------------------------------------- 5. index-linked list in a Vec
@@ -286,10 +333,20 @@ struct LinkedSlab<T> {
 }
 impl<T> LinkedSlab<T> {
     fn new() -> Self {
-        LinkedSlab { slots: vec![], head: NIL, tail: NIL, free: NIL, len: 0 }
+        LinkedSlab {
+            slots: vec![],
+            head: NIL,
+            tail: NIL,
+            free: NIL,
+            len: 0,
+        }
     }
     fn push_front(&mut self, val: T) -> u32 {
-        let slot = Slot { val: Some(val), prev: NIL, next: self.head };
+        let slot = Slot {
+            val: Some(val),
+            prev: NIL,
+            next: self.head,
+        };
         let id = if self.free != NIL {
             let id = self.free;
             self.free = self.slots[id as usize].next;
@@ -311,8 +368,16 @@ impl<T> LinkedSlab<T> {
     fn remove(&mut self, id: u32) -> Option<T> {
         let val = self.slots[id as usize].val.take()?;
         let (p, n) = (self.slots[id as usize].prev, self.slots[id as usize].next);
-        if p != NIL { self.slots[p as usize].next = n } else { self.head = n }
-        if n != NIL { self.slots[n as usize].prev = p } else { self.tail = p }
+        if p != NIL {
+            self.slots[p as usize].next = n
+        } else {
+            self.head = n
+        }
+        if n != NIL {
+            self.slots[n as usize].prev = p
+        } else {
+            self.tail = p
+        }
         self.slots[id as usize].next = self.free;
         self.free = id;
         self.len -= 1;
@@ -352,7 +417,10 @@ enum SmallVec4 {
 }
 impl SmallVec4 {
     fn new() -> Self {
-        SmallVec4::Inline { len: 0, buf: [0; 4] }
+        SmallVec4::Inline {
+            len: 0,
+            buf: [0; 4],
+        }
     }
     fn push(&mut self, x: u32) {
         match self {
@@ -389,7 +457,11 @@ fn demo_inline() {
     let n = allocs(|| (0..5).for_each(|i| spilled.push(i)));
     assert_eq!(n, 1, "the 5th push spills with one allocation");
     assert_eq!(spilled.as_slice().len(), 5);
-    assert!(size_of::<SmallVec4>() <= 32, "inline capacity costs only {} bytes", size_of::<SmallVec4>());
+    assert!(
+        size_of::<SmallVec4>() <= 32,
+        "inline capacity costs only {} bytes",
+        size_of::<SmallVec4>()
+    );
 }
 
 // ----------------------------------------------- 7. object pool + RAII guard
@@ -402,8 +474,15 @@ struct Pooled<'p> {
 }
 impl Pool {
     fn get(&self) -> Pooled<'_> {
-        let buf = self.free.borrow_mut().pop().unwrap_or_else(|| Vec::with_capacity(4096));
-        Pooled { buf: Some(buf), pool: self }
+        let buf = self
+            .free
+            .borrow_mut()
+            .pop()
+            .unwrap_or_else(|| Vec::with_capacity(4096));
+        Pooled {
+            buf: Some(buf),
+            pool: self,
+        }
     }
 }
 impl Deref for Pooled<'_> {
@@ -426,7 +505,9 @@ impl Drop for Pooled<'_> {
     }
 }
 fn demo_pool() {
-    let pool = Pool { free: RefCell::new(Vec::new()) };
+    let pool = Pool {
+        free: RefCell::new(Vec::new()),
+    };
     let naive = allocs(|| {
         for i in 0..1000u32 {
             let mut v = Vec::with_capacity(4096);
@@ -471,11 +552,31 @@ struct Unpacked {
     flag: bool,
 }
 fn demo_bitfield() {
-    let p = Packed(0).set(Packed::KIND, 5).set(Packed::PRIO, 17).set(Packed::LEN, 3000).set(Packed::FLAG, 1);
-    assert_eq!((p.get(Packed::KIND), p.get(Packed::PRIO), p.get(Packed::LEN), p.get(Packed::FLAG)), (5, 17, 3000, 1));
+    let p = Packed(0)
+        .set(Packed::KIND, 5)
+        .set(Packed::PRIO, 17)
+        .set(Packed::LEN, 3000)
+        .set(Packed::FLAG, 1);
+    assert_eq!(
+        (
+            p.get(Packed::KIND),
+            p.get(Packed::PRIO),
+            p.get(Packed::LEN),
+            p.get(Packed::FLAG)
+        ),
+        (5, 17, 3000, 1)
+    );
     let q = p.set(Packed::PRIO, 0);
-    assert_eq!((q.get(Packed::KIND), q.get(Packed::LEN)), (5, 3000), "neighbours untouched");
-    assert_eq!(p.set(Packed::KIND, 0xFF).get(Packed::PRIO), 17, "overflowing value is masked, no bleed");
+    assert_eq!(
+        (q.get(Packed::KIND), q.get(Packed::LEN)),
+        (5, 3000),
+        "neighbours untouched"
+    );
+    assert_eq!(
+        p.set(Packed::KIND, 0xFF).get(Packed::PRIO),
+        17,
+        "overflowing value is masked, no bleed"
+    );
     assert_eq!(size_of::<Packed>(), 4);
     assert_eq!(size_of::<Unpacked>(), 6, "plain struct is 50% bigger");
     let mut x = 0x1234_5678u64;
@@ -483,15 +584,29 @@ fn demo_bitfield() {
         x ^= x << 13;
         x ^= x >> 7;
         x ^= x << 17;
-        let (k, pr, l) = ((x & 7) as u32, ((x >> 8) & 31) as u32, ((x >> 16) & 4095) as u32);
-        let p = Packed(0).set(Packed::KIND, k).set(Packed::PRIO, pr).set(Packed::LEN, l);
-        assert_eq!((p.get(Packed::KIND), p.get(Packed::PRIO), p.get(Packed::LEN)), (k, pr, l));
+        let (k, pr, l) = (
+            (x & 7) as u32,
+            ((x >> 8) & 31) as u32,
+            ((x >> 16) & 4095) as u32,
+        );
+        let p = Packed(0)
+            .set(Packed::KIND, k)
+            .set(Packed::PRIO, pr)
+            .set(Packed::LEN, l);
+        assert_eq!(
+            (p.get(Packed::KIND), p.get(Packed::PRIO), p.get(Packed::LEN)),
+            (k, pr, l)
+        );
     }
 }
 
 // ------------------------------------------------------------------- 9. Cow
 fn normalize(s: &str) -> Cow<'_, str> {
-    if s.contains('\t') { Cow::Owned(s.replace('\t', "    ")) } else { Cow::Borrowed(s) }
+    if s.contains('\t') {
+        Cow::Owned(s.replace('\t', "    "))
+    } else {
+        Cow::Borrowed(s)
+    }
 }
 fn demo_cow() {
     let clean = "no tabs here";
@@ -500,7 +615,10 @@ fn demo_cow() {
     assert!(matches!(out, Some(Cow::Borrowed(_))));
     let mut dirty = None;
     let n = allocs(|| dirty = Some(normalize("a\tb")));
-    assert!((1..=2).contains(&n), "modifying allocates ({n}): that is the price of ownership");
+    assert!(
+        (1..=2).contains(&n),
+        "modifying allocates ({n}): that is the price of ownership"
+    );
     assert_eq!(dirty.unwrap(), "a    b");
 }
 
@@ -543,7 +661,10 @@ fn demo_tagged() {
     let add = Op::Add;
     // SAFETY: `Op` is `#[repr(u8)]`, so it is a union of `#[repr(C)]` structs that each start with the u8 tag.
     let tag = unsafe { *(&add as *const Op as *const u8) };
-    assert_eq!(tag, 2, "explicit discriminants are real and stable with repr(u8)");
+    assert_eq!(
+        tag, 2,
+        "explicit discriminants are real and stable with repr(u8)"
+    );
     let _ = (Op::Push(1), Op::Mul);
     assert_eq!(size_of::<Shape>(), 12);
     let (e, d);
@@ -553,14 +674,22 @@ fn demo_tagged() {
     e = allocs(|| {
         es = Vec::with_capacity(1000);
         for i in 0..1000 {
-            es.push(if i % 2 == 0 { Shape::Circle(1.0) } else { Shape::Rect(2.0, 3.0) });
+            es.push(if i % 2 == 0 {
+                Shape::Circle(1.0)
+            } else {
+                Shape::Rect(2.0, 3.0)
+            });
         }
     });
     let mut ds: Vec<Box<dyn Area>> = Vec::new();
     d = allocs(|| {
         ds = Vec::with_capacity(1000);
         for i in 0..1000 {
-            ds.push(if i % 2 == 0 { Box::new(Circle(1.0)) } else { Box::new(Rect(2.0, 3.0)) });
+            ds.push(if i % 2 == 0 {
+                Box::new(Circle(1.0))
+            } else {
+                Box::new(Rect(2.0, 3.0))
+            });
         }
     });
     es.iter().for_each(|s| sum_e += s.area());
@@ -608,7 +737,10 @@ fn main() {
     demo_list();
     println!("5 slab list      ok: slot reuse, stale-id safe");
     demo_inline();
-    println!("6 inline vec     ok: {} bytes, spill = 1 alloc", size_of::<SmallVec4>());
+    println!(
+        "6 inline vec     ok: {} bytes, spill = 1 alloc",
+        size_of::<SmallVec4>()
+    );
     demo_pool();
     println!("7 pool           ok: 1000 uses -> <= 2 allocs (naive: 1000)");
     demo_bitfield();

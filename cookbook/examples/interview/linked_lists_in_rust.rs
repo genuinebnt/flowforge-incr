@@ -47,8 +47,12 @@ impl Rng {
         self.0 = x;
         x
     }
-    fn range(&mut self, n: usize) -> usize { (self.next() % n as u64) as usize }
-    fn int(&mut self, lo: i32, hi: i32) -> i32 { lo + (self.next() % (hi - lo + 1) as u64) as i32 }
+    fn range(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    fn int(&mut self, lo: i32, hi: i32) -> i32 {
+        lo + (self.next() % (hi - lo + 1) as u64) as i32
+    }
 }
 fn rand_vec(r: &mut Rng, max_len: usize, lo: i32, hi: i32) -> Vec<i32> {
     let n = r.range(max_len + 1);
@@ -190,8 +194,14 @@ fn reverse_k_group(head: List, k: usize) -> List {
     block
 }
 fn q2() {
-    assert_eq!(to_vec(&reverse_k_group(from_vec(&[1, 2, 3, 4, 5]), 2)), vec![2, 1, 4, 3, 5]);
-    assert_eq!(to_vec(&reverse_k_group(from_vec(&[1, 2, 3, 4, 5]), 3)), vec![3, 2, 1, 4, 5]);
+    assert_eq!(
+        to_vec(&reverse_k_group(from_vec(&[1, 2, 3, 4, 5]), 2)),
+        vec![2, 1, 4, 3, 5]
+    );
+    assert_eq!(
+        to_vec(&reverse_k_group(from_vec(&[1, 2, 3, 4, 5]), 3)),
+        vec![3, 2, 1, 4, 5]
+    );
     assert!(reverse_k_group(None, 3).is_none());
     let mut r = Rng(0xA1B2C3D4E5F60789);
     for _ in 0..2000 {
@@ -235,7 +245,10 @@ fn reverse_between(mut head: List, m: usize, n: usize) -> List {
     head
 }
 fn q3() {
-    assert_eq!(to_vec(&reverse_between(from_vec(&[1, 2, 3, 4, 5]), 2, 4)), vec![1, 4, 3, 2, 5]);
+    assert_eq!(
+        to_vec(&reverse_between(from_vec(&[1, 2, 3, 4, 5]), 2, 4)),
+        vec![1, 4, 3, 2, 5]
+    );
     assert_eq!(to_vec(&reverse_between(from_vec(&[5]), 1, 1)), vec![5]);
     let mut r = Rng(0x0F1E2D3C4B5A6978);
     for _ in 0..2000 {
@@ -274,7 +287,10 @@ fn merge_two(mut a: List, mut b: List) -> List {
     head
 }
 fn q4() {
-    assert_eq!(to_vec(&merge_two(from_vec(&[1, 2, 4]), from_vec(&[1, 3, 4]))), vec![1, 1, 2, 3, 4, 4]);
+    assert_eq!(
+        to_vec(&merge_two(from_vec(&[1, 2, 4]), from_vec(&[1, 3, 4]))),
+        vec![1, 1, 2, 3, 4, 4]
+    );
     assert!(merge_two(None, None).is_none());
     let mut r = Rng(0x1234_5678_9ABC_DEF1);
     for _ in 0..2000 {
@@ -359,7 +375,11 @@ fn q6() {
     let mut r = Rng(0x77);
     for _ in 0..2000 {
         let v = rand_vec(&mut r, 30, -9, 9);
-        let want = if v.is_empty() { None } else { Some(v[v.len() / 2]) };
+        let want = if v.is_empty() {
+            None
+        } else {
+            Some(v[v.len() / 2])
+        };
         assert_eq!(middle(&from_vec(&v)), want);
     }
 }
@@ -386,7 +406,10 @@ fn remove_nth_from_end(mut head: List, n: usize) -> List {
     head
 }
 fn q7() {
-    assert_eq!(to_vec(&remove_nth_from_end(from_vec(&[1, 2, 3, 4, 5]), 2)), vec![1, 2, 3, 5]);
+    assert_eq!(
+        to_vec(&remove_nth_from_end(from_vec(&[1, 2, 3, 4, 5]), 2)),
+        vec![1, 2, 3, 5]
+    );
     assert!(remove_nth_from_end(from_vec(&[1]), 1).is_none());
     let mut r = Rng(0xABCDEF);
     for _ in 0..2000 {
@@ -441,8 +464,14 @@ fn remove_elements(mut head: List, val: i32) -> List {
     head
 }
 fn q8() {
-    assert_eq!(to_vec(&dedup_sorted(from_vec(&[1, 1, 2, 3, 3]), true)), vec![1, 2, 3]);
-    assert_eq!(to_vec(&dedup_sorted(from_vec(&[1, 1, 2, 3, 3]), false)), vec![2]);
+    assert_eq!(
+        to_vec(&dedup_sorted(from_vec(&[1, 1, 2, 3, 3]), true)),
+        vec![1, 2, 3]
+    );
+    assert_eq!(
+        to_vec(&dedup_sorted(from_vec(&[1, 1, 2, 3, 3]), false)),
+        vec![2]
+    );
     let mut r = Rng(0x5151);
     for _ in 0..2000 {
         let mut v = rand_vec(&mut r, 20, -4, 4);
@@ -450,7 +479,11 @@ fn q8() {
         let mut once = v.clone();
         once.dedup();
         assert_eq!(to_vec(&dedup_sorted(from_vec(&v), true)), once);
-        let uniq: Vec<i32> = v.iter().copied().filter(|x| v.iter().filter(|y| *y == x).count() == 1).collect();
+        let uniq: Vec<i32> = v
+            .iter()
+            .copied()
+            .filter(|x| v.iter().filter(|y| *y == x).count() == 1)
+            .collect();
         assert_eq!(to_vec(&dedup_sorted(from_vec(&v), false)), uniq);
         let u = rand_vec(&mut r, 20, -3, 3);
         let x = r.int(-3, 3);
@@ -486,7 +519,10 @@ fn partition(head: List, x: i32) -> List {
     lo
 }
 fn q9() {
-    assert_eq!(to_vec(&partition(from_vec(&[1, 4, 3, 2, 5, 2]), 3)), vec![1, 2, 2, 4, 3, 5]);
+    assert_eq!(
+        to_vec(&partition(from_vec(&[1, 4, 3, 2, 5, 2]), 3)),
+        vec![1, 2, 2, 4, 3, 5]
+    );
     let mut r = Rng(0x999);
     for _ in 0..2000 {
         let v = rand_vec(&mut r, 20, -5, 5);
@@ -518,7 +554,10 @@ fn rotate_right(mut head: List, k: usize) -> List {
     suffix
 }
 fn q10() {
-    assert_eq!(to_vec(&rotate_right(from_vec(&[1, 2, 3, 4, 5]), 2)), vec![4, 5, 1, 2, 3]);
+    assert_eq!(
+        to_vec(&rotate_right(from_vec(&[1, 2, 3, 4, 5]), 2)),
+        vec![4, 5, 1, 2, 3]
+    );
     assert!(rotate_right(None, 5).is_none());
     let mut r = Rng(0x1010);
     for _ in 0..2000 {
@@ -614,14 +653,23 @@ fn add_two(a: &List, b: &List) -> List {
             y = n.next.as_deref();
         }
         carry = s / 10;
-        *tail = Some(Box::new(ListNode { val: s % 10, next: None }));
+        *tail = Some(Box::new(ListNode {
+            val: s % 10,
+            next: None,
+        }));
         tail = &mut tail.as_mut().unwrap().next;
     }
     out
 }
 fn q12() {
-    assert_eq!(to_vec(&add_two(&from_vec(&[2, 4, 3]), &from_vec(&[5, 6, 4]))), vec![7, 0, 8]);
-    assert_eq!(to_vec(&add_two(&from_vec(&[9, 9]), &from_vec(&[1]))), vec![0, 0, 1]);
+    assert_eq!(
+        to_vec(&add_two(&from_vec(&[2, 4, 3]), &from_vec(&[5, 6, 4]))),
+        vec![7, 0, 8]
+    );
+    assert_eq!(
+        to_vec(&add_two(&from_vec(&[9, 9]), &from_vec(&[1]))),
+        vec![0, 0, 1]
+    );
     assert_eq!(to_vec(&add_two(&None, &None)), Vec::<i32>::new());
     let mut r = Rng(0x1212);
     let num = |d: &[i32]| d.iter().rev().fold(0u128, |a, &x| a * 10 + x as u128);
@@ -661,7 +709,10 @@ fn odd_even(head: List) -> List {
     odd
 }
 fn q13() {
-    assert_eq!(to_vec(&odd_even(from_vec(&[1, 2, 3, 4, 5]))), vec![1, 3, 5, 2, 4]);
+    assert_eq!(
+        to_vec(&odd_even(from_vec(&[1, 2, 3, 4, 5]))),
+        vec![1, 3, 5, 2, 4]
+    );
     let mut r = Rng(0x1313);
     for _ in 0..2000 {
         let v = rand_vec(&mut r, 20, -9, 9);
@@ -744,7 +795,11 @@ fn q14() {
     let t = shared_from(&[9], None);
     assert_eq!(Rc::strong_count(t.as_ref().unwrap()), 1);
     let (_a, _b) = (shared_from(&[1], t.clone()), shared_from(&[2], t.clone()));
-    assert_eq!(Rc::strong_count(t.as_ref().unwrap()), 3, "tail owned by t, a's node and b's node");
+    assert_eq!(
+        Rc::strong_count(t.as_ref().unwrap()),
+        3,
+        "tail owned by t, a's node and b's node"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -829,14 +884,23 @@ fn q15() {
         assert_eq!(cycle_entry_set(&next, head), entry);
     }
     // The Rc<RefCell> shape: a 3-cycle exists, Floyd finds it, and it leaks until we break it.
-    let mk = |v| Rc::new(RcN { val: v, next: RefCell::new(None) });
+    let mk = |v| {
+        Rc::new(RcN {
+            val: v,
+            next: RefCell::new(None),
+        })
+    };
     let (a, b, c) = (mk(1), mk(2), mk(3));
     *a.next.borrow_mut() = Some(b.clone());
     *b.next.borrow_mut() = Some(c.clone());
     assert!(!floyd_rc(&a));
     *c.next.borrow_mut() = Some(a.clone());
     assert!(floyd_rc(&a));
-    assert_eq!(Rc::strong_count(&a), 2, "variable + c.next: dropping the variable alone would leak the ring");
+    assert_eq!(
+        Rc::strong_count(&a),
+        2,
+        "variable + c.next: dropping the variable alone would leak the ring"
+    );
     *c.next.borrow_mut() = None; // break the cycle so everything frees
     assert_eq!(Rc::strong_count(&a), 1);
     assert_eq!(a.val + b.val + c.val, 6);
@@ -872,17 +936,28 @@ fn order(l: &RList) -> Vec<usize> {
 }
 fn copy_random_list(l: &RList) -> RList {
     let ord = order(l);
-    let map: HashMap<usize, usize> = ord.iter().enumerate().map(|(new, &old)| (old, new)).collect();
+    let map: HashMap<usize, usize> = ord
+        .iter()
+        .enumerate()
+        .map(|(new, &old)| (old, new))
+        .collect();
     let nodes = ord
         .iter()
         .enumerate()
         .map(|(new, &old)| RNode {
             val: l.nodes[old].val,
-            next: if new + 1 < ord.len() { Some(new + 1) } else { None },
+            next: if new + 1 < ord.len() {
+                Some(new + 1)
+            } else {
+                None
+            },
             random: l.nodes[old].random.map(|t| map[&t]),
         })
         .collect();
-    RList { nodes, head: if ord.is_empty() { None } else { Some(0) } }
+    RList {
+        nodes,
+        head: if ord.is_empty() { None } else { Some(0) },
+    }
 }
 fn q16() {
     let mut r = Rng(0x1616);
@@ -892,14 +967,27 @@ fn q16() {
         for i in (1..n).rev() {
             perm.swap(i, r.range(i + 1));
         }
-        let mut nodes: Vec<RNode> = (0..n).map(|_| RNode { val: r.int(-9, 9), next: None, random: None }).collect();
+        let mut nodes: Vec<RNode> = (0..n)
+            .map(|_| RNode {
+                val: r.int(-9, 9),
+                next: None,
+                random: None,
+            })
+            .collect();
         for w in 0..n.saturating_sub(1) {
             nodes[perm[w]].next = Some(perm[w + 1]);
         }
         for i in 0..n {
-            nodes[i].random = if r.range(3) == 0 { None } else { Some(r.range(n)) };
+            nodes[i].random = if r.range(3) == 0 {
+                None
+            } else {
+                Some(r.range(n))
+            };
         }
-        let l = RList { nodes, head: perm.first().copied() };
+        let l = RList {
+            nodes,
+            head: perm.first().copied(),
+        };
         let mut c = copy_random_list(&l);
         let (po, pc) = (order(&l), order(&c));
         assert_eq!(po.len(), pc.len());
@@ -907,7 +995,10 @@ fn q16() {
         for (p, &i) in po.iter().enumerate() {
             let (o, n2) = (&l.nodes[i], &c.nodes[pc[p]]);
             assert_eq!(o.val, n2.val);
-            assert_eq!(o.random.map(|t| pos[&t]), n2.random.map(|t| order_pos(&pc, t)));
+            assert_eq!(
+                o.random.map(|t| pos[&t]),
+                n2.random.map(|t| order_pos(&pc, t))
+            );
         }
         if let Some(h) = c.head {
             c.nodes[h].val += 1000; // independence: the original is untouched
@@ -915,7 +1006,9 @@ fn q16() {
         }
     }
 }
-fn order_pos(ord: &[usize], idx: usize) -> usize { ord.iter().position(|&i| i == idx).unwrap() }
+fn order_pos(ord: &[usize], idx: usize) -> usize {
+    ord.iter().position(|&i| i == idx).unwrap()
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Q17. Flatten a multilevel list: each node may have a `child` list (which may have children); splice so the output visits
@@ -942,7 +1035,10 @@ fn flatten(head: Option<Box<MNode>>) -> List {
         if let Some(c) = n.child.take() {
             stack.push(c);
         }
-        *tail = Some(Box::new(ListNode { val: n.val, next: None }));
+        *tail = Some(Box::new(ListNode {
+            val: n.val,
+            next: None,
+        }));
         tail = &mut tail.as_mut().unwrap().next;
     }
     out
@@ -952,12 +1048,20 @@ fn build_multilevel(r: &mut Rng, depth: usize) -> Option<Box<MNode>> {
     let mut items = Vec::new();
     for _ in 0..len {
         let v = r.int(-9, 9);
-        let child = if r.range(3) == 0 { build_multilevel(r, depth + 1) } else { None };
+        let child = if r.range(3) == 0 {
+            build_multilevel(r, depth + 1)
+        } else {
+            None
+        };
         items.push((v, child));
     }
     let mut head = None;
     for (v, child) in items.into_iter().rev() {
-        head = Some(Box::new(MNode { val: v, next: head, child }));
+        head = Some(Box::new(MNode {
+            val: v,
+            next: head,
+            child,
+        }));
     }
     head
 }
@@ -970,10 +1074,30 @@ fn preorder_oracle(n: &Option<Box<MNode>>, out: &mut Vec<i32>) {
     }
 }
 fn q17() {
-    let child = Some(Box::new(MNode { val: 7, next: Some(Box::new(MNode { val: 8, next: None, child: None })), child: None }));
-    let three = Some(Box::new(MNode { val: 3, next: None, child: None }));
-    let two = Some(Box::new(MNode { val: 2, next: three, child }));
-    let one = Some(Box::new(MNode { val: 1, next: two, child: None }));
+    let child = Some(Box::new(MNode {
+        val: 7,
+        next: Some(Box::new(MNode {
+            val: 8,
+            next: None,
+            child: None,
+        })),
+        child: None,
+    }));
+    let three = Some(Box::new(MNode {
+        val: 3,
+        next: None,
+        child: None,
+    }));
+    let two = Some(Box::new(MNode {
+        val: 2,
+        next: three,
+        child,
+    }));
+    let one = Some(Box::new(MNode {
+        val: 1,
+        next: two,
+        child: None,
+    }));
     assert_eq!(to_vec(&flatten(one)), vec![1, 2, 7, 8, 3]);
     let mut r = Rng(0x1717);
     for _ in 0..2000 {
@@ -1005,7 +1129,10 @@ fn q18() {
             let n = 1_000_000usize;
             let mut head: List = None;
             for i in (0..n).rev() {
-                head = Some(Box::new(ListNode { val: (i % 7) as i32, next: head }));
+                head = Some(Box::new(ListNode {
+                    val: (i % 7) as i32,
+                    next: head,
+                }));
             }
             let (mut sum, mut cur) = (0u64, head.as_deref());
             while let Some(x) = cur {
@@ -1017,7 +1144,10 @@ fn q18() {
         })
         .unwrap();
     let expect: u64 = (0..1_000_000u64).map(|i| i % 7).sum();
-    assert_eq!(handle.join().expect("iterative drop must not overflow"), expect);
+    assert_eq!(
+        handle.join().expect("iterative drop must not overflow"),
+        expect
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1042,9 +1172,14 @@ pub struct Stack<T> {
     len: usize,
 }
 impl<T> Stack<T> {
-    pub fn new() -> Self { Stack { head: None, len: 0 } }
+    pub fn new() -> Self {
+        Stack { head: None, len: 0 }
+    }
     pub fn push(&mut self, elem: T) {
-        let n = Box::new(Node { elem, next: self.head.take() });
+        let n = Box::new(Node {
+            elem,
+            next: self.head.take(),
+        });
         self.head = Some(n);
         self.len += 1;
     }
@@ -1055,11 +1190,25 @@ impl<T> Stack<T> {
             n.elem
         })
     }
-    pub fn peek(&self) -> Option<&T> { self.head.as_ref().map(|n| &n.elem) }
-    pub fn peek_mut(&mut self) -> Option<&mut T> { self.head.as_mut().map(|n| &mut n.elem) }
-    pub fn len(&self) -> usize { self.len }
-    pub fn iter(&self) -> Iter<'_, T> { Iter { next: self.head.as_deref() } }
-    pub fn iter_mut(&mut self) -> IterMut<'_, T> { IterMut { next: self.head.as_deref_mut() } }
+    pub fn peek(&self) -> Option<&T> {
+        self.head.as_ref().map(|n| &n.elem)
+    }
+    pub fn peek_mut(&mut self) -> Option<&mut T> {
+        self.head.as_mut().map(|n| &mut n.elem)
+    }
+    pub fn len(&self) -> usize {
+        self.len
+    }
+    pub fn iter(&self) -> Iter<'_, T> {
+        Iter {
+            next: self.head.as_deref(),
+        }
+    }
+    pub fn iter_mut(&mut self) -> IterMut<'_, T> {
+        IterMut {
+            next: self.head.as_deref_mut(),
+        }
+    }
 }
 impl<T> Drop for Stack<T> {
     fn drop(&mut self) {
@@ -1096,12 +1245,16 @@ impl<'a, T> Iterator for IterMut<'a, T> {
 pub struct IntoIter<T>(Stack<T>);
 impl<T> Iterator for IntoIter<T> {
     type Item = T;
-    fn next(&mut self) -> Option<T> { self.0.pop() }
+    fn next(&mut self) -> Option<T> {
+        self.0.pop()
+    }
 }
 impl<T> IntoIterator for Stack<T> {
     type Item = T;
     type IntoIter = IntoIter<T>;
-    fn into_iter(self) -> IntoIter<T> { IntoIter(self) }
+    fn into_iter(self) -> IntoIter<T> {
+        IntoIter(self)
+    }
 }
 fn q19() {
     let mut s: Stack<String> = Stack::new();
@@ -1167,9 +1320,18 @@ struct RcDeque<T> {
     tail: DLink<T>,
 }
 impl<T> RcDeque<T> {
-    fn new() -> Self { RcDeque { head: None, tail: None } }
+    fn new() -> Self {
+        RcDeque {
+            head: None,
+            tail: None,
+        }
+    }
     fn push_back(&mut self, elem: T) {
-        let n = Rc::new(RefCell::new(DNode { elem, next: None, prev: None }));
+        let n = Rc::new(RefCell::new(DNode {
+            elem,
+            next: None,
+            prev: None,
+        }));
         match self.tail.take() {
             Some(old) => {
                 n.borrow_mut().prev = Some(Rc::downgrade(&old));
@@ -1183,7 +1345,11 @@ impl<T> RcDeque<T> {
         }
     }
     fn push_front(&mut self, elem: T) {
-        let n = Rc::new(RefCell::new(DNode { elem, next: None, prev: None }));
+        let n = Rc::new(RefCell::new(DNode {
+            elem,
+            next: None,
+            prev: None,
+        }));
         match self.head.take() {
             Some(old) => {
                 old.borrow_mut().prev = Some(Rc::downgrade(&n));
@@ -1208,7 +1374,11 @@ impl<T> RcDeque<T> {
                     self.tail.take(); // the second strong ref to `old`
                 }
             }
-            Rc::try_unwrap(old).ok().expect("last strong ref").into_inner().elem
+            Rc::try_unwrap(old)
+                .ok()
+                .expect("last strong ref")
+                .into_inner()
+                .elem
         })
     }
     fn pop_back(&mut self) -> Option<T> {
@@ -1223,10 +1393,16 @@ impl<T> RcDeque<T> {
                     self.head.take();
                 }
             }
-            Rc::try_unwrap(old).ok().expect("last strong ref").into_inner().elem
+            Rc::try_unwrap(old)
+                .ok()
+                .expect("last strong ref")
+                .into_inner()
+                .elem
         })
     }
-    fn peek_front<R>(&self, f: impl FnOnce(&T) -> R) -> Option<R> { self.head.as_ref().map(|n| f(&n.borrow().elem)) }
+    fn peek_front<R>(&self, f: impl FnOnce(&T) -> R) -> Option<R> {
+        self.head.as_ref().map(|n| f(&n.borrow().elem))
+    }
     fn forward(&self) -> Vec<T>
     where
         T: Clone,
@@ -1276,7 +1452,10 @@ fn q20() {
         assert_eq!(d.peek_front(|x| *x), model.front().copied());
         if step % 97 == 0 {
             assert_eq!(d.forward(), model.iter().copied().collect::<Vec<_>>());
-            assert_eq!(d.backward(), model.iter().rev().copied().collect::<Vec<_>>());
+            assert_eq!(
+                d.backward(),
+                model.iter().rev().copied().collect::<Vec<_>>()
+            );
         }
     }
     // Weak does not own: after the deque drops, an observer's Weak is dead (no leak, no cycle).
@@ -1284,7 +1463,11 @@ fn q20() {
     d2.push_back(1);
     d2.push_back(2);
     let w = Rc::downgrade(d2.head.as_ref().unwrap());
-    assert_eq!(Rc::weak_count(d2.head.as_ref().unwrap()), 2, "our observer + node 2's prev pointer");
+    assert_eq!(
+        Rc::weak_count(d2.head.as_ref().unwrap()),
+        2,
+        "our observer + node 2's prev pointer"
+    );
     drop(d2);
     assert!(w.upgrade().is_none());
     let mut big = RcDeque::new();
@@ -1320,9 +1503,21 @@ struct IdxDeque<T> {
     len: usize,
 }
 impl<T> IdxDeque<T> {
-    fn new() -> Self { IdxDeque { slots: Vec::new(), free: Vec::new(), head: NIL, tail: NIL, len: 0 } }
+    fn new() -> Self {
+        IdxDeque {
+            slots: Vec::new(),
+            free: Vec::new(),
+            head: NIL,
+            tail: NIL,
+            len: 0,
+        }
+    }
     fn alloc(&mut self, elem: T) -> usize {
-        let s = Slot { elem: Some(elem), prev: NIL, next: NIL };
+        let s = Slot {
+            elem: Some(elem),
+            prev: NIL,
+            next: NIL,
+        };
         match self.free.pop() {
             Some(i) => {
                 self.slots[i] = s;
@@ -1337,7 +1532,11 @@ impl<T> IdxDeque<T> {
     fn push_back(&mut self, elem: T) -> usize {
         let i = self.alloc(elem);
         self.slots[i].prev = self.tail;
-        if self.tail != NIL { self.slots[self.tail].next = i } else { self.head = i }
+        if self.tail != NIL {
+            self.slots[self.tail].next = i
+        } else {
+            self.head = i
+        }
         self.tail = i;
         self.len += 1;
         i
@@ -1345,7 +1544,11 @@ impl<T> IdxDeque<T> {
     fn push_front(&mut self, elem: T) -> usize {
         let i = self.alloc(elem);
         self.slots[i].next = self.head;
-        if self.head != NIL { self.slots[self.head].prev = i } else { self.tail = i }
+        if self.head != NIL {
+            self.slots[self.head].prev = i
+        } else {
+            self.tail = i
+        }
         self.head = i;
         self.len += 1;
         i
@@ -1354,14 +1557,34 @@ impl<T> IdxDeque<T> {
     fn remove(&mut self, i: usize) -> Option<T> {
         let elem = self.slots[i].elem.take()?;
         let (p, n) = (self.slots[i].prev, self.slots[i].next);
-        if p != NIL { self.slots[p].next = n } else { self.head = n }
-        if n != NIL { self.slots[n].prev = p } else { self.tail = p }
+        if p != NIL {
+            self.slots[p].next = n
+        } else {
+            self.head = n
+        }
+        if n != NIL {
+            self.slots[n].prev = p
+        } else {
+            self.tail = p
+        }
         self.free.push(i);
         self.len -= 1;
         Some(elem)
     }
-    fn pop_front(&mut self) -> Option<T> { if self.head == NIL { None } else { self.remove(self.head) } }
-    fn pop_back(&mut self) -> Option<T> { if self.tail == NIL { None } else { self.remove(self.tail) } }
+    fn pop_front(&mut self) -> Option<T> {
+        if self.head == NIL {
+            None
+        } else {
+            self.remove(self.head)
+        }
+    }
+    fn pop_back(&mut self) -> Option<T> {
+        if self.tail == NIL {
+            None
+        } else {
+            self.remove(self.tail)
+        }
+    }
     fn iter(&self) -> impl Iterator<Item = &T> {
         let mut cur = self.head;
         std::iter::from_fn(move || {
@@ -1390,15 +1613,25 @@ fn q21() {
                     let p = r.range(model.len());
                     let (h, val) = model.remove(p).unwrap();
                     assert_eq!(d.remove(h), Some(val));
-                    assert_eq!(d.remove(h), None, "second removal of the same handle is a no-op");
+                    assert_eq!(
+                        d.remove(h),
+                        None,
+                        "second removal of the same handle is a no-op"
+                    );
                 }
             }
         }
         assert_eq!(d.len, model.len());
     }
     assert!(d.iter().copied().eq(model.iter().map(|x| x.1)));
-    assert_eq!(std::mem::size_of::<Option<Box<ListNode>>>(), std::mem::size_of::<usize>());
-    assert_eq!(std::mem::size_of::<Option<std::ptr::NonNull<ListNode>>>(), std::mem::size_of::<usize>());
+    assert_eq!(
+        std::mem::size_of::<Option<Box<ListNode>>>(),
+        std::mem::size_of::<usize>()
+    );
+    assert_eq!(
+        std::mem::size_of::<Option<std::ptr::NonNull<ListNode>>>(),
+        std::mem::size_of::<usize>()
+    );
     let _unused: Cell<u8> = Cell::new(0);
 }
 

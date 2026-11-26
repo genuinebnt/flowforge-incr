@@ -72,7 +72,16 @@ fn tarjan(adj: &[Vec<usize>]) -> Vec<Vec<usize>> {
 fn main() {
     let names = ["app", "net", "db", "log", "util", "cfg", "tool"];
     // edges = "imports"
-    let edges = [(0, 1), (1, 2), (2, 0), (2, 3), (3, 4), (4, 3), (5, 0), (6, 6)];
+    let edges = [
+        (0, 1),
+        (1, 2),
+        (2, 0),
+        (2, 3),
+        (3, 4),
+        (4, 3),
+        (5, 0),
+        (6, 6),
+    ];
     let mut adj = vec![vec![]; names.len()];
     for (a, b) in edges {
         adj[a].push(b);
@@ -96,6 +105,11 @@ fn main() {
     }
     assert_eq!(comps.iter().filter(|c| c.len() > 1).count(), 2);
 
-    let deep: Vec<Vec<usize>> = (0..200_000).map(|i| if i + 1 < 200_000 { vec![i + 1] } else { vec![] }).collect();
-    println!("200k-deep chain: {} components, no stack overflow", tarjan(&deep).len());
+    let deep: Vec<Vec<usize>> = (0..200_000)
+        .map(|i| if i + 1 < 200_000 { vec![i + 1] } else { vec![] })
+        .collect();
+    println!(
+        "200k-deep chain: {} components, no stack overflow",
+        tarjan(&deep).len()
+    );
 }

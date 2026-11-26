@@ -14,9 +14,11 @@ use serde_json::{Value, json};
 pub fn all_kinds() -> Vec<TokenKind> {
     use TokenKind::*;
     vec![
-        Fn, Struct, Enum, Const, Let, Mut, If, Else, Match, While, Loop, Break, Continue, Return, As, True, False, LParen, RParen, LBrace, RBrace, LBracket, RBracket, Comma, Semi, Colon,
-        ColonColon, Dot, DotDot, Arrow, FatArrow, Eq, EqEq, NotEq, Lt, Le, Gt, Ge, Plus, Minus, Star, Slash, Percent, PlusEq, MinusEq, StarEq, SlashEq, PercentEq, AndAnd, OrOr, Bang, Pipe,
-        Underscore,
+        Fn, Struct, Enum, Const, Let, Mut, If, Else, Match, While, Loop, Break, Continue, Return,
+        As, True, False, LParen, RParen, LBrace, RBrace, LBracket, RBracket, Comma, Semi, Colon,
+        ColonColon, Dot, DotDot, Arrow, FatArrow, Eq, EqEq, NotEq, Lt, Le, Gt, Ge, Plus, Minus,
+        Star, Slash, Percent, PlusEq, MinusEq, StarEq, SlashEq, PercentEq, AndAnd, OrOr, Bang,
+        Pipe, Underscore,
     ]
 }
 
@@ -25,18 +27,26 @@ pub fn kind_guard(k: &TokenKind) -> bool {
     use TokenKind::*;
     match k {
         Ident | Int(_) | Str(_) | Error | Eof => false,
-        Fn | Struct | Enum | Const | Let | Mut | If | Else | Match | While | Loop | Break | Continue | Return | As | True | False | LParen | RParen | LBrace | RBrace | LBracket | RBracket | Comma
-        | Semi | Colon | ColonColon | Dot | DotDot | Arrow | FatArrow | Eq | EqEq | NotEq | Lt | Le | Gt | Ge | Plus | Minus | Star | Slash | Percent | PlusEq | MinusEq | StarEq | SlashEq
-        | PercentEq | AndAnd | OrOr | Bang | Pipe | Underscore => true,
+        Fn | Struct | Enum | Const | Let | Mut | If | Else | Match | While | Loop | Break
+        | Continue | Return | As | True | False | LParen | RParen | LBrace | RBrace | LBracket
+        | RBracket | Comma | Semi | Colon | ColonColon | Dot | DotDot | Arrow | FatArrow | Eq
+        | EqEq | NotEq | Lt | Le | Gt | Ge | Plus | Minus | Star | Slash | Percent | PlusEq
+        | MinusEq | StarEq | SlashEq | PercentEq | AndAnd | OrOr | Bang | Pipe | Underscore => true,
     }
 }
 
 /// The lexer's keywords, in declaration order.
 pub fn keywords() -> Vec<&'static str> {
-    all_kinds().iter().filter(|k| k.is_keyword()).filter_map(|k| k.symbol()).collect()
+    all_kinds()
+        .iter()
+        .filter(|k| k.is_keyword())
+        .filter_map(|k| k.symbol())
+        .collect()
 }
 
-const CONTROL: [&str; 8] = ["if", "else", "match", "while", "loop", "break", "continue", "return"];
+const CONTROL: [&str; 8] = [
+    "if", "else", "match", "while", "loop", "break", "continue", "return",
+];
 
 fn alt(words: &[&str]) -> String {
     format!("\\b({})\\b", words.join("|"))
@@ -44,10 +54,22 @@ fn alt(words: &[&str]) -> String {
 
 pub fn grammar() -> Value {
     let kws = keywords();
-    let control: Vec<&str> = kws.iter().copied().filter(|k| CONTROL.contains(k)).collect();
+    let control: Vec<&str> = kws
+        .iter()
+        .copied()
+        .filter(|k| CONTROL.contains(k))
+        .collect();
     let consts: Vec<&str> = vec!["true", "false"];
-    let storage: Vec<&str> = kws.iter().copied().filter(|k| ["fn", "struct", "enum", "const", "let", "mut"].contains(k)).collect();
-    let other: Vec<&str> = kws.iter().copied().filter(|k| !control.contains(k) && !consts.contains(k) && !storage.contains(k)).collect();
+    let storage: Vec<&str> = kws
+        .iter()
+        .copied()
+        .filter(|k| ["fn", "struct", "enum", "const", "let", "mut"].contains(k))
+        .collect();
+    let other: Vec<&str> = kws
+        .iter()
+        .copied()
+        .filter(|k| !control.contains(k) && !consts.contains(k) && !storage.contains(k))
+        .collect();
     let builtins: Vec<&str> = Builtin::ALL.iter().map(|b| b.name()).collect();
     json!({
         "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
@@ -119,6 +141,7 @@ pub fn vscode_package() -> Value {
         "main": "./extension.js",
         "activationEvents": ["onLanguage:pebble"],
         "contributes": {
+            "configurationDefaults": {"[pebble]": {"editor.tabSize": 4, "editor.insertSpaces": true, "editor.semanticHighlighting.enabled": true, "editor.formatOnType": true}},
             "languages": [{"id": "pebble", "aliases": ["PEBBLE", "pebble"], "extensions": [".peb"], "configuration": "./language-configuration.json"}],
             "grammars": [{"language": "pebble", "scopeName": "source.pebble", "path": "./syntaxes/pebble.tmLanguage.json"}],
             "configuration": {
@@ -159,9 +182,18 @@ pub fn editor_files() -> Vec<(&'static str, String)> {
     let pretty = |v: Value| serde_json::to_string_pretty(&v).unwrap_or_default() + "\n";
     vec![
         ("editors/pebble.tmLanguage.json", pretty(grammar())),
-        ("editors/vscode/syntaxes/pebble.tmLanguage.json", pretty(grammar())),
-        ("editors/vscode/language-configuration.json", pretty(language_configuration())),
+        (
+            "editors/vscode/syntaxes/pebble.tmLanguage.json",
+            pretty(grammar()),
+        ),
+        (
+            "editors/vscode/language-configuration.json",
+            pretty(language_configuration()),
+        ),
         ("editors/vscode/package.json", pretty(vscode_package())),
-        ("editors/vscode/extension.js", VSCODE_EXTENSION_JS.to_string()),
+        (
+            "editors/vscode/extension.js",
+            VSCODE_EXTENSION_JS.to_string(),
+        ),
     ]
 }

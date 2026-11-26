@@ -55,7 +55,9 @@ fn classify(f: &Func, rv: &Rvalue, mem_clean: bool) -> Class {
             _ => Class::Speculatable,
         },
         Rvalue::Unary(UnOp::Neg, _) => Class::Trapping,
-        Rvalue::Unary(UnOp::Not, _) | Rvalue::Field(..) | Rvalue::Tag(_) | Rvalue::Cast(_) => Class::Speculatable,
+        Rvalue::Unary(UnOp::Not, _) | Rvalue::Field(..) | Rvalue::Tag(_) | Rvalue::Cast(_) => {
+            Class::Speculatable
+        }
         Rvalue::Len(a) if f.operand_is_str(a) || mem_clean => Class::Speculatable,
         Rvalue::Index(_, _, true) if mem_clean => Class::Trapping,
         Rvalue::Use(_) => Class::Speculatable,
@@ -115,7 +117,9 @@ fn hoist_loop(f: &mut Func, dt: &DomTree, l: &Loop) -> bool {
                 });
                 let class = classify(f, rv, mem_clean);
                 let in_header = b == l.header;
-                let ok = invariant && (class == Class::Speculatable || (class == Class::Trapping && in_header && clean_prefix));
+                let ok = invariant
+                    && (class == Class::Speculatable
+                        || (class == Class::Trapping && in_header && clean_prefix));
                 if ok {
                     // Hoisting a statement that is already in the preheader's reach keeps program order:
                     // dependencies were hoisted earlier in this very scan.
@@ -148,7 +152,11 @@ fn hoist_loop(f: &mut Func, dt: &DomTree, l: &Loop) -> bool {
 /// The block that runs exactly once before the loop is entered; created when needed.
 fn preheader(f: &mut Func, dt: &DomTree, l: &Loop) -> BlockId {
     let h = l.header;
-    let outside: Vec<BlockId> = dt.preds[h as usize].iter().copied().filter(|p| !l.contains(*p)).collect();
+    let outside: Vec<BlockId> = dt.preds[h as usize]
+        .iter()
+        .copied()
+        .filter(|p| !l.contains(*p))
+        .collect();
     if let [q] = outside[..] {
         let mut succs = f.blocks[q as usize].term.successors();
         succs.sort_unstable();
@@ -169,13 +177,17 @@ fn preheader(f: &mut Func, dt: &DomTree, l: &Loop) -> BlockId {
     // Header phis: the outside arguments are merged in the preheader.
     for k in 0..f.blocks[h as usize].phis.len() {
         let ph = f.blocks[h as usize].phis[k].clone();
-        let (out_args, mut in_args): (Vec<_>, Vec<_>) = ph.args.into_iter().partition(|(pr, _)| !l.contains(*pr));
+        let (out_args, mut in_args): (Vec<_>, Vec<_>) =
+            ph.args.into_iter().partition(|(pr, _)| !l.contains(*pr));
         let merged = if out_args.iter().all(|(_, o)| *o == out_args[0].1) {
             out_args[0].1.clone()
         } else {
             let ty = f.locals[ph.dest as usize].ty.clone();
             let m = f.new_local(ty);
-            f.blocks[p as usize].phis.push(Phi { dest: m, args: out_args });
+            f.blocks[p as usize].phis.push(Phi {
+                dest: m,
+                args: out_args,
+            });
             Operand::Local(m)
         };
         in_args.push((p, merged));
@@ -194,7 +206,9 @@ pub fn licm(f: &mut Func) -> bool {
     for _ in 0..64 {
         let dt = DomTree::compute(f);
         let loops = dom::natural_loops(f, &dt);
-        let Some(l) = loops.iter().find(|l| !done.contains(&l.header)) else { break };
+        let Some(l) = loops.iter().find(|l| !done.contains(&l.header)) else {
+            break;
+        };
         done.insert(l.header);
         any |= hoist_loop(f, &dt, l);
     }

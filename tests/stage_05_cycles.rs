@@ -11,7 +11,12 @@ fn assert_cycle(wf: &WorkflowSpec, label: &str) {
         Ok(n) => panic!("STAGE 5 HINT: {label} is a cycle but validate accepted it ({n} tasks)"),
         Err(f) => f,
     };
-    assert_eq!(f.kind, FailureKind::Cycle, "{label}: stderr must contain `cycle`. {}", f.message);
+    assert_eq!(
+        f.kind,
+        FailureKind::Cycle,
+        "{label}: stderr must contain `cycle`. {}",
+        f.message
+    );
 }
 
 #[test]
@@ -21,7 +26,10 @@ fn s05_t1_self_dependency() {
 
 #[test]
 fn s05_t2_two_node_cycle() {
-    assert_cycle(&workflow(vec![task("a", &["b"]), task("b", &["a"])]), "a <-> b");
+    assert_cycle(
+        &workflow(vec![task("a", &["b"]), task("b", &["a"])]),
+        "a <-> b",
+    );
 }
 
 #[test]
@@ -36,8 +44,11 @@ fn s05_t3_ring_of_any_size() {
 #[test]
 fn s05_t4_cycle_hiding_next_to_valid_tasks() {
     let wf = workflow(vec![
-        task("ok1", &[]), task("ok2", &["ok1"]),
-        task("x", &["y"]), task("y", &["z"]), task("z", &["x", "ok2"]),
+        task("ok1", &[]),
+        task("ok2", &["ok1"]),
+        task("x", &["y"]),
+        task("y", &["z"]),
+        task("z", &["x", "ok2"]),
     ]);
     assert_cycle(&wf, "cycle x->y->z next to valid tasks");
 }
@@ -46,10 +57,16 @@ fn s05_t4_cycle_hiding_next_to_valid_tasks() {
 fn s05_t5_diamond_is_not_a_cycle() {
     // Shared dependencies reach the same node twice. That is NOT a cycle.
     let wf = workflow(vec![
-        task("top", &[]), task("l", &["top"]), task("r", &["top"]), task("bottom", &["l", "r"]),
+        task("top", &[]),
+        task("l", &["top"]),
+        task("r", &["top"]),
+        task("bottom", &["l", "r"]),
     ]);
-    assert_eq!(CliEngine.validate(&wf).map_err(|f| f.message), Ok(4),
-        "STAGE 5 HINT: a diamond revisits `top` but has no cycle. Visited != on the current path");
+    assert_eq!(
+        CliEngine.validate(&wf).map_err(|f| f.message),
+        Ok(4),
+        "STAGE 5 HINT: a diamond revisits `top` but has no cycle. Visited != on the current path"
+    );
 }
 
 #[test]
@@ -59,8 +76,14 @@ fn s05_t6_invariant_valid_dags_pass_and_any_back_edge_breaks_them() {
     for _ in 0..100 {
         let n = 2 + rng.below(15);
         let mut wf = random_dag(&mut rng, n, 40);
-        assert!(CliEngine.validate(&wf).is_ok(), "random valid DAG rejected: {}", wf.to_json());
-        let Some(i) = wf.tasks.iter().position(|t| !t.depends_on.is_empty()) else { continue };
+        assert!(
+            CliEngine.validate(&wf).is_ok(),
+            "random valid DAG rejected: {}",
+            wf.to_json()
+        );
+        let Some(i) = wf.tasks.iter().position(|t| !t.depends_on.is_empty()) else {
+            continue;
+        };
         let dependent = wf.tasks[i].id.clone();
         let dep = wf.tasks[i].depends_on[0].clone();
         let j = wf.tasks.iter().position(|t| t.id == dep).unwrap();

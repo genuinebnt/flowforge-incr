@@ -11,6 +11,7 @@
 //! u8::to_ascii_uppercase, u8::to_ascii_lowercase, u8::is_ascii_whitespace, u8::is_ascii_hexdigit, u8::eq_ignore_ascii_case, u8::is_ascii_punctuation, u8::as_ascii,
 //! slice::is_ascii, slice::to_ascii_uppercase, slice::eq_ignore_ascii_case, slice::trim_ascii, slice::make_ascii_lowercase, u8::escape_ascii, slice::escape_ascii
 //! DOCS: https://doc.rust-lang.org/std/primitive.char.html
+//! DEFINED IN: char and u8 methods are all core (`core::char`, `core::num`); String-producing helpers in the scenarios are alloc.
 //! NOT COVERED (and why): from_u32_unchecked (unsafe), as_ascii (nightly), is_ascii_octdigit (trivial), is_digit (shown through to_digit), `char::MIN`/`UNICODE_VERSION` (trivia).
 //!
 //! CHEAT SHEET (I want to ... -> use ...)
@@ -41,11 +42,49 @@
 use std::collections::BTreeMap;
 
 const COVERED: &[&str] = &[
-    "is_alphabetic", "is_numeric", "is_alphanumeric", "is_whitespace", "is_uppercase", "is_lowercase", "to_digit", "from_digit", "to_ascii_uppercase",
-    "to_ascii_lowercase", "is_ascii_digit", "is_ascii_alphabetic", "is_ascii_alphanumeric", "is_ascii_hexdigit", "is_ascii_punctuation", "is_ascii_whitespace",
-    "is_ascii", "from_u32", "from", "try_from", "to_uppercase", "to_lowercase", "is_control", "len_utf8", "len_utf16", "encode_utf8", "encode_utf16", "MAX",
-    "REPLACEMENT_CHARACTER", "is_digit", "escape_default", "escape_unicode", "eq_ignore_ascii_case", "make_ascii_uppercase", "make_ascii_lowercase",
-    "is_ascii_graphic", "is_ascii_control", "is_ascii_uppercase", "is_ascii_lowercase", "decode_utf16", "as", "escape_ascii", "trim_ascii",
+    "is_alphabetic",
+    "is_numeric",
+    "is_alphanumeric",
+    "is_whitespace",
+    "is_uppercase",
+    "is_lowercase",
+    "to_digit",
+    "from_digit",
+    "to_ascii_uppercase",
+    "to_ascii_lowercase",
+    "is_ascii_digit",
+    "is_ascii_alphabetic",
+    "is_ascii_alphanumeric",
+    "is_ascii_hexdigit",
+    "is_ascii_punctuation",
+    "is_ascii_whitespace",
+    "is_ascii",
+    "from_u32",
+    "from",
+    "try_from",
+    "to_uppercase",
+    "to_lowercase",
+    "is_control",
+    "len_utf8",
+    "len_utf16",
+    "encode_utf8",
+    "encode_utf16",
+    "MAX",
+    "REPLACEMENT_CHARACTER",
+    "is_digit",
+    "escape_default",
+    "escape_unicode",
+    "eq_ignore_ascii_case",
+    "make_ascii_uppercase",
+    "make_ascii_lowercase",
+    "is_ascii_graphic",
+    "is_ascii_control",
+    "is_ascii_uppercase",
+    "is_ascii_lowercase",
+    "decode_utf16",
+    "as",
+    "escape_ascii",
+    "trim_ascii",
 ];
 
 struct XorShift(u64);
@@ -61,7 +100,9 @@ impl XorShift {
 // ---------------------------------------------------------------- 0. Everyday core
 
 fn section_everyday_core() {
-    assert!('a'.is_alphabetic() && 'é'.is_alphabetic() && '世'.is_alphabetic() && !'1'.is_alphabetic());
+    assert!(
+        'a'.is_alphabetic() && 'é'.is_alphabetic() && '世'.is_alphabetic() && !'1'.is_alphabetic()
+    );
     assert!('a'.is_alphanumeric() && '7'.is_alphanumeric() && !'-'.is_alphanumeric());
     assert!(' '.is_whitespace() && '\t'.is_whitespace() && '\u{a0}'.is_whitespace());
     assert!('A'.is_uppercase() && 'a'.is_lowercase());
@@ -91,13 +132,23 @@ fn section_classification() {
     // PITFALL: validating "is a number" with is_numeric then parse::<u32>() would reject '٣': use is_ascii_digit for parsing prechecks.
     assert!("٣".parse::<u32>().is_err());
     // Punctuation / graphic / control
-    assert!('!'.is_ascii_punctuation() && ','.is_ascii_punctuation() && !'a'.is_ascii_punctuation());
+    assert!(
+        '!'.is_ascii_punctuation() && ','.is_ascii_punctuation() && !'a'.is_ascii_punctuation()
+    );
     assert!('~'.is_ascii_graphic() && !' '.is_ascii_graphic());
     assert!('\n'.is_control() && '\u{7f}'.is_control() && !'a'.is_control());
     assert!('\n'.is_ascii_control());
-    assert!('\n'.is_ascii_whitespace() && !'\u{b}'.is_ascii_whitespace(), "ASCII whitespace excludes vertical tab; is_whitespace includes it");
+    assert!(
+        '\n'.is_ascii_whitespace() && !'\u{b}'.is_ascii_whitespace(),
+        "ASCII whitespace excludes vertical tab; is_whitespace includes it"
+    );
     assert!('\u{b}'.is_whitespace());
-    assert!('A'.is_ascii_uppercase() && 'a'.is_ascii_lowercase() && 'é'.is_lowercase() && !'é'.is_ascii_lowercase());
+    assert!(
+        'A'.is_ascii_uppercase()
+            && 'a'.is_ascii_lowercase()
+            && 'é'.is_lowercase()
+            && !'é'.is_ascii_lowercase()
+    );
     assert!('a'.is_ascii() && !'é'.is_ascii());
     // Titlecase digraphs: 'ǆ' is lowercase; its title form 'ǅ' is neither upper nor lower.
     assert!('ǆ'.is_lowercase() && !'ǅ'.is_lowercase() && !'ǅ'.is_uppercase());
@@ -151,10 +202,14 @@ fn section_conversions() {
     // UTF-16
     assert_eq!('😀'.len_utf16(), 2);
     let units: Vec<u16> = "a😀".encode_utf16().collect();
-    let back: String = char::decode_utf16(units.iter().copied()).map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER)).collect();
+    let back: String = char::decode_utf16(units.iter().copied())
+        .map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect();
     assert_eq!(back, "a😀");
     let lone = [0xd800u16, 0x61];
-    let lossy: String = char::decode_utf16(lone).map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER)).collect();
+    let lossy: String = char::decode_utf16(lone)
+        .map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect();
     assert_eq!(lossy, "\u{fffd}a");
     // encode_utf8 into a stack buffer: no heap
     let mut buf = [0u8; 4];
@@ -162,9 +217,16 @@ fn section_conversions() {
     assert_eq!('€'.escape_unicode().to_string(), "\\u{20ac}");
     assert_eq!('\n'.escape_default().to_string(), "\\n");
     // Digit arithmetic: the classic `c as u8 - b'0'` is safe only after is_ascii_digit; to_digit does the check for you.
-    let n = "9071".chars().try_fold(0u32, |acc, c| c.to_digit(10).map(|d| acc * 10 + d));
+    let n = "9071"
+        .chars()
+        .try_fold(0u32, |acc, c| c.to_digit(10).map(|d| acc * 10 + d));
     assert_eq!(n, Some(9071));
-    assert_eq!("90x1".chars().try_fold(0u32, |acc, c| c.to_digit(10).map(|d| acc * 10 + d)), None);
+    assert_eq!(
+        "90x1"
+            .chars()
+            .try_fold(0u32, |acc, c| c.to_digit(10).map(|d| acc * 10 + d)),
+        None
+    );
 }
 
 // ---------------------------------------------------------------- 4. byte-level lexer (u8 ASCII methods)
@@ -210,9 +272,24 @@ fn lex(src: &[u8]) -> Result<Vec<Tok<'_>>, (usize, u8)> {
 
 fn section_lexer() {
     let toks = lex(b"let x_1 = 42 + y;").unwrap();
-    assert_eq!(toks, vec![Tok::Ident("let"), Tok::Ident("x_1"), Tok::Punct(b'='), Tok::Int(42), Tok::Punct(b'+'), Tok::Ident("y"), Tok::Punct(b';')]);
+    assert_eq!(
+        toks,
+        vec![
+            Tok::Ident("let"),
+            Tok::Ident("x_1"),
+            Tok::Punct(b'='),
+            Tok::Int(42),
+            Tok::Punct(b'+'),
+            Tok::Ident("y"),
+            Tok::Punct(b';')
+        ]
+    );
     assert_eq!(lex("é".as_bytes()), Err((0, 0xc3)));
-    assert_eq!(lex(b"99999999999999999999999"), Ok(vec![Tok::Int(u64::MAX)]), "saturating, not wrapping");
+    assert_eq!(
+        lex(b"99999999999999999999999"),
+        Ok(vec![Tok::Int(u64::MAX)]),
+        "saturating, not wrapping"
+    );
     // slice-level ASCII helpers
     assert!(b"plain".is_ascii() && !"é".as_bytes().is_ascii());
     assert_eq!(b"MiXed".to_ascii_lowercase(), b"mixed");
@@ -227,7 +304,9 @@ fn section_lexer() {
     fn is_tchar(b: u8) -> bool {
         b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b)
     }
-    assert!(b"Content-Type".iter().all(|&b| is_tchar(b)) && !b"bad header".iter().all(|&b| is_tchar(b)));
+    assert!(
+        b"Content-Type".iter().all(|&b| is_tchar(b)) && !b"bad header".iter().all(|&b| is_tchar(b))
+    );
 }
 
 // ---------------------------------------------------------------- 5. Caesar / ROT13
@@ -251,7 +330,9 @@ fn section_caesar() {
     // ROT13 is an involution: applying twice is the identity. Property over random ASCII strings.
     let mut rng = XorShift(99);
     for _ in 0..1000 {
-        let s: String = (0..rng.next() % 30).map(|_| (32 + rng.next() % 95) as u8 as char).collect();
+        let s: String = (0..rng.next() % 30)
+            .map(|_| (32 + rng.next() % 95) as u8 as char)
+            .collect();
         assert_eq!(caesar(&caesar(&s, 13), 13), s);
         assert_eq!(caesar(&caesar(&s, 5), -5), s);
     }
@@ -261,7 +342,10 @@ fn section_caesar() {
 
 fn word_freq(text: &str) -> BTreeMap<String, usize> {
     let mut m = BTreeMap::new();
-    for w in text.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()) {
+    for w in text
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|w| !w.is_empty())
+    {
         // to_lowercase allocates once per word; entry avoids a second lookup. For ASCII-only input use eq_ignore_ascii_case keys.
         *m.entry(w.to_lowercase()).or_insert(0) += 1;
     }
@@ -275,7 +359,10 @@ fn section_word_freq() {
     assert_eq!(f["don't"], 1);
     assert_eq!(f["café"], 1);
     assert_eq!(f["cafe"], 1, "normalisation would merge these");
-    let top = f.iter().max_by_key(|(w, c)| (**c, std::cmp::Reverse((*w).clone()))).unwrap();
+    let top = f
+        .iter()
+        .max_by_key(|(w, c)| (**c, std::cmp::Reverse((*w).clone())))
+        .unwrap();
     assert_eq!(top, (&"the".to_string(), &4));
 }
 
@@ -285,7 +372,10 @@ fn decode_hex(s: &str) -> Option<Vec<u8>> {
     if s.len() % 2 != 0 {
         return None;
     }
-    s.as_bytes().chunks_exact(2).map(|p| Some(((p[0] as char).to_digit(16)? << 4 | (p[1] as char).to_digit(16)?) as u8)).collect()
+    s.as_bytes()
+        .chunks_exact(2)
+        .map(|p| Some(((p[0] as char).to_digit(16)? << 4 | (p[1] as char).to_digit(16)?) as u8))
+        .collect()
 }
 
 fn section_hex() {
@@ -294,7 +384,16 @@ fn section_hex() {
     assert_eq!(decode_hex("abc"), None);
     // PITFALL: chunking `as_bytes()` of a non-ASCII string is fine here because we then reject non-hex digits; slicing the &str by 2s would panic.
     assert_eq!(decode_hex("é0"), None);
-    let enc: String = [0u8, 255, 16].iter().flat_map(|b| [char::from_digit((b >> 4) as u32, 16), char::from_digit((b & 15) as u32, 16)]).flatten().collect();
+    let enc: String = [0u8, 255, 16]
+        .iter()
+        .flat_map(|b| {
+            [
+                char::from_digit((b >> 4) as u32, 16),
+                char::from_digit((b & 15) as u32, 16),
+            ]
+        })
+        .flatten()
+        .collect();
     assert_eq!(enc, "00ff10");
 }
 
@@ -324,14 +423,23 @@ fn section_production_tips() {
     let c = char::from(b'a');
     assert_eq!(u32::from(c), 97);
     // 11. A replacement char in output means decoding failed upstream: count U+FFFD to alert on corrupt input.
-    assert_eq!(String::from_utf8_lossy(&[0xff, b'a']).chars().filter(|&c| c == char::REPLACEMENT_CHARACTER).count(), 1);
+    assert_eq!(
+        String::from_utf8_lossy(&[0xff, b'a'])
+            .chars()
+            .filter(|&c| c == char::REPLACEMENT_CHARACTER)
+            .count(),
+        1
+    );
     // 12. Identifier rules: XID_Start/XID_Continue are NOT in std; `is_alphabetic() || '_'` over-accepts (use the `unicode-ident` crate for languages).
     assert!('٣'.is_alphanumeric());
 }
 
 fn main() {
     let mut seen = std::collections::HashSet::new();
-    assert!(COVERED.iter().all(|m| seen.insert(*m)), "COVERED has duplicates");
+    assert!(
+        COVERED.iter().all(|m| seen.insert(*m)),
+        "COVERED has duplicates"
+    );
     section_everyday_core();
     section_classification();
     section_case();
@@ -343,5 +451,8 @@ fn main() {
     section_production_tips();
     println!("{}", caesar("Rust std tour", 13));
     println!("{:?}", word_freq("a b a").iter().collect::<Vec<_>>());
-    println!("covered {} char/u8 entries; all asserts passed", COVERED.len());
+    println!(
+        "covered {} char/u8 entries; all asserts passed",
+        COVERED.len()
+    );
 }

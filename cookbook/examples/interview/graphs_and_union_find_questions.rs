@@ -43,10 +43,10 @@
 //! and E? "shortest" with unit edges -> BFS; non-negative weights -> Dijkstra; at most k edges -> Bellman-Ford rounds; "are these
 //! connected" with merges -> union-find; implicit states (locks, words, boards) -> BFS over generated neighbours.
 
+use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
-use std::cell::RefCell;
 
 struct Rng(u64);
 impl Rng {
@@ -79,12 +79,27 @@ const CASES: usize = 2000;
 // ---------- shared helpers: grid-as-graph and union-find ----------
 type Grid = Vec<Vec<u8>>;
 const DIRS: [(isize, isize); 4] = [(0, 1), (1, 0), (0, -1), (-1, 0)];
-const DIRS8: [(isize, isize); 8] = [(0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)];
+const DIRS8: [(isize, isize); 8] = [
+    (0, 1),
+    (1, 0),
+    (0, -1),
+    (-1, 0),
+    (1, 1),
+    (1, -1),
+    (-1, 1),
+    (-1, -1),
+];
 fn dims<T>(g: &[Vec<T>]) -> (usize, usize) {
     (g.len(), g.first().map_or(0, |r| r.len()))
 }
 /// In-bounds neighbours of (r, c) without ever forming a negative `usize`: `checked_add_signed` returns `None` on underflow.
-fn neighbors(r: usize, c: usize, rows: usize, cols: usize, dirs: &'static [(isize, isize)]) -> impl Iterator<Item = (usize, usize)> {
+fn neighbors(
+    r: usize,
+    c: usize,
+    rows: usize,
+    cols: usize,
+    dirs: &'static [(isize, isize)],
+) -> impl Iterator<Item = (usize, usize)> {
     dirs.iter().filter_map(move |&(dr, dc)| {
         let (nr, nc) = (r.checked_add_signed(dr)?, c.checked_add_signed(dc)?);
         (nr < rows && nc < cols).then_some((nr, nc))
@@ -95,7 +110,9 @@ fn n4(r: usize, c: usize, rows: usize, cols: usize) -> impl Iterator<Item = (usi
 }
 fn rand_grid(rng: &mut Rng, max_dim: usize, ones_in: usize) -> Grid {
     let (r, c) = (1 + rng.below(max_dim), 1 + rng.below(max_dim));
-    (0..r).map(|_| (0..c).map(|_| u8::from(rng.below(ones_in) == 0)).collect()).collect()
+    (0..r)
+        .map(|_| (0..c).map(|_| u8::from(rng.below(ones_in) == 0)).collect())
+        .collect()
 }
 
 struct Uf {
@@ -105,7 +122,11 @@ struct Uf {
 }
 impl Uf {
     fn new(n: usize) -> Self {
-        Uf { p: (0..n).collect(), size: vec![1; n], comps: n }
+        Uf {
+            p: (0..n).collect(),
+            size: vec![1; n],
+            comps: n,
+        }
     }
     fn find(&mut self, mut x: usize) -> usize {
         while self.p[x] != x {
@@ -199,7 +220,11 @@ fn islands_uf(g: &Grid) -> usize {
                 land += 1;
                 // only look right and down so each edge is considered once
                 for (nr, nc) in [(r + 1, c), (r, c + 1)] {
-                    if nr < rows && nc < cols && g[nr][nc] == 1 && uf.union(r * cols + c, nr * cols + nc) {
+                    if nr < rows
+                        && nc < cols
+                        && g[nr][nc] == 1
+                        && uf.union(r * cols + c, nr * cols + nc)
+                    {
                         merges += 1;
                     }
                 }
@@ -238,7 +263,11 @@ fn sink_rec(g: &mut Grid, r: usize, c: usize) -> usize {
     }
     g[r][c] = 2;
     let (rows, cols) = dims(g);
-    1 + n4(r, c, rows, cols).collect::<Vec<_>>().into_iter().map(|(nr, nc)| sink_rec(g, nr, nc)).sum::<usize>()
+    1 + n4(r, c, rows, cols)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|(nr, nc)| sink_rec(g, nr, nc))
+        .sum::<usize>()
 }
 fn q1() {
     let mut rng = Rng::new(1);
@@ -256,10 +285,17 @@ fn q1() {
                 }
             }
         }
-        assert_eq!((islands_dfs(&g), islands_bfs(&g), islands_uf(&g)), (want, want, want), "{g:?}");
+        assert_eq!(
+            (islands_dfs(&g), islands_bfs(&g), islands_uf(&g)),
+            (want, want, want),
+            "{g:?}"
+        );
         assert_eq!(max_area_of_island(&g), want_area, "{g:?}");
     }
-    assert_eq!(islands_dfs(&vec![vec![1, 1, 0], vec![0, 1, 0], vec![0, 0, 1]]), 2);
+    assert_eq!(
+        islands_dfs(&vec![vec![1, 1, 0], vec![0, 1, 0], vec![0, 0, 1]]),
+        2
+    );
     assert_eq!(islands_uf(&vec![]), 0);
 }
 
@@ -304,7 +340,9 @@ fn q2() {
     let mut rng = Rng::new(2);
     for _ in 0..CASES {
         let (rows, cols) = (1 + rng.below(6), 1 + rng.below(6));
-        let img: Vec<Vec<i32>> = (0..rows).map(|_| (0..cols).map(|_| rng.below(3) as i32).collect()).collect();
+        let img: Vec<Vec<i32>> = (0..rows)
+            .map(|_| (0..cols).map(|_| rng.below(3) as i32).collect())
+            .collect();
         let (sr, sc, color) = (rng.below(rows), rng.below(cols), rng.below(4) as i32);
         let mut a = img.clone();
         flood_fill(&mut a, sr, sc, color);
@@ -361,7 +399,10 @@ struct RcNode {
 }
 fn clone_rc(start: &Rc<RcNode>) -> Rc<RcNode> {
     let mut map: HashMap<i32, Rc<RcNode>> = HashMap::new();
-    let root = Rc::new(RcNode { val: start.val, nbrs: RefCell::new(vec![]) });
+    let root = Rc::new(RcNode {
+        val: start.val,
+        nbrs: RefCell::new(vec![]),
+    });
     map.insert(start.val, root.clone());
     let mut q = VecDeque::from([start.clone()]);
     while let Some(u) = q.pop_front() {
@@ -370,7 +411,10 @@ fn clone_rc(start: &Rc<RcNode>) -> Rc<RcNode> {
             let cv = match map.get(&v.val) {
                 Some(c) => c.clone(),
                 None => {
-                    let c = Rc::new(RcNode { val: v.val, nbrs: RefCell::new(vec![]) });
+                    let c = Rc::new(RcNode {
+                        val: v.val,
+                        nbrs: RefCell::new(vec![]),
+                    });
                     map.insert(v.val, c.clone());
                     q.push_back(v.clone());
                     c
@@ -410,12 +454,22 @@ fn q3() {
             assert_eq!(map[u].is_some(), seen[u]);
             if let Some(cu) = map[u] {
                 let mapped: Vec<usize> = adj[u].iter().map(|&v| map[v].unwrap()).collect();
-                assert_eq!(clone[cu], mapped, "neighbour lists must correspond under the map");
+                assert_eq!(
+                    clone[cu], mapped,
+                    "neighbour lists must correspond under the map"
+                );
             }
         }
     }
     // Rc version on the 4-cycle 1-2-3-4
-    let nodes: Vec<Rc<RcNode>> = (1..=4).map(|v| Rc::new(RcNode { val: v, nbrs: RefCell::new(vec![]) })).collect();
+    let nodes: Vec<Rc<RcNode>> = (1..=4)
+        .map(|v| {
+            Rc::new(RcNode {
+                val: v,
+                nbrs: RefCell::new(vec![]),
+            })
+        })
+        .collect();
     for (a, b) in [(0, 1), (1, 2), (2, 3), (3, 0)] {
         nodes[a].nbrs.borrow_mut().push(nodes[b].clone());
         nodes[b].nbrs.borrow_mut().push(nodes[a].clone());
@@ -424,7 +478,12 @@ fn q3() {
     assert!(!Rc::ptr_eq(&copy, &nodes[0]));
     let vals: Vec<i32> = copy.nbrs.borrow().iter().map(|n| n.val).collect();
     assert_eq!(vals, vec![2, 4]);
-    assert!(copy.nbrs.borrow().iter().all(|n| !nodes.iter().any(|o| Rc::ptr_eq(o, n))));
+    assert!(
+        copy.nbrs
+            .borrow()
+            .iter()
+            .all(|n| !nodes.iter().any(|o| Rc::ptr_eq(o, n)))
+    );
     // (the Rc cycles above are leaked at exit: demonstrates why real code prefers arenas or Weak back-references)
 }
 
@@ -489,17 +548,27 @@ fn rotting_oracle(g: &Grid) -> Option<usize> {
         grid = next;
         minutes += 1;
     }
-    grid.iter().all(|row| row.iter().all(|&x| x != 1)).then_some(minutes)
+    grid.iter()
+        .all(|row| row.iter().all(|&x| x != 1))
+        .then_some(minutes)
 }
 fn q4() {
     let mut rng = Rng::new(4);
     for _ in 0..CASES {
         let (rows, cols) = (1 + rng.below(6), 1 + rng.below(6));
-        let g: Grid = (0..rows).map(|_| (0..cols).map(|_| [0, 1, 1, 1, 2][rng.below(5)]).collect()).collect();
+        let g: Grid = (0..rows)
+            .map(|_| (0..cols).map(|_| [0, 1, 1, 1, 2][rng.below(5)]).collect())
+            .collect();
         assert_eq!(rotting_oranges(&g), rotting_oracle(&g), "{g:?}");
     }
-    assert_eq!(rotting_oranges(&vec![vec![2, 1, 1], vec![1, 1, 0], vec![0, 1, 1]]), Some(4));
-    assert_eq!(rotting_oranges(&vec![vec![2, 1, 1], vec![0, 1, 1], vec![1, 0, 1]]), None);
+    assert_eq!(
+        rotting_oranges(&vec![vec![2, 1, 1], vec![1, 1, 0], vec![0, 1, 1]]),
+        Some(4)
+    );
+    assert_eq!(
+        rotting_oranges(&vec![vec![2, 1, 1], vec![0, 1, 1], vec![1, 0, 1]]),
+        None
+    );
     assert_eq!(rotting_oranges(&vec![vec![0]]), Some(0));
 }
 
@@ -538,7 +607,10 @@ fn zero_one_matrix(g: &Grid) -> Vec<Vec<usize>> {
 const ROOM_INF: i32 = i32::MAX;
 fn walls_and_gates(rooms: &mut Vec<Vec<i32>>) {
     let (rows, cols) = dims(rooms);
-    let mut q: VecDeque<(usize, usize)> = (0..rows).flat_map(|r| (0..cols).map(move |c| (r, c))).filter(|&(r, c)| rooms[r][c] == 0).collect();
+    let mut q: VecDeque<(usize, usize)> = (0..rows)
+        .flat_map(|r| (0..cols).map(move |c| (r, c)))
+        .filter(|&(r, c)| rooms[r][c] == 0)
+        .collect();
     while let Some((r, c)) = q.pop_front() {
         for (nr, nc) in n4(r, c, rows, cols) {
             if rooms[nr][nc] == ROOM_INF {
@@ -557,11 +629,22 @@ fn q5() {
         for r in 0..rows {
             for c in 0..cols {
                 // no obstacles: BFS distance equals the Manhattan distance to the nearest zero
-                let want = (0..rows).flat_map(|i| (0..cols).map(move |j| (i, j))).filter(|&(i, j)| g[i][j] == 0).map(|(i, j)| i.abs_diff(r) + j.abs_diff(c)).min().unwrap_or(usize::MAX);
+                let want = (0..rows)
+                    .flat_map(|i| (0..cols).map(move |j| (i, j)))
+                    .filter(|&(i, j)| g[i][j] == 0)
+                    .map(|(i, j)| i.abs_diff(r) + j.abs_diff(c))
+                    .min()
+                    .unwrap_or(usize::MAX);
                 assert_eq!(got[r][c], want, "{g:?}");
             }
         }
-        let rooms0: Vec<Vec<i32>> = (0..rows).map(|_| (0..cols).map(|_| [ROOM_INF, ROOM_INF, ROOM_INF, -1, 0][rng.below(5)]).collect()).collect();
+        let rooms0: Vec<Vec<i32>> = (0..rows)
+            .map(|_| {
+                (0..cols)
+                    .map(|_| [ROOM_INF, ROOM_INF, ROOM_INF, -1, 0][rng.below(5)])
+                    .collect()
+            })
+            .collect();
         let mut rooms = rooms0.clone();
         walls_and_gates(&mut rooms);
         let mut oracle = rooms0.clone(); // relax to a fixpoint (Bellman-Ford style)
@@ -573,7 +656,10 @@ fn q5() {
                         continue;
                     }
                     for (nr, nc) in n4(r, c, rows, cols) {
-                        if oracle[nr][nc] != -1 && oracle[nr][nc] != ROOM_INF && oracle[nr][nc] + 1 < oracle[r][c] {
+                        if oracle[nr][nc] != -1
+                            && oracle[nr][nc] != ROOM_INF
+                            && oracle[nr][nc] + 1 < oracle[r][c]
+                        {
                             oracle[r][c] = oracle[nr][nc] + 1;
                             changed = true;
                         }
@@ -586,7 +672,10 @@ fn q5() {
         }
         assert_eq!(rooms, oracle, "{rooms0:?}");
     }
-    assert_eq!(zero_one_matrix(&vec![vec![0, 0, 0], vec![0, 1, 0], vec![1, 1, 1]]), vec![vec![0, 0, 0], vec![0, 1, 0], vec![1, 2, 1]]);
+    assert_eq!(
+        zero_one_matrix(&vec![vec![0, 0, 0], vec![0, 1, 0], vec![1, 1, 1]]),
+        vec![vec![0, 0, 0], vec![0, 1, 0], vec![1, 2, 1]]
+    );
 }
 
 // ================================================================================================
@@ -625,10 +714,19 @@ fn pacific_atlantic(h: &[Vec<u8>]) -> Vec<(usize, usize)> {
     if rows == 0 {
         return vec![];
     }
-    let pac: Vec<_> = (0..rows).map(|r| (r, 0)).chain((0..cols).map(|c| (0, c))).collect();
-    let atl: Vec<_> = (0..rows).map(|r| (r, cols - 1)).chain((0..cols).map(|c| (rows - 1, c))).collect();
+    let pac: Vec<_> = (0..rows)
+        .map(|r| (r, 0))
+        .chain((0..cols).map(|c| (0, c)))
+        .collect();
+    let atl: Vec<_> = (0..rows)
+        .map(|r| (r, cols - 1))
+        .chain((0..cols).map(|c| (rows - 1, c)))
+        .collect();
     let (p, a) = (reach(h, pac), reach(h, atl));
-    (0..rows).flat_map(|r| (0..cols).map(move |c| (r, c))).filter(|&(r, c)| p[r][c] && a[r][c]).collect()
+    (0..rows)
+        .flat_map(|r| (0..cols).map(move |c| (r, c)))
+        .filter(|&(r, c)| p[r][c] && a[r][c])
+        .collect()
 }
 fn flows_to_borders(h: &[Vec<u8>], r0: usize, c0: usize) -> (bool, bool) {
     let (rows, cols) = dims(h);
@@ -652,11 +750,22 @@ fn q6() {
     let mut rng = Rng::new(6);
     for _ in 0..CASES {
         let (rows, cols) = (1 + rng.below(5), 1 + rng.below(5));
-        let h: Vec<Vec<u8>> = (0..rows).map(|_| (0..cols).map(|_| rng.below(5) as u8).collect()).collect();
-        let want: Vec<(usize, usize)> = (0..rows).flat_map(|r| (0..cols).map(move |c| (r, c))).filter(|&(r, c)| flows_to_borders(&h, r, c) == (true, true)).collect();
+        let h: Vec<Vec<u8>> = (0..rows)
+            .map(|_| (0..cols).map(|_| rng.below(5) as u8).collect())
+            .collect();
+        let want: Vec<(usize, usize)> = (0..rows)
+            .flat_map(|r| (0..cols).map(move |c| (r, c)))
+            .filter(|&(r, c)| flows_to_borders(&h, r, c) == (true, true))
+            .collect();
         assert_eq!(pacific_atlantic(&h), want, "{h:?}");
     }
-    let h: Vec<Vec<u8>> = vec![vec![1, 2, 2, 3, 5], vec![3, 2, 3, 4, 4], vec![2, 4, 5, 3, 1], vec![6, 7, 1, 4, 5], vec![5, 1, 1, 2, 4]];
+    let h: Vec<Vec<u8>> = vec![
+        vec![1, 2, 2, 3, 5],
+        vec![3, 2, 3, 4, 4],
+        vec![2, 4, 5, 3, 1],
+        vec![6, 7, 1, 4, 5],
+        vec![5, 1, 1, 2, 4],
+    ];
     assert_eq!(pacific_atlantic(&h).len(), 7);
 }
 
@@ -729,14 +838,22 @@ fn q7() {
     let mut rng = Rng::new(7);
     for _ in 0..CASES {
         let (rows, cols) = (1 + rng.below(6), 1 + rng.below(6));
-        let b: Grid = (0..rows).map(|_| (0..cols).map(|_| b"XOO"[rng.below(3)]).collect()).collect();
+        let b: Grid = (0..rows)
+            .map(|_| (0..cols).map(|_| b"XOO"[rng.below(3)]).collect())
+            .collect();
         let mut got = b.clone();
         surrounded_regions(&mut got);
         assert_eq!(got, surrounded_oracle(&b), "{b:?}");
     }
-    let mut b: Grid = ["XXXX", "XOOX", "XXOX", "XOXX"].iter().map(|s| s.bytes().collect()).collect();
+    let mut b: Grid = ["XXXX", "XOOX", "XXOX", "XOXX"]
+        .iter()
+        .map(|s| s.bytes().collect())
+        .collect();
     surrounded_regions(&mut b);
-    let rows: Vec<String> = b.iter().map(|r| String::from_utf8(r.clone()).unwrap()).collect();
+    let rows: Vec<String> = b
+        .iter()
+        .map(|r| String::from_utf8(r.clone()).unwrap())
+        .collect();
     assert_eq!(rows, vec!["XXXX", "XXXX", "XXXX", "XOXX"]);
 }
 
@@ -753,7 +870,9 @@ fn q7() {
 /// strings. `HashSet<&str>` frontiers; swap the two with `std::mem::swap`. Remember the begin word need not be in the list but the end word must.
 /// INTERVIEWER IS TESTING: pattern buckets, correct level counting, and bidirectional BFS as the follow-up.
 fn patterns(w: &str) -> Vec<String> {
-    (0..w.len()).map(|i| format!("{}*{}", &w[..i], &w[i + 1..])).collect()
+    (0..w.len())
+        .map(|i| format!("{}*{}", &w[..i], &w[i + 1..]))
+        .collect()
 }
 fn word_buckets<'a>(begin: &'a str, words: &[&'a str]) -> HashMap<String, Vec<&'a str>> {
     let mut b: HashMap<String, Vec<&'a str>> = HashMap::new();
@@ -790,7 +909,8 @@ fn ladder_bidir<'a>(begin: &'a str, end: &'a str, words: &[&'a str]) -> usize {
         return 0;
     }
     let buckets = word_buckets(begin, words);
-    let (mut front, mut back): (HashSet<&str>, HashSet<&str>) = (HashSet::from([begin]), HashSet::from([end]));
+    let (mut front, mut back): (HashSet<&str>, HashSet<&str>) =
+        (HashSet::from([begin]), HashSet::from([end]));
     let mut seen: HashSet<&str> = HashSet::from([begin, end]);
     let mut steps = 1;
     while !front.is_empty() && !back.is_empty() {
@@ -822,7 +942,9 @@ fn ladder_oracle(begin: &str, end: &str, words: &[&str]) -> usize {
             nodes.push(w);
         }
     }
-    let Some(target) = nodes.iter().position(|&w| w == end) else { return 0 };
+    let Some(target) = nodes.iter().position(|&w| w == end) else {
+        return 0;
+    };
     let diff1 = |a: &str, b: &str| a.bytes().zip(b.bytes()).filter(|(x, y)| x != y).count() == 1;
     let mut dist = vec![usize::MAX; nodes.len()];
     dist[0] = 1;
@@ -840,27 +962,53 @@ fn ladder_oracle(begin: &str, end: &str, words: &[&str]) -> usize {
             break;
         }
     }
-    if dist[target] == usize::MAX { 0 } else { dist[target] }
+    if dist[target] == usize::MAX {
+        0
+    } else {
+        dist[target]
+    }
 }
 fn q8() {
     let mut rng = Rng::new(8);
-    let all: Vec<String> = (0..27).map(|i| [i / 9, (i / 3) % 3, i % 3].iter().map(|&d| (b'a' + d as u8) as char).collect()).collect();
+    let all: Vec<String> = (0..27)
+        .map(|i| {
+            [i / 9, (i / 3) % 3, i % 3]
+                .iter()
+                .map(|&d| (b'a' + d as u8) as char)
+                .collect()
+        })
+        .collect();
     for _ in 0..CASES {
         let (b, e) = (rng.below(27), rng.below(27));
         if b == e {
             continue;
         }
-        let mut list: Vec<&str> = all.iter().map(String::as_str).filter(|_| rng.below(3) != 0).collect();
+        let mut list: Vec<&str> = all
+            .iter()
+            .map(String::as_str)
+            .filter(|_| rng.below(3) != 0)
+            .collect();
         rng.shuffle(&mut list);
         let (begin, end) = (all[b].as_str(), all[e].as_str());
         let want = ladder_oracle(begin, end, &list);
-        assert_eq!(ladder_bfs(begin, end, &list), want, "{begin} {end} {list:?}");
-        assert_eq!(ladder_bidir(begin, end, &list), want, "{begin} {end} {list:?}");
+        assert_eq!(
+            ladder_bfs(begin, end, &list),
+            want,
+            "{begin} {end} {list:?}"
+        );
+        assert_eq!(
+            ladder_bidir(begin, end, &list),
+            want,
+            "{begin} {end} {list:?}"
+        );
     }
     let list = ["hot", "dot", "dog", "lot", "log", "cog"];
     assert_eq!(ladder_bfs("hit", "cog", &list), 5);
     assert_eq!(ladder_bidir("hit", "cog", &list), 5);
-    assert_eq!(ladder_bidir("hit", "cog", &["hot", "dot", "dog", "lot", "log"]), 0);
+    assert_eq!(
+        ladder_bidir("hit", "cog", &["hot", "dot", "dog", "lot", "log"]),
+        0
+    );
 }
 
 // ================================================================================================
@@ -897,7 +1045,9 @@ fn q9() {
     let mut rng = Rng::new(9);
     for _ in 0..CASES {
         let n = 1 + rng.below(6);
-        let g: Grid = (0..n).map(|_| (0..n).map(|_| u8::from(rng.below(3) == 0)).collect()).collect();
+        let g: Grid = (0..n)
+            .map(|_| (0..n).map(|_| u8::from(rng.below(3) == 0)).collect())
+            .collect();
         let mut d = vec![vec![usize::MAX; n]; n];
         if g[0][0] == 0 {
             d[0][0] = 1;
@@ -920,10 +1070,17 @@ fn q9() {
                 break;
             }
         }
-        assert_eq!(shortest_binary(&g), (d[n - 1][n - 1] != usize::MAX).then_some(d[n - 1][n - 1]), "{g:?}");
+        assert_eq!(
+            shortest_binary(&g),
+            (d[n - 1][n - 1] != usize::MAX).then_some(d[n - 1][n - 1]),
+            "{g:?}"
+        );
     }
     assert_eq!(shortest_binary(&vec![vec![0, 1], vec![1, 0]]), Some(2));
-    assert_eq!(shortest_binary(&vec![vec![0, 0, 0], vec![1, 1, 0], vec![1, 1, 0]]), Some(4));
+    assert_eq!(
+        shortest_binary(&vec![vec![0, 0, 0], vec![1, 1, 0], vec![1, 1, 0]]),
+        Some(4)
+    );
     assert_eq!(shortest_binary(&vec![vec![0]]), Some(1));
     assert_eq!(shortest_binary(&vec![vec![1]]), None);
 }
@@ -976,11 +1133,14 @@ fn q10() {
     for _ in 0..CASES {
         // two wheels (100 states) so the relaxation oracle is cheap
         let dead_n = rng.below(40);
-        let dead_s: Vec<String> = (0..dead_n).map(|_| format!("{:02}", rng.below(100))).collect();
+        let dead_s: Vec<String> = (0..dead_n)
+            .map(|_| format!("{:02}", rng.below(100)))
+            .collect();
         let dead: Vec<&str> = dead_s.iter().map(String::as_str).collect();
         let target = format!("{:02}", rng.below(100));
         let mut is_dead = [false; 100];
-        dead.iter().for_each(|d| is_dead[d.parse::<usize>().unwrap()] = true);
+        dead.iter()
+            .for_each(|d| is_dead[d.parse::<usize>().unwrap()] = true);
         let mut d = [usize::MAX; 100];
         if !is_dead[0] {
             d[0] = 0;
@@ -992,7 +1152,12 @@ fn q10() {
                     continue;
                 }
                 let (tens, ones) = (s / 10, s % 10);
-                for ns in [((tens + 1) % 10) * 10 + ones, ((tens + 9) % 10) * 10 + ones, tens * 10 + (ones + 1) % 10, tens * 10 + (ones + 9) % 10] {
+                for ns in [
+                    ((tens + 1) % 10) * 10 + ones,
+                    ((tens + 9) % 10) * 10 + ones,
+                    tens * 10 + (ones + 1) % 10,
+                    tens * 10 + (ones + 9) % 10,
+                ] {
                     if !is_dead[ns] && d[s] + 1 < d[ns] {
                         d[ns] = d[s] + 1;
                         changed = true;
@@ -1004,11 +1169,26 @@ fn q10() {
             }
         }
         let t = target.parse::<usize>().unwrap();
-        assert_eq!(open_lock(&dead, &target), (d[t] != usize::MAX).then_some(d[t]), "{dead:?} {target}");
+        assert_eq!(
+            open_lock(&dead, &target),
+            (d[t] != usize::MAX).then_some(d[t]),
+            "{dead:?} {target}"
+        );
     }
-    assert_eq!(open_lock(&["0201", "0101", "0102", "1212", "2002"], "0202"), Some(6));
+    assert_eq!(
+        open_lock(&["0201", "0101", "0102", "1212", "2002"], "0202"),
+        Some(6)
+    );
     assert_eq!(open_lock(&["8888"], "0009"), Some(1));
-    assert_eq!(open_lock(&["8887", "8889", "8878", "8898", "8788", "8988", "7888", "9888"], "8888"), None);
+    assert_eq!(
+        open_lock(
+            &[
+                "8887", "8889", "8878", "8898", "8788", "8988", "7888", "9888"
+            ],
+            "8888"
+        ),
+        None
+    );
     assert_eq!(open_lock(&["0000"], "8888"), None);
 }
 
@@ -1037,7 +1217,11 @@ fn snakes_and_ladders(board: &[Vec<i32>]) -> Option<usize> {
     let mut jump = vec![0usize; goal + 1];
     for s in 1..=goal {
         let (r, c) = square_to_cell(s, n);
-        jump[s] = if board[r][c] == -1 { s } else { board[r][c] as usize };
+        jump[s] = if board[r][c] == -1 {
+            s
+        } else {
+            board[r][c] as usize
+        };
     }
     let mut dist = vec![usize::MAX; goal + 1];
     dist[1] = 0;
@@ -1081,7 +1265,11 @@ fn q11() {
                         continue;
                     }
                     let (r, c) = square_to_cell(s + roll, n);
-                    let dest = if board[r][c] == -1 { s + roll } else { board[r][c] as usize };
+                    let dest = if board[r][c] == -1 {
+                        s + roll
+                    } else {
+                        board[r][c] as usize
+                    };
                     if d[s] + 1 < d[dest] {
                         d[dest] = d[s] + 1;
                         changed = true;
@@ -1092,7 +1280,11 @@ fn q11() {
                 break;
             }
         }
-        assert_eq!(snakes_and_ladders(&board), (d[goal] != usize::MAX).then_some(d[goal]), "{board:?}");
+        assert_eq!(
+            snakes_and_ladders(&board),
+            (d[goal] != usize::MAX).then_some(d[goal]),
+            "{board:?}"
+        );
     }
     let board = vec![
         vec![-1, -1, -1, -1, -1, -1],
@@ -1120,7 +1312,10 @@ fn q11() {
 fn shortest_bridge(g: &Grid) -> usize {
     let (rows, cols) = dims(g);
     let mut seen = vec![vec![false; cols]; rows];
-    let start = (0..rows).flat_map(|r| (0..cols).map(move |c| (r, c))).find(|&(r, c)| g[r][c] == 1).unwrap();
+    let start = (0..rows)
+        .flat_map(|r| (0..cols).map(move |c| (r, c)))
+        .find(|&(r, c)| g[r][c] == 1)
+        .unwrap();
     let (mut stack, mut q) = (vec![start], VecDeque::new());
     seen[start.0][start.1] = true;
     while let Some((r, c)) = stack.pop() {
@@ -1174,7 +1369,10 @@ fn q12() {
                 }
             }
         }
-        let land: Vec<(usize, usize)> = (0..rows).flat_map(|r| (0..cols).map(move |c| (r, c))).filter(|&(r, c)| g[r][c] == 1).collect();
+        let land: Vec<(usize, usize)> = (0..rows)
+            .flat_map(|r| (0..cols).map(move |c| (r, c)))
+            .filter(|&(r, c)| g[r][c] == 1)
+            .collect();
         let mut best = usize::MAX;
         for &(r1, c1) in &land {
             for &(r2, c2) in &land {
@@ -1186,7 +1384,10 @@ fn q12() {
         assert_eq!(shortest_bridge(&g), best, "{g:?}");
     }
     assert_eq!(shortest_bridge(&vec![vec![0, 1], vec![1, 0]]), 1);
-    let ring: Grid = ["11111", "10001", "10101", "10001", "11111"].iter().map(|s| s.bytes().map(|b| b - b'0').collect()).collect();
+    let ring: Grid = ["11111", "10001", "10101", "10001", "11111"]
+        .iter()
+        .map(|s| s.bytes().map(|b| b - b'0').collect())
+        .collect();
     assert_eq!(shortest_bridge(&ring), 1);
 }
 
@@ -1236,7 +1437,9 @@ fn q13() {
     let mut rng = Rng::new(13);
     for _ in 0..CASES {
         let n = 1 + rng.below(8);
-        let edges: Vec<(usize, usize)> = (0..rng.below(10)).map(|_| (rng.below(n), rng.below(n))).collect();
+        let edges: Vec<(usize, usize)> = (0..rng.below(10))
+            .map(|_| (rng.below(n), rng.below(n)))
+            .collect();
         let mut adj = vec![vec![]; n];
         for &(a, b) in &edges {
             adj[a].push(b);
@@ -1247,7 +1450,12 @@ fn q13() {
         let dislikes: Vec<(usize, usize)> = edges.iter().map(|&(a, b)| (a + 1, b + 1)).collect();
         assert_eq!(possible_bipartition(n, &dislikes), want);
     }
-    assert!(!is_bipartite(&[vec![1, 2, 3], vec![0, 2], vec![0, 1, 3], vec![0, 2]]));
+    assert!(!is_bipartite(&[
+        vec![1, 2, 3],
+        vec![0, 2],
+        vec![0, 1, 3],
+        vec![0, 2]
+    ]));
     assert!(possible_bipartition(4, &[(1, 2), (1, 3), (2, 4)]));
     assert!(!possible_bipartition(3, &[(1, 2), (1, 3), (2, 3)]));
 }
@@ -1281,7 +1489,10 @@ fn q14() {
     let mut rng = Rng::new(14);
     for _ in 0..CASES {
         let n = 1 + rng.below(7);
-        let edges: Vec<(usize, usize)> = (0..rng.below(8)).map(|_| (rng.below(n), rng.below(n))).filter(|(a, b)| a != b).collect();
+        let edges: Vec<(usize, usize)> = (0..rng.below(8))
+            .map(|_| (rng.below(n), rng.below(n)))
+            .filter(|(a, b)| a != b)
+            .collect();
         // oracle: transitive closure by Floyd-Warshall on a reachability matrix
         let mut reach = vec![vec![false; n]; n];
         (0..n).for_each(|i| reach[i][i] = true);
@@ -1299,7 +1510,8 @@ fn q14() {
         let comps = (0..n).filter(|&i| (0..i).all(|j| !reach[i][j])).count();
         assert_eq!(count_components(n, &edges), comps, "{edges:?}");
         // a graph is a tree iff connected with n-1 distinct edges; duplicate edges would make union() fail, matching "cycle"
-        let distinct: BTreeSet<(usize, usize)> = edges.iter().map(|&(a, b)| (a.min(b), a.max(b))).collect();
+        let distinct: BTreeSet<(usize, usize)> =
+            edges.iter().map(|&(a, b)| (a.min(b), a.max(b))).collect();
         let tree = comps == 1 && edges.len() == n - 1 && distinct.len() == edges.len();
         assert_eq!(valid_tree(n, &edges), tree, "{edges:?}");
     }
@@ -1330,22 +1542,42 @@ fn q15() {
         let mut edges: Vec<(usize, usize)> = (2..=n).map(|v| (1 + rng.below(v - 1), v)).collect(); // random tree on 1..=n
         let extra = loop {
             let (a, b) = (1 + rng.below(n), 1 + rng.below(n));
-            if a != b && !edges.iter().any(|&(x, y)| (x, y) == (a, b) || (x, y) == (b, a)) {
+            if a != b
+                && !edges
+                    .iter()
+                    .any(|&(x, y)| (x, y) == (a, b) || (x, y) == (b, a))
+            {
                 break (a, b);
             }
         };
         edges.push(extra);
         rng.shuffle(&mut edges);
         let want = (0..edges.len()).rev().find(|&skip| {
-            let rest: Vec<(usize, usize)> = edges.iter().enumerate().filter(|&(i, _)| i != skip).map(|(_, &e)| e).collect();
-            let relabelled: Vec<(usize, usize)> = rest.iter().map(|&(a, b)| (a - 1, b - 1)).collect();
+            let rest: Vec<(usize, usize)> = edges
+                .iter()
+                .enumerate()
+                .filter(|&(i, _)| i != skip)
+                .map(|(_, &e)| e)
+                .collect();
+            let relabelled: Vec<(usize, usize)> =
+                rest.iter().map(|&(a, b)| (a - 1, b - 1)).collect();
             valid_tree(n, &relabelled)
         });
         let got = redundant_connection(&edges);
-        assert_eq!(got.map(|e| edges.iter().rposition(|&x| x == e).unwrap()), want, "{edges:?}");
+        assert_eq!(
+            got.map(|e| edges.iter().rposition(|&x| x == e).unwrap()),
+            want,
+            "{edges:?}"
+        );
     }
-    assert_eq!(redundant_connection(&[(1, 2), (1, 3), (2, 3)]), Some((2, 3)));
-    assert_eq!(redundant_connection(&[(1, 2), (2, 3), (3, 4), (1, 4), (1, 5)]), Some((1, 4)));
+    assert_eq!(
+        redundant_connection(&[(1, 2), (1, 3), (2, 3)]),
+        Some((2, 3))
+    );
+    assert_eq!(
+        redundant_connection(&[(1, 2), (2, 3), (3, 4), (1, 4), (1, 5)]),
+        Some((1, 4))
+    );
     assert_eq!(redundant_connection(&[(1, 2), (2, 3)]), None);
 }
 
@@ -1378,17 +1610,34 @@ fn accounts_merge(accounts: &[(String, Vec<String>)]) -> Vec<(String, Vec<String
     let mut groups: BTreeMap<usize, BTreeSet<&str>> = BTreeMap::new();
     for (i, (_, emails)) in accounts.iter().enumerate() {
         let root = uf.find(i);
-        groups.entry(root).or_default().extend(emails.iter().map(String::as_str));
+        groups
+            .entry(root)
+            .or_default()
+            .extend(emails.iter().map(String::as_str));
     }
-    let mut out: Vec<(String, Vec<String>)> =
-        groups.into_iter().map(|(root, set)| (accounts[root].0.clone(), set.into_iter().map(String::from).collect())).collect();
+    let mut out: Vec<(String, Vec<String>)> = groups
+        .into_iter()
+        .map(|(root, set)| {
+            (
+                accounts[root].0.clone(),
+                set.into_iter().map(String::from).collect(),
+            )
+        })
+        .collect();
     out.sort();
     out
 }
 fn accounts_oracle(accounts: &[(String, Vec<String>)]) -> BTreeSet<Vec<String>> {
-    let mut sets: Vec<BTreeSet<String>> = accounts.iter().map(|(_, e)| e.iter().cloned().collect()).collect();
+    let mut sets: Vec<BTreeSet<String>> = accounts
+        .iter()
+        .map(|(_, e)| e.iter().cloned().collect())
+        .collect();
     loop {
-        let pair = (0..sets.len()).find_map(|i| (i + 1..sets.len()).find(|&j| !sets[i].is_disjoint(&sets[j])).map(|j| (i, j)));
+        let pair = (0..sets.len()).find_map(|i| {
+            (i + 1..sets.len())
+                .find(|&j| !sets[i].is_disjoint(&sets[j]))
+                .map(|j| (i, j))
+        });
         match pair {
             Some((i, j)) => {
                 let other = sets.remove(j);
@@ -1405,15 +1654,25 @@ fn q16() {
         let n = rng.below(7);
         let accounts: Vec<(String, Vec<String>)> = (0..n)
             .map(|_| {
-                let emails: Vec<String> = (0..1 + rng.below(3)).map(|_| format!("e{}", rng.below(8))).collect();
+                let emails: Vec<String> = (0..1 + rng.below(3))
+                    .map(|_| format!("e{}", rng.below(8)))
+                    .collect();
                 ("Name".to_string(), emails)
             })
             .collect();
-        let got: BTreeSet<Vec<String>> = accounts_merge(&accounts).into_iter().map(|(_, e)| e).collect();
+        let got: BTreeSet<Vec<String>> = accounts_merge(&accounts)
+            .into_iter()
+            .map(|(_, e)| e)
+            .collect();
         assert_eq!(got, accounts_oracle(&accounts), "{accounts:?}");
     }
     let s = |x: &str| x.to_string();
-    let acc = vec![(s("John"), vec![s("a"), s("b")]), (s("John"), vec![s("a"), s("c")]), (s("Mary"), vec![s("m")]), (s("John"), vec![s("x")])];
+    let acc = vec![
+        (s("John"), vec![s("a"), s("b")]),
+        (s("John"), vec![s("a"), s("c")]),
+        (s("Mary"), vec![s("m")]),
+        (s("John"), vec![s("x")]),
+    ];
     let merged = accounts_merge(&acc);
     assert_eq!(merged.len(), 3);
     assert!(merged.contains(&(s("John"), vec![s("a"), s("b"), s("c")])));
@@ -1437,7 +1696,10 @@ struct WeightedUf {
 }
 impl WeightedUf {
     fn new(n: usize) -> Self {
-        WeightedUf { p: (0..n).collect(), w: vec![1.0; n] }
+        WeightedUf {
+            p: (0..n).collect(),
+            w: vec![1.0; n],
+        }
     }
     fn find(&mut self, x: usize) -> usize {
         let parent = self.p[x];
@@ -1471,20 +1733,27 @@ fn calc_equation(equations: &[(&str, &str, f64)], queries: &[(&str, &str)]) -> V
     for &(a, b, v) in equations {
         uf.union(ids[a], ids[b], v);
     }
-    queries.iter().map(|&(a, b)| match (ids.get(a), ids.get(b)) {
-        (Some(&x), Some(&y)) => uf.ratio(x, y).unwrap_or(-1.0),
-        _ => -1.0,
-    }).collect()
+    queries
+        .iter()
+        .map(|&(a, b)| match (ids.get(a), ids.get(b)) {
+            (Some(&x), Some(&y)) => uf.ratio(x, y).unwrap_or(-1.0),
+            _ => -1.0,
+        })
+        .collect()
 }
 fn q17() {
     let mut rng = Rng::new(17);
     let names = ["a", "b", "c", "d", "e", "f", "g"];
     for _ in 0..CASES {
-        let truth: Vec<f64> = (0..names.len()).map(|_| (1 + rng.below(6)) as f64).collect();
-        let eqs: Vec<(&str, &str, f64)> = (0..rng.below(7)).map(|_| {
-            let (i, j) = (rng.below(5), rng.below(5));
-            (names[i], names[j], truth[i] / truth[j])
-        }).collect();
+        let truth: Vec<f64> = (0..names.len())
+            .map(|_| (1 + rng.below(6)) as f64)
+            .collect();
+        let eqs: Vec<(&str, &str, f64)> = (0..rng.below(7))
+            .map(|_| {
+                let (i, j) = (rng.below(5), rng.below(5));
+                (names[i], names[j], truth[i] / truth[j])
+            })
+            .collect();
         // oracle: closure over the variables that appear, by repeated multiplication (Floyd-Warshall on ratios)
         let mut known = [[None::<f64>; 7]; 7];
         for i in 0..7 {
@@ -1492,7 +1761,10 @@ fn q17() {
         }
         let mut present = [false; 7];
         for &(a, b, v) in &eqs {
-            let (i, j) = (names.iter().position(|&x| x == a).unwrap(), names.iter().position(|&x| x == b).unwrap());
+            let (i, j) = (
+                names.iter().position(|&x| x == a).unwrap(),
+                names.iter().position(|&x| x == b).unwrap(),
+            );
             present[i] = true;
             present[j] = true;
             known[i][j] = Some(v);
@@ -1514,17 +1786,25 @@ fn q17() {
                 }
             }
         }
-        let queries: Vec<(&str, &str)> = (0..4).map(|_| (names[rng.below(7)], names[rng.below(7)])).collect();
+        let queries: Vec<(&str, &str)> = (0..4)
+            .map(|_| (names[rng.below(7)], names[rng.below(7)]))
+            .collect();
         let got = calc_equation(&eqs, &queries);
         for (q, g) in queries.iter().zip(got) {
-            let (i, j) = (names.iter().position(|&x| x == q.0).unwrap(), names.iter().position(|&x| x == q.1).unwrap());
+            let (i, j) = (
+                names.iter().position(|&x| x == q.0).unwrap(),
+                names.iter().position(|&x| x == q.1).unwrap(),
+            );
             match known[i][j] {
                 Some(v) => assert!((g - v).abs() < 1e-9, "{eqs:?} {q:?}: {g} vs {v}"),
                 None => assert_eq!(g, -1.0, "{eqs:?} {q:?}"),
             }
         }
     }
-    let got = calc_equation(&[("a", "b", 2.0), ("b", "c", 3.0)], &[("a", "c"), ("b", "a"), ("a", "e"), ("a", "a"), ("x", "x")]);
+    let got = calc_equation(
+        &[("a", "b", 2.0), ("b", "c", 3.0)],
+        &[("a", "c"), ("b", "a"), ("a", "e"), ("a", "a"), ("x", "x")],
+    );
     assert_eq!(got, vec![6.0, 0.5, -1.0, 1.0, -1.0]);
 }
 
@@ -1563,7 +1843,9 @@ fn q18() {
     let mut rng = Rng::new(18);
     for _ in 0..CASES {
         let n = 1 + rng.below(7);
-        let times: Vec<(usize, usize, u64)> = (0..rng.below(14)).map(|_| (1 + rng.below(n), 1 + rng.below(n), rng.below(9) as u64)).collect();
+        let times: Vec<(usize, usize, u64)> = (0..rng.below(14))
+            .map(|_| (1 + rng.below(n), 1 + rng.below(n), rng.below(9) as u64))
+            .collect();
         let k = 1 + rng.below(n);
         let mut d = vec![u64::MAX; n + 1];
         d[k] = 0;
@@ -1575,9 +1857,16 @@ fn q18() {
             }
         }
         let worst = *d[1..].iter().max().unwrap();
-        assert_eq!(network_delay(n, &times, k), (worst != u64::MAX).then_some(worst), "{times:?} k={k}");
+        assert_eq!(
+            network_delay(n, &times, k),
+            (worst != u64::MAX).then_some(worst),
+            "{times:?} k={k}"
+        );
     }
-    assert_eq!(network_delay(4, &[(2, 1, 1), (2, 3, 1), (3, 4, 1)], 2), Some(2));
+    assert_eq!(
+        network_delay(4, &[(2, 1, 1), (2, 3, 1), (3, 4, 1)], 2),
+        Some(2)
+    );
     assert_eq!(network_delay(2, &[(1, 2, 1)], 2), None);
     assert_eq!(network_delay(1, &[], 1), Some(0));
 }
@@ -1592,7 +1881,13 @@ fn q18() {
 /// RUST. `let prev = dist.clone()` per round (the borrow checker will not stop you from reading the array you mutate by index; the copy is a
 /// correctness requirement, not a borrow workaround). Use `i64::MAX / 2` as infinity so adding a price never overflows.
 /// INTERVIEWER IS TESTING: why Dijkstra alone fails and the copy-per-round detail.
-fn cheapest_flights(n: usize, flights: &[(usize, usize, i64)], src: usize, dst: usize, k: usize) -> Option<i64> {
+fn cheapest_flights(
+    n: usize,
+    flights: &[(usize, usize, i64)],
+    src: usize,
+    dst: usize,
+    k: usize,
+) -> Option<i64> {
     let inf = i64::MAX / 2;
     let mut dist = vec![inf; n];
     dist[src] = 0;
@@ -1606,7 +1901,14 @@ fn cheapest_flights(n: usize, flights: &[(usize, usize, i64)], src: usize, dst: 
     }
     (dist[dst] < inf).then_some(dist[dst])
 }
-fn flights_brute(flights: &[(usize, usize, i64)], u: usize, dst: usize, left: usize, cost: i64, best: &mut Option<i64>) {
+fn flights_brute(
+    flights: &[(usize, usize, i64)],
+    u: usize,
+    dst: usize,
+    left: usize,
+    cost: i64,
+    best: &mut Option<i64>,
+) {
     if u == dst {
         *best = Some(best.map_or(cost, |b| b.min(cost)));
     }
@@ -1623,13 +1925,25 @@ fn q19() {
     let mut rng = Rng::new(19);
     for _ in 0..CASES {
         let n = 2 + rng.below(5);
-        let flights: Vec<(usize, usize, i64)> = (0..rng.below(10)).map(|_| (rng.below(n), rng.below(n), 1 + rng.below(9) as i64)).collect();
+        let flights: Vec<(usize, usize, i64)> = (0..rng.below(10))
+            .map(|_| (rng.below(n), rng.below(n), 1 + rng.below(9) as i64))
+            .collect();
         let (src, dst, k) = (rng.below(n), rng.below(n), rng.below(4));
         let mut best = None;
         flights_brute(&flights, src, dst, k + 1, 0, &mut best);
-        assert_eq!(cheapest_flights(n, &flights, src, dst, k), best, "{flights:?} {src}->{dst} k={k}");
+        assert_eq!(
+            cheapest_flights(n, &flights, src, dst, k),
+            best,
+            "{flights:?} {src}->{dst} k={k}"
+        );
     }
-    let f = [(0, 1, 100), (1, 2, 100), (2, 0, 100), (1, 3, 600), (2, 3, 200)];
+    let f = [
+        (0, 1, 100),
+        (1, 2, 100),
+        (2, 0, 100),
+        (1, 3, 600),
+        (2, 3, 200),
+    ];
     assert_eq!(cheapest_flights(4, &f, 0, 3, 1), Some(700));
     assert_eq!(cheapest_flights(4, &f, 0, 3, 2), Some(400));
     assert_eq!(cheapest_flights(4, &f, 0, 3, 0), None);
@@ -1690,7 +2004,12 @@ fn swim(g: &[Vec<u32>]) -> u32 {
     }
     best[n - 1][n - 1]
 }
-fn reachable_with(rows: usize, cols: usize, ok_step: impl Fn((usize, usize), (usize, usize)) -> bool, ok_cell: impl Fn(usize, usize) -> bool) -> bool {
+fn reachable_with(
+    rows: usize,
+    cols: usize,
+    ok_step: impl Fn((usize, usize), (usize, usize)) -> bool,
+    ok_cell: impl Fn(usize, usize) -> bool,
+) -> bool {
     if !ok_cell(0, 0) {
         return false;
     }
@@ -1711,17 +2030,33 @@ fn q20() {
     let mut rng = Rng::new(20);
     for _ in 0..CASES {
         let (rows, cols) = (1 + rng.below(5), 1 + rng.below(5));
-        let h: Vec<Vec<u32>> = (0..rows).map(|_| (0..cols).map(|_| rng.below(10) as u32).collect()).collect();
-        let want = (0..=9).find(|&e| reachable_with(rows, cols, |a, b| h[a.0][a.1].abs_diff(h[b.0][b.1]) <= e, |_, _| true)).unwrap();
+        let h: Vec<Vec<u32>> = (0..rows)
+            .map(|_| (0..cols).map(|_| rng.below(10) as u32).collect())
+            .collect();
+        let want = (0..=9)
+            .find(|&e| {
+                reachable_with(
+                    rows,
+                    cols,
+                    |a, b| h[a.0][a.1].abs_diff(h[b.0][b.1]) <= e,
+                    |_, _| true,
+                )
+            })
+            .unwrap();
         assert_eq!(min_effort(&h), want, "{h:?}");
         let n = 1 + rng.below(5);
         let mut vals: Vec<u32> = (0..(n * n) as u32).collect();
         rng.shuffle(&mut vals);
         let g: Vec<Vec<u32>> = vals.chunks(n).map(|c| c.to_vec()).collect();
-        let want = (0..(n * n) as u32).find(|&t| reachable_with(n, n, |_, _| true, |r, c| g[r][c] <= t)).unwrap();
+        let want = (0..(n * n) as u32)
+            .find(|&t| reachable_with(n, n, |_, _| true, |r, c| g[r][c] <= t))
+            .unwrap();
         assert_eq!(swim(&g), want, "{g:?}");
     }
-    assert_eq!(min_effort(&[vec![1, 2, 2], vec![3, 8, 2], vec![5, 3, 5]]), 2);
+    assert_eq!(
+        min_effort(&[vec![1, 2, 2], vec![3, 8, 2], vec![5, 3, 5]]),
+        2
+    );
     assert_eq!(swim(&[vec![0, 2], vec![1, 3]]), 3);
 }
 
@@ -1745,7 +2080,10 @@ fn mst_prim(p: &[(i64, i64)]) -> i64 {
     let (mut in_tree, mut best, mut total) = (vec![false; n], vec![i64::MAX; n], 0);
     best[0] = 0;
     for _ in 0..n {
-        let u = (0..n).filter(|&i| !in_tree[i]).min_by_key(|&i| best[i]).unwrap();
+        let u = (0..n)
+            .filter(|&i| !in_tree[i])
+            .min_by_key(|&i| best[i])
+            .unwrap();
         in_tree[u] = true;
         total += best[u];
         for v in 0..n {
@@ -1765,12 +2103,18 @@ fn mst_kruskal(p: &[(i64, i64)]) -> i64 {
     }
     edges.sort_unstable();
     let mut uf = Uf::new(p.len());
-    edges.into_iter().filter(|&(_, a, b)| uf.union(a, b)).map(|e| e.0).sum()
+    edges
+        .into_iter()
+        .filter(|&(_, a, b)| uf.union(a, b))
+        .map(|e| e.0)
+        .sum()
 }
 fn q21() {
     let mut rng = Rng::new(21);
     for _ in 0..CASES {
-        let pts: Vec<(i64, i64)> = (0..rng.below(9)).map(|_| (rng.int(-6, 6), rng.int(-6, 6))).collect();
+        let pts: Vec<(i64, i64)> = (0..rng.below(9))
+            .map(|_| (rng.int(-6, 6), rng.int(-6, 6)))
+            .collect();
         assert_eq!(mst_prim(&pts), mst_kruskal(&pts), "{pts:?}");
     }
     assert_eq!(mst_prim(&[(0, 0), (2, 2), (3, 10), (5, 2), (7, 0)]), 20);
@@ -1842,14 +2186,23 @@ fn q22() {
         let mut edges: Vec<(usize, usize)> = vec![];
         for _ in 0..rng.below(11) {
             let (a, b) = (rng.below(n), rng.below(n));
-            if a != b && !edges.iter().any(|&(x, y)| (x, y) == (a, b) || (x, y) == (b, a)) {
+            if a != b
+                && !edges
+                    .iter()
+                    .any(|&(x, y)| (x, y) == (a, b) || (x, y) == (b, a))
+            {
                 edges.push((a, b));
             }
         }
         let base = count_components(n, &edges);
         let mut want: Vec<(usize, usize)> = (0..edges.len())
             .filter(|&skip| {
-                let rest: Vec<_> = edges.iter().enumerate().filter(|&(i, _)| i != skip).map(|(_, &e)| e).collect();
+                let rest: Vec<_> = edges
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, _)| i != skip)
+                    .map(|(_, &e)| e)
+                    .collect();
                 count_components(n, &rest) > base
             })
             .map(|i| (edges[i].0.min(edges[i].1), edges[i].0.max(edges[i].1)))
@@ -1880,7 +2233,11 @@ fn find_judge(n: usize, trust: &[(usize, usize)]) -> Option<usize> {
 }
 fn star_center(edges: &[(usize, usize)]) -> usize {
     let (a, b) = edges[0];
-    if edges[1].0 == a || edges[1].1 == a { a } else { b }
+    if edges[1].0 == a || edges[1].1 == a {
+        a
+    } else {
+        b
+    }
 }
 fn q23() {
     let mut rng = Rng::new(23);
@@ -1899,11 +2256,17 @@ fn q23() {
             trust.extend((1..=n).filter(|&i| i != j).map(|i| (i, j)));
         }
         let t: Vec<(usize, usize)> = trust.iter().copied().collect();
-        let want = (1..=n).find(|&j| t.iter().all(|&(a, _)| a != j) && (1..=n).filter(|&i| i != j).all(|i| t.contains(&(i, j))));
+        let want = (1..=n).find(|&j| {
+            t.iter().all(|&(a, _)| a != j)
+                && (1..=n).filter(|&i| i != j).all(|i| t.contains(&(i, j)))
+        });
         assert_eq!(find_judge(n, &t), want, "n={n} {t:?}");
         let m = 3 + rng.below(6);
         let c = 1 + rng.below(m);
-        let mut edges: Vec<(usize, usize)> = (1..=m).filter(|&i| i != c).map(|i| if rng.below(2) == 0 { (c, i) } else { (i, c) }).collect();
+        let mut edges: Vec<(usize, usize)> = (1..=m)
+            .filter(|&i| i != c)
+            .map(|i| if rng.below(2) == 0 { (c, i) } else { (i, c) })
+            .collect();
         rng.shuffle(&mut edges);
         assert_eq!(star_center(&edges), c, "{edges:?}");
     }
@@ -1929,7 +2292,8 @@ fn find_itinerary(n: usize, tickets: &[(usize, usize)]) -> Vec<usize> {
     for &(a, b) in tickets {
         adj[a].push(b);
     }
-    adj.iter_mut().for_each(|l| l.sort_unstable_by(|x, y| y.cmp(x)));
+    adj.iter_mut()
+        .for_each(|l| l.sort_unstable_by(|x, y| y.cmp(x)));
     let (mut stack, mut route) = (vec![0usize], vec![]);
     while let Some(&u) = stack.last() {
         if let Some(v) = adj[u].pop() {
@@ -1981,9 +2345,15 @@ fn q24() {
         assert_eq!(find_itinerary(n, &tickets), want, "{tickets:?}");
     }
     // JFK = 0, LHR = 1, MUC = 2, SFO = 3, SJC = 4 (ids chosen in lexical order after JFK)
-    assert_eq!(find_itinerary(5, &[(2, 1), (0, 2), (3, 4), (1, 3)]), vec![0, 2, 1, 3, 4]);
+    assert_eq!(
+        find_itinerary(5, &[(2, 1), (0, 2), (3, 4), (1, 3)]),
+        vec![0, 2, 1, 3, 4]
+    );
     // the dead-end-detour case: JFK->KUL, JFK->NRT, NRT->JFK  =>  JFK NRT JFK KUL
-    assert_eq!(find_itinerary(3, &[(0, 1), (0, 2), (2, 0)]), vec![0, 2, 0, 1]);
+    assert_eq!(
+        find_itinerary(3, &[(0, 1), (0, 2), (2, 0)]),
+        vec![0, 2, 0, 1]
+    );
 }
 
 // ================================================================================================
@@ -2046,7 +2416,11 @@ fn q25() {
         let mut edges: Vec<(usize, usize)> = vec![];
         for _ in 0..rng.below(12) {
             let (a, b) = (rng.below(n), rng.below(n));
-            if a != b && !edges.iter().any(|&(x, y)| (x, y) == (a, b) || (x, y) == (b, a)) {
+            if a != b
+                && !edges
+                    .iter()
+                    .any(|&(x, y)| (x, y) == (a, b) || (x, y) == (b, a))
+            {
                 edges.push((a, b));
             }
         }
@@ -2055,10 +2429,17 @@ fn q25() {
         for u in 0..n {
             let from_list: BTreeSet<usize> = list[u].iter().copied().collect();
             let from_matrix: BTreeSet<usize> = (0..n).filter(|&v| matrix[u][v]).collect();
-            let from_csr: BTreeSet<usize> = targets[offsets[u]..offsets[u + 1]].iter().copied().collect();
+            let from_csr: BTreeSet<usize> = targets[offsets[u]..offsets[u + 1]]
+                .iter()
+                .copied()
+                .collect();
             assert_eq!(from_list, from_matrix);
             assert_eq!(from_list, from_csr);
-            assert_eq!(list[u].len(), offsets[u + 1] - offsets[u], "degree must agree");
+            assert_eq!(
+                list[u].len(),
+                offsets[u + 1] - offsets[u],
+                "degree must agree"
+            );
         }
         assert_eq!(targets.len(), 2 * g.edges.len());
         // grid neighbour helper against signed arithmetic
@@ -2081,9 +2462,31 @@ fn q25() {
 
 fn main() {
     let qs: [(&str, fn()); 25] = [
-        ("Q1", q1), ("Q2", q2), ("Q3", q3), ("Q4", q4), ("Q5", q5), ("Q6", q6), ("Q7", q7), ("Q8", q8), ("Q9", q9),
-        ("Q10", q10), ("Q11", q11), ("Q12", q12), ("Q13", q13), ("Q14", q14), ("Q15", q15), ("Q16", q16), ("Q17", q17),
-        ("Q18", q18), ("Q19", q19), ("Q20", q20), ("Q21", q21), ("Q22", q22), ("Q23", q23), ("Q24", q24), ("Q25", q25),
+        ("Q1", q1),
+        ("Q2", q2),
+        ("Q3", q3),
+        ("Q4", q4),
+        ("Q5", q5),
+        ("Q6", q6),
+        ("Q7", q7),
+        ("Q8", q8),
+        ("Q9", q9),
+        ("Q10", q10),
+        ("Q11", q11),
+        ("Q12", q12),
+        ("Q13", q13),
+        ("Q14", q14),
+        ("Q15", q15),
+        ("Q16", q16),
+        ("Q17", q17),
+        ("Q18", q18),
+        ("Q19", q19),
+        ("Q20", q20),
+        ("Q21", q21),
+        ("Q22", q22),
+        ("Q23", q23),
+        ("Q24", q24),
+        ("Q25", q25),
     ];
     for (name, q) in qs {
         q();

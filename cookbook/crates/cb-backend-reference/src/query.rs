@@ -174,7 +174,11 @@ pub fn parse_task_filter(pairs: &[(String, String)]) -> AppResult<TaskFilter> {
             "q" => f.q = Some(val.clone()),
             "sort" => match Sort::parse(val) {
                 Some(s) => f.sort = s,
-                None => v.fail("sort", "invalid_value", "must be one of created_at, updated_at, priority, title (prefix - for descending)"),
+                None => v.fail(
+                    "sort",
+                    "invalid_value",
+                    "must be one of created_at, updated_at, priority, title (prefix - for descending)",
+                ),
             },
             "limit" => match val.parse::<u32>() {
                 Ok(n) if (1..=MAX_LIMIT).contains(&n) => f.limit = n,
@@ -226,7 +230,8 @@ mod tests {
             self.0
         }
         pub(crate) fn string(&mut self, max: usize) -> String {
-            const ALPHABET: &[char] = &['a', 'Z', '0', ' ', '"', '*', '-', '\'', 'é', '日', '\n', '%', '(', ')', ':', '^'];
+            const ALPHABET: &[char] =
+                &['a', 'Z', '0', ' ', '"', '*', '-', '\'', 'é', '日', '\n', '%', '(', ')', ':', '^'];
             let n = (self.next() % (max as u64 + 1)) as usize;
             (0..n).map(|_| ALPHABET[(self.next() % ALPHABET.len() as u64) as usize]).collect()
         }
@@ -290,7 +295,13 @@ mod tests {
 
     #[test]
     fn filter_parses_valid_input() {
-        let f = parse_task_filter(&pairs(&[("status", "open,done"), ("priority_min", "2"), ("sort", "-priority"), ("limit", "5")])).unwrap();
+        let f = parse_task_filter(&pairs(&[
+            ("status", "open,done"),
+            ("priority_min", "2"),
+            ("sort", "-priority"),
+            ("limit", "5"),
+        ]))
+        .unwrap();
         assert_eq!(f.statuses, vec!["open", "done"]);
         assert_eq!(f.priority_min, Some(2));
         assert_eq!(f.limit, 5);
@@ -300,7 +311,8 @@ mod tests {
 
     #[test]
     fn filter_reports_every_problem_and_unknown_params() {
-        let e = parse_task_filter(&pairs(&[("status", "nope"), ("limit", "0"), ("staus", "open"), ("sort", "x")])).unwrap_err();
+        let e = parse_task_filter(&pairs(&[("status", "nope"), ("limit", "0"), ("staus", "open"), ("sort", "x")]))
+            .unwrap_err();
         let AppError::Validation(list) = e else { panic!() };
         assert_eq!(list.len(), 4, "{list:?}");
     }
@@ -311,8 +323,9 @@ mod tests {
         let keys = ["status", "limit", "sort", "priority_min", "q", "cursor", "assignee", "bogus"];
         for _ in 0..3_000 {
             let n = rng.next() % 5;
-            let ps: Vec<(String, String)> =
-                (0..n).map(|_| (keys[(rng.next() % keys.len() as u64) as usize].to_string(), rng.string(8))).collect();
+            let ps: Vec<(String, String)> = (0..n)
+                .map(|_| (keys[(rng.next() % keys.len() as u64) as usize].to_string(), rng.string(8)))
+                .collect();
             if let Ok(f) = parse_task_filter(&ps) {
                 assert!((1..=MAX_LIMIT).contains(&f.limit));
                 assert!(f.statuses.iter().all(|s| TASK_STATUSES.contains(&s.as_str())));
@@ -329,7 +342,10 @@ mod tests {
             let q = rng.string(30);
             if let Some(out) = fts_query(&q) {
                 // After stripping our own quotes/stars/spaces only word characters may remain.
-                assert!(out.chars().all(|c| c.is_alphanumeric() || matches!(c, '"' | '*' | ' ')), "{out:?} from {q:?}");
+                assert!(
+                    out.chars().all(|c| c.is_alphanumeric() || matches!(c, '"' | '*' | ' ')),
+                    "{out:?} from {q:?}"
+                );
                 assert_eq!(out.matches('"').count() % 2, 0);
             }
         }

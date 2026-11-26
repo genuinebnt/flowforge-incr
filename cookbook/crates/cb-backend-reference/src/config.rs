@@ -11,7 +11,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 /// A string that never prints itself. `Debug`/`Serialize` redact so a stray `{:?}` or a
 /// `/debug/config` dump cannot leak it. Only `expose()` reveals it, which makes leaks greppable.
@@ -200,12 +200,8 @@ pub enum ConfigError {
 
 impl Config {
     /// Build the config from all three layers. `env` is injected so tests do not touch the process env.
-    pub fn load(
-        file: Option<&Path>,
-        env: impl Iterator<Item = (String, String)>,
-    ) -> Result<Self, ConfigError> {
-        let mut tree = serde_json::to_value(Config::default())
-            .map_err(|e| ConfigError::Parse(e.to_string()))?;
+    pub fn load(file: Option<&Path>, env: impl Iterator<Item = (String, String)>) -> Result<Self, ConfigError> {
+        let mut tree = serde_json::to_value(Config::default()).map_err(|e| ConfigError::Parse(e.to_string()))?;
         // `Secret` serializes as "***": restore real defaults so they survive the merge.
         let defaults = Config::default();
         tree["auth"]["token_secret"] = Value::String(defaults.auth.token_secret.expose().into());
@@ -216,7 +212,7 @@ impl Config {
             let layer: Value = toml::from_str(&text).map_err(|e| ConfigError::Parse(e.to_string()))?;
             merge(&mut tree, layer);
         }
-        merge(&mut tree, env_layer(env));
+        apply_env(&mut tree, env);
         let cfg: Config = serde_json::from_value(tree).map_err(|e| ConfigError::Parse(e.to_string()))?;
         cfg.validate()?;
         Ok(cfg)
@@ -239,6 +235,18 @@ impl Config {
         }
         if self.auth.token_secret.expose().len() < 32 {
             errs.push("auth.token_secret must be at least 32 bytes".into());
+        }
+        if self.storage.signing_secret.expose().len() < 32 {
+            errs.push("storage.signing_secret must be at least 32 bytes".into());
+        }
+        if self.jobs.lease_secs < 1 || self.jobs.max_attempts < 1 || self.jobs.backoff_base_secs < 0 {
+            errs.push("jobs needs lease_secs >= 1, max_attempts >= 1, backoff_base_secs >= 0".into());
+        }
+        if self.db.max_connections == 0 {
+            errs.push("db.max_connections must be >= 1".into());
+        }
+        if self.server.cors_origins.iter().any(|o| o == "*") {
+            errs.push("server.cors_origins must list explicit origins, not *".into());
         }
         if self.environment == Environment::Prod {
             if self.auth.token_secret.expose() == DEV_SECRET || self.storage.signing_secret.expose() == DEV_SECRET {
@@ -278,29 +286,27 @@ fn merge(base: &mut Value, over: Value) {
     }
 }
 
-/// `APP__DB__MAX_CONNECTIONS=4` -> `{"db": {"max_connections": 4}}`.
-fn env_layer(env: impl Iterator<Item = (String, String)>) -> Value {
-    let mut root = Map::new();
+/// `APP__DB__MAX_CONNECTIONS=4` sets `db.max_connections` to the number 4.
+///
+/// The type already in the tree decides how the string is read: a field that is a string stays a string
+/// even if it looks like a number. Without this, an all-digit secret would become a number, fail to
+/// deserialize, and the serde error would print the secret in the startup log.
+fn apply_env(tree: &mut Value, env: impl Iterator<Item = (String, String)>) {
     for (k, v) in env {
         let Some(path) = k.strip_prefix("APP__") else { continue };
         let parts: Vec<String> = path.split("__").map(str::to_lowercase).collect();
-        insert_path(&mut root, &parts, parse_scalar(&v));
+        set_path(tree, &parts, &v);
     }
-    Value::Object(root)
 }
 
-fn insert_path(map: &mut Map<String, Value>, parts: &[String], v: Value) {
-    match parts {
-        [] => {}
-        [leaf] => {
-            map.insert(leaf.clone(), v);
-        }
-        [head, rest @ ..] => {
-            let child = map.entry(head.clone()).or_insert_with(|| Value::Object(Map::new()));
-            if let Value::Object(m) = child {
-                insert_path(m, rest, v);
-            }
-        }
+fn set_path(node: &mut Value, parts: &[String], raw: &str) {
+    let Some((head, rest)) = parts.split_first() else {
+        *node = if node.is_string() { Value::String(raw.to_string()) } else { parse_scalar(raw) };
+        return;
+    };
+    // Unknown keys are inserted on purpose: `deny_unknown_fields` then rejects the typo.
+    if let Value::Object(m) = node {
+        set_path(m.entry(head.clone()).or_insert(Value::Null), rest, raw);
     }
 }
 
@@ -362,6 +368,24 @@ mod tests {
         assert!(!dbg.contains(DEV_SECRET), "Debug leaked a secret");
         assert!(!c.redacted().to_string().contains(DEV_SECRET), "Serialize leaked a secret");
         assert_eq!(c.auth.token_secret.expose(), DEV_SECRET);
+    }
+
+    #[test]
+    fn numeric_looking_env_secret_stays_a_string() {
+        let digits = "1234567890".repeat(4);
+        let c = Config::load(None, env(&[("APP__AUTH__TOKEN_SECRET", &digits)])).unwrap();
+        assert_eq!(c.auth.token_secret.expose(), digits);
+    }
+
+    #[test]
+    fn short_signing_secret_and_wildcard_cors_are_rejected() {
+        let e = Config::load(
+            None,
+            env(&[("APP__STORAGE__SIGNING_SECRET", "short"), ("APP__SERVER__CORS_ORIGINS", "[\"*\"]")]),
+        )
+        .unwrap_err();
+        let ConfigError::Invalid(list) = e else { panic!("wrong error: {e}") };
+        assert_eq!(list.len(), 2, "{list:?}");
     }
 
     #[test]

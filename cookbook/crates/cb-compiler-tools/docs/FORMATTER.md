@@ -11,7 +11,13 @@
 
 ## Broken input
 
-A file with any lexer or parser error returns `FormatError::Syntax(diagnostics)`; nothing is written. The alternative (best effort, error regions kept verbatim) would let the formatter move code the user is still typing around; editors already show the diagnostics. The LSP answers formatting requests on such files with error -32803 (RequestFailed).
+`format` (and `pebble-tools fmt`, `fmt --check`) is **strict**: any lexer or parser error returns `FormatError::Syntax(diagnostics)` and nothing is written.
+
+**Best effort** (`format_best_effort`, `pebble-tools fmt --best-effort`, and the language server for a file that does not parse) works one top-level item at a time. An item is re-printed only if no error diagnostic touches its span, its own text parses without errors when taken alone, and the formatted item parses to the same AST. Everything else (error items, stray tokens, and the gaps between items with their comments and blank lines) stays byte for byte.
+
+## Line endings
+
+`\n`, `\r\n` and a lone `\r` are accepted. The formatter works on LF text and writes the file's dominant terminator.
 
 ## The document algebra
 
@@ -43,4 +49,6 @@ Layout depends only on the AST, comment positions relative to elements, and blan
 
 ## Range formatting
 
-Layout is global (a line's indent depends on its ancestors), so `rangeFormatting` formats the whole file, reduces the difference to one minimal edit (common prefix/suffix trimmed) and returns it only if it touches the requested range.
+`format_range` re-prints only the top-level items that overlap the range, using the best-effort rule above; text outside those items is untouched, and each edit is reduced to its common-prefix/suffix minimum. A range that touches no item (for example a comment between items) produces no edit. `format_on_type` (after `}` or `;`) applies the same to the item just typed in.
+
+**Splice safety.** An item that is correct on its own can still be wrong in place: the builder may move a comment from inside an item to after its last token (`const K: int = (1 // why\n);` becomes `const K: int = (1);` followed by `// why`). If a `//` comment then ends the replacement and other text follows on that line, a line break is added so the comment cannot swallow it. As a last guard the whole spliced file must have the same AST and the same number of comments as the input, otherwise no edit is returned.

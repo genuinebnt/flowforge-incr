@@ -36,7 +36,11 @@ struct SelfRef {
 impl SelfRef {
     fn new(s: &str) -> Pin<Box<SelfRef>> {
         // The pointer can only be set AFTER the value has reached its final heap address and is pinned.
-        let mut boxed = Box::pin(SelfRef { data: s.to_string(), ptr: None, _pin: PhantomPinned });
+        let mut boxed = Box::pin(SelfRef {
+            data: s.to_string(),
+            ptr: None,
+            _pin: PhantomPinned,
+        });
         let p = NonNull::from(&boxed.data);
         // SAFETY: we only assign a field; the SelfRef itself is not moved out of its Box.
         unsafe { boxed.as_mut().get_unchecked_mut().ptr = Some(p) };
@@ -61,7 +65,12 @@ struct Timer {
 }
 impl Timer {
     fn new(left: u32) -> Self {
-        Timer { left, first_addr: 0, polls: 0, _pin: PhantomPinned }
+        Timer {
+            left,
+            first_addr: 0,
+            polls: 0,
+            _pin: PhantomPinned,
+        }
     }
 }
 impl Future for Timer {
@@ -100,7 +109,10 @@ impl<F: Future, G: FnOnce(F::Output) -> T, T> Future for MapFuture<F, G> {
             Poll::Pending => Poll::Pending,
             Poll::Ready(v) => {
                 // SAFETY: `f` is NOT structurally pinned; we only take it out and never touch `fut` here.
-                let f = unsafe { self.get_unchecked_mut() }.f.take().expect("polled after completion");
+                let f = unsafe { self.get_unchecked_mut() }
+                    .f
+                    .take()
+                    .expect("polled after completion");
                 Poll::Ready(f(v))
             }
         }
@@ -108,7 +120,10 @@ impl<F: Future, G: FnOnce(F::Output) -> T, T> Future for MapFuture<F, G> {
 }
 trait FutureExt2: Future + Sized {
     fn map_with<G: FnOnce(Self::Output) -> T, T>(self, g: G) -> MapFuture<Self, G> {
-        MapFuture { fut: self, f: Some(g) }
+        MapFuture {
+            fut: self,
+            f: Some(g),
+        }
     }
 }
 impl<F: Future> FutureExt2 for F {}
@@ -131,7 +146,10 @@ fn main() {
     let holder = vec![a];
     assert_eq!(&holder[0].data as *const String as usize, a_addr);
     assert_eq!(holder[0].as_ref().via_ptr(), holder[0].as_ref().data());
-    println!("self-referential data stays valid: {}", holder[0].as_ref().via_ptr());
+    println!(
+        "self-referential data stays valid: {}",
+        holder[0].as_ref().via_ptr()
+    );
 
     // Hand-written !Unpin future
     assert_eq!(block_on(Timer::new(3)), 4);
@@ -139,13 +157,16 @@ fn main() {
     let mapped = Timer::new(2).map_with(|polls| format!("done after {polls} polls"));
     assert_eq!(block_on(mapped), "done after 3 polls");
     // Over an async block (also !Unpin), nested twice
-    let nested = async { Timer::new(1).await + 10 }.map_with(|x| x * 2).map_with(|x| x + 1);
+    let nested = async { Timer::new(1).await + 10 }
+        .map_with(|x| x * 2)
+        .map_with(|x| x + 1);
     assert_eq!(block_on(nested), 25); // (2 + 10) * 2 + 1
     // Immediately-ready input
     assert_eq!(block_on(std::future::ready(5).map_with(|x| x + 1)), 6);
 
     // Boxing keeps the combinator pinned on the heap
-    let boxed: Pin<Box<dyn Future<Output = String>>> = Box::pin(Timer::new(0).map_with(|n| n.to_string()));
+    let boxed: Pin<Box<dyn Future<Output = String>>> =
+        Box::pin(Timer::new(0).map_with(|n| n.to_string()));
     assert_eq!(block_on(boxed), "1");
     println!("MapFuture + Timer + async blocks all pinned correctly");
 }

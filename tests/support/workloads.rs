@@ -35,7 +35,11 @@ pub fn random_dag(rng: &mut Rng, n: usize, edge_percent: u64) -> WorkflowSpec {
     let mut hidden: Vec<usize> = (0..n).collect(); // hidden topological order
     rng.shuffle(&mut hidden);
     let mut tasks: Vec<TaskSpec> = (0..n)
-        .map(|i| TaskSpec { id: format!("t{i}"), duration_ms: 1 + rng.below(50) as u64, depends_on: vec![] })
+        .map(|i| TaskSpec {
+            id: format!("t{i}"),
+            duration_ms: 1 + rng.below(50) as u64,
+            depends_on: vec![],
+        })
         .collect();
     for (pos, &v) in hidden.iter().enumerate() {
         for &u in &hidden[..pos] {
@@ -45,7 +49,10 @@ pub fn random_dag(rng: &mut Rng, n: usize, edge_percent: u64) -> WorkflowSpec {
         }
     }
     rng.shuffle(&mut tasks);
-    WorkflowSpec { name: format!("dag-{n}"), tasks }
+    WorkflowSpec {
+        name: format!("dag-{n}"),
+        tasks,
+    }
 }
 
 pub fn chain(n: usize) -> WorkflowSpec {
@@ -53,16 +60,30 @@ pub fn chain(n: usize) -> WorkflowSpec {
         .map(|i| TaskSpec {
             id: format!("c{i}"),
             duration_ms: 1,
-            depends_on: if i == 0 { vec![] } else { vec![format!("c{}", i - 1)] },
+            depends_on: if i == 0 {
+                vec![]
+            } else {
+                vec![format!("c{}", i - 1)]
+            },
         })
         .collect();
-    WorkflowSpec { name: "chain".into(), tasks }
+    WorkflowSpec {
+        name: "chain".into(),
+        tasks,
+    }
 }
 
 pub fn task(id: &str, deps: &[&str]) -> TaskSpec {
-    TaskSpec { id: id.into(), duration_ms: 1, depends_on: deps.iter().map(|d| d.to_string()).collect() }
+    TaskSpec {
+        id: id.into(),
+        duration_ms: 1,
+        depends_on: deps.iter().map(|d| d.to_string()).collect(),
+    }
 }
 
 pub fn workflow(tasks: Vec<TaskSpec>) -> WorkflowSpec {
-    WorkflowSpec { name: "w".into(), tasks }
+    WorkflowSpec {
+        name: "w".into(),
+        tasks,
+    }
 }

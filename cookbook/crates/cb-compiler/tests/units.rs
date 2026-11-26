@@ -9,7 +9,13 @@ use pebble::syntax::{CommentKind, TokenKind};
 
 fn codes(src: &str) -> Vec<&'static str> {
     let src = src.to_string();
-    big_stack(move || pebble::analyze(&src, &CheckOptions::default()).diagnostics.iter().map(|d| d.code).collect())
+    big_stack(move || {
+        pebble::analyze(&src, &CheckOptions::default())
+            .diagnostics
+            .iter()
+            .map(|d| d.code)
+            .collect()
+    })
 }
 
 const PRELUDE: &str = "enum Option<T> { None, Some(T) }\nenum Color { Red, Green, Blue }\n";
@@ -35,7 +41,10 @@ fn line_index_utf8_chars_utf16() {
     assert_eq!((lc16.line, lc16.col), (1, 1 + 1 + 2 + 1));
     assert_eq!(li.offset_from_utf16(text, 1, 5), Some(z));
     // Inside the surrogate pair rounds down to the emoji start.
-    assert_eq!(li.offset_from_utf16(text, 1, 3), Some(text.find('😀').unwrap()));
+    assert_eq!(
+        li.offset_from_utf16(text, 1, 3),
+        Some(text.find('😀').unwrap())
+    );
     // Past the end of the line clamps to the line end (before `\r\n`).
     assert_eq!(li.offset_from_utf16(text, 1, 99), Some(z + 1));
     assert_eq!(li.offset_from_utf16(text, 7, 0), None);
@@ -50,7 +59,11 @@ fn round_trip_every_char_boundary() {
     let li = LineIndex::new(text);
     for (i, _) in text.char_indices() {
         let lc = li.line_col_utf16(text, i);
-        assert_eq!(li.offset_from_utf16(text, lc.line, lc.col), Some(i), "offset {i}");
+        assert_eq!(
+            li.offset_from_utf16(text, lc.line, lc.col),
+            Some(i),
+            "offset {i}"
+        );
     }
 }
 
@@ -83,7 +96,14 @@ fn lexer_never_fails_and_keeps_comments() {
 
 #[test]
 fn lexer_error_codes() {
-    for (src, code) in [("\"abc", "E0002"), ("/* x", "E0003"), ("\"\\q\"", "E0004"), ("99999999999999999999", "E0005"), ("1a", "E0006"), ("\\", "E0001")] {
+    for (src, code) in [
+        ("\"abc", "E0002"),
+        ("/* x", "E0003"),
+        ("\"\\q\"", "E0004"),
+        ("99999999999999999999", "E0005"),
+        ("1a", "E0006"),
+        ("\\", "E0001"),
+    ] {
         let (_, _, d) = pebble::syntax::lex(src);
         assert_eq!(d.first().map(|d| d.code), Some(code), "{src}");
     }
@@ -103,7 +123,12 @@ fn parser_returns_error_nodes_and_comments() {
 #[test]
 fn exhaustive_enum_and_missing_variant() {
     assert!(!codes(&with_main("let c = Color::Red; match c { Color::Red => {}, Color::Green => {}, Color::Blue => {} }")).contains(&"E0401"));
-    assert!(codes(&with_main("let c = Color::Red; match c { Color::Red => {}, Color::Green => {} }")).contains(&"E0401"));
+    assert!(
+        codes(&with_main(
+            "let c = Color::Red; match c { Color::Red => {}, Color::Green => {} }"
+        ))
+        .contains(&"E0401")
+    );
 }
 
 #[test]
@@ -119,18 +144,40 @@ fn exhaustive_nested_and_tuple() {
 #[test]
 fn exhaustive_guards_do_not_count() {
     assert!(codes(&with_main("let n = 1; match n { x if x > 0 => {}, }")).contains(&"E0401"));
-    assert!(!codes(&with_main("let n = 1; match n { x if x > 0 => {}, _ => {} }")).contains(&"E0401"));
-    assert!(codes(&with_main("let b = true; match b { true if 1 > 0 => {}, false => {} }")).contains(&"E0401"));
+    assert!(
+        !codes(&with_main(
+            "let n = 1; match n { x if x > 0 => {}, _ => {} }"
+        ))
+        .contains(&"E0401")
+    );
+    assert!(
+        codes(&with_main(
+            "let b = true; match b { true if 1 > 0 => {}, false => {} }"
+        ))
+        .contains(&"E0401")
+    );
 }
 
 #[test]
 fn exhaustive_or_patterns_and_useless_arms() {
-    assert!(!codes(&with_main("let c = Color::Red; match c { Color::Red | Color::Green => {}, Color::Blue => {} }")).contains(&"E0401"));
+    assert!(
+        !codes(&with_main(
+            "let c = Color::Red; match c { Color::Red | Color::Green => {}, Color::Blue => {} }"
+        ))
+        .contains(&"E0401")
+    );
     // The second alternative is already covered by the first arm.
-    let c = codes(&with_main("let c = Color::Red; match c { Color::Red => {}, Color::Red | Color::Green | Color::Blue => {} }"));
+    let c = codes(&with_main(
+        "let c = Color::Red; match c { Color::Red => {}, Color::Red | Color::Green | Color::Blue => {} }",
+    ));
     assert!(c.contains(&"W0504") && !c.contains(&"E0401"));
     // A wildcard after full coverage is unreachable.
-    assert!(codes(&with_main("let c = Color::Red; match c { Color::Red | Color::Green | Color::Blue => {}, _ => {} }")).contains(&"W0504"));
+    assert!(
+        codes(&with_main(
+            "let c = Color::Red; match c { Color::Red | Color::Green | Color::Blue => {}, _ => {} }"
+        ))
+        .contains(&"W0504")
+    );
     // Integers are open: only a wildcard closes them.
     assert!(codes(&with_main("match 3 { 0 => {}, 1 => {} }")).contains(&"E0401"));
     assert!(codes(&with_main("match \"a\" { \"a\" => {}, \"b\" => {} }")).contains(&"E0401"));
@@ -138,16 +185,38 @@ fn exhaustive_or_patterns_and_useless_arms() {
 
 #[test]
 fn irrefutable_and_refutable_lets() {
-    assert!(!codes(&with_main("let (a, b) = (1, true); let _x = a; let _y = b;")).contains(&"E0402"));
-    assert!(codes(&with_main("let Option::Some(x) = Option::Some(1); let _z = x;")).contains(&"E0402"));
+    assert!(
+        !codes(&with_main(
+            "let (a, b) = (1, true); let _x = a; let _y = b;"
+        ))
+        .contains(&"E0402")
+    );
+    assert!(
+        codes(&with_main(
+            "let Option::Some(x) = Option::Some(1); let _z = x;"
+        ))
+        .contains(&"E0402")
+    );
 }
 
 #[test]
 fn witnesses_are_reported() {
-    let src = with_main("let c = Option::Some(Color::Red); match c { Option::Some(Color::Red) => {}, Option::None => {} }");
+    let src = with_main(
+        "let c = Option::Some(Color::Red); match c { Option::Some(Color::Red) => {}, Option::None => {} }",
+    );
     let src2 = src.clone();
-    let msg = big_stack(move || pebble::analyze(&src2, &CheckOptions::default()).diagnostics.iter().find(|d| d.code == "E0401").map(|d| d.message.clone()).unwrap_or_default());
-    assert!(msg.contains("Option::Some(Color::Green)") && msg.contains("Option::Some(Color::Blue)"), "{msg}");
+    let msg = big_stack(move || {
+        pebble::analyze(&src2, &CheckOptions::default())
+            .diagnostics
+            .iter()
+            .find(|d| d.code == "E0401")
+            .map(|d| d.message.clone())
+            .unwrap_or_default()
+    });
+    assert!(
+        msg.contains("Option::Some(Color::Green)") && msg.contains("Option::Some(Color::Blue)"),
+        "{msg}"
+    );
 }
 
 // ---------------------------------------------------------------- typing
@@ -165,7 +234,10 @@ fn inference_and_generics() {
 fn never_type_rules() {
     assert!(codes("fn f(c: bool) -> int { let x: int = if c { 1 } else { return 0 }; x }\nfn main() { println(to_str(f(true))); }").is_empty());
     assert!(codes("fn f() -> int { loop { } }\nfn main() { println(to_str(f())); }").is_empty());
-    assert!(codes("fn f() -> int { loop { break 1; } }\nfn main() { println(to_str(f())); }").is_empty());
+    assert!(
+        codes("fn f() -> int { loop { break 1; } }\nfn main() { println(to_str(f())); }")
+            .is_empty()
+    );
 }
 
 #[test]
@@ -210,15 +282,33 @@ fn semantic_index_queries() {
         // Outline.
         let names: Vec<String> = ix.symbols().iter().map(|s| s.name.clone()).collect();
         for want in ["P", "x", "add", "a", "b", "main", "p", "r"] {
-            assert!(names.iter().any(|n| n == want), "missing symbol {want} in {names:?}");
+            assert!(
+                names.iter().any(|n| n == want),
+                "missing symbol {want} in {names:?}"
+            );
         }
         // Completion: `r` is not visible before its declaration, `p` is.
         let before_r = src.find("let r").unwrap();
-        let labels = |o: usize| ix.completions_at(o).into_iter().map(|c| c.label).collect::<Vec<_>>();
-        assert!(labels(before_r).contains(&"p".to_string()) && !labels(before_r).contains(&"r".to_string()));
+        let labels = |o: usize| {
+            ix.completions_at(o)
+                .into_iter()
+                .map(|c| c.label)
+                .collect::<Vec<_>>()
+        };
+        assert!(
+            labels(before_r).contains(&"p".to_string())
+                && !labels(before_r).contains(&"r".to_string())
+        );
         assert!(labels(src.find("println").unwrap()).contains(&"r".to_string()));
-        assert!(labels(before_r).contains(&"add".to_string()) && labels(before_r).contains(&"len".to_string()));
-        assert!(ix.fields_of(&an.hir.def(an.hir.structs[0].def).ty.clone().unwrap()).iter().any(|c| c.label == "x"));
+        assert!(
+            labels(before_r).contains(&"add".to_string())
+                && labels(before_r).contains(&"len".to_string())
+        );
+        assert!(
+            ix.fields_of(&an.hir.def(an.hir.structs[0].def).ty.clone().unwrap())
+                .iter()
+                .any(|c| c.label == "x")
+        );
         assert!(ix.node_at(off).is_some());
     });
 }
@@ -232,14 +322,29 @@ fn interpreter_limits_and_oracle_semantics() {
             let an = pebble::analyze(src, &CheckOptions::default());
             assert!(!an.has_errors(), "{:?}", an.diagnostics);
             let mut out = Vec::new();
-            let r = pebble::interp::run_with(&an.hir, &mut out, &pebble::interp::RunOptions { max_depth: 50, fuel: 10_000 });
+            let r = pebble::interp::run_with(
+                &an.hir,
+                &mut out,
+                &pebble::interp::RunOptions {
+                    max_depth: 50,
+                    fuel: 10_000,
+                },
+            );
             (String::from_utf8(out).unwrap(), r)
         };
         let (_, r) = run("fn f(n: int) -> int { f(n + 1) }\nfn main() { f(0); }");
-        assert_eq!(r.unwrap_err().kind, pebble::interp::RuntimeErrorKind::DepthLimit);
+        assert_eq!(
+            r.unwrap_err().kind,
+            pebble::interp::RuntimeErrorKind::DepthLimit
+        );
         let (_, r) = run("fn main() { loop { } }");
-        assert_eq!(r.unwrap_err().kind, pebble::interp::RuntimeErrorKind::FuelExhausted);
-        let (out, r) = run("fn main() { println(\"x\"); let a = 9223372036854775807; println(to_str(a + 1)); }");
+        assert_eq!(
+            r.unwrap_err().kind,
+            pebble::interp::RuntimeErrorKind::FuelExhausted
+        );
+        let (out, r) = run(
+            "fn main() { println(\"x\"); let a = 9223372036854775807; println(to_str(a + 1)); }",
+        );
         assert_eq!(out, "x\n");
         let e = r.unwrap_err();
         assert_eq!(e.kind, pebble::interp::RuntimeErrorKind::Overflow);

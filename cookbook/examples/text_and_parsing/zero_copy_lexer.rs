@@ -43,13 +43,26 @@ impl<'a> Iterator for Lexer<'a> {
             let b = *bytes.get(self.pos)?;
             match b {
                 b' ' | b'\t' | b'\n' => self.pos += 1,
-                b'(' => { self.pos += 1; return Some(Token::LParen) }
-                b')' => { self.pos += 1; return Some(Token::RParen) }
-                b'-' if bytes.get(self.pos + 1) == Some(&b'>') => { self.pos += 2; return Some(Token::Arrow) }
-                b if b.is_ascii_alphabetic() || b == b'_' => {
-                    return Some(Token::Ident(self.take_while(|c| c.is_ascii_alphanumeric() || c == b'_')))
+                b'(' => {
+                    self.pos += 1;
+                    return Some(Token::LParen);
                 }
-                b if b.is_ascii_digit() => return Some(Token::Num(self.take_while(|c| c.is_ascii_digit()))),
+                b')' => {
+                    self.pos += 1;
+                    return Some(Token::RParen);
+                }
+                b'-' if bytes.get(self.pos + 1) == Some(&b'>') => {
+                    self.pos += 2;
+                    return Some(Token::Arrow);
+                }
+                b if b.is_ascii_alphabetic() || b == b'_' => {
+                    return Some(Token::Ident(
+                        self.take_while(|c| c.is_ascii_alphanumeric() || c == b'_'),
+                    ));
+                }
+                b if b.is_ascii_digit() => {
+                    return Some(Token::Num(self.take_while(|c| c.is_ascii_digit())));
+                }
                 _ => self.pos += 1, // unknown byte: skip (a real lexer would report an error with a span)
             }
         }

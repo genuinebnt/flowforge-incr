@@ -109,7 +109,11 @@ fn subsets(n: u32) -> Vec<u32> {
 
 /// B_i = {R_0 .. R_i}: the nodes "smaller or equal" to i. Excluding them is what makes DPccp duplicate-free.
 fn bset(i: u32) -> u32 {
-    if i >= 31 { u32::MAX } else { (1u32 << (i + 1)) - 1 }
+    if i >= 31 {
+        u32::MAX
+    } else {
+        (1u32 << (i + 1)) - 1
+    }
 }
 
 /// B_min(S): all nodes up to and including the lowest node of S.
@@ -123,8 +127,8 @@ struct Query {
     n: usize,
     card: Vec<f64>,
     pairs: Vec<(usize, usize, f64)>,
-    sel: Vec<f64>,       // dense n*n selectivity, 1.0 when no predicate
-    has: Vec<bool>,      // dense n*n edge presence
+    sel: Vec<f64>,  // dense n*n selectivity, 1.0 when no predicate
+    has: Vec<bool>, // dense n*n edge presence
     adj: Vec<Vec<usize>>,
 }
 
@@ -141,7 +145,14 @@ impl Query {
             adj[a].push(b);
             adj[b].push(a);
         }
-        Query { n, card, pairs, sel, has, adj }
+        Query {
+            n,
+            card,
+            pairs,
+            sel,
+            has,
+            adj,
+        }
     }
 
     /// Cardinality of joining exactly `members`: product of base cards times every predicate fully inside the set.
@@ -162,7 +173,15 @@ impl Query {
     }
 
     fn to_graph(&self) -> Graph {
-        let edges = self.pairs.iter().map(|&(a, b, s)| HEdge { u: 1 << a, v: 1 << b, sel: s }).collect();
+        let edges = self
+            .pairs
+            .iter()
+            .map(|&(a, b, s)| HEdge {
+                u: 1 << a,
+                v: 1 << b,
+                sel: s,
+            })
+            .collect();
         Graph::new(self.card.clone(), edges)
     }
 }
@@ -176,10 +195,18 @@ enum Shape {
     Random,
 }
 
-const SHAPES: [Shape; 5] = [Shape::Chain, Shape::Cycle, Shape::Star, Shape::Clique, Shape::Random];
+const SHAPES: [Shape; 5] = [
+    Shape::Chain,
+    Shape::Cycle,
+    Shape::Star,
+    Shape::Clique,
+    Shape::Random,
+];
 
 fn gen_query(rng: &mut Rng, shape: Shape, n: usize) -> Query {
-    let card: Vec<f64> = (0..n).map(|_| 10f64.powf(1.0 + 4.0 * rng.unit()).round()).collect();
+    let card: Vec<f64> = (0..n)
+        .map(|_| 10f64.powf(1.0 + 4.0 * rng.unit()).round())
+        .collect();
     let mut seen: HashSet<(usize, usize)> = HashSet::new();
     let mut raw: Vec<(usize, usize)> = Vec::new();
     let mut add = |a: usize, b: usize, raw: &mut Vec<(usize, usize)>| {
@@ -233,9 +260,9 @@ struct Graph {
     n: usize,
     card: Vec<f64>,
     edges: Vec<HEdge>,
-    adj: Vec<u32>,        // neighbours through SIMPLE edges only
-    simple: bool,         // every edge joins two single relations
-    card_of: Vec<f64>,    // cardinality of the join result of every subset
+    adj: Vec<u32>,     // neighbours through SIMPLE edges only
+    simple: bool,      // every edge joins two single relations
+    card_of: Vec<f64>, // cardinality of the join result of every subset
 }
 
 impl Graph {
@@ -263,7 +290,14 @@ impl Graph {
             }
             card_of[s as usize] = c;
         }
-        Graph { n, card, edges, adj, simple, card_of }
+        Graph {
+            n,
+            card,
+            edges,
+            adj,
+            simple,
+            card_of,
+        }
     }
 
     fn full(&self) -> u32 {
@@ -280,7 +314,9 @@ impl Graph {
         if self.simple {
             return self.neigh(a) & b != 0;
         }
-        self.edges.iter().any(|e| (e.u & a == e.u && e.v & b == e.v) || (e.v & a == e.v && e.u & b == e.u))
+        self.edges
+            .iter()
+            .any(|e| (e.u & a == e.u && e.v & b == e.v) || (e.v & a == e.v && e.u & b == e.u))
     }
 
     /// Connectivity of the sub-graph induced on `s` (simple edges only).
@@ -310,12 +346,20 @@ impl Dp {
         for i in 0..g.n {
             cost[1 << i] = 0.0;
         }
-        Dp { cost, split: vec![0; 1 << g.n], pairs: 0, checks: 0 }
+        Dp {
+            cost,
+            split: vec![0; 1 << g.n],
+            pairs: 0,
+            checks: 0,
+        }
     }
 
     /// Cost the join S1 x S2. The asserts prove that the enumeration order always has both inputs solved already.
     fn relax(&mut self, g: &Graph, a: u32, b: u32) {
-        assert!(self.cost[a as usize].is_finite() && self.cost[b as usize].is_finite(), "input plan not ready");
+        assert!(
+            self.cost[a as usize].is_finite() && self.cost[b as usize].is_finite(),
+            "input plan not ready"
+        );
         self.pairs += 1;
         let s = (a | b) as usize;
         let c = self.cost[a as usize] + self.cost[b as usize] + g.card_of[s];
@@ -349,7 +393,9 @@ fn dp_size(g: &Graph) -> Dp {
             }
         }
         // plans of size s now exist exactly for the connected subsets of size s
-        by_size[s] = (1..=g.full()).filter(|m| m.count_ones() as usize == s && dp.cost[*m as usize].is_finite()).collect();
+        by_size[s] = (1..=g.full())
+            .filter(|m| m.count_ones() as usize == s && dp.cost[*m as usize].is_finite())
+            .collect();
     }
     dp.pairs /= 2; // every unordered pair was seen as (a,b) and (b,a)
     dp
@@ -370,7 +416,10 @@ fn dp_sub(g: &Graph) -> Dp {
             let b = s ^ a;
             if b != 0 {
                 dp.checks += 1;
-                if dp.cost[a as usize].is_finite() && dp.cost[b as usize].is_finite() && g.edge_between(a, b) {
+                if dp.cost[a as usize].is_finite()
+                    && dp.cost[b as usize].is_finite()
+                    && g.edge_between(a, b)
+                {
                     dp.relax(g, a, b);
                 }
             }
@@ -544,7 +593,11 @@ impl TopDown<'_> {
         if let Some(&c) = self.memo.get(&s) {
             return c;
         }
-        let parts = if self.branch { self.parts_branch(s) } else { self.parts_naive(s) };
+        let parts = if self.branch {
+            self.parts_branch(s)
+        } else {
+            self.parts_naive(s)
+        };
         let mut best = INF;
         for (a, b) in parts {
             self.pairs += 1;
@@ -599,7 +652,13 @@ impl TopDown<'_> {
 }
 
 fn top_down(g: &Graph, branch: bool) -> (f64, u64, u64) {
-    let mut td = TopDown { g, memo: HashMap::new(), branch, checks: 0, pairs: 0 };
+    let mut td = TopDown {
+        g,
+        memo: HashMap::new(),
+        branch,
+        checks: 0,
+        pairs: 0,
+    };
     let c = td.best(g.full());
     (c, td.pairs, td.checks)
 }
@@ -628,11 +687,18 @@ fn brute(g: &Graph, s: u32) -> Option<f64> {
 fn explain(g: &Graph, dp: &Dp, s: u32, depth: usize, out: &mut String) {
     let pad = "  ".repeat(depth);
     if s.count_ones() == 1 {
-        out.push_str(&format!("{pad}Scan R{} (rows={:.0})\n", s.trailing_zeros(), g.card_of[s as usize]));
+        out.push_str(&format!(
+            "{pad}Scan R{} (rows={:.0})\n",
+            s.trailing_zeros(),
+            g.card_of[s as usize]
+        ));
         return;
     }
     let a = dp.split[s as usize];
-    out.push_str(&format!("{pad}Join (rows={:.1}, cost={:.1})\n", g.card_of[s as usize], dp.cost[s as usize]));
+    out.push_str(&format!(
+        "{pad}Join (rows={:.1}, cost={:.1})\n",
+        g.card_of[s as usize], dp.cost[s as usize]
+    ));
     explain(g, dp, a, depth + 1, out);
     explain(g, dp, s ^ a, depth + 1, out);
 }
@@ -646,7 +712,11 @@ struct Cl {
 }
 
 fn single(q: &Query, i: usize) -> Cl {
-    Cl { mem: vec![i], card: q.card[i], cost: 0.0 }
+    Cl {
+        mem: vec![i],
+        card: q.card[i],
+        cost: 0.0,
+    }
 }
 
 /// Selectivity product between two clusters and whether any predicate links them.
@@ -665,7 +735,11 @@ fn link(q: &Query, a: &Cl, b: &Cl) -> (bool, f64) {
 
 fn join_cl(a: &Cl, b: &Cl, sel: f64) -> Cl {
     let card = a.card * b.card * sel;
-    Cl { mem: a.mem.iter().chain(&b.mem).copied().collect(), card, cost: a.cost + b.cost + card }
+    Cl {
+        mem: a.mem.iter().chain(&b.mem).copied().collect(),
+        card,
+        cost: a.cost + b.cost + card,
+    }
 }
 
 /// Greedy Operator Ordering: repeatedly merge the linked cluster pair with the smallest result cardinality.
@@ -693,7 +767,9 @@ fn goo(q: &Query) -> f64 {
 /// Greedy linear order: start at the smallest relation, then repeatedly append the linked relation giving the smallest prefix.
 /// (Neumann's version uses IKKBZ ranks; a greedy prefix works the same way for the demo and is cheaper to read.)
 fn greedy_order(q: &Query) -> Vec<usize> {
-    let start = (0..q.n).min_by(|&a, &b| q.card[a].partial_cmp(&q.card[b]).unwrap()).unwrap();
+    let start = (0..q.n)
+        .min_by(|&a, &b| q.card[a].partial_cmp(&q.card[b]).unwrap())
+        .unwrap();
     let mut order = vec![start];
     let mut used = vec![false; q.n];
     used[start] = true;
@@ -752,7 +828,8 @@ fn linearized_dp(q: &Query, order: &[usize]) -> f64 {
                     continue;
                 }
                 // a split is legal only if some predicate crosses it (no cross products)
-                let crosses = (i..=k).any(|a| q.adj[order[a]].iter().any(|&b| pos[b] > k && pos[b] <= j));
+                let crosses =
+                    (i..=k).any(|a| q.adj[order[a]].iter().any(|&b| pos[b] > k && pos[b] <= j));
                 if crosses {
                     best = best.min(l + r + card[idx(i, j)]);
                 }
@@ -814,15 +891,22 @@ fn idp(q: &Query, k: usize) -> f64 {
             // a hub with 199 neighbours has C(199,3) connected 4-sets; like real IDP implementations cap the work per round
             level.truncate(LEVEL_BUDGET);
             for t in &level {
-                let members: Vec<usize> = t.iter().flat_map(|&c| cls[c].mem.iter().copied()).collect();
+                let members: Vec<usize> =
+                    t.iter().flat_map(|&c| cls[c].mem.iter().copied()).collect();
                 let card = q.card_of(&members);
                 let mut bc = INF;
                 for mask in 1..(1usize << t.len()) - 1 {
                     if mask & 1 == 0 {
                         continue; // unordered splits: the first cluster is always on the left
                     }
-                    let a: Vec<usize> = (0..t.len()).filter(|i| mask >> i & 1 == 1).map(|i| t[i]).collect();
-                    let b: Vec<usize> = (0..t.len()).filter(|i| mask >> i & 1 == 0).map(|i| t[i]).collect();
+                    let a: Vec<usize> = (0..t.len())
+                        .filter(|i| mask >> i & 1 == 1)
+                        .map(|i| t[i])
+                        .collect();
+                    let b: Vec<usize> = (0..t.len())
+                        .filter(|i| mask >> i & 1 == 0)
+                        .map(|i| t[i])
+                        .collect();
                     if let (Some(x), Some(y)) = (best.get(&a), best.get(&b)) {
                         bc = bc.min(x.0 + y.0 + card);
                     }
@@ -835,7 +919,9 @@ fn idp(q: &Query, k: usize) -> f64 {
             .iter()
             .min_by(|a, b| {
                 let (x, y) = (best[*a], best[*b]);
-                x.1.partial_cmp(&y.1).unwrap().then(x.0.partial_cmp(&y.0).unwrap())
+                x.1.partial_cmp(&y.1)
+                    .unwrap()
+                    .then(x.0.partial_cmp(&y.0).unwrap())
             })
             .unwrap()
             .clone();
@@ -867,14 +953,24 @@ fn adaptive(q: &Query) -> (f64, &'static str) {
 /// Relations arrive in groups of 1-2; each group is tied to 1-2 earlier relations by ONE hyperedge, like a join whose
 /// predicate (or outer-join constraint) needs both of those relations on the same side.
 fn gen_hyper(rng: &mut Rng, n: usize) -> Graph {
-    let card: Vec<f64> = (0..n).map(|_| 10f64.powf(1.0 + 3.0 * rng.unit()).round()).collect();
+    let card: Vec<f64> = (0..n)
+        .map(|_| 10f64.powf(1.0 + 3.0 * rng.unit()).round())
+        .collect();
     let mut edges = Vec::new();
     let mut placed = 0usize;
     while placed < n {
-        let g = if n - placed >= 2 && rng.below(2) == 0 { 2 } else { 1 };
+        let g = if n - placed >= 2 && rng.below(2) == 0 {
+            2
+        } else {
+            1
+        };
         let group: u32 = (placed..placed + g).fold(0, |m, i| m | 1 << i);
         if g == 2 {
-            edges.push(HEdge { u: 1 << placed, v: 1 << (placed + 1), sel: 0.01 + 0.2 * rng.unit() });
+            edges.push(HEdge {
+                u: 1 << placed,
+                v: 1 << (placed + 1),
+                sel: 0.01 + 0.2 * rng.unit(),
+            });
         }
         if placed > 0 {
             let want = 1 + rng.below(2.min(placed) as u64) as usize;
@@ -882,7 +978,11 @@ fn gen_hyper(rng: &mut Rng, n: usize) -> Graph {
             while (u.count_ones() as usize) < want {
                 u |= 1 << rng.below(placed as u64);
             }
-            edges.push(HEdge { u, v: group, sel: 10f64.powf(-3.0 * rng.unit()) });
+            edges.push(HEdge {
+                u,
+                v: group,
+                sel: 10f64.powf(-3.0 * rng.unit()),
+            });
         }
         placed += g;
     }
@@ -901,18 +1001,39 @@ fn check_equivalence() -> [[u64; 6]; 5] {
         let (size, sub, ccp, hyp) = (dp_size(&g), dp_sub(&g), dp_ccp(&g), dp_hyp(&g));
         let (tn, tb) = (top_down(&g, false), top_down(&g, true));
         let opt = ccp.best(&g);
-        assert!(opt.is_finite(), "{shape:?} n={n}: connected query must have a plan");
-        for (name, c) in [("DPsize", size.best(&g)), ("DPsub", sub.best(&g)), ("DPhyp", hyp.best(&g)), ("TD naive", tn.0), ("TD branch", tb.0)] {
-            assert!(same(c, opt), "{name} disagrees on {shape:?} n={n}: {c} vs {opt}");
+        assert!(
+            opt.is_finite(),
+            "{shape:?} n={n}: connected query must have a plan"
+        );
+        for (name, c) in [
+            ("DPsize", size.best(&g)),
+            ("DPsub", sub.best(&g)),
+            ("DPhyp", hyp.best(&g)),
+            ("TD naive", tn.0),
+            ("TD branch", tb.0),
+        ] {
+            assert!(
+                same(c, opt),
+                "{name} disagrees on {shape:?} n={n}: {c} vs {opt}"
+            );
         }
         if n <= 6 {
-            assert!(same(brute(&g, g.full()).unwrap(), opt), "brute force disagrees");
+            assert!(
+                same(brute(&g, g.full()).unwrap(), opt),
+                "brute force disagrees"
+            );
         }
         // every csg-cmp pair is visited exactly once by DPccp, DPhyp, DPsub, DPsize/2 and both partitioners
         let p = ccp.pairs;
         assert_eq!(ccp.checks, p, "DPccp must not waste candidates");
-        assert!(sub.pairs == p && size.pairs == p && hyp.pairs == p && tn.1 == p && tb.1 == p, "pair counts differ {shape:?} n={n}");
-        assert!(tb.2 <= tn.2, "branching must not test more splits than generate-and-test");
+        assert!(
+            sub.pairs == p && size.pairs == p && hyp.pairs == p && tn.1 == p && tb.1 == p,
+            "pair counts differ {shape:?} n={n}"
+        );
+        assert!(
+            tb.2 <= tn.2,
+            "branching must not test more splits than generate-and-test"
+        );
         let t = &mut totals[q_no % 5];
         t[0] += 1;
         t[1] += size.checks;
@@ -936,7 +1057,11 @@ fn closed_form_clique(n: u64) -> u64 {
 
 fn check_closed_forms(rng: &mut Rng) {
     for n in 2..=12usize {
-        for (shape, f) in [(Shape::Chain, closed_form_chain as fn(u64) -> u64), (Shape::Star, closed_form_star), (Shape::Clique, closed_form_clique)] {
+        for (shape, f) in [
+            (Shape::Chain, closed_form_chain as fn(u64) -> u64),
+            (Shape::Star, closed_form_star),
+            (Shape::Clique, closed_form_clique),
+        ] {
             let g = gen_query(rng, shape, n).to_graph();
             let dp = dp_ccp(&g);
             assert_eq!(dp.pairs, f(n as u64), "{shape:?} n={n}");
@@ -955,8 +1080,15 @@ fn check_hypergraphs() -> (usize, usize) {
         match oracle {
             Some(c) => {
                 planned += 1;
-                assert!(same(hyp.best(&g), c) && same(sub.best(&g), c), "DPhyp != brute force on n={n}: {} vs {c}", hyp.best(&g));
-                assert_eq!(hyp.pairs, sub.pairs, "DPhyp must enumerate exactly the valid pairs");
+                assert!(
+                    same(hyp.best(&g), c) && same(sub.best(&g), c),
+                    "DPhyp != brute force on n={n}: {} vs {c}",
+                    hyp.best(&g)
+                );
+                assert_eq!(
+                    hyp.pairs, sub.pairs,
+                    "DPhyp must enumerate exactly the valid pairs"
+                );
             }
             None => {
                 impossible += 1;
@@ -975,14 +1107,20 @@ fn check_heuristics(rng: &mut Rng) {
         let opt = dp_ccp(&g).best(&g);
         let (gc, lc, ic, (ac, _)) = (goo(&q), linearized(&q), idp(&q, 3), adaptive(&q));
         for (name, c) in [("GOO", gc), ("linearised", lc), ("IDP-3", ic)] {
-            assert!(c >= opt * (1.0 - 1e-9), "{name} beat the optimum: {c} < {opt}");
+            assert!(
+                c >= opt * (1.0 - 1e-9),
+                "{name} beat the optimum: {c} < {opt}"
+            );
         }
         assert!(same(ac, opt), "adaptive uses exact DP at n<=12");
         if n <= 9 {
             assert!(same(idp(&q, n), opt), "IDP with k=n is exact DP");
         }
         let order = greedy_order(&q);
-        assert!(linearized_dp(&q, &order) <= left_deep_cost(&q, &order) * (1.0 + 1e-9), "interval DP includes the left-deep tree");
+        assert!(
+            linearized_dp(&q, &order) <= left_deep_cost(&q, &order) * (1.0 + 1e-9),
+            "interval DP includes the left-deep tree"
+        );
     }
 }
 
@@ -994,74 +1132,151 @@ fn demo_plan() {
     let dp = dp_ccp(&g);
     let mut s = String::new();
     explain(&g, &dp, g.full(), 1, &mut s);
-    println!("optimal plan for a 5-relation random query (C_out cost {:.1}):\n{s}", dp.best(&g));
+    println!(
+        "optimal plan for a 5-relation random query (C_out cost {:.1}):\n{s}",
+        dp.best(&g)
+    );
 }
 
 fn demo_hyper() {
     // R0 -- R1 (simple), ({R0,R1}) -- R2 (complex predicate / outer-join barrier), R2 -- R3 (simple)
     let card = vec![1000.0, 200.0, 50.0, 4000.0];
     let edges = vec![
-        HEdge { u: 0b0001, v: 0b0010, sel: 0.01 },
-        HEdge { u: 0b0011, v: 0b0100, sel: 0.02 },
-        HEdge { u: 0b0100, v: 0b1000, sel: 0.001 },
+        HEdge {
+            u: 0b0001,
+            v: 0b0010,
+            sel: 0.01,
+        },
+        HEdge {
+            u: 0b0011,
+            v: 0b0100,
+            sel: 0.02,
+        },
+        HEdge {
+            u: 0b0100,
+            v: 0b1000,
+            sel: 0.001,
+        },
     ];
     let g = Graph::new(card, edges);
     let dp = dp_hyp(&g);
     let mut s = String::new();
     explain(&g, &dp, g.full(), 1, &mut s);
-    println!("DPhyp on a hypergraph ({{R0,R1}}-R2 must stay together; R2 cannot join R0 or R1 alone), cost {:.1}:\n{s}", dp.best(&g));
+    println!(
+        "DPhyp on a hypergraph ({{R0,R1}}-R2 must stay together; R2 cannot join R0 or R1 alone), cost {:.1}:\n{s}",
+        dp.best(&g)
+    );
     assert!(same(dp.best(&g), brute(&g, g.full()).unwrap()));
     assert!(g.edge_between(0b0011, 0b0100) && !g.edge_between(0b0001, 0b0100));
 }
 
 fn counts_table(rng: &mut Rng, n: usize) {
     println!("search effort at n={n} (candidate pairs examined; useful = csg-cmp pairs):");
-    println!("  {:<7} {:>10} {:>10} {:>10} {:>10} {:>11} {:>11}", "shape", "useful", "DPsize", "DPsub", "DPccp", "TD-naive", "TD-branch");
-    for shape in [Shape::Chain, Shape::Cycle, Shape::Star, Shape::Clique, Shape::Random] {
+    println!(
+        "  {:<7} {:>10} {:>10} {:>10} {:>10} {:>11} {:>11}",
+        "shape", "useful", "DPsize", "DPsub", "DPccp", "TD-naive", "TD-branch"
+    );
+    for shape in [
+        Shape::Chain,
+        Shape::Cycle,
+        Shape::Star,
+        Shape::Clique,
+        Shape::Random,
+    ] {
         let g = gen_query(rng, shape, n).to_graph();
         let (size, sub, ccp) = (dp_size(&g), dp_sub(&g), dp_ccp(&g));
         let (tn, tb) = (top_down(&g, false), top_down(&g, true));
         println!(
             "  {:<7} {:>10} {:>10} {:>10} {:>10} {:>11} {:>11}",
-            format!("{shape:?}"), ccp.pairs, size.checks, sub.checks, ccp.checks, tn.2, tb.2
+            format!("{shape:?}"),
+            ccp.pairs,
+            size.checks,
+            sub.checks,
+            ccp.checks,
+            tn.2,
+            tb.2
         );
         assert!(ccp.checks <= size.checks.min(sub.checks));
     }
 }
 
 fn quality_table(rng: &mut Rng) {
-    println!("plan quality, n=12, mean cost ratio to the optimum over 10 queries per shape (1.00 = optimal):");
-    println!("  {:<7} {:>8} {:>8} {:>8} {:>8} {:>8}", "shape", "GOO", "IDP-3", "IDP-5", "linear", "adaptive");
+    println!(
+        "plan quality, n=12, mean cost ratio to the optimum over 10 queries per shape (1.00 = optimal):"
+    );
+    println!(
+        "  {:<7} {:>8} {:>8} {:>8} {:>8} {:>8}",
+        "shape", "GOO", "IDP-3", "IDP-5", "linear", "adaptive"
+    );
     for shape in SHAPES {
         let mut r = [0.0f64; 5];
         for _ in 0..10 {
             let q = gen_query(rng, shape, 12);
             let g = q.to_graph();
             let opt = dp_ccp(&g).best(&g);
-            for (k, c) in [goo(&q), idp(&q, 3), idp(&q, 5), linearized(&q), adaptive(&q).0].into_iter().enumerate() {
+            for (k, c) in [
+                goo(&q),
+                idp(&q, 3),
+                idp(&q, 5),
+                linearized(&q),
+                adaptive(&q).0,
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 r[k] += c / opt / 10.0;
             }
         }
-        println!("  {:<7} {:>8.2} {:>8.2} {:>8.2} {:>8.2} {:>8.2}", format!("{shape:?}"), r[0], r[1], r[2], r[3], r[4]);
+        println!(
+            "  {:<7} {:>8.2} {:>8.2} {:>8.2} {:>8.2} {:>8.2}",
+            format!("{shape:?}"),
+            r[0],
+            r[1],
+            r[2],
+            r[3],
+            r[4]
+        );
     }
 }
 
 fn large_table(rng: &mut Rng) {
-    println!("large queries: cost relative to the best heuristic on that query (1.00 = best), and milliseconds:");
-    println!("  {:<7} {:>4} | {:>14} {:>14} {:>14} {:>14}", "shape", "n", "GOO", "IDP-4", "linearised", "adaptive");
+    println!(
+        "large queries: cost relative to the best heuristic on that query (1.00 = best), and milliseconds:"
+    );
+    println!(
+        "  {:<7} {:>4} | {:>14} {:>14} {:>14} {:>14}",
+        "shape", "n", "GOO", "IDP-4", "linearised", "adaptive"
+    );
     for shape in [Shape::Chain, Shape::Cycle, Shape::Star, Shape::Random] {
         for n in [50usize, 100, 200] {
             let q = gen_query(rng, shape, n);
             let mut res: Vec<(f64, u128)> = Vec::new();
-            for f in [goo as fn(&Query) -> f64, |q| idp(q, 4), linearized, |q| adaptive(q).0] {
+            for f in [
+                goo as fn(&Query) -> f64,
+                |q| idp(q, 4),
+                linearized,
+                |q| adaptive(q).0,
+            ] {
                 let t = Instant::now();
                 let c = f(&q);
                 res.push((c, t.elapsed().as_millis()));
             }
             let best = res.iter().map(|r| r.0).fold(INF, f64::min);
-            assert!(res.iter().all(|r| r.0.is_finite() && r.0 > 0.0), "{shape:?} n={n}: {:?}", res.iter().map(|r| r.0).collect::<Vec<_>>());
+            assert!(
+                res.iter().all(|r| r.0.is_finite() && r.0 > 0.0),
+                "{shape:?} n={n}: {:?}",
+                res.iter().map(|r| r.0).collect::<Vec<_>>()
+            );
             let cell = |r: &(f64, u128)| format!("{:>7.2} {:>4}ms", r.0 / best, r.1);
-            println!("  {:<7} {:>4} | {:>14} {:>14} {:>14} {:>14}", format!("{shape:?}"), n, cell(&res[0]), cell(&res[1]), cell(&res[2]), cell(&res[3]));
+            println!(
+                "  {:<7} {:>4} | {:>14} {:>14} {:>14} {:>14}",
+                format!("{shape:?}"),
+                n,
+                cell(&res[0]),
+                cell(&res[1]),
+                cell(&res[2]),
+                cell(&res[3])
+            );
         }
     }
 }
@@ -1072,11 +1287,25 @@ fn main() {
     demo_hyper();
 
     let totals = check_equivalence();
-    println!("2000 random queries (n<=10): DPsize = DPsub = DPccp = DPhyp = TD-naive = TD-branch (cost and pair counts), brute force n<=6 OK");
+    println!(
+        "2000 random queries (n<=10): DPsize = DPsub = DPccp = DPhyp = TD-naive = TD-branch (cost and pair counts), brute force n<=6 OK"
+    );
     println!("candidate checks summed per shape:");
-    println!("  {:<7} {:>6} {:>11} {:>11} {:>10} {:>11} {:>11}", "shape", "n_q", "DPsize", "DPsub", "useful", "TD-naive", "TD-branch");
+    println!(
+        "  {:<7} {:>6} {:>11} {:>11} {:>10} {:>11} {:>11}",
+        "shape", "n_q", "DPsize", "DPsub", "useful", "TD-naive", "TD-branch"
+    );
     for (i, t) in totals.iter().enumerate() {
-        println!("  {:<7} {:>6} {:>11} {:>11} {:>10} {:>11} {:>11}", format!("{:?}", SHAPES[i]), t[0], t[1], t[2], t[3], t[4], t[5]);
+        println!(
+            "  {:<7} {:>6} {:>11} {:>11} {:>10} {:>11} {:>11}",
+            format!("{:?}", SHAPES[i]),
+            t[0],
+            t[1],
+            t[2],
+            t[3],
+            t[4],
+            t[5]
+        );
         assert!(t[1] >= t[3] && t[2] >= t[3]);
     }
     // DPsize/DPsub must test strictly more than DPccp on the sparse shapes
@@ -1084,17 +1313,28 @@ fn main() {
 
     let mut rng = Rng::new(99);
     check_closed_forms(&mut rng);
-    println!("DPccp pair counts match closed forms for n=2..12: chain (n^3-n)/6, star (n-1)2^(n-2), clique (3^n-2^(n+1)+1)/2");
+    println!(
+        "DPccp pair counts match closed forms for n=2..12: chain (n^3-n)/6, star (n-1)2^(n-2), clique (3^n-2^(n+1)+1)/2"
+    );
     for n in [4u64, 8, 12] {
-        println!("  n={n:>2}: chain {:>7} star {:>7} clique {:>8}", closed_form_chain(n), closed_form_star(n), closed_form_clique(n));
+        println!(
+            "  n={n:>2}: chain {:>7} star {:>7} clique {:>8}",
+            closed_form_chain(n),
+            closed_form_star(n),
+            closed_form_clique(n)
+        );
     }
 
     let (planned, impossible) = check_hypergraphs();
-    println!("600 random hypergraphs: DPhyp == DPsub == brute force on {planned} plannable, correctly found no plan for {impossible}");
+    println!(
+        "600 random hypergraphs: DPhyp == DPsub == brute force on {planned} plannable, correctly found no plan for {impossible}"
+    );
     assert!(planned >= 300);
 
     check_heuristics(&mut rng);
-    println!("300 queries: GOO / IDP-3 / linearised never beat the optimum, IDP(k=n) and adaptive are exact, interval DP <= left-deep");
+    println!(
+        "300 queries: GOO / IDP-3 / linearised never beat the optimum, IDP(k=n) and adaptive are exact, interval DP <= left-deep"
+    );
 
     counts_table(&mut rng, 10);
     quality_table(&mut rng);

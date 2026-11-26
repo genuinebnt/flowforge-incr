@@ -241,7 +241,11 @@ impl Func {
         v
     }
     fn new_block(&mut self) -> usize {
-        self.blocks.push(Block { phis: vec![], insts: vec![], term: Term::Ret(Opnd::Const(0)) });
+        self.blocks.push(Block {
+            phis: vec![],
+            insts: vec![],
+            term: Term::Ret(Opnd::Const(0)),
+        });
         self.blocks.len() - 1
     }
     fn preds(&self) -> Vec<Vec<usize>> {
@@ -262,7 +266,10 @@ impl Func {
         }
     }
     fn count_insts(&self) -> usize {
-        self.blocks.iter().map(|b| b.insts.len() + b.phis.len()).sum()
+        self.blocks
+            .iter()
+            .map(|b| b.insts.len() + b.phis.len())
+            .sum()
     }
 }
 
@@ -273,16 +280,29 @@ impl fmt::Display for Func {
         for (b, blk) in self.blocks.iter().enumerate() {
             writeln!(w, "  b{b}:")?;
             for ph in &blk.phis {
-                let args: Vec<_> = ph.args.iter().map(|&(p, o)| format!("b{p}:{}", self.show(o))).collect();
+                let args: Vec<_> = ph
+                    .args
+                    .iter()
+                    .map(|&(p, o)| format!("b{p}:{}", self.show(o)))
+                    .collect();
                 writeln!(w, "    {} = phi({})", self.names[ph.dst], args.join(", "))?;
             }
             for i in &blk.insts {
                 match i {
-                    Inst::Def(d, Rhs::Copy(a)) => writeln!(w, "    {} = {}", self.names[*d], self.show(*a))?,
-                    Inst::Def(d, Rhs::Bin(op, a, c)) => {
-                        writeln!(w, "    {} = {} {} {}", self.names[*d], self.show(*a), op.sym(), self.show(*c))?
+                    Inst::Def(d, Rhs::Copy(a)) => {
+                        writeln!(w, "    {} = {}", self.names[*d], self.show(*a))?
                     }
-                    Inst::Def(d, Rhs::Load(s)) => writeln!(w, "    {} = load slot{s}", self.names[*d])?,
+                    Inst::Def(d, Rhs::Bin(op, a, c)) => writeln!(
+                        w,
+                        "    {} = {} {} {}",
+                        self.names[*d],
+                        self.show(*a),
+                        op.sym(),
+                        self.show(*c)
+                    )?,
+                    Inst::Def(d, Rhs::Load(s)) => {
+                        writeln!(w, "    {} = load slot{s}", self.names[*d])?
+                    }
                     Inst::Store(s, o) => writeln!(w, "    store slot{s}, {}", self.show(*o))?,
                 }
             }
@@ -425,8 +445,22 @@ impl Lowerer {
 }
 
 fn lower_prog(p: &Prog) -> Func {
-    let names = (0..p.nvars).map(|i| if i < p.nparams { format!("p{i}") } else { format!("v{i}") }).collect();
-    let f = Func { blocks: vec![], params: (0..p.nparams).collect(), names, orig: (0..p.nvars).collect(), nslots: 0 };
+    let names = (0..p.nvars)
+        .map(|i| {
+            if i < p.nparams {
+                format!("p{i}")
+            } else {
+                format!("v{i}")
+            }
+        })
+        .collect();
+    let f = Func {
+        blocks: vec![],
+        params: (0..p.nparams).collect(),
+        names,
+        orig: (0..p.nvars).collect(),
+        nslots: 0,
+    };
     let mut l = Lowerer { f, cur: 0 };
     l.cur = l.f.new_block();
     l.stmts(&p.body);
@@ -458,7 +492,11 @@ fn interp(f: &Func, args: &[i64]) -> i64 {
             .phis
             .iter()
             .map(|ph| {
-                let (_, o) = ph.args.iter().find(|(q, _)| *q == prev).expect("phi lacks an argument for the predecessor");
+                let (_, o) = ph
+                    .args
+                    .iter()
+                    .find(|(q, _)| *q == prev)
+                    .expect("phi lacks an argument for the predecessor");
                 (ph.dst, val(&vars, *o))
             })
             .collect();
@@ -468,7 +506,9 @@ fn interp(f: &Func, args: &[i64]) -> i64 {
         for i in &blk.insts {
             match i {
                 Inst::Def(d, Rhs::Copy(a)) => vars[*d] = val(&vars, *a),
-                Inst::Def(d, Rhs::Bin(op, a, c)) => vars[*d] = op.eval(val(&vars, *a), val(&vars, *c)),
+                Inst::Def(d, Rhs::Bin(op, a, c)) => {
+                    vars[*d] = op.eval(val(&vars, *a), val(&vars, *c))
+                }
                 Inst::Def(d, Rhs::Load(s)) => vars[*d] = slots[*s],
                 Inst::Store(s, o) => slots[*s] = val(&vars, *o),
             }
@@ -555,7 +595,11 @@ fn compute_dom(f: &Func) -> DomInfo {
                 if idom[p] == usize::MAX {
                     continue; // not processed yet (or unreachable)
                 }
-                new = if new == usize::MAX { p } else { intersect(&idom, &num, p, new) };
+                new = if new == usize::MAX {
+                    p
+                } else {
+                    intersect(&idom, &num, p, new)
+                };
             }
             if idom[b] != new {
                 idom[b] = new;
@@ -570,7 +614,11 @@ fn compute_dom(f: &Func) -> DomInfo {
     // Frontier: walk up from each predecessor of a join until we reach the join's idom.
     let mut frontier = vec![BTreeSet::new(); n];
     for &b in &rpo {
-        let ps: Vec<usize> = preds[b].iter().copied().filter(|&p| idom[p] != usize::MAX).collect();
+        let ps: Vec<usize> = preds[b]
+            .iter()
+            .copied()
+            .filter(|&p| idom[p] != usize::MAX)
+            .collect();
         if ps.len() >= 2 {
             for p in ps {
                 let mut runner = p;
@@ -581,7 +629,13 @@ fn compute_dom(f: &Func) -> DomInfo {
             }
         }
     }
-    DomInfo { idom, rpo, children, frontier, rounds }
+    DomInfo {
+        idom,
+        rpo,
+        children,
+        frontier,
+        rounds,
+    }
 }
 
 /// Two fingers walk up the (partial) dominator tree; entry has the smallest RPO number so deeper nodes have larger ones.
@@ -634,7 +688,9 @@ fn check_dominators(f: &Func, d: &DomInfo) {
     // DF(x) = { y : x dominates a predecessor of y, but does not strictly dominate y }
     for x in 0..f.blocks.len() {
         let want: BTreeSet<usize> = (0..f.blocks.len())
-            .filter(|&y| preds[y].iter().any(|&p| d.dominates(x, p)) && !(x != y && d.dominates(x, y)))
+            .filter(|&y| {
+                preds[y].iter().any(|&p| d.dominates(x, p)) && !(x != y && d.dominates(x, y))
+            })
             .collect();
         assert_eq!(d.frontier[x], want, "dominance frontier of b{x}");
     }
@@ -675,7 +731,13 @@ fn fresh_version(f: &mut Func, o: Var, counter: &mut [usize]) -> Var {
     f.new_var(name, Some(o))
 }
 
-fn rename(f: &mut Func, b: usize, dom: &DomInfo, stacks: &mut Vec<Vec<Var>>, counter: &mut Vec<usize>) {
+fn rename(
+    f: &mut Func,
+    b: usize,
+    dom: &DomInfo,
+    stacks: &mut Vec<Vec<Var>>,
+    counter: &mut Vec<usize>,
+) {
     let mut pushed: Vec<Var> = vec![];
     for i in 0..f.blocks[b].phis.len() {
         let o = f.orig[f.blocks[b].phis[i].dst];
@@ -694,7 +756,12 @@ fn rename(f: &mut Func, b: usize, dom: &DomInfo, stacks: &mut Vec<Vec<Var>>, cou
         }
     }
     // An unwritten variable reads as 0: the interpreter zero-initialises, and such phi inputs are dead anyway.
-    let top = |stacks: &Vec<Vec<Var>>, v: Var| stacks[v].last().map(|&n| Opnd::Var(n)).unwrap_or(Opnd::Const(0));
+    let top = |stacks: &Vec<Vec<Var>>, v: Var| {
+        stacks[v]
+            .last()
+            .map(|&n| Opnd::Var(n))
+            .unwrap_or(Opnd::Const(0))
+    };
     let mut insts = std::mem::take(&mut f.blocks[b].insts);
     for inst in insts.iter_mut() {
         for op in inst.operands_mut() {
@@ -753,7 +820,10 @@ fn to_ssa(f: &mut Func, dom: &DomInfo) -> usize {
         while let Some(b) = work.pop() {
             for &d in &dom.frontier[b] {
                 if placed.insert((d, x)) {
-                    f.blocks[d].phis.push(Phi { dst: x, args: vec![] });
+                    f.blocks[d].phis.push(Phi {
+                        dst: x,
+                        args: vec![],
+                    });
                     count += 1;
                     if !defsites[x].contains(&d) {
                         work.push(d); // a phi is itself a definition: iterate the frontier
@@ -774,7 +844,11 @@ fn check_ssa(f: &Func) -> usize {
     let preds = f.preds();
     let mut site: HashMap<Var, (usize, i64)> = HashMap::new();
     let mut define = |v: Var, b: usize, pos: i64| {
-        assert!(site.insert(v, (b, pos)).is_none(), "{} defined twice: not SSA", f.names[v]);
+        assert!(
+            site.insert(v, (b, pos)).is_none(),
+            "{} defined twice: not SSA",
+            f.names[v]
+        );
     };
     for &p in &f.params {
         define(p, 0, -1);
@@ -791,26 +865,48 @@ fn check_ssa(f: &Func) -> usize {
     }
     for (b, blk) in f.blocks.iter().enumerate() {
         let ok = |x: Var, pos: i64| {
-            let (db, dp) = *site.get(&x).unwrap_or_else(|| panic!("use of undefined {}", f.names[x]));
-            if db == b { dp < pos } else { dom.dominates(db, b) }
+            let (db, dp) = *site
+                .get(&x)
+                .unwrap_or_else(|| panic!("use of undefined {}", f.names[x]));
+            if db == b {
+                dp < pos
+            } else {
+                dom.dominates(db, b)
+            }
         };
         for ph in &blk.phis {
             let keys: BTreeSet<usize> = ph.args.iter().map(|a| a.0).collect();
-            assert_eq!(keys, preds[b].iter().copied().collect(), "phi args must match predecessors of b{b}");
+            assert_eq!(
+                keys,
+                preds[b].iter().copied().collect(),
+                "phi args must match predecessors of b{b}"
+            );
             for &(p, o) in &ph.args {
                 if let Some(x) = var_of(o) {
                     let (db, _) = site[&x];
-                    assert!(dom.dominates(db, p), "phi arg {} not dominated at end of b{p}", f.names[x]);
+                    assert!(
+                        dom.dominates(db, p),
+                        "phi arg {} not dominated at end of b{p}",
+                        f.names[x]
+                    );
                 }
             }
         }
         for (i, inst) in blk.insts.iter().enumerate() {
             for u in inst.uses() {
-                assert!(ok(u, i as i64), "use of {} in b{b} not dominated by its def", f.names[u]);
+                assert!(
+                    ok(u, i as i64),
+                    "use of {} in b{b} not dominated by its def",
+                    f.names[u]
+                );
             }
         }
         for u in blk.term.uses() {
-            assert!(ok(u, blk.insts.len() as i64), "terminator use of {} not dominated", f.names[u]);
+            assert!(
+                ok(u, blk.insts.len() as i64),
+                "terminator use of {} not dominated",
+                f.names[u]
+            );
         }
     }
     site.len()
@@ -868,7 +964,12 @@ fn propagate_and_fold(f: &mut Func, st: &mut OptStats) -> bool {
         }
         for ph in &blk.phis {
             // A phi whose inputs are all one value (ignoring itself) is just a copy of that value.
-            let distinct: BTreeSet<Opnd> = ph.args.iter().map(|a| a.1).filter(|o| *o != Opnd::Var(ph.dst)).collect();
+            let distinct: BTreeSet<Opnd> = ph
+                .args
+                .iter()
+                .map(|a| a.1)
+                .filter(|o| *o != Opnd::Var(ph.dst))
+                .collect();
             if distinct.len() == 1 {
                 repl.insert(ph.dst, *distinct.iter().next().unwrap());
             }
@@ -952,7 +1053,10 @@ fn simplify_cfg(f: &mut Func, st: &mut OptStats) -> bool {
                 let (taken, dead) = if k != 0 { (t, e) } else { (e, t) };
                 f.blocks[b].term = Term::Jump(taken);
                 if dead != taken {
-                    f.blocks[dead].phis.iter_mut().for_each(|ph| ph.args.retain(|a| a.0 != b));
+                    f.blocks[dead]
+                        .phis
+                        .iter_mut()
+                        .for_each(|ph| ph.args.retain(|a| a.0 != b));
                 }
                 st.branches_folded += 1;
                 changed = true;
@@ -996,14 +1100,17 @@ fn dce(f: &mut Func, st: &mut OptStats) -> bool {
         }
         match loc.get(&x) {
             Some(&Loc::Inst(b, i)) => work.extend(f.blocks[b].insts[i].uses()),
-            Some(&Loc::Phi(b, i)) => work.extend(f.blocks[b].phis[i].args.iter().filter_map(|a| var_of(a.1))),
+            Some(&Loc::Phi(b, i)) => {
+                work.extend(f.blocks[b].phis[i].args.iter().filter_map(|a| var_of(a.1)))
+            }
             None => {} // parameter
         }
     }
     let before = f.count_insts();
     for blk in &mut f.blocks {
         blk.phis.retain(|p| live.contains(&p.dst));
-        blk.insts.retain(|i| i.def().is_none_or(|d| live.contains(&d)));
+        blk.insts
+            .retain(|i| i.def().is_none_or(|d| live.contains(&d)));
     }
     let removed = before - f.count_insts();
     st.dead_removed += removed;
@@ -1026,11 +1133,19 @@ fn optimise(f: &mut Func) -> OptStats {
 
 /// Turns a PARALLEL copy (all right-hand sides read before any write) into an ordered list. A copy can go once nobody
 /// still needs its destination; if only cycles remain (swap!), save one destination in a fresh temporary to break it.
-fn sequentialise(copies: Vec<(Var, Opnd)>, fresh: &mut impl FnMut() -> Var) -> (Vec<(Var, Opnd)>, usize) {
-    let mut pending: Vec<(Var, Opnd)> = copies.into_iter().filter(|&(d, s)| s != Opnd::Var(d)).collect();
+fn sequentialise(
+    copies: Vec<(Var, Opnd)>,
+    fresh: &mut impl FnMut() -> Var,
+) -> (Vec<(Var, Opnd)>, usize) {
+    let mut pending: Vec<(Var, Opnd)> = copies
+        .into_iter()
+        .filter(|&(d, s)| s != Opnd::Var(d))
+        .collect();
     let (mut out, mut cycles) = (vec![], 0);
     while !pending.is_empty() {
-        let free = pending.iter().position(|&(d, _)| !pending.iter().any(|&(_, s)| s == Opnd::Var(d)));
+        let free = pending
+            .iter()
+            .position(|&(d, _)| !pending.iter().any(|&(_, s)| s == Opnd::Var(d)));
         if let Some(i) = free {
             out.push(pending.remove(i));
         } else {
@@ -1051,7 +1166,10 @@ struct LowerOpts {
     split_critical: bool,
     parallel: bool,
 }
-const CORRECT: LowerOpts = LowerOpts { split_critical: true, parallel: true };
+const CORRECT: LowerOpts = LowerOpts {
+    split_critical: true,
+    parallel: true,
+};
 
 #[derive(Default, Debug)]
 struct LowerStats {
@@ -1076,13 +1194,19 @@ fn lower_phis(f: &mut Func, o: LowerOpts) -> LowerStats {
                 f.blocks[n].term = Term::Jump(b);
                 f.blocks[p].term.retarget(b, n);
                 for ph in f.blocks[b].phis.iter_mut() {
-                    ph.args.iter_mut().filter(|a| a.0 == p).for_each(|a| a.0 = n);
+                    ph.args
+                        .iter_mut()
+                        .filter(|a| a.0 == p)
+                        .for_each(|a| a.0 = n);
                 }
                 st.edges_split += 1;
                 edge = n;
             }
-            let copies: Vec<(Var, Opnd)> =
-                f.blocks[b].phis.iter().map(|ph| (ph.dst, ph.args.iter().find(|a| a.0 == edge).unwrap().1)).collect();
+            let copies: Vec<(Var, Opnd)> = f.blocks[b]
+                .phis
+                .iter()
+                .map(|ph| (ph.dst, ph.args.iter().find(|a| a.0 == edge).unwrap().1))
+                .collect();
             let seq = if o.parallel {
                 let (s, cyc) = sequentialise(copies, &mut || {
                     let n = f.names.len();
@@ -1091,7 +1215,10 @@ fn lower_phis(f: &mut Func, o: LowerOpts) -> LowerStats {
                 st.cycles_broken += cyc;
                 s
             } else {
-                copies.into_iter().filter(|&(d, s)| s != Opnd::Var(d)).collect() // naive: phi order, one by one
+                copies
+                    .into_iter()
+                    .filter(|&(d, s)| s != Opnd::Var(d))
+                    .collect() // naive: phi order, one by one
             };
             st.copies += seq.len();
             for (d, s) in seq {
@@ -1169,7 +1296,9 @@ fn liveness(f: &Func) -> Liveness {
                 out.union(&live_in[s]);
             }
             let mut inn = gen_[b].clone();
-            out.iter().filter(|&x| !kill[b].contains(x)).for_each(|x| inn.insert(x));
+            out.iter()
+                .filter(|&x| !kill[b].contains(x))
+                .for_each(|x| inn.insert(x));
             live_out[b] = out;
             if inn != live_in[b] {
                 live_in[b] = inn;
@@ -1178,8 +1307,15 @@ fn liveness(f: &Func) -> Liveness {
         }
     }
     let params: HashSet<Var> = f.params.iter().copied().collect();
-    assert!(live_in[0].iter().all(|x| params.contains(&x)), "a variable is used before any definition");
-    Liveness { live_in, live_out, rounds }
+    assert!(
+        live_in[0].iter().all(|x| params.contains(&x)),
+        "a variable is used before any definition"
+    );
+    Liveness {
+        live_in,
+        live_out,
+        rounds,
+    }
 }
 
 struct Graph {
@@ -1204,7 +1340,11 @@ impl Graph {
 /// share a register: skipping that edge is what lets the allocator coalesce copies for free.
 fn build_graph(f: &Func, lv: &Liveness) -> Graph {
     let nv = f.names.len();
-    let mut g = Graph { adj: vec![BTreeSet::new(); nv], present: vec![false; nv], moves: vec![] };
+    let mut g = Graph {
+        adj: vec![BTreeSet::new(); nv],
+        present: vec![false; nv],
+        moves: vec![],
+    };
     for (b, blk) in f.blocks.iter().enumerate() {
         let mut live = lv.live_out[b].clone();
         for u in blk.term.uses() {
@@ -1214,7 +1354,11 @@ fn build_graph(f: &Func, lv: &Liveness) -> Graph {
         for inst in blk.insts.iter().rev() {
             if let Some(d) = inst.def() {
                 g.present[d] = true;
-                let src = if let Inst::Def(_, Rhs::Copy(Opnd::Var(s))) = inst { Some(*s) } else { None };
+                let src = if let Inst::Def(_, Rhs::Copy(Opnd::Var(s))) = inst {
+                    Some(*s)
+                } else {
+                    None
+                };
                 if let Some(s) = src {
                     g.moves.push((d, s));
                 }
@@ -1250,7 +1394,10 @@ fn spill_costs(f: &Func) -> Vec<f64> {
     for (b, blk) in f.blocks.iter().enumerate() {
         let w = 10f64.powi(depth[b] as i32);
         for inst in &blk.insts {
-            inst.def().into_iter().chain(inst.uses()).for_each(|x| cost[x] += w);
+            inst.def()
+                .into_iter()
+                .chain(inst.uses())
+                .for_each(|x| cost[x] += w);
         }
         blk.term.uses().into_iter().for_each(|x| cost[x] += w);
     }
@@ -1267,10 +1414,24 @@ fn colour_graph(g: &Graph, k: usize, cost: &[f64], pinned: &HashSet<Var>) -> All
     // Simplify: remove low-degree nodes (they are always colourable); when stuck push the cheapest spill candidate
     // optimistically (Briggs): it may still find a free colour at select time because neighbours can share colours.
     while stack.len() < nodes.len() {
-        let easy = nodes.iter().copied().find(|&x| !removed[x] && degree[x] < k);
+        let easy = nodes
+            .iter()
+            .copied()
+            .find(|&x| !removed[x] && degree[x] < k);
         let pick = easy.unwrap_or_else(|| {
-            let metric = |x: &usize| if pinned.contains(x) { f64::INFINITY } else { cost[*x] / degree[*x].max(1) as f64 };
-            nodes.iter().copied().filter(|&x| !removed[x]).min_by(|a, b| metric(a).partial_cmp(&metric(b)).unwrap()).unwrap()
+            let metric = |x: &usize| {
+                if pinned.contains(x) {
+                    f64::INFINITY
+                } else {
+                    cost[*x] / degree[*x].max(1) as f64
+                }
+            };
+            nodes
+                .iter()
+                .copied()
+                .filter(|&x| !removed[x])
+                .min_by(|a, b| metric(a).partial_cmp(&metric(b)).unwrap())
+                .unwrap()
         });
         removed[pick] = true;
         stack.push(pick);
@@ -1281,16 +1442,34 @@ fn colour_graph(g: &Graph, k: usize, cost: &[f64], pinned: &HashSet<Var>) -> All
     let mut colour = vec![usize::MAX; g.adj.len()];
     let mut spills = vec![];
     while let Some(x) = stack.pop() {
-        let used: HashSet<usize> = g.adj[x].iter().map(|&n| colour[n]).filter(|&c| c != usize::MAX).collect();
+        let used: HashSet<usize> = g.adj[x]
+            .iter()
+            .map(|&n| colour[n])
+            .filter(|&c| c != usize::MAX)
+            .collect();
         // Bias: prefer the colour of a move partner so the copy becomes `mov r, r` and is deleted.
-        let partner = g.moves.iter().filter_map(|&(d, s)| if d == x { Some(s) } else if s == x { Some(d) } else { None });
-        let biased = partner.map(|p| colour[p]).find(|&c| c != usize::MAX && !used.contains(&c));
+        let partner = g.moves.iter().filter_map(|&(d, s)| {
+            if d == x {
+                Some(s)
+            } else if s == x {
+                Some(d)
+            } else {
+                None
+            }
+        });
+        let biased = partner
+            .map(|p| colour[p])
+            .find(|&c| c != usize::MAX && !used.contains(&c));
         match biased.or_else(|| (0..k).find(|c| !used.contains(c))) {
             Some(c) => colour[x] = c,
             None => spills.push(x),
         }
     }
-    if spills.is_empty() { Ok(colour) } else { Err(spills) }
+    if spills.is_empty() {
+        Ok(colour)
+    } else {
+        Err(spills)
+    }
 }
 
 /// One interval per variable, positions: use of instruction i at 2i, its definition at 2i+1 (so `d = a + b` lets d reuse
@@ -1340,7 +1519,13 @@ fn linear_scan(f: &Func, lv: &Liveness, k: usize, pinned: &HashSet<Var>) -> Allo
             continue;
         }
         // All registers busy: spill whichever of (active + current) ends last; that frees the most future room.
-        let victim = active.iter().copied().chain([x]).filter(|a| !pinned.contains(a)).max_by_key(|&a| (end[a], a)).expect("only unspillable values are live");
+        let victim = active
+            .iter()
+            .copied()
+            .chain([x])
+            .filter(|a| !pinned.contains(a))
+            .max_by_key(|&a| (end[a], a))
+            .expect("only unspillable values are live");
         if victim == x {
             spills.push(x);
         } else {
@@ -1350,13 +1535,21 @@ fn linear_scan(f: &Func, lv: &Liveness, k: usize, pinned: &HashSet<Var>) -> Allo
             spills.push(victim);
         }
     }
-    if spills.is_empty() { Ok(reg) } else { Err(spills) }
+    if spills.is_empty() {
+        Ok(reg)
+    } else {
+        Err(spills)
+    }
 }
 
 /// Rewrites each spilled variable: a load into a fresh short-lived temp before every use, a store after every definition.
 /// The temps are "pinned" (never spilled again) which guarantees the retry loop terminates.
 fn spill_rewrite(f: &mut Func, spills: &[Var], pinned: &mut HashSet<Var>) {
-    let slot_of: HashMap<Var, usize> = spills.iter().enumerate().map(|(i, &x)| (x, f.nslots + i)).collect();
+    let slot_of: HashMap<Var, usize> = spills
+        .iter()
+        .enumerate()
+        .map(|(i, &x)| (x, f.nslots + i))
+        .collect();
     f.nslots += spills.len();
     let mut tmp = |f: &mut Func, x: Var| {
         let n = f.names.len();
@@ -1374,7 +1567,11 @@ fn spill_rewrite(f: &mut Func, spills: &[Var], pinned: &mut HashSet<Var>) {
     }
     for b in 0..f.blocks.len() {
         let old = std::mem::take(&mut f.blocks[b].insts);
-        let mut out: Vec<Inst> = if b == 0 { std::mem::take(&mut entry_stores) } else { vec![] };
+        let mut out: Vec<Inst> = if b == 0 {
+            std::mem::take(&mut entry_stores)
+        } else {
+            vec![]
+        };
         for mut inst in old {
             let mut loaded: HashMap<Var, Var> = HashMap::new();
             for op in inst.operands_mut() {
@@ -1433,13 +1630,25 @@ fn allocate(f: &Func, k: usize, strat: Strategy) -> Allocated {
     for rounds in 1..=30 {
         let lv = liveness(&f);
         let res = match strat {
-            Strategy::GraphColouring => colour_graph(&build_graph(&f, &lv), k, &spill_costs(&f), &pinned),
+            Strategy::GraphColouring => {
+                colour_graph(&build_graph(&f, &lv), k, &spill_costs(&f), &pinned)
+            }
             Strategy::LinearScan => linear_scan(&f, &lv, k, &pinned),
         };
         match res {
-            Ok(reg) => return Allocated { func: f, reg, spilled, rounds },
+            Ok(reg) => {
+                return Allocated {
+                    func: f,
+                    reg,
+                    spilled,
+                    rounds,
+                };
+            }
             Err(sp) => {
-                assert!(sp.iter().all(|x| !pinned.contains(x)), "tried to spill a spill temp: K too small");
+                assert!(
+                    sp.iter().all(|x| !pinned.contains(x)),
+                    "tried to spill a spill temp: K too small"
+                );
                 spilled += sp.len();
                 spill_rewrite(&mut f, &sp, &mut pinned);
             }
@@ -1455,7 +1664,11 @@ fn check_allocation(a: &Allocated, k: usize) -> usize {
     for x in (0..g.adj.len()).filter(|&x| g.present[x]) {
         assert!(a.reg[x] < k, "{} has no register", a.func.names[x]);
         for &y in &g.adj[x] {
-            assert_ne!(a.reg[x], a.reg[y], "{} and {} interfere but share r{}", a.func.names[x], a.func.names[y], a.reg[x]);
+            assert_ne!(
+                a.reg[x], a.reg[y],
+                "{} and {} interfere but share r{}",
+                a.func.names[x], a.func.names[y], a.reg[x]
+            );
         }
     }
     g.edges()
@@ -1502,7 +1715,9 @@ fn emit_machine(a: &Allocated, k: usize) -> MCode {
             match inst {
                 Inst::Def(d, Rhs::Copy(Opnd::Var(s))) if a.reg[*d] == a.reg[*s] => elided += 1, // coalesced
                 Inst::Def(d, Rhs::Copy(o)) => insts.push(MInst::Mov(a.reg[*d], mop(*o))),
-                Inst::Def(d, Rhs::Bin(op, x, y)) => insts.push(MInst::Bin(*op, a.reg[*d], mop(*x), mop(*y))),
+                Inst::Def(d, Rhs::Bin(op, x, y)) => {
+                    insts.push(MInst::Bin(*op, a.reg[*d], mop(*x), mop(*y)))
+                }
                 Inst::Def(d, Rhs::Load(s)) => insts.push(MInst::Ld(a.reg[*d], *s)),
                 Inst::Store(s, o) => insts.push(MInst::St(*s, mop(*o))),
             }
@@ -1523,8 +1738,20 @@ fn emit_machine(a: &Allocated, k: usize) -> MCode {
             Term::Ret(o) => insts.push(MInst::Ret(mop(o))),
         }
     }
-    let param_regs = f.params.iter().map(|&p| Some(a.reg[p]).filter(|&r| r != usize::MAX)).collect();
-    MCode { insts, label_pc, layout, param_regs, k, nslots: f.nslots, elided_moves: elided }
+    let param_regs = f
+        .params
+        .iter()
+        .map(|&p| Some(a.reg[p]).filter(|&r| r != usize::MAX))
+        .collect();
+    MCode {
+        insts,
+        label_pc,
+        layout,
+        param_regs,
+        k,
+        nslots: f.nslots,
+        elided_moves: elided,
+    }
 }
 
 fn run_machine(m: &MCode, args: &[i64]) -> i64 {
@@ -1574,7 +1801,8 @@ impl fmt::Display for MOp {
 }
 impl fmt::Display for MCode {
     fn fmt(&self, w: &mut fmt::Formatter) -> fmt::Result {
-        let labels: HashMap<usize, usize> = self.layout.iter().map(|&b| (self.label_pc[b], b)).collect();
+        let labels: HashMap<usize, usize> =
+            self.layout.iter().map(|&b| (self.label_pc[b], b)).collect();
         for (pc, i) in self.insts.iter().enumerate() {
             if let Some(b) = labels.get(&pc) {
                 writeln!(w, ".L{b}:")?;
@@ -1603,9 +1831,22 @@ struct Gen<'a> {
 impl Gen<'_> {
     fn expr(&mut self, depth: u32) -> Expr {
         if depth == 0 || self.rng.chance(25) {
-            return if self.rng.chance(60) { v(self.rng.below(self.nreg as u64) as usize) } else { c(self.rng.range(-3, 8)) };
+            return if self.rng.chance(60) {
+                v(self.rng.below(self.nreg as u64) as usize)
+            } else {
+                c(self.rng.range(-3, 8))
+            };
         }
-        let op = [BinOp::Add, BinOp::Add, BinOp::Sub, BinOp::Mul, BinOp::Lt, BinOp::Le, BinOp::Eq, BinOp::Ne][self.rng.below(8) as usize];
+        let op = [
+            BinOp::Add,
+            BinOp::Add,
+            BinOp::Sub,
+            BinOp::Mul,
+            BinOp::Lt,
+            BinOp::Le,
+            BinOp::Eq,
+            BinOp::Ne,
+        ][self.rng.below(8) as usize];
         bin(op, self.expr(depth - 1), self.expr(depth - 1))
     }
     fn stmts(&mut self, n: u64, depth: u32) -> Vec<Stmt> {
@@ -1613,11 +1854,22 @@ impl Gen<'_> {
         for _ in 0..n {
             let roll = self.rng.below(100);
             if roll < 60 || depth >= 2 {
-                out.push(Stmt::Assign(self.rng.below(self.nreg as u64) as usize, self.expr(3)));
+                out.push(Stmt::Assign(
+                    self.rng.below(self.nreg as u64) as usize,
+                    self.expr(3),
+                ));
             } else if roll < 82 {
-                let cond = if self.rng.chance(10) { c(self.rng.range(0, 1)) } else { self.expr(2) };
+                let cond = if self.rng.chance(10) {
+                    c(self.rng.range(0, 1))
+                } else {
+                    self.expr(2)
+                };
                 let (a, b) = (self.rng.range(1, 3) as u64, self.rng.range(0, 2) as u64);
-                out.push(Stmt::If(cond, self.stmts(a, depth + 1), self.stmts(b, depth + 1)));
+                out.push(Stmt::If(
+                    cond,
+                    self.stmts(a, depth + 1),
+                    self.stmts(b, depth + 1),
+                ));
             } else {
                 // Bounded loop with a private counter nobody else assigns, so every program terminates.
                 let ctr = self.nreg + self.ncounters;
@@ -1636,7 +1888,11 @@ impl Gen<'_> {
 fn gen_prog(rng: &mut Rng) -> Prog {
     let nparams = 2;
     let nreg = rng.range(4, 8) as usize;
-    let mut g = Gen { rng, nreg, ncounters: 0 };
+    let mut g = Gen {
+        rng,
+        nreg,
+        ncounters: 0,
+    };
     let mut body: Vec<Stmt> = (nparams..nreg).map(|i| Stmt::Assign(i, c(0))).collect();
     for (i, s) in body.iter_mut().enumerate() {
         if let Stmt::Assign(_, e) = s {
@@ -1650,7 +1906,12 @@ fn gen_prog(rng: &mut Rng) -> Prog {
     for i in 1..nreg {
         ret = bin(BinOp::Add, ret, bin(BinOp::Mul, v(i), c(i as i64 + 1)));
     }
-    Prog { nparams, nvars: nreg + g.ncounters, body, ret }
+    Prog {
+        nparams,
+        nvars: nreg + g.ncounters,
+        body,
+        ret,
+    }
 }
 
 // ---------------------------------------------------------------- the whole-pipeline differential check
@@ -1663,9 +1924,9 @@ struct Report {
     lower: LowerStats,
     insts_before: usize,
     insts_after: usize,
-    spills: [[usize; 2]; 4],     // [K-3][strategy]
-    code_size: [[usize; 2]; 4],  // static instruction count
-    mem_ops: [[usize; 2]; 4],    // ld + st
+    spills: [[usize; 2]; 4],    // [K-3][strategy]
+    code_size: [[usize; 2]; 4], // static instruction count
+    mem_ops: [[usize; 2]; 4],   // ld + st
     elided: [[usize; 2]; 4],
 }
 
@@ -1695,17 +1956,28 @@ fn compile_and_check(f0: &Func, inputs: &[Vec<i64>], expected: &dyn Fn(&[i64]) -
     assert!(low.blocks.iter().all(|b| b.phis.is_empty()));
     agree(&low, "phi-lowered IR");
     for k in 3..=6 {
-        for (si, strat) in [Strategy::GraphColouring, Strategy::LinearScan].into_iter().enumerate() {
+        for (si, strat) in [Strategy::GraphColouring, Strategy::LinearScan]
+            .into_iter()
+            .enumerate()
+        {
             let a = allocate(&low, k, strat);
             check_allocation(&a, k);
             agree(&a.func, "spilled IR");
             let m = emit_machine(&a, k);
             for (args, w) in inputs.iter().zip(&want) {
-                assert_eq!(run_machine(&m, args), *w, "machine code ({strat:?}, K={k}) disagrees on {args:?}");
+                assert_eq!(
+                    run_machine(&m, args),
+                    *w,
+                    "machine code ({strat:?}, K={k}) disagrees on {args:?}"
+                );
             }
             r.spills[k - 3][si] += a.spilled;
             r.code_size[k - 3][si] += m.insts.len();
-            r.mem_ops[k - 3][si] += m.insts.iter().filter(|i| matches!(i, MInst::Ld(..) | MInst::St(..))).count();
+            r.mem_ops[k - 3][si] += m
+                .insts
+                .iter()
+                .filter(|i| matches!(i, MInst::Ld(..) | MInst::St(..)))
+                .count();
             r.elided[k - 3][si] += m.elided_moves;
         }
     }
@@ -1738,23 +2010,42 @@ fn demo() {
     let f0 = lower_prog(&p);
     println!("--- IR before SSA ({} insts) ---\n{f0}", f0.count_insts());
     let dom = compute_dom(&f0);
-    println!("idom = {:?}, dominance frontiers = {:?}, CHK rounds = {}", dom.idom, dom.frontier, dom.rounds);
+    println!(
+        "idom = {:?}, dominance frontiers = {:?}, CHK rounds = {}",
+        dom.idom, dom.frontier, dom.rounds
+    );
     let mut ssa = f0.clone();
     let phis = to_ssa(&mut ssa, &dom);
     check_ssa(&ssa);
-    println!("--- SSA ({} insts, {phis} phis inserted) ---\n{ssa}", ssa.count_insts());
+    println!(
+        "--- SSA ({} insts, {phis} phis inserted) ---\n{ssa}",
+        ssa.count_insts()
+    );
     let st = optimise(&mut ssa);
     check_ssa(&ssa);
-    println!("--- optimised SSA ({} insts): {st:?} ---\n{ssa}", ssa.count_insts());
+    println!(
+        "--- optimised SSA ({} insts): {st:?} ---\n{ssa}",
+        ssa.count_insts()
+    );
     lower_phis(&mut ssa, CORRECT);
     let lv = liveness(&ssa);
     let g = build_graph(&ssa, &lv);
-    println!("liveness fixpoint in {} rounds; interference graph: {} vars, {} edges", lv.rounds, g.present.iter().filter(|&&x| x).count(), g.edges());
+    println!(
+        "liveness fixpoint in {} rounds; interference graph: {} vars, {} edges",
+        lv.rounds,
+        g.present.iter().filter(|&&x| x).count(),
+        g.edges()
+    );
     for kk in [6, 3] {
         let a = allocate(&ssa, kk, Strategy::GraphColouring);
         check_allocation(&a, kk);
         let m = emit_machine(&a, kk);
-        println!("--- machine code, K={kk}, graph colouring: {} insts, {} spilled, {} moves coalesced ---\n{m}", m.insts.len(), a.spilled, m.elided_moves);
+        println!(
+            "--- machine code, K={kk}, graph colouring: {} insts, {} spilled, {} moves coalesced ---\n{m}",
+            m.insts.len(),
+            a.spilled,
+            m.elided_moves
+        );
         for arg in [[5, 3], [0, 9], [8, -2]] {
             assert_eq!(run_machine(&m, &arg), eval_prog(&p, &arg));
         }
@@ -1772,7 +2063,16 @@ fn test_sequentialiser() {
         }
         let copies: Vec<(Var, Opnd)> = dsts[..n]
             .iter()
-            .map(|&d| (d, if rng.chance(20) { Opnd::Const(rng.range(-9, 9)) } else { Opnd::Var(rng.below(6) as usize) }))
+            .map(|&d| {
+                (
+                    d,
+                    if rng.chance(20) {
+                        Opnd::Const(rng.range(-9, 9))
+                    } else {
+                        Opnd::Var(rng.below(6) as usize)
+                    },
+                )
+            })
             .collect();
         let env: Vec<i64> = (0..8).map(|i| 100 + i * 7 + rng.range(0, 3)).collect();
         let mut parallel = env.clone();
@@ -1789,9 +2089,15 @@ fn test_sequentialiser() {
         for (d, s) in seq {
             serial[d] = val(&serial, s);
         }
-        assert_eq!(&serial[..6], &parallel[..6], "sequentialised copies differ from the parallel semantics");
+        assert_eq!(
+            &serial[..6],
+            &parallel[..6],
+            "sequentialised copies differ from the parallel semantics"
+        );
     }
-    println!("parallel-copy sequentialiser: 2000 random copy sets match parallel semantics ({cycles} cycles broken with a temp)");
+    println!(
+        "parallel-copy sequentialiser: 2000 random copy sets match parallel semantics ({cycles} cycles broken with a temp)"
+    );
 }
 
 /// The swap problem: after copy propagation the loop header holds `a = phi(a0, b)`, `b = phi(b0, a)`.
@@ -1804,7 +2110,12 @@ fn swap_program() -> Prog {
             Stmt::Assign(i, c(0)),
             Stmt::While(
                 bin(BinOp::Lt, v(i), v(n)),
-                vec![Stmt::Assign(t, v(a)), Stmt::Assign(a, v(b)), Stmt::Assign(b, v(t)), Stmt::Assign(i, bin(BinOp::Add, v(i), c(1)))],
+                vec![
+                    Stmt::Assign(t, v(a)),
+                    Stmt::Assign(a, v(b)),
+                    Stmt::Assign(b, v(t)),
+                    Stmt::Assign(i, bin(BinOp::Add, v(i), c(1))),
+                ],
             ),
         ],
         ret: bin(BinOp::Add, v(a), bin(BinOp::Mul, v(b), c(10))),
@@ -1818,7 +2129,11 @@ fn lost_copy_func() -> Func {
     let o = Opnd::Var;
     Func {
         blocks: vec![
-            Block { phis: vec![], insts: vec![Inst::Def(i, Rhs::Copy(Opnd::Const(0)))], term: Term::Jump(1) },
+            Block {
+                phis: vec![],
+                insts: vec![Inst::Def(i, Rhs::Copy(Opnd::Const(0)))],
+                term: Term::Jump(1),
+            },
             Block {
                 phis: vec![],
                 insts: vec![
@@ -1828,7 +2143,11 @@ fn lost_copy_func() -> Func {
                 ],
                 term: Term::Branch(o(cc), 1, 2),
             },
-            Block { phis: vec![], insts: vec![], term: Term::Ret(o(t)) },
+            Block {
+                phis: vec![],
+                insts: vec![],
+                term: Term::Ret(o(t)),
+            },
         ],
         params: vec![n],
         names: ["n", "i", "t", "c"].iter().map(|s| s.to_string()).collect(),
@@ -1847,12 +2166,29 @@ fn test_out_of_ssa_pitfalls() {
     let inputs: Vec<Vec<i64>> = (0..6).map(|n| vec![3, 8, n]).collect();
     let (mut good, mut naive) = (opt.clone(), opt.clone());
     let gs = lower_phis(&mut good, CORRECT);
-    lower_phis(&mut naive, LowerOpts { split_critical: true, parallel: false });
-    let wrong = inputs.iter().filter(|a| interp(&naive, a) != eval_prog(&p, a)).count();
-    inputs.iter().for_each(|a| assert_eq!(interp(&good, a), eval_prog(&p, a)));
+    lower_phis(
+        &mut naive,
+        LowerOpts {
+            split_critical: true,
+            parallel: false,
+        },
+    );
+    let wrong = inputs
+        .iter()
+        .filter(|a| interp(&naive, a) != eval_prog(&p, a))
+        .count();
+    inputs
+        .iter()
+        .for_each(|a| assert_eq!(interp(&good, a), eval_prog(&p, a)));
     assert!(gs.cycles_broken >= 1, "the swap cycle needs a temporary");
-    assert!(wrong > 0, "naive in-order phi copies should fail the swap test");
-    println!("swap problem: parallel copy OK ({} cycle broken); naive in-order copies wrong on {wrong}/6 inputs", gs.cycles_broken);
+    assert!(
+        wrong > 0,
+        "naive in-order phi copies should fail the swap test"
+    );
+    println!(
+        "swap problem: parallel copy OK ({} cycle broken); naive in-order copies wrong on {wrong}/6 inputs",
+        gs.cycles_broken
+    );
     compile_and_check(&f0, &inputs, &|a| eval_prog(&p, a));
 
     // Lost copy.
@@ -1864,11 +2200,26 @@ fn test_out_of_ssa_pitfalls() {
     optimise(&mut opt);
     let (mut good, mut naive) = (opt.clone(), opt.clone());
     let gs = lower_phis(&mut good, CORRECT);
-    lower_phis(&mut naive, LowerOpts { split_critical: false, parallel: true });
-    let wrong = inputs.iter().filter(|a| interp(&naive, a) != expected(a)).count();
-    inputs.iter().for_each(|a| assert_eq!(interp(&good, a), expected(a)));
+    lower_phis(
+        &mut naive,
+        LowerOpts {
+            split_critical: false,
+            parallel: true,
+        },
+    );
+    let wrong = inputs
+        .iter()
+        .filter(|a| interp(&naive, a) != expected(a))
+        .count();
+    inputs
+        .iter()
+        .for_each(|a| assert_eq!(interp(&good, a), expected(a)));
     assert!(gs.edges_split >= 1 && wrong > 0);
-    println!("lost-copy problem: edge splitting OK ({} edge split); copies at block end wrong on {wrong}/{} inputs", gs.edges_split, inputs.len());
+    println!(
+        "lost-copy problem: edge splitting OK ({} edge split); copies at block end wrong on {wrong}/{} inputs",
+        gs.edges_split,
+        inputs.len()
+    );
     compile_and_check(&f0, &inputs, &expected);
 }
 
@@ -1885,7 +2236,9 @@ fn main() {
         let p = gen_prog(&mut rng);
         let f0 = lower_prog(&p);
         blocks += f0.blocks.len();
-        let inputs: Vec<Vec<i64>> = (0..5).map(|_| vec![rng.range(-5, 20), rng.range(-5, 20)]).collect();
+        let inputs: Vec<Vec<i64>> = (0..5)
+            .map(|_| vec![rng.range(-5, 20), rng.range(-5, 20)])
+            .collect();
         let r = compile_and_check(&f0, &inputs, &|a| eval_prog(&p, a));
         total.phis += r.phis;
         total.ssa_defs += r.ssa_defs;
@@ -1910,11 +2263,26 @@ fn main() {
         }
         max_rounds = max_rounds.max(compute_dom(&f0).rounds);
     }
-    println!("\n{programs} random structured programs x 5 inputs: AST == IR == SSA == optimised == phi-lowered == machine code (K=3..6, both allocators)");
-    println!("  avg {} blocks/program, CHK converged in <= {max_rounds} rounds, {} phis inserted, {} SSA defs", blocks / programs, total.phis, total.ssa_defs);
-    println!("  optimiser: {} -> {} insts; {:?}", total.insts_before, total.insts_after, total.opt);
-    println!("  out of SSA: {} critical edges split, {} copies, {} swap cycles broken", total.lower.edges_split, total.lower.copies, total.lower.cycles_broken);
-    println!("  K | spilled vars (colour / scan) | static insts (colour / scan) | ld+st (colour / scan) | moves coalesced (colour / scan)");
+    println!(
+        "\n{programs} random structured programs x 5 inputs: AST == IR == SSA == optimised == phi-lowered == machine code (K=3..6, both allocators)"
+    );
+    println!(
+        "  avg {} blocks/program, CHK converged in <= {max_rounds} rounds, {} phis inserted, {} SSA defs",
+        blocks / programs,
+        total.phis,
+        total.ssa_defs
+    );
+    println!(
+        "  optimiser: {} -> {} insts; {:?}",
+        total.insts_before, total.insts_after, total.opt
+    );
+    println!(
+        "  out of SSA: {} critical edges split, {} copies, {} swap cycles broken",
+        total.lower.edges_split, total.lower.copies, total.lower.cycles_broken
+    );
+    println!(
+        "  K | spilled vars (colour / scan) | static insts (colour / scan) | ld+st (colour / scan) | moves coalesced (colour / scan)"
+    );
     for k in 0..4 {
         println!(
             "  {} | {:>6} / {:<6}              | {:>6} / {:<6}              | {:>5} / {:<5}        | {:>5} / {:<5}",
@@ -1931,10 +2299,22 @@ fn main() {
     }
     for s in 0..2 {
         for k in 0..3 {
-            assert!(total.spills[k][s] >= total.spills[k + 1][s], "spills must not grow with more registers (strategy {s}, K={})", k + 3);
+            assert!(
+                total.spills[k][s] >= total.spills[k + 1][s],
+                "spills must not grow with more registers (strategy {s}, K={})",
+                k + 3
+            );
         }
-        assert!(total.spills[0][s] > total.spills[3][s], "K=3 must spill strictly more than K=6");
+        assert!(
+            total.spills[0][s] > total.spills[3][s],
+            "K=3 must spill strictly more than K=6"
+        );
     }
-    assert!(total.opt.const_props > 0 && total.opt.dead_removed > 0 && total.opt.branches_folded > 0 && total.lower.copies > 0);
+    assert!(
+        total.opt.const_props > 0
+            && total.opt.dead_removed > 0
+            && total.opt.branches_folded > 0
+            && total.lower.copies > 0
+    );
     println!("all assertions passed");
 }

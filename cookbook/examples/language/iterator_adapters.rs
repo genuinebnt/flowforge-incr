@@ -27,8 +27,21 @@ impl Iterator for Fib {
 }
 
 fn main() {
-    println!("{:?}", Fib { a: 0, b: 1 }.skip(5).step_by(2).take(5).collect::<Vec<_>>());
-    println!("{:?}", Fib { a: 0, b: 1 }.take_while(|&x| x < 50).filter(|x| x % 2 == 0).collect::<Vec<_>>());
+    println!(
+        "{:?}",
+        Fib { a: 0, b: 1 }
+            .skip(5)
+            .step_by(2)
+            .take(5)
+            .collect::<Vec<_>>()
+    );
+    println!(
+        "{:?}",
+        Fib { a: 0, b: 1 }
+            .take_while(|&x| x < 50)
+            .filter(|x| x % 2 == 0)
+            .collect::<Vec<_>>()
+    );
 
     // peekable: look ahead without consuming (run-length grouping of log levels)
     let levels = ["INFO", "INFO", "WARN", "INFO", "INFO", "INFO"];
@@ -45,9 +58,20 @@ fn main() {
     println!("{runs:?}");
 
     // scan: running state (prefix sums); fold: collapse to one value; try_fold: early exit on failure
-    println!("{:?}", [1, 2, 3, 4].iter().scan(0, |acc, &x| { *acc += x; Some(*acc) }).collect::<Vec<_>>());
+    println!(
+        "{:?}",
+        [1, 2, 3, 4]
+            .iter()
+            .scan(0, |acc, &x| {
+                *acc += x;
+                Some(*acc)
+            })
+            .collect::<Vec<_>>()
+    );
     println!("{}", (1..=5).fold(String::new(), |s, n| format!("{s}{n}")));
-    let checked = [100u8, 100, 100].iter().try_fold(0u8, |acc, &x| acc.checked_add(x));
+    let checked = [100u8, 100, 100]
+        .iter()
+        .try_fold(0u8, |acc, &x| acc.checked_add(x));
     println!("{checked:?}"); // None: overflowed, stopped early
 
     // splitting streams
@@ -56,28 +80,85 @@ fn main() {
     println!("{evens:?} {odds:?} {names:?} {ages:?}");
 
     // combining
-    println!("{:?}", ["a", "b"].iter().zip(1..).map(|(s, i)| format!("{s}{i}")).collect::<Vec<_>>());
-    println!("{:?}", [1, 2].iter().chain([3].iter()).rev().collect::<Vec<_>>());
-    println!("{:?}", vec![vec![1, 2], vec![], vec![3]].into_iter().flatten().collect::<Vec<_>>());
-    println!("{:?}", ["ab", "cd"].iter().flat_map(|s| s.chars()).collect::<String>());
+    println!(
+        "{:?}",
+        ["a", "b"]
+            .iter()
+            .zip(1..)
+            .map(|(s, i)| format!("{s}{i}"))
+            .collect::<Vec<_>>()
+    );
+    println!(
+        "{:?}",
+        [1, 2].iter().chain([3].iter()).rev().collect::<Vec<_>>()
+    );
+    println!(
+        "{:?}",
+        vec![vec![1, 2], vec![], vec![3]]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+    );
+    println!(
+        "{:?}",
+        ["ab", "cd"]
+            .iter()
+            .flat_map(|s| s.chars())
+            .collect::<String>()
+    );
     println!("{:?}", [1, 2, 3].iter().cycle().take(7).collect::<Vec<_>>());
 
     // finding and aggregating
     let words = ["apple", "fig", "banana", "kiwi"];
-    println!("{:?} {:?}", words.iter().max_by_key(|w| w.len()), words.iter().min_by(|a, b| a.len().cmp(&b.len()).then(a.cmp(b))));
-    println!("{:?} {:?} {:?}", words.iter().position(|&w| w == "fig"), words.iter().rposition(|w| w.len() == 4), words.iter().nth(2));
-    println!("{} {} {}", words.iter().any(|w| w.starts_with('k')), words.iter().all(|w| w.len() > 2), words.iter().map(|w| w.len()).sum::<usize>());
-    println!("{:?}", words.iter().map(|w| (w.len(), *w)).collect::<std::collections::BTreeMap<_, _>>());
-    let counts = "hello world".chars().filter(|c| c.is_alphabetic()).fold(HashMap::new(), |mut m, c| { *m.entry(c).or_insert(0) += 1; m });
+    println!(
+        "{:?} {:?}",
+        words.iter().max_by_key(|w| w.len()),
+        words
+            .iter()
+            .min_by(|a, b| a.len().cmp(&b.len()).then(a.cmp(b)))
+    );
+    println!(
+        "{:?} {:?} {:?}",
+        words.iter().position(|&w| w == "fig"),
+        words.iter().rposition(|w| w.len() == 4),
+        words.iter().nth(2)
+    );
+    println!(
+        "{} {} {}",
+        words.iter().any(|w| w.starts_with('k')),
+        words.iter().all(|w| w.len() > 2),
+        words.iter().map(|w| w.len()).sum::<usize>()
+    );
+    println!(
+        "{:?}",
+        words
+            .iter()
+            .map(|w| (w.len(), *w))
+            .collect::<std::collections::BTreeMap<_, _>>()
+    );
+    let counts =
+        "hello world"
+            .chars()
+            .filter(|c| c.is_alphabetic())
+            .fold(HashMap::new(), |mut m, c| {
+                *m.entry(c).or_insert(0) += 1;
+                m
+            });
     let mut top: Vec<_> = counts.into_iter().collect();
     top.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     println!("{:?}", &top[..3]);
 
     // generators without a struct
     let mut n = 0;
-    let counter = iter::from_fn(|| { n += 1; (n <= 3).then_some(n) });
+    let counter = iter::from_fn(|| {
+        n += 1;
+        (n <= 3).then_some(n)
+    });
     println!("{:?}", counter.collect::<Vec<_>>());
-    println!("{:?}", iter::successors(Some(1u32), |&x| (x < 200).then_some(x * 3)).collect::<Vec<_>>());
+    println!(
+        "{:?}",
+        iter::successors(Some(1u32), |&x| (x < 200).then_some(x * 3)).collect::<Vec<_>>()
+    );
     println!("{:?}", iter::repeat("ab").take(3).collect::<String>());
 
     // by_ref: use part of an iterator then keep going; inspect: debug a pipeline
@@ -85,7 +166,11 @@ fn main() {
     let first3: Vec<_> = nums.by_ref().take(3).collect();
     let rest_sum: i32 = nums.sum();
     println!("{first3:?} {rest_sum}");
-    let v: Vec<_> = [1, 2, 3].iter().inspect(|x| print!("[saw {x}]")).map(|x| x * 2).collect();
+    let v: Vec<_> = [1, 2, 3]
+        .iter()
+        .inspect(|x| print!("[saw {x}]"))
+        .map(|x| x * 2)
+        .collect();
     println!(" {v:?}");
 
     // collect into Result / Option / String / map

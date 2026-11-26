@@ -10,9 +10,11 @@
 //! METHODS: Option::is_some, Option::is_none, Option::is_some_and, Option::is_none_or, Option::unwrap_or, Option::unwrap_or_default,
 //! METHODS: Option::unwrap_or_else, Option::unwrap, Option::expect, Option::inspect, Option::iter, Option::iter_mut, Option::into_iter,
 //! METHODS: Option::as_slice, Option::as_mut_slice, Option::sum, Option::product, Iterator::flatten, Iterator::filter_map, Iterator::find_map
+//! METHODS: Option::get_or_insert_default, Option::map_or_default
 //! DOCS: https://doc.rust-lang.org/std/option/enum.Option.html
-//! NOT COVERED (and why): unwrap_unchecked (unsafe), as_pin_ref/as_pin_mut (see std_smart_pointers_use_cases), get_or_insert_default,
-//! map_or_default, zip_with, get_or_try_insert_with, flatten_ref/flatten_mut/into_flat_iter (nightly).
+//! DEFINED IN: core (`core::option`), re-exported as `std::option`; usable in no_std.
+//! NOT COVERED (and why): unwrap_unchecked (unsafe), as_pin_ref/as_pin_mut (see std_smart_pointers_use_cases), zip_with, get_or_try_insert_with,
+//! flatten_ref/flatten_mut/into_flat_iter (all unstable in 1.98.1).
 #![allow(dead_code)]
 //!
 //! CHEAT SHEET (I want to ... -> use ...)
@@ -42,11 +44,52 @@
 use std::collections::HashMap;
 
 const COVERED: &[&str] = &[
-    "map", "map_or", "map_or_else", "and_then", "and", "or", "or_else", "xor", "filter", "zip", "unzip", "take", "take_if",
-    "replace", "insert", "get_or_insert", "get_or_insert_with", "as_ref", "as_mut", "as_deref", "as_deref_mut", "copied",
-    "cloned", "flatten", "transpose", "ok_or", "ok_or_else", "is_some", "is_none", "is_some_and", "is_none_or", "unwrap_or",
-    "unwrap_or_default", "unwrap_or_else", "unwrap", "expect", "inspect", "iter", "iter_mut", "into_iter", "as_slice",
-    "as_mut_slice", "sum", "product",
+    "get_or_insert_default",
+    "map_or_default",
+    "map",
+    "map_or",
+    "map_or_else",
+    "and_then",
+    "and",
+    "or",
+    "or_else",
+    "xor",
+    "filter",
+    "zip",
+    "unzip",
+    "take",
+    "take_if",
+    "replace",
+    "insert",
+    "get_or_insert",
+    "get_or_insert_with",
+    "as_ref",
+    "as_mut",
+    "as_deref",
+    "as_deref_mut",
+    "copied",
+    "cloned",
+    "flatten",
+    "transpose",
+    "ok_or",
+    "ok_or_else",
+    "is_some",
+    "is_none",
+    "is_some_and",
+    "is_none_or",
+    "unwrap_or",
+    "unwrap_or_default",
+    "unwrap_or_else",
+    "unwrap",
+    "expect",
+    "inspect",
+    "iter",
+    "iter_mut",
+    "into_iter",
+    "as_slice",
+    "as_mut_slice",
+    "sum",
+    "product",
 ];
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -88,12 +131,37 @@ impl Partial {
 }
 
 fn section_config_merge() {
-    let defaults = Partial { port: Some(80), host: Some("0.0.0.0".into()), verbose: None };
-    let file = Partial { port: None, host: Some("example.org".into()), verbose: Some(true) };
-    let flags = Partial { port: Some(9000), ..Partial::default() };
+    let defaults = Partial {
+        port: Some(80),
+        host: Some("0.0.0.0".into()),
+        verbose: None,
+    };
+    let file = Partial {
+        port: None,
+        host: Some("example.org".into()),
+        verbose: Some(true),
+    };
+    let flags = Partial {
+        port: Some(9000),
+        ..Partial::default()
+    };
     let merged = flags.merge(file).merge(defaults);
-    assert_eq!(merged.clone().finish(), Final { port: 9000, host: "example.org".into(), verbose: true });
-    assert_eq!(Partial::default().finish(), Final { port: 8080, host: "localhost".into(), verbose: false });
+    assert_eq!(
+        merged.clone().finish(),
+        Final {
+            port: 9000,
+            host: "example.org".into(),
+            verbose: true
+        }
+    );
+    assert_eq!(
+        Partial::default().finish(),
+        Final {
+            port: 8080,
+            host: "localhost".into(),
+            verbose: false
+        }
+    );
     println!("1. layered config merge -> {:?}", merged.finish());
 }
 
@@ -114,7 +182,10 @@ fn section_transform() {
     assert_eq!(nested.flatten(), n);
     // map_or / map_or_else: collapse to a plain value without an intermediate Option.
     assert_eq!(parse_kv("a=1").map_or(0, |(_, v)| v.len()), 1);
-    assert_eq!(parse_kv("garbage").map_or_else(|| "missing".to_string(), |(k, _)| k.to_string()), "missing");
+    assert_eq!(
+        parse_kv("garbage").map_or_else(|| "missing".to_string(), |(k, _)| k.to_string()),
+        "missing"
+    );
     // Alternative side by side: map(..).unwrap_or(..) evaluates its default eagerly, map_or does too.
     let mut evaluated = 0;
     let mut costly = || {
@@ -153,7 +224,11 @@ fn section_choose() {
     let (file_arg, stdin_arg) = (Some("a.txt"), None::<&str>);
     assert_eq!(file_arg.xor(stdin_arg), Some("a.txt"));
     assert_eq!(Some(1).xor(Some(2)), None, "both set -> error condition");
-    assert_eq!(None::<i32>.xor(None), None, "neither set -> also None; xor can't tell the two Nones apart");
+    assert_eq!(
+        None::<i32>.xor(None),
+        None,
+        "neither set -> also None; xor can't tell the two Nones apart"
+    );
     // zip: pair up two Options; None if either is None. Great for (width, height) style pairs.
     assert_eq!(Some(3).zip(Some('c')), Some((3, 'c')));
     assert_eq!(Some(3).zip(None::<char>), None);
@@ -259,7 +334,10 @@ fn section_mutation() {
     let mut fresh = Some(("f", 200u64));
     assert!(fresh.take_if(|(_, e)| *e < now).is_none() && fresh.is_some());
     // get_or_insert: eager default. get_or_insert_with: lazy.
-    let mut c = Cache { slot: None, computed: 0 };
+    let mut c = Cache {
+        slot: None,
+        computed: 0,
+    };
     c.data().push(6);
     c.data().push(7);
     assert_eq!(c.computed, 1, "closure ran exactly once");
@@ -269,6 +347,14 @@ fn section_mutation() {
     assert_eq!(x, Some(6));
     // PITFALL: `if let Some(v) = &mut self.opt { .. } else { self.opt = Some(..) }` fights the borrow checker
     // in some shapes (conditional return of the borrow); get_or_insert_with avoids that.
+    // get_or_insert_default (since 1.83): same as get_or_insert_with(T::default); "give me the bucket, creating it".
+    let mut bucket: Option<Vec<u8>> = None;
+    bucket.get_or_insert_default().push(1);
+    bucket.get_or_insert_default().push(2);
+    assert_eq!(bucket, Some(vec![1, 2]));
+    // map_or_default (since 1.98): map the value, or T::default() when None.
+    assert_eq!(Some("abc").map_or_default(str::len), 3);
+    assert_eq!(None::<&str>.map_or_default(str::len), 0);
     println!("6. take/replace/insert/take_if/get_or_insert ok");
 }
 
@@ -296,7 +382,10 @@ fn section_conversions() {
     let m = HashMap::from([("port", "80")]);
     assert_eq!(port_from(&m), Ok(80));
     assert_eq!(port_from(&HashMap::new()), Err(CfgErr::Missing("port")));
-    assert_eq!(port_from(&HashMap::from([("port", "x")])), Err(CfgErr::Bad("x".into())));
+    assert_eq!(
+        port_from(&HashMap::from([("port", "x")])),
+        Err(CfgErr::Bad("x".into()))
+    );
     assert_eq!(optional_port(&HashMap::new()), Ok(None));
     assert_eq!(optional_port(&m), Ok(Some(80)));
     assert!(optional_port(&HashMap::from([("port", "x")])).is_err());
@@ -463,7 +552,10 @@ fn section_iteration() {
     // Chain an optional extra element without allocating a Vec: iter::chain(Option).
     let base = [1, 2];
     let extra = Some(9);
-    assert_eq!(base.iter().copied().chain(extra).collect::<Vec<_>>(), vec![1, 2, 9]);
+    assert_eq!(
+        base.iter().copied().chain(extra).collect::<Vec<_>>(),
+        vec![1, 2, 9]
+    );
     // collect Option<Vec<_>>: all-or-nothing; stops at the first None. Same for sum/product.
     let all: Option<Vec<i32>> = v.iter().copied().collect();
     assert_eq!(all, None);
@@ -490,13 +582,19 @@ impl<'a> LazyLine<'a> {
         let (raw, parses) = (self.raw, &mut self.parses);
         self.parsed.get_or_insert_with(|| {
             *parses += 1;
-            raw.split(',').filter_map(|s| s.trim().parse().ok()).collect()
+            raw.split(',')
+                .filter_map(|s| s.trim().parse().ok())
+                .collect()
         })
     }
 }
 
 fn section_lazy_and_less_known() {
-    let mut l = LazyLine { raw: "1, 2, x, 4", parsed: None, parses: 0 };
+    let mut l = LazyLine {
+        raw: "1, 2, x, 4",
+        parsed: None,
+        parses: 0,
+    };
     assert_eq!(l.numbers(), &[1, 2, 4]);
     assert_eq!(l.numbers().len(), 3);
     assert_eq!(l.parses, 1);
@@ -523,13 +621,16 @@ fn section_lazy_and_less_known() {
     println!("12. lazy parse + less known ok");
 }
 
-
 // ---------------------------------------------------------------------------------------------------------------
 // 0. Everyday core: the ~12 methods used in most real code (details and alternatives in later sections)
 // ---------------------------------------------------------------------------------------------------------------
 fn section_everyday_core() {
     let name: Option<String> = Some("  Ada ".into());
-    let cleaned = name.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
+    let cleaned = name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
     assert_eq!(cleaned.as_deref(), Some("Ada"));
     let age: Option<u32> = "36".parse().ok();
     assert_eq!(age.and_then(|a| a.checked_sub(40)), None);
@@ -550,19 +651,37 @@ fn section_production_tips() {
     let o = Some(4);
     assert_eq!(o.map(|x| x > 3).unwrap_or(false), o.is_some_and(|x| x > 3));
     // 2. Hand-written match that is a map (clippy::manual_map).
-    let m = match o { Some(x) => Some(x + 1), None => None };
+    let m = match o {
+        Some(x) => Some(x + 1),
+        None => None,
+    };
     assert_eq!(m, o.map(|x| x + 1));
     // 3. `unwrap_or(expensive())` evaluates eagerly (clippy::or_fun_call): use the _else form.
     let mut calls = 0;
-    let _ = Some(1).unwrap_or_else(|| { calls += 1; 0 });
+    let _ = Some(1).unwrap_or_else(|| {
+        calls += 1;
+        0
+    });
     assert_eq!(calls, 0);
     // 4. Option<&T> from lookups: `.copied()` / `.cloned()` instead of `.map(|x| *x)` (clippy::map_clone).
     let v = [1, 2];
     assert_eq!(v.first().copied(), v.first().map(|x| *x));
     // 5. Return Option<&str> from structs holding String: `as_deref` avoids cloning (clippy::option_as_ref_deref).
-    struct U { nick: Option<String> }
-    impl U { fn nick(&self) -> Option<&str> { self.nick.as_deref() } }
-    assert_eq!(U { nick: Some("a".into()) }.nick(), Some("a"));
+    struct U {
+        nick: Option<String>,
+    }
+    impl U {
+        fn nick(&self) -> Option<&str> {
+            self.nick.as_deref()
+        }
+    }
+    assert_eq!(
+        U {
+            nick: Some("a".into())
+        }
+        .nick(),
+        Some("a")
+    );
     // 6. `.is_some()` then `.unwrap()` is a smell (clippy::unnecessary_unwrap): bind with if-let/let-else.
     let Some(x) = o else { unreachable!() };
     assert_eq!(x, 4);
@@ -571,14 +690,25 @@ fn section_production_tips() {
     assert_eq!(e.unwrap_err(), "key k missing");
     // 8. `Option<Option<T>>` in APIs is a smell; use an enum (Unset/Null/Value) for PATCH-style updates.
     #[derive(Debug, PartialEq)]
-    enum Patch<T> { Unset, Null, Value(T) }
-    let from = |o: Option<Option<i32>>| match o { None => Patch::Unset, Some(None) => Patch::Null, Some(Some(v)) => Patch::Value(v) };
+    enum Patch<T> {
+        Unset,
+        Null,
+        Value(T),
+    }
+    let from = |o: Option<Option<i32>>| match o {
+        None => Patch::Unset,
+        Some(None) => Patch::Null,
+        Some(Some(v)) => Patch::Value(v),
+    };
     assert_eq!(from(Some(None)), Patch::Null);
     // 9. Prefer Option<NonZeroU32>/Option<&T>/Option<Box<T>> in big arrays: no size overhead (niche).
     assert_eq!(size_of::<Option<std::num::NonZeroU32>>(), size_of::<u32>());
     // 10. `iter().flatten()` over Vec<Option<T>> instead of filter(is_some).map(unwrap) (clippy::filter_map_identity).
     let vs = vec![Some(1), None, Some(2)];
-    assert_eq!(vs.iter().flatten().count(), vs.iter().filter(|x| x.is_some()).count());
+    assert_eq!(
+        vs.iter().flatten().count(),
+        vs.iter().filter(|x| x.is_some()).count()
+    );
     // 11. `take()` before an await/long call to avoid holding a borrow of self; put it back after.
     let mut st = Some(String::from("state"));
     let local = st.take().unwrap();
@@ -591,7 +721,10 @@ fn section_production_tips() {
 
 fn main() {
     let mut seen = std::collections::HashSet::new();
-    assert!(COVERED.iter().all(|m| seen.insert(*m)), "COVERED has duplicates");
+    assert!(
+        COVERED.iter().all(|m| seen.insert(*m)),
+        "COVERED has duplicates"
+    );
     section_everyday_core();
     section_config_merge();
     section_transform();

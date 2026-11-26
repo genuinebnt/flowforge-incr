@@ -17,7 +17,10 @@ fn assert_tiles(src: &str, toks: &[HlToken]) {
         at = t.span.end as usize;
     }
     assert_eq!(at, src.len());
-    assert_eq!(text, src, "concatenating token texts must reproduce the source");
+    assert_eq!(
+        text, src,
+        "concatenating token texts must reproduce the source"
+    );
 }
 
 #[test]
@@ -38,7 +41,10 @@ fn lexical_and_semantic_output_round_trips_on_the_corpus_and_on_broken_input() {
                 while !s.is_char_boundary(at) {
                     at -= 1;
                 }
-                s.insert_str(at, rng.pick(&["\"", "/*", "@", "😀", "\\", "\"\\u{", "1x", "\\n"]));
+                s.insert_str(
+                    at,
+                    rng.pick(&["\"", "/*", "@", "😀", "\\", "\"\\u{", "1x", "\\n"]),
+                );
             }
             assert_tiles(&s, &highlight::lexical(&s));
         }
@@ -97,8 +103,14 @@ fn semantic_classes_modifiers_and_fading() {
         assert_eq!(at("main", 0).class, Class::Function);
         assert_eq!(at("A", 0).class, Class::EnumVariant);
         let m = at("m", 0);
-        assert_eq!((m.class, m.mods.mutable, m.mods.declaration), (Class::Variable, true, true));
-        assert!(at("m", 1).mods.mutable, "uses of a `mut` variable are marked too");
+        assert_eq!(
+            (m.class, m.mods.mutable, m.mods.declaration),
+            (Class::Variable, true, true)
+        );
+        assert!(
+            at("m", 1).mods.mutable,
+            "uses of a `mut` variable are marked too"
+        );
         assert!(at("dead", 0).mods.unused, "unused variable is faded");
         assert!(!at("e", 0).mods.unused);
         assert!(at("unused_fn", 0).mods.unused);
@@ -149,7 +161,11 @@ fn assert_valid_html(html: &str) {
                     depth += 1;
                     rest = &rest[i + close + 2..];
                 } else {
-                    assert!(rest[i..].starts_with("</span>"), "unexpected tag at {:?}", &rest[i..(i + 20).min(rest.len())]);
+                    assert!(
+                        rest[i..].starts_with("</span>"),
+                        "unexpected tag at {:?}",
+                        &rest[i..(i + 20).min(rest.len())]
+                    );
                     depth -= 1;
                     assert!(depth >= 0);
                     rest = &rest[i + 7..];
@@ -158,7 +174,11 @@ fn assert_valid_html(html: &str) {
             b'>' => panic!("raw `>` in text"),
             _ => {
                 let end = rest[i..].find(';').expect("entity must end with ;");
-                assert!(["&amp", "&lt", "&gt", "&quot", "&#39"].contains(&&rest[i..i + end]), "bad entity {}", &rest[i..i + end]);
+                assert!(
+                    ["&amp", "&lt", "&gt", "&quot", "&#39"].contains(&&rest[i..i + end]),
+                    "bad entity {}",
+                    &rest[i..i + end]
+                );
                 rest = &rest[i + end + 1..];
             }
         }
@@ -173,7 +193,10 @@ fn html_output_is_valid_and_escaped() {
     assert_valid_html(&html);
     assert!(!html.contains("<script>"), "user text must be escaped");
     assert!(html.contains("&lt;script&gt;") && html.contains("&amp;") && html.contains("&#39;"));
-    assert!(html.contains("prefers-color-scheme:dark") && html.contains("<title>t &lt;&amp;&gt; &quot;title&quot;</title>"));
+    assert!(
+        html.contains("prefers-color-scheme:dark")
+            && html.contains("<title>t &lt;&amp;&gt; &quot;title&quot;</title>")
+    );
     for (_, s) in corpus().iter().take(15) {
         assert_valid_html(&highlight::render_html(s, &highlight::lexical(s), "x"));
     }
@@ -182,8 +205,14 @@ fn html_output_is_valid_and_escaped() {
 #[test]
 fn json_output_parses() {
     let src = "fn main() { println(\"hi\"); }\n";
-    let v: Value = serde_json::from_str(&highlight::render_json(src, &highlight::lexical(src))).unwrap();
-    let texts: Vec<&str> = v.as_array().unwrap().iter().map(|t| t["text"].as_str().unwrap()).collect();
+    let v: Value =
+        serde_json::from_str(&highlight::render_json(src, &highlight::lexical(src))).unwrap();
+    let texts: Vec<&str> = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["text"].as_str().unwrap())
+        .collect();
     assert_eq!(texts.concat(), src.replace([' ', '\n'], ""));
 }
 
@@ -215,7 +244,10 @@ fn grammar_keywords_equal_the_lexers_keyword_table() {
     for len in 1..=4 {
         all_words(len, &mut word, &mut |w| {
             if keyword(w).is_some() {
-                assert!(kws.contains(&w), "lexer keyword `{w}` missing from the grammar list");
+                assert!(
+                    kws.contains(&w),
+                    "lexer keyword `{w}` missing from the grammar list"
+                );
             }
         });
     }
@@ -226,7 +258,11 @@ fn grammar_keywords_equal_the_lexers_keyword_table() {
                 assert!(kws.contains(&t.span.slice(&src)));
             }
             if t.kind.symbol().is_some() {
-                assert!(textmate::all_kinds().contains(&t.kind), "token kind {:?} not covered by textmate::all_kinds", t.kind);
+                assert!(
+                    textmate::all_kinds().contains(&t.kind),
+                    "token kind {:?} not covered by textmate::all_kinds",
+                    t.kind
+                );
             }
         }
     }
@@ -259,12 +295,25 @@ fn editor_files_are_up_to_date_and_valid_json() {
             std::fs::write(&path, &content).unwrap();
         }
         let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
-        assert_eq!(on_disk, content, "{rel} is stale: run `pebble-tools gen-editors` (or BLESS=1)");
+        assert_eq!(
+            on_disk, content,
+            "{rel} is stale: run `pebble-tools gen-editors` (or BLESS=1)"
+        );
         if rel.ends_with(".json") {
             serde_json::from_str::<Value>(&content).unwrap_or_else(|e| panic!("{rel}: {e}"));
         }
     }
-    let pkg: Value = serde_json::from_str(&std::fs::read_to_string(root.join("editors/vscode/package.json")).unwrap()).unwrap();
-    assert_eq!(pkg["contributes"]["languages"][0]["configuration"], "./language-configuration.json");
-    assert!(std::fs::read_to_string(root.join("editors/vscode/extension.js")).unwrap().contains("args: ['lsp']"));
+    let pkg: Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("editors/vscode/package.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        pkg["contributes"]["languages"][0]["configuration"],
+        "./language-configuration.json"
+    );
+    assert!(
+        std::fs::read_to_string(root.join("editors/vscode/extension.js"))
+            .unwrap()
+            .contains("args: ['lsp']")
+    );
 }

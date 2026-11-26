@@ -25,6 +25,10 @@
 //! lost"), LOG MATCHING (same term at an index implies identical prefixes), a WGL-style LINEARIZABILITY CHECKER over the recorded
 //! client history (ops that timed out are 'maybe happened'), and liveness after healing (a final probe write completes and
 //! all replicas converge).
+//! A LIVENESS CHECK NEEDS A FAULT-FREE PHASE AND NO CLIENT POLICY INSIDE IT: after T_END every injected fault (drops, fsync
+//! failures, buggify) is off, and the probe retries until T_STOP. An earlier version broke both rules and reported healthy
+//! clusters as stuck (seeds 589 and 82213, pinned in `main`). A bounded-retry probe measures the client's patience, not the
+//! cluster; the only deadline is T_STOP, and `main` prints how much of it the slowest probe used.
 //! INJECTED BUGS: `AckBeforeFsync` (a follower acknowledges AppendEntries before its disk write is durable: a majority "commits"
 //! an entry that evaporates when the follower crashes) and `StaleLeaderRead` (a leader answers GETs from local state without
 //! going through the log, so a partitioned old leader serves stale values). The simulator must find each within a seed budget,
@@ -45,9 +49,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 const N: usize = 3;
-const T_END: u64 = 600; // faults and client operations stop here
+const T_END: u64 = 600; // the plan (crashes, partitions, client ops) ends before this; at T_END all random fault injection stops
 const T_STOP: u64 = 1400;
 const NONE: usize = usize::MAX;
+const PROBE: usize = 9999; // op id of the post-heal liveness write
+const PROBE_AT: u64 = T_END + 150;
+const CLIENT_ATTEMPTS: u32 = 14; // ordinary clients give up after this; the probe never does
 
 struct Rng(u64);
 impl Rng {
@@ -109,19 +116,38 @@ fn gen_plan(seed: u64) -> Plan {
     let n_ops = 30 + rng.below(25) as usize;
     for id in 0..n_ops {
         let key = rng.below(3) as u32;
-        let put = if rng.pm(500) { Some(id as i64 + 1) } else { None }; // unique values make linearizability checking easy
-        plan.push(Item { at: 10 + rng.below(T_END - 40), ext: Ext::Op(OpSpec { id, key, put }) });
+        let put = if rng.pm(500) {
+            Some(id as i64 + 1)
+        } else {
+            None
+        }; // unique values make linearizability checking easy
+        plan.push(Item {
+            at: 10 + rng.below(T_END - 40),
+            ext: Ext::Op(OpSpec { id, key, put }),
+        });
     }
     for _ in 0..(2 + rng.below(5)) {
-        plan.push(Item { at: 20 + rng.below(T_END - 120), ext: Ext::Crash { node: rng.below(N as u64) as usize, down_for: 5 + rng.below(60) } });
+        plan.push(Item {
+            at: 20 + rng.below(T_END - 120),
+            ext: Ext::Crash {
+                node: rng.below(N as u64) as usize,
+                down_for: 5 + rng.below(60),
+            },
+        });
     }
     for _ in 0..(1 + rng.below(3)) {
         let at = 20 + rng.below(T_END - 160);
         let lone = rng.below(N as u64) as usize;
         let mut group = [0u8; N];
         group[lone] = 1;
-        plan.push(Item { at, ext: Ext::Partition { group } });
-        plan.push(Item { at: at + 20 + rng.below(100), ext: Ext::Heal });
+        plan.push(Item {
+            at,
+            ext: Ext::Partition { group },
+        });
+        plan.push(Item {
+            at: at + 20 + rng.below(100),
+            ext: Ext::Heal,
+        });
     }
     plan.sort_by_key(|i| i.at);
     plan
@@ -142,11 +168,32 @@ struct Durable {
 }
 #[derive(Clone, Debug)]
 enum Msg {
-    ReqVote { term: u64, cand: usize, last_idx: usize, last_term: u64 },
-    VoteResp { term: u64, granted: bool },
-    Append { term: u64, leader: usize, prev_idx: usize, prev_term: u64, entries: Vec<Entry>, commit: usize },
-    AppendResp { term: u64, success: bool, match_idx: usize },
-    Client { op: usize },
+    ReqVote {
+        term: u64,
+        cand: usize,
+        last_idx: usize,
+        last_term: u64,
+    },
+    VoteResp {
+        term: u64,
+        granted: bool,
+    },
+    Append {
+        term: u64,
+        leader: usize,
+        prev_idx: usize,
+        prev_term: u64,
+        entries: Vec<Entry>,
+        commit: usize,
+    },
+    AppendResp {
+        term: u64,
+        success: bool,
+        match_idx: usize,
+    },
+    Client {
+        op: usize,
+    },
 }
 #[derive(Clone, Debug)]
 enum Res {
@@ -155,14 +202,35 @@ enum Res {
     NotLeader(usize),
 }
 enum Ev {
-    Deliver { to: usize, from: usize, msg: Msg },
-    Tick { node: usize, epoch: u64 },
-    FsyncDone { node: usize, epoch: u64, ticket: u64 },
+    Deliver {
+        to: usize,
+        from: usize,
+        msg: Msg,
+    },
+    Tick {
+        node: usize,
+        epoch: u64,
+    },
+    FsyncDone {
+        node: usize,
+        epoch: u64,
+        ticket: u64,
+    },
     Ext(Ext),
-    Restart { node: usize },
-    ClientStart { op: usize },
-    ClientTimeout { op: usize, attempt: u32 },
-    ClientReply { op: usize, res: Res },
+    Restart {
+        node: usize,
+    },
+    ClientStart {
+        op: usize,
+    },
+    ClientTimeout {
+        op: usize,
+        attempt: u32,
+    },
+    ClientReply {
+        op: usize,
+        res: Res,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -241,6 +309,14 @@ struct HOp {
     got: Option<Option<i64>>, // completed GET result
 }
 
+impl Client {
+    /// An ordinary client has a finite retry budget. The liveness probe has none: liveness means "the write EVENTUALLY
+    /// completes" and its only deadline is T_STOP. A retry budget is client policy, and legitimate split votes can outlast it.
+    fn exhausted(&self, op: usize) -> bool {
+        op != PROBE && self.attempt >= CLIENT_ATTEMPTS
+    }
+}
+
 struct Client {
     hint: usize,
     attempt: u32,
@@ -258,6 +334,7 @@ struct Report {
     indeterminate: usize,
     committed_entries: usize,
     buggify_hits: u64,
+    probe_latency: Option<u64>,
 }
 impl Report {
     fn failed(&self) -> bool {
@@ -329,9 +406,13 @@ impl Sim {
         }
         // after T_END the world heals: reliable network, nobody left down, and a probe write to prove liveness
         s.at(T_END, Ev::Ext(Ext::Heal));
-        let probe = OpSpec { id: 9999, key: 0, put: Some(9999) };
-        s.specs.insert(9999, probe);
-        s.at(T_END + 150, Ev::ClientStart { op: 9999 });
+        let probe = OpSpec {
+            id: PROBE,
+            key: 0,
+            put: Some(PROBE as i64),
+        };
+        s.specs.insert(PROBE, probe);
+        s.at(PROBE_AT, Ev::ClientStart { op: PROBE });
         s
     }
     fn at(&mut self, t: u64, ev: Ev) {
@@ -378,7 +459,14 @@ impl Sim {
         if self.buggify(10) {
             d += 25; // delay spike: reorders against later messages
         }
-        self.after(d, Ev::Deliver { to, from, msg: msg.clone() });
+        self.after(
+            d,
+            Ev::Deliver {
+                to,
+                from,
+                msg: msg.clone(),
+            },
+        );
         if !self.reliable && self.rng.pm(40) {
             let d2 = 1 + self.rng.below(6);
             self.after(d2, Ev::Deliver { to, from, msg });
@@ -388,7 +476,11 @@ impl Sim {
     fn persist(&mut self, n: usize) -> u64 {
         self.next_ticket += 1;
         let t = self.next_ticket;
-        let snap = Durable { term: self.nodes[n].term, voted: self.nodes[n].voted, log: self.nodes[n].log.clone() };
+        let snap = Durable {
+            term: self.nodes[n].term,
+            voted: self.nodes[n].voted,
+            log: self.nodes[n].log.clone(),
+        };
         self.nodes[n].inflight.push((t, snap));
         self.nodes[n].last_ticket = t;
         let mut d = 1 + self.rng.below(3);
@@ -396,7 +488,14 @@ impl Sim {
             d += 15; // a slow disk widens the window between "written" and "durable"
         }
         let epoch = self.nodes[n].epoch;
-        self.after(d, Ev::FsyncDone { node: n, epoch, ticket: t });
+        self.after(
+            d,
+            Ev::FsyncDone {
+                node: n,
+                epoch,
+                ticket: t,
+            },
+        );
         t
     }
     /// Send `msg` once the state it depends on (`ticket`) is durable.
@@ -411,7 +510,8 @@ impl Sim {
         if self.nodes[n].durable_ticket >= ticket {
             return;
         }
-        if self.rng.pm(8) {
+        // `reliable` is set by the T_END heal. Every injected fault must respect it, or the liveness phase is not fault free.
+        if !self.reliable && self.rng.pm(8) {
             self.tr("fsync-fail", n as u64, ticket, 0);
             let down = 10 + self.rng.below(20);
             self.crash(n, down); // fsyncgate: a failed fsync must be fatal, never retried as if nothing happened
@@ -422,11 +522,22 @@ impl Sim {
         nd.disk = nd.inflight[pos].1.clone();
         nd.inflight.drain(..=pos);
         nd.durable_ticket = ticket;
-        let (ready, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut nd.deferred).into_iter().partition(|(t, _, _)| *t <= ticket);
+        let (ready, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut nd.deferred)
+            .into_iter()
+            .partition(|(t, _, _)| *t <= ticket);
         nd.deferred = rest;
         self.tr("fsync", n as u64, ticket, 0);
+        let acked = ready
+            .iter()
+            .any(|(_, _, m)| matches!(m, Msg::AppendResp { success: true, .. }));
         for (_, to, m) in ready {
             self.send(n, to, m);
+        }
+        if acked && self.buggify(30) {
+            // die right after a DURABLE ack: harmless when the order is right (compare AckBeforeFsync in `on_append`)
+            let down = 5 + self.rng.below(30);
+            self.crash(n, down);
+            return;
         }
         if self.nodes[n].role == Role::Leader {
             self.leader_try_commit(n); // our own durable log grew: it may complete a quorum
@@ -441,7 +552,13 @@ impl Sim {
         let inflight = std::mem::take(&mut self.nodes[n].inflight);
         for (_, snap) in inflight {
             if self.rng.pm(400) {
-                let common = self.nodes[n].disk.log.iter().zip(&snap.log).take_while(|(a, b)| a == b).count();
+                let common = self.nodes[n]
+                    .disk
+                    .log
+                    .iter()
+                    .zip(&snap.log)
+                    .take_while(|(a, b)| a == b)
+                    .count();
                 let keep = common + self.rng.below((snap.log.len() - common) as u64 + 1) as usize;
                 let mut torn = snap.clone();
                 torn.log.truncate(keep);
@@ -465,7 +582,11 @@ impl Sim {
         let ed = self.now + 30 + self.rng.below(40);
         let nd = &mut self.nodes[n];
         let epoch = nd.epoch;
-        *nd = Node { epoch, disk: d.clone(), ..Node::new() };
+        *nd = Node {
+            epoch,
+            disk: d.clone(),
+            ..Node::new()
+        };
         nd.term = d.term;
         nd.voted = d.voted;
         nd.log = d.log;
@@ -491,7 +612,11 @@ impl Sim {
         changed
     }
     fn reset_election(&mut self, n: usize) {
-        let d = if self.buggify(50) { 12 } else { 40 + self.rng.below(40) };
+        let d = if self.buggify(50) {
+            12
+        } else {
+            40 + self.rng.below(40)
+        };
         self.nodes[n].election_deadline = self.now + d;
     }
     fn tick(&mut self, n: usize) {
@@ -524,14 +649,26 @@ impl Sim {
         self.tr("election", n as u64, term, 0);
         let ticket = self.persist(n);
         for p in (0..N).filter(|&p| p != n) {
-            self.reply_after(n, ticket, p, Msg::ReqVote { term, cand: n, last_idx: li, last_term: lt });
+            self.reply_after(
+                n,
+                ticket,
+                p,
+                Msg::ReqVote {
+                    term,
+                    cand: n,
+                    last_idx: li,
+                    last_term: lt,
+                },
+            );
         }
     }
     fn become_leader(&mut self, n: usize) {
         let term = self.nodes[n].term;
         if let Some(&other) = self.leaders.get(&term) {
             if other != n {
-                self.violate(format!("ELECTION SAFETY: two leaders in term {term}: {other} and {n}"));
+                self.violate(format!(
+                    "ELECTION SAFETY: two leaders in term {term}: {other} and {n}"
+                ));
             }
         }
         self.leaders.insert(term, n);
@@ -562,9 +699,20 @@ impl Sim {
         let nd = &self.nodes[n];
         let next = nd.next_idx[p].clamp(1, nd.log.len() + 1);
         let prev_idx = next - 1;
-        let prev_term = if prev_idx == 0 { 0 } else { nd.log[prev_idx - 1].term };
+        let prev_term = if prev_idx == 0 {
+            0
+        } else {
+            nd.log[prev_idx - 1].term
+        };
         let entries: Vec<Entry> = nd.log[prev_idx..].iter().take(6).cloned().collect();
-        let msg = Msg::Append { term: nd.term, leader: n, prev_idx, prev_term, entries, commit: nd.commit };
+        let msg = Msg::Append {
+            term: nd.term,
+            leader: n,
+            prev_idx,
+            prev_term,
+            entries,
+            commit: nd.commit,
+        };
         self.send(n, p, msg);
     }
     fn leader_try_commit(&mut self, n: usize) {
@@ -575,7 +723,8 @@ impl Sim {
             if nd.log[idx - 1].term != nd.term {
                 break;
             }
-            let count = (own >= idx) as usize + (0..N).filter(|&p| p != n && nd.match_idx[p] >= idx).count();
+            let count = (own >= idx) as usize
+                + (0..N).filter(|&p| p != n && nd.match_idx[p] >= idx).count();
             if count >= 2 {
                 target = Some(idx);
                 break;
@@ -593,7 +742,9 @@ impl Sim {
             let e = self.nodes[n].log[idx - 1].clone();
             match self.committed.get(&idx) {
                 Some(prev) if *prev != e => {
-                    self.violate(format!("STATE MACHINE SAFETY: index {idx} committed as {prev:?} and as {e:?}"));
+                    self.violate(format!(
+                        "STATE MACHINE SAFETY: index {idx} committed as {prev:?} and as {e:?}"
+                    ));
                 }
                 None => {
                     self.committed.insert(idx, e.clone());
@@ -634,36 +785,68 @@ impl Sim {
             return;
         }
         match msg {
-            Msg::ReqVote { term, cand, last_idx, last_term } => {
+            Msg::ReqVote {
+                term,
+                cand,
+                last_idx,
+                last_term,
+            } => {
                 let mut changed = false;
                 if term > self.nodes[to].term {
                     changed = self.become_follower(to, term);
                 }
                 let nd = &self.nodes[to];
-                let up_to_date = last_term > nd.last_term() || (last_term == nd.last_term() && last_idx >= nd.last_idx());
+                let up_to_date = last_term > nd.last_term()
+                    || (last_term == nd.last_term() && last_idx >= nd.last_idx());
                 let grant = term == nd.term && up_to_date && nd.voted.is_none_or(|v| v == cand);
                 if grant && nd.voted != Some(cand) {
                     self.nodes[to].voted = Some(cand);
                     changed = true;
                     self.reset_election(to);
                 }
-                let ticket = if changed { self.persist(to) } else { self.nodes[to].last_ticket };
+                let ticket = if changed {
+                    self.persist(to)
+                } else {
+                    self.nodes[to].last_ticket
+                };
                 let t = self.nodes[to].term;
-                self.reply_after(to, ticket, from, Msg::VoteResp { term: t, granted: grant });
+                self.reply_after(
+                    to,
+                    ticket,
+                    from,
+                    Msg::VoteResp {
+                        term: t,
+                        granted: grant,
+                    },
+                );
             }
             Msg::VoteResp { term, granted } => {
                 if term > self.nodes[to].term {
                     self.become_follower(to, term);
                     self.persist(to);
-                } else if self.nodes[to].role == Role::Candidate && term == self.nodes[to].term && granted {
+                } else if self.nodes[to].role == Role::Candidate
+                    && term == self.nodes[to].term
+                    && granted
+                {
                     self.nodes[to].votes.insert(from);
                     if self.nodes[to].votes.len() >= 2 {
                         self.become_leader(to);
                     }
                 }
             }
-            Msg::Append { term, leader, prev_idx, prev_term, entries, commit } => self.on_append(to, from, term, leader, prev_idx, prev_term, entries, commit),
-            Msg::AppendResp { term, success, match_idx } => {
+            Msg::Append {
+                term,
+                leader,
+                prev_idx,
+                prev_term,
+                entries,
+                commit,
+            } => self.on_append(to, from, term, leader, prev_idx, prev_term, entries, commit),
+            Msg::AppendResp {
+                term,
+                success,
+                match_idx,
+            } => {
                 if term > self.nodes[to].term {
                     self.become_follower(to, term);
                     self.persist(to);
@@ -683,7 +866,9 @@ impl Sim {
                     }
                 } else {
                     let nd = &mut self.nodes[to];
-                    nd.next_idx[from] = (nd.next_idx[from].saturating_sub(1)).max(nd.match_idx[from] + 1).max(1);
+                    nd.next_idx[from] = (nd.next_idx[from].saturating_sub(1))
+                        .max(nd.match_idx[from] + 1)
+                        .max(1);
                     self.send_append(to, from);
                 }
             }
@@ -692,21 +877,53 @@ impl Sim {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn on_append(&mut self, n: usize, from: usize, term: u64, leader: usize, prev_idx: usize, prev_term: u64, entries: Vec<Entry>, commit: usize) {
+    fn on_append(
+        &mut self,
+        n: usize,
+        from: usize,
+        term: u64,
+        leader: usize,
+        prev_idx: usize,
+        prev_term: u64,
+        entries: Vec<Entry>,
+        commit: usize,
+    ) {
         if term < self.nodes[n].term {
             let t = self.nodes[n].term;
-            self.send(n, from, Msg::AppendResp { term: t, success: false, match_idx: 0 });
+            self.send(
+                n,
+                from,
+                Msg::AppendResp {
+                    term: t,
+                    success: false,
+                    match_idx: 0,
+                },
+            );
             return;
         }
         let mut changed = self.become_follower(n, term);
         self.nodes[n].leader_hint = leader;
         self.reset_election(n);
         let nd = &mut self.nodes[n];
-        let consistent = prev_idx == 0 || (nd.log.len() >= prev_idx && nd.log[prev_idx - 1].term == prev_term);
+        let consistent =
+            prev_idx == 0 || (nd.log.len() >= prev_idx && nd.log[prev_idx - 1].term == prev_term);
         if !consistent {
-            let ticket = if changed { self.persist(n) } else { self.nodes[n].last_ticket };
+            let ticket = if changed {
+                self.persist(n)
+            } else {
+                self.nodes[n].last_ticket
+            };
             let t = self.nodes[n].term;
-            self.reply_after(n, ticket, from, Msg::AppendResp { term: t, success: false, match_idx: 0 });
+            self.reply_after(
+                n,
+                ticket,
+                from,
+                Msg::AppendResp {
+                    term: t,
+                    success: false,
+                    match_idx: 0,
+                },
+            );
             return;
         }
         for (i, e) in entries.iter().enumerate() {
@@ -724,9 +941,17 @@ impl Sim {
         }
         let last_new = prev_idx + entries.len();
         let new_commit = commit.min(last_new);
-        let ticket = if changed { self.persist(n) } else { self.nodes[n].last_ticket };
+        let ticket = if changed {
+            self.persist(n)
+        } else {
+            self.nodes[n].last_ticket
+        };
         let t = self.nodes[n].term;
-        let resp = Msg::AppendResp { term: t, success: true, match_idx: last_new };
+        let resp = Msg::AppendResp {
+            term: t,
+            success: true,
+            match_idx: last_new,
+        };
         if self.variant == Variant::AckBeforeFsync && !entries.is_empty() {
             self.send(n, from, resp); // BUG: acknowledge before the entries are durable
             if self.buggify(150) {
@@ -792,15 +1017,39 @@ impl Sim {
             self.rng.below(N as u64) as usize
         };
         let (att, d) = (self.clients[&op].attempt, 1 + self.rng.below(3));
-        self.after(d, Ev::Deliver { to, from: NONE, msg: Msg::Client { op } });
+        self.after(
+            d,
+            Ev::Deliver {
+                to,
+                from: NONE,
+                msg: Msg::Client { op },
+            },
+        );
         self.after(30, Ev::ClientTimeout { op, attempt: att });
     }
     fn client_event(&mut self, ev: Ev) {
         match ev {
             Ev::ClientStart { op } => {
                 let s = self.specs[&op].clone();
-                self.history.insert(op, HOp { key: s.key, put: s.put, invoke: self.now, ret: None, got: None });
-                self.clients.insert(op, Client { hint: NONE, attempt: 0, done: false, gave_up: false });
+                self.history.insert(
+                    op,
+                    HOp {
+                        key: s.key,
+                        put: s.put,
+                        invoke: self.now,
+                        ret: None,
+                        got: None,
+                    },
+                );
+                self.clients.insert(
+                    op,
+                    Client {
+                        hint: NONE,
+                        attempt: 0,
+                        done: false,
+                        gave_up: false,
+                    },
+                );
                 self.client_send(op, NONE);
             }
             Ev::ClientTimeout { op, attempt } => {
@@ -809,7 +1058,7 @@ impl Sim {
                     return;
                 }
                 c.attempt += 1;
-                if c.attempt >= 14 {
+                if c.exhausted(op) {
                     c.gave_up = true;
                     c.done = true;
                     return;
@@ -826,7 +1075,7 @@ impl Sim {
                         c.hint = h;
                         // back off a little (a hint can be stale, and hammering a follower burns the retry budget)
                         c.attempt += 1;
-                        if c.attempt >= 14 {
+                        if c.exhausted(op) {
                             c.gave_up = true;
                             c.done = true;
                             return;
@@ -864,7 +1113,10 @@ impl Sim {
                 }
                 if let Some(top) = agree_from_top {
                     if la[..=top] != lb[..=top] {
-                        self.violate(format!("LOG MATCHING: nodes {a} and {b} share term at #{} but differ before", top + 1));
+                        self.violate(format!(
+                            "LOG MATCHING: nodes {a} and {b} share term at #{} but differ before",
+                            top + 1
+                        ));
                     }
                 }
             }
@@ -875,7 +1127,12 @@ impl Sim {
             Ext::Crash { node, down_for } => self.crash(node, down_for),
             Ext::Partition { group } => {
                 self.group = group;
-                self.tr("partition", group[0] as u64, group[1] as u64, group[2] as u64);
+                self.tr(
+                    "partition",
+                    group[0] as u64,
+                    group[1] as u64,
+                    group[2] as u64,
+                );
             }
             Ext::Heal => {
                 self.group = [0; N];
@@ -885,19 +1142,15 @@ impl Sim {
                     self.buggify_on = false;
                     for n in 0..N {
                         if !self.nodes[n].up {
-                            self.queue.retain(|_, ev| !matches!(ev, Ev::Restart { node } if *node == n));
-                            self.restart_now(n);
+                            self.queue
+                                .retain(|_, ev| !matches!(ev, Ev::Restart { node } if *node == n));
+                            self.restart(n);
                         }
                     }
                 }
             }
             Ext::Op(_) => unreachable!(),
         }
-    }
-    fn restart_now(&mut self, n: usize) {
-        self.nodes[n].epoch += 0;
-        self.restart(n);
-        self.nodes[n].up = true;
     }
     fn run(&mut self) {
         let mut next_check = 20;
@@ -921,24 +1174,33 @@ impl Sim {
                         self.tick(node);
                     }
                 }
-                Ev::FsyncDone { node, epoch, ticket } => {
+                Ev::FsyncDone {
+                    node,
+                    epoch,
+                    ticket,
+                } => {
                     if self.nodes[node].up && self.nodes[node].epoch == epoch {
                         self.fsync_done(node, ticket);
                     }
                 }
                 Ev::Ext(e) => self.ext(e),
-                Ev::Restart { node } => {
-                    self.restart(node);
-                    self.nodes[node].up = true;
-                }
+                Ev::Restart { node } => self.restart(node), // Node::new() inside sets `up`
                 other => self.client_event(other),
             }
         }
     }
+    fn probe_latency(&self) -> Option<u64> {
+        self.history
+            .get(&PROBE)
+            .and_then(|h| h.ret.map(|r| r - h.invoke))
+    }
     fn liveness(&self) -> bool {
-        let probe_ok = self.history.get(&9999).is_some_and(|h| h.ret.is_some());
+        let probe_ok = self.probe_latency().is_some();
         let up = self.nodes.iter().all(|n| n.up);
-        let same = self.nodes.iter().all(|n| n.kv == self.nodes[0].kv && n.commit == self.nodes[0].commit);
+        let same = self
+            .nodes
+            .iter()
+            .all(|n| n.kv == self.nodes[0].kv && n.commit == self.nodes[0].commit);
         probe_ok && up && same
     }
 }
@@ -949,7 +1211,11 @@ impl Sim {
 /// GET returns the latest PUT? Timed-out PUTs may or may not have happened; incomplete GETs are dropped.
 fn linearizable_key(ops: &[HOp]) -> bool {
     assert!(ops.len() <= 64);
-    let all_completed: u64 = ops.iter().enumerate().filter(|(_, o)| o.ret.is_some()).fold(0, |m, (i, _)| m | 1 << i);
+    let all_completed: u64 = ops
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.ret.is_some())
+        .fold(0, |m, (i, _)| m | 1 << i);
     let mut memo: HashSet<(u64, i64)> = HashSet::new();
     fn dfs(ops: &[HOp], done: u64, state: i64, all: u64, memo: &mut HashSet<(u64, i64)>) -> bool {
         if done & all == all {
@@ -958,7 +1224,13 @@ fn linearizable_key(ops: &[HOp]) -> bool {
         if !memo.insert((done, state)) {
             return false;
         }
-        let min_ret = ops.iter().enumerate().filter(|(i, o)| done >> i & 1 == 0 && o.ret.is_some()).map(|(_, o)| o.ret.unwrap()).min().unwrap_or(u64::MAX);
+        let min_ret = ops
+            .iter()
+            .enumerate()
+            .filter(|(i, o)| done >> i & 1 == 0 && o.ret.is_some())
+            .map(|(_, o)| o.ret.unwrap())
+            .min()
+            .unwrap_or(u64::MAX);
         for (i, o) in ops.iter().enumerate() {
             if done >> i & 1 == 1 || o.invoke > min_ret {
                 continue; // someone must finish before this op could even start: it cannot go first
@@ -1012,6 +1284,7 @@ fn run(seed: u64, variant: Variant, plan: &Plan, text: bool) -> Report {
         indeterminate,
         committed_entries: s.committed.len(),
         buggify_hits: s.buggify_hits,
+        probe_latency: s.probe_latency(),
     }
 }
 
@@ -1040,9 +1313,18 @@ fn shrink(seed: u64, variant: Variant, mut plan: Plan) -> Plan {
 
 fn describe(plan: &Plan) -> String {
     let ops = plan.iter().filter(|i| matches!(i.ext, Ext::Op(_))).count();
-    let crashes = plan.iter().filter(|i| matches!(i.ext, Ext::Crash { .. })).count();
-    let parts = plan.iter().filter(|i| matches!(i.ext, Ext::Partition { .. })).count();
-    format!("{} events ({ops} client ops, {crashes} crashes, {parts} partitions)", plan.len())
+    let crashes = plan
+        .iter()
+        .filter(|i| matches!(i.ext, Ext::Crash { .. }))
+        .count();
+    let parts = plan
+        .iter()
+        .filter(|i| matches!(i.ext, Ext::Partition { .. }))
+        .count();
+    format!(
+        "{} events ({ops} client ops, {crashes} crashes, {parts} partitions)",
+        plan.len()
+    )
 }
 
 fn hunt(variant: Variant, budget: u64) -> Option<u64> {
@@ -1063,25 +1345,65 @@ fn hunt(variant: Variant, budget: u64) -> Option<u64> {
 fn main() {
     // 1. determinism: same seed, same plan, byte-identical trace
     let plan = gen_plan(77);
-    let (a, b) = (run(77, Variant::Correct, &plan, true), run(77, Variant::Correct, &plan, true));
+    let (a, b) = (
+        run(77, Variant::Correct, &plan, true),
+        run(77, Variant::Correct, &plan, true),
+    );
     assert_eq!(a.trace, b.trace, "same seed must replay byte for byte");
     assert_eq!(a.hash, b.hash);
     assert_ne!(run(78, Variant::Correct, &gen_plan(78), true).hash, a.hash);
-    println!("determinism: seed 77 replayed identically ({} trace lines, hash {:016x}); {} ops completed, {} indeterminate, {} entries committed", a.trace.len(), a.hash, a.completed, a.indeterminate, a.committed_entries);
+    println!(
+        "determinism: seed 77 replayed identically ({} trace lines, hash {:016x}); {} ops completed, {} indeterminate, {} entries committed",
+        a.trace.len(),
+        a.hash,
+        a.completed,
+        a.indeterminate,
+        a.committed_entries
+    );
 
     // 2. the correct system survives 2000 seeds of faults
-    let (mut ops, mut ind, mut buggify, mut committed) = (0, 0, 0, 0);
+    let (mut ops, mut ind, mut buggify, mut committed, mut worst_probe) = (0, 0, 0, 0, 0);
     for seed in 1..=2000 {
         let r = run(seed, Variant::Correct, &gen_plan(seed), false);
-        assert!(!r.failed(), "CORRECT system failed at seed {seed}: {:?} lin_ok={}", r.violation, r.lin_ok);
-        assert!(r.liveness_ok, "seed {seed}: cluster did not recover and converge after healing");
+        assert!(
+            !r.failed(),
+            "CORRECT system failed at seed {seed}: {:?} lin_ok={}",
+            r.violation,
+            r.lin_ok
+        );
+        assert!(
+            r.liveness_ok,
+            "seed {seed}: cluster did not recover and converge after healing"
+        );
         ops += r.completed;
         ind += r.indeterminate;
         buggify += r.buggify_hits;
         committed += r.committed_entries;
+        worst_probe = worst_probe.max(
+            r.probe_latency
+                .expect("liveness_ok implies the probe completed"),
+        );
     }
-    println!("correct Raft: 2000 seeds pass all invariants + linearizability + liveness ({ops} client ops completed, {ind} timed out, {committed} log entries committed, {buggify} buggify injections)");
+    println!(
+        "correct Raft: 2000 seeds pass all invariants + linearizability + liveness ({ops} client ops completed, {ind} timed out, {committed} log entries committed, {buggify} buggify injections)"
+    );
+    println!(
+        "  slowest post-heal probe: {worst_probe} ticks of the {} available before the simulation stops",
+        T_STOP - PROBE_AT
+    );
     assert!(ops > 0 && buggify > 0);
+
+    // 2b. pinned regressions for two false liveness alarms. 589: an fsync failure was injected AFTER the heal, the leader died,
+    // and the probe client ran out of retries during the re-election although the write then committed on all replicas.
+    // 82213: no fault after the heal at all, only repeated split votes, which also outlasted the 14-attempt budget.
+    for seed in [589, 82213] {
+        let r = run(seed, Variant::Correct, &gen_plan(seed), false);
+        assert!(
+            !r.failed() && r.liveness_ok,
+            "regression seed {seed}: {:?}",
+            r.violation
+        );
+    }
 
     // 3. the injected bugs are found, replayed and shrunk
     for variant in [Variant::AckBeforeFsync, Variant::StaleLeaderRead] {
@@ -1089,12 +1411,25 @@ fn main() {
         let plan = gen_plan(seed);
         let r1 = run(seed, variant, &plan, true);
         let r2 = run(seed, variant, &plan, true);
-        assert!(r1.failed() && r1.trace == r2.trace, "failing seed must replay identically");
+        assert!(
+            r1.failed() && r1.trace == r2.trace,
+            "failing seed must replay identically"
+        );
         let small = shrink(seed, variant, plan.clone());
         let rs = run(seed, variant, &small, false);
         assert!(rs.failed() && small.len() <= plan.len());
-        let what = r1.violation.clone().unwrap_or_else(|| "history is NOT linearizable".into());
+        let what = r1
+            .violation
+            .clone()
+            .unwrap_or_else(|| "history is NOT linearizable".into());
         println!("  minimal failing seed {seed}: {what}");
-        println!("  schedule shrunk from {} to {}; still fails: {}", describe(&plan), describe(&small), rs.violation.clone().unwrap_or_else(|| "non-linearizable history".into()));
+        println!(
+            "  schedule shrunk from {} to {}; still fails: {}",
+            describe(&plan),
+            describe(&small),
+            rs.violation
+                .clone()
+                .unwrap_or_else(|| "non-linearizable history".into())
+        );
     }
 }

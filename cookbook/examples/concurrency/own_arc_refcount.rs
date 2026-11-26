@@ -69,7 +69,9 @@ impl<T> MyArc<T> {
             data: UnsafeCell::new(ManuallyDrop::new(data)),
         });
         // SAFETY: Box::into_raw never returns null.
-        MyArc { ptr: unsafe { NonNull::new_unchecked(Box::into_raw(b)) } }
+        MyArc {
+            ptr: unsafe { NonNull::new_unchecked(Box::into_raw(b)) },
+        }
     }
 
     fn inner(&self) -> &Inner<T> {
@@ -100,7 +102,12 @@ impl<T> MyArc<T> {
 
     /// Take the value out if we are the only strong owner (Weak pointers may still exist; they just stop upgrading).
     pub fn try_unwrap(this: Self) -> Result<T, Self> {
-        if this.inner().strong.compare_exchange(1, 0, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+        if this
+            .inner()
+            .strong
+            .compare_exchange(1, 0, Ordering::Relaxed, Ordering::Relaxed)
+            .is_err()
+        {
             return Err(this);
         }
         fence(Ordering::Acquire); // pairs with Release decrements of previous owners
@@ -213,7 +220,10 @@ impl Drop for Tracked {
 }
 
 fn tracked(drops: &StdArc<AtomicUsize>) -> MyArc<Tracked> {
-    MyArc::new(Tracked { drops: drops.clone(), payload: (0..64).collect() })
+    MyArc::new(Tracked {
+        drops: drops.clone(),
+        payload: (0..64).collect(),
+    })
 }
 
 /// Cycle demo node: `strong_link` may create cycles, `weak_link` may not leak.
@@ -228,7 +238,11 @@ impl Drop for Node {
     }
 }
 fn node(d: &StdArc<AtomicUsize>) -> MyArc<Node> {
-    MyArc::new(Node { drops: d.clone(), strong_link: Mutex::new(None), weak_link: Mutex::new(None) })
+    MyArc::new(Node {
+        drops: d.clone(),
+        strong_link: Mutex::new(None),
+        weak_link: Mutex::new(None),
+    })
 }
 
 fn main() {
@@ -242,15 +256,24 @@ fn main() {
     let w = MyArc::downgrade(&a);
     assert_eq!(MyArc::weak_count(&a), 1);
     drop(b);
-    assert!(MyArc::get_mut(&mut a).is_none(), "a Weak exists: could upgrade");
+    assert!(
+        MyArc::get_mut(&mut a).is_none(),
+        "a Weak exists: could upgrade"
+    );
     drop(w);
     MyArc::get_mut(&mut a).unwrap().payload.push(7);
     assert_eq!(a.payload.len(), 65);
     let a2 = a.clone();
-    let Err(a) = MyArc::try_unwrap(a) else { panic!("not unique") };
+    let Err(a) = MyArc::try_unwrap(a) else {
+        panic!("not unique")
+    };
     drop(a2);
     let t = MyArc::try_unwrap(a).ok().unwrap();
-    assert_eq!(drops.load(Ordering::SeqCst), 0, "moved out, not dropped yet");
+    assert_eq!(
+        drops.load(Ordering::SeqCst),
+        0,
+        "moved out, not dropped yet"
+    );
     drop(t);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
     println!("basics ok");
@@ -311,7 +334,11 @@ fn main() {
         drop(strong); // last owner may leave while upgraders hold temporary strongs
         total_upgrades += hs.into_iter().map(|h| h.join().unwrap()).sum::<usize>();
         assert!(weak.upgrade().is_none(), "never resurrected");
-        assert_eq!(drops.load(Ordering::SeqCst), 1, "exactly one drop in round {round}");
+        assert_eq!(
+            drops.load(Ordering::SeqCst),
+            1,
+            "exactly one drop in round {round}"
+        );
     }
     println!("weak upgrade races ok ({total_upgrades} successful upgrades, never resurrected)");
 
@@ -322,7 +349,11 @@ fn main() {
         *x.strong_link.lock().unwrap() = Some(y.clone());
         *y.strong_link.lock().unwrap() = Some(x.clone()); // x <-> y strong cycle
     }
-    assert_eq!(d.load(Ordering::SeqCst), 0, "cycle: both nodes leaked (count never reaches 0)");
+    assert_eq!(
+        d.load(Ordering::SeqCst),
+        0,
+        "cycle: both nodes leaked (count never reaches 0)"
+    );
     println!("strong cycle leaked 2 nodes (as expected; Miri/valgrind would report it)");
     let d = StdArc::new(AtomicUsize::new(0));
     {
@@ -332,7 +363,11 @@ fn main() {
         let up = y.weak_link.lock().unwrap().as_ref().unwrap().upgrade();
         assert!(up.is_some());
     }
-    assert_eq!(d.load(Ordering::SeqCst), 2, "with Weak back-pointer both nodes are freed");
+    assert_eq!(
+        d.load(Ordering::SeqCst),
+        2,
+        "with Weak back-pointer both nodes are freed"
+    );
     println!("weak back-pointer: both nodes dropped, no leak");
 
     // 5. Send + Sync bound check at compile time

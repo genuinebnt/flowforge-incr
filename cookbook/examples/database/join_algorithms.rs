@@ -100,7 +100,11 @@ impl Bloom {
     fn new(n_keys: usize, bits_per_key: usize) -> Bloom {
         let m = (n_keys * bits_per_key).max(64);
         // Optimal k = ln2 * bits/key ~ 0.69 * bpk.
-        Bloom { bits: vec![0; m.div_ceil(64)], m, k: ((bits_per_key as f64 * 0.69) as u64).max(1) }
+        Bloom {
+            bits: vec![0; m.div_ceil(64)],
+            m,
+            k: ((bits_per_key as f64 * 0.69) as u64).max(1),
+        }
     }
     fn insert(&mut self, key: u32) {
         for i in 0..self.k {
@@ -132,7 +136,10 @@ fn nested_loop(r: &[T], s: &[T], cfg: Cfg, c: &mut Cost) -> Vec<Out> {
     out
 }
 fn model_nested_loop(r: usize, s: usize, cfg: Cfg) -> Cost {
-    Cost { io: cfg.pages(r) + r as u64 * cfg.pages(s), cmp: (r * s) as u64 }
+    Cost {
+        io: cfg.pages(r) + r as u64 * cfg.pages(s),
+        cmp: (r * s) as u64,
+    }
 }
 
 /// Block NL with an explicit orientation: `outer` is chunked by memory, `inner` is scanned once per chunk.
@@ -155,7 +162,10 @@ fn block_nested_loop(r: &[T], s: &[T], cfg: Cfg, c: &mut Cost) -> Vec<Out> {
     out
 }
 fn model_block_nl(r: usize, s: usize, cfg: Cfg) -> Cost {
-    Cost { io: cfg.pages(r) + r.div_ceil(cfg.mem()) as u64 * cfg.pages(s), cmp: (r * s) as u64 }
+    Cost {
+        io: cfg.pages(r) + r.div_ceil(cfg.mem()) as u64 * cfg.pages(s),
+        cmp: (r * s) as u64,
+    }
 }
 
 // ---------- index nested loop ----------
@@ -191,7 +201,8 @@ fn index_nl_sorted(r: &[T], s: &[T], cfg: Cfg, c: &mut Cost) -> Vec<Out> {
 }
 fn index_nl_hash(r: &[T], s: &[T], cfg: Cfg, c: &mut Cost) -> Vec<Out> {
     let mut idx: HashMap<u32, Vec<u32>> = HashMap::new();
-    s.iter().for_each(|&(k, p)| idx.entry(k).or_default().push(p));
+    s.iter()
+        .for_each(|&(k, p)| idx.entry(k).or_default().push(p));
     let mut out = Vec::new();
     c.io += cfg.pages(r.len());
     for &(k, rp) in r {
@@ -209,7 +220,9 @@ fn index_nl_hash(r: &[T], s: &[T], cfg: Cfg, c: &mut Cost) -> Vec<Out> {
 /// Core in-memory hash join: build on `build`, stream `probe`. `swapped` says build is the R side (for output orientation).
 fn hash_core(build: &[T], probe: &[T], swapped: bool, c: &mut Cost, out: &mut Vec<Out>) {
     let mut ht: HashMap<u32, Vec<u32>> = HashMap::with_capacity(build.len());
-    build.iter().for_each(|&(k, p)| ht.entry(k).or_default().push(p));
+    build
+        .iter()
+        .for_each(|&(k, p)| ht.entry(k).or_default().push(p));
     c.cmp += build.len() as u64;
     for &(k, p) in probe {
         c.cmp += 1;
@@ -236,11 +249,23 @@ struct GraceStats {
 }
 const MAX_LEVEL: usize = 6;
 
-fn grace_rec(r: &[T], s: &[T], cfg: Cfg, level: usize, c: &mut Cost, out: &mut Vec<Out>, st: &mut GraceStats) {
+fn grace_rec(
+    r: &[T],
+    s: &[T],
+    cfg: Cfg,
+    level: usize,
+    c: &mut Cost,
+    out: &mut Vec<Out>,
+    st: &mut GraceStats,
+) {
     if r.is_empty() || s.is_empty() {
         return; // nothing can match; a real system never even reads the partner partition
     }
-    let (small, small_is_r) = if r.len() < s.len() { (r, true) } else { (s, false) };
+    let (small, small_is_r) = if r.len() < s.len() {
+        (r, true)
+    } else {
+        (s, false)
+    };
     if small.len() <= cfg.mem() {
         c.io += cfg.pages(r.len()) + cfg.pages(s.len());
         return hash_pair(r, s, c, out);
@@ -258,7 +283,8 @@ fn grace_rec(r: &[T], s: &[T], cfg: Cfg, level: usize, c: &mut Cost, out: &mut V
     let fanout = cfg.buf_pages - 1;
     let part = |x: &[T]| {
         let mut parts = vec![Vec::new(); fanout];
-        x.iter().for_each(|&t| parts[(mix(t.0, level as u64 + 1) % fanout as u64) as usize].push(t));
+        x.iter()
+            .for_each(|&t| parts[(mix(t.0, level as u64 + 1) % fanout as u64) as usize].push(t));
         parts
     };
     let (pr, ps) = (part(r), part(s));
@@ -273,13 +299,24 @@ fn grace_rec(r: &[T], s: &[T], cfg: Cfg, level: usize, c: &mut Cost, out: &mut V
 }
 
 /// GRACE hash join; with `bloom`, R tuples that cannot match any S key are dropped before spilling.
-fn grace_join(r: &[T], s: &[T], cfg: Cfg, bloom: bool, c: &mut Cost, st: &mut GraceStats) -> Vec<Out> {
+fn grace_join(
+    r: &[T],
+    s: &[T],
+    cfg: Cfg,
+    bloom: bool,
+    c: &mut Cost,
+    st: &mut GraceStats,
+) -> Vec<Out> {
     let mut out = Vec::new();
     if bloom {
         let mut bf = Bloom::new(s.len(), 10);
         s.iter().for_each(|t| bf.insert(t.0));
         c.cmp += (s.len() + r.len()) as u64;
-        let kept: Vec<T> = r.iter().copied().filter(|t| bf.maybe_contains(t.0)).collect();
+        let kept: Vec<T> = r
+            .iter()
+            .copied()
+            .filter(|t| bf.maybe_contains(t.0))
+            .collect();
         st.bloom_dropped = r.len() - kept.len();
         c.io += cfg.pages(r.len()) - cfg.pages(kept.len()); // dropped tuples were still read once (pipelined with the scan)
         grace_rec(&kept, s, cfg, 0, c, &mut out, st);
@@ -346,11 +383,16 @@ fn sort_merge(r: &[T], s: &[T], cfg: Cfg, c: &mut Cost) -> Vec<Out> {
 // ---------- semi / anti / outer ----------
 fn semi_join(r: &[T], s: &[T], anti: bool) -> Vec<T> {
     let keys: HashSet<u32> = s.iter().map(|t| t.0).collect();
-    r.iter().copied().filter(|t| keys.contains(&t.0) != anti).collect()
+    r.iter()
+        .copied()
+        .filter(|t| keys.contains(&t.0) != anti)
+        .collect()
 }
 fn outer_join(r: &[T], s: &[T], full: bool) -> Vec<Out> {
     let mut ht: HashMap<u32, Vec<(u32, usize)>> = HashMap::new();
-    s.iter().enumerate().for_each(|(i, &(k, p))| ht.entry(k).or_default().push((p, i)));
+    s.iter()
+        .enumerate()
+        .for_each(|(i, &(k, p))| ht.entry(k).or_default().push((p, i)));
     let mut s_matched = vec![false; s.len()];
     let mut out = Vec::new();
     for &(k, rp) in r {
@@ -363,7 +405,12 @@ fn outer_join(r: &[T], s: &[T], full: bool) -> Vec<Out> {
         }
     }
     if full {
-        out.extend(s.iter().zip(&s_matched).filter(|(_, m)| !**m).map(|(&(k, sp), _)| (k, NULL, sp)));
+        out.extend(
+            s.iter()
+                .zip(&s_matched)
+                .filter(|(_, m)| !**m)
+                .map(|(&(k, sp), _)| (k, NULL, sp)),
+        );
     }
     out
 }
@@ -392,7 +439,10 @@ fn sorted<X: Ord>(mut v: Vec<X>) -> Vec<X> {
 }
 
 fn differential_test(rng: &mut Rng) {
-    let cfg = Cfg { page: 8, buf_pages: 4 }; // 16 tuples of memory: forces spilling and recursion
+    let cfg = Cfg {
+        page: 8,
+        buf_pages: 4,
+    }; // 16 tuples of memory: forces spilling and recursion
     let (mut agg, mut results, mut st_sum) = (0usize, 0usize, GraceStats::default());
     for round in 0..500 {
         let domain = [1, 3, 10, 50, 400][rng.below(5) as usize];
@@ -400,55 +450,126 @@ fn differential_test(rng: &mut Rng) {
         let (ra, sb) = (rng.below(4), rng.below(4));
         let (r, s) = (gen_rel(rng, nr, domain, ra), gen_rel(rng, ns, domain, sb));
         // Keep the quadratic oracle's output bounded when both sides are single-key.
-        let (r, s) = if ra == 3 && sb == 3 { (r[..r.len().min(60)].to_vec(), s[..s.len().min(60)].to_vec()) } else { (r, s) };
+        let (r, s) = if ra == 3 && sb == 3 {
+            (r[..r.len().min(60)].to_vec(), s[..s.len().min(60)].to_vec())
+        } else {
+            (r, s)
+        };
         let mut c = Cost::default();
         let oracle = sorted(nested_loop(&r, &s, cfg, &mut c));
-        assert_eq!(c, model_nested_loop(r.len(), s.len(), cfg), "NL cost must match its formula");
+        assert_eq!(
+            c,
+            model_nested_loop(r.len(), s.len(), cfg),
+            "NL cost must match its formula"
+        );
         results += oracle.len();
 
         let mut c = Cost::default();
-        assert_eq!(sorted(block_nested_loop(&r, &s, cfg, &mut c)), oracle, "bnl, round {round}");
-        assert_eq!(c, model_block_nl(r.len(), s.len(), cfg), "BNL cost must match its formula");
+        assert_eq!(
+            sorted(block_nested_loop(&r, &s, cfg, &mut c)),
+            oracle,
+            "bnl, round {round}"
+        );
+        assert_eq!(
+            c,
+            model_block_nl(r.len(), s.len(), cfg),
+            "BNL cost must match its formula"
+        );
         let mut c = Cost::default();
-        assert_eq!(sorted(index_nl_sorted(&r, &s, cfg, &mut c)), oracle, "index nl (sorted)");
-        assert_eq!(sorted(index_nl_hash(&r, &s, cfg, &mut c)), oracle, "index nl (hash)");
+        assert_eq!(
+            sorted(index_nl_sorted(&r, &s, cfg, &mut c)),
+            oracle,
+            "index nl (sorted)"
+        );
+        assert_eq!(
+            sorted(index_nl_hash(&r, &s, cfg, &mut c)),
+            oracle,
+            "index nl (hash)"
+        );
         let mut out = Vec::new();
         hash_pair(&r, &s, &mut c, &mut out);
         assert_eq!(sorted(out), oracle, "in-memory hash");
         for bloom in [false, true] {
             let mut st = GraceStats::default();
-            assert_eq!(sorted(grace_join(&r, &s, cfg, bloom, &mut c, &mut st)), oracle, "grace bloom={bloom}, round {round}");
+            assert_eq!(
+                sorted(grace_join(&r, &s, cfg, bloom, &mut c, &mut st)),
+                oracle,
+                "grace bloom={bloom}, round {round}"
+            );
             st_sum.spilled_pages += st.spilled_pages;
             st_sum.max_level = st_sum.max_level.max(st.max_level);
             st_sum.fallbacks += st.fallbacks;
             st_sum.bloom_dropped += st.bloom_dropped;
         }
-        assert_eq!(sorted(sort_merge(&r, &s, cfg, &mut c)), oracle, "sort-merge, round {round}");
+        assert_eq!(
+            sorted(sort_merge(&r, &s, cfg, &mut c)),
+            oracle,
+            "sort-merge, round {round}"
+        );
 
         // Semi / anti / outer joins against naive definitions.
         let has = |t: &T| s.iter().any(|u| u.0 == t.0);
         let (semi, anti) = (semi_join(&r, &s, false), semi_join(&r, &s, true));
-        assert_eq!(sorted(semi.clone()), sorted(r.iter().copied().filter(has).collect()));
-        assert_eq!(sorted(anti.clone()), sorted(r.iter().copied().filter(|t| !has(t)).collect()));
-        assert_eq!(sorted([semi, anti].concat()), sorted(r.clone()), "semi + anti partition R");
-        let left_expect = [oracle.clone(), r.iter().filter(|t| !has(t)).map(|&(k, p)| (k, p, NULL)).collect()].concat();
-        assert_eq!(sorted(outer_join(&r, &s, false)), sorted(left_expect.clone()), "left outer");
-        let right_only = s.iter().filter(|u| !r.iter().any(|t| t.0 == u.0)).map(|&(k, p)| (k, NULL, p));
-        assert_eq!(sorted(outer_join(&r, &s, true)), sorted([left_expect, right_only.collect()].concat()), "full outer");
+        assert_eq!(
+            sorted(semi.clone()),
+            sorted(r.iter().copied().filter(has).collect())
+        );
+        assert_eq!(
+            sorted(anti.clone()),
+            sorted(r.iter().copied().filter(|t| !has(t)).collect())
+        );
+        assert_eq!(
+            sorted([semi, anti].concat()),
+            sorted(r.clone()),
+            "semi + anti partition R"
+        );
+        let left_expect = [
+            oracle.clone(),
+            r.iter()
+                .filter(|t| !has(t))
+                .map(|&(k, p)| (k, p, NULL))
+                .collect(),
+        ]
+        .concat();
+        assert_eq!(
+            sorted(outer_join(&r, &s, false)),
+            sorted(left_expect.clone()),
+            "left outer"
+        );
+        let right_only = s
+            .iter()
+            .filter(|u| !r.iter().any(|t| t.0 == u.0))
+            .map(|&(k, p)| (k, NULL, p));
+        assert_eq!(
+            sorted(outer_join(&r, &s, true)),
+            sorted([left_expect, right_only.collect()].concat()),
+            "full outer"
+        );
         agg += 1;
     }
-    println!("differential: {agg} random pairs, all {} algorithms agree with the oracle ({results} result rows total)", 8);
+    println!(
+        "differential: {agg} random pairs, all {} algorithms agree with the oracle ({results} result rows total)",
+        8
+    );
     println!(
         "  GRACE across tests: {} pages spilled, max recursion depth {}, hot-key fallbacks {}, Bloom dropped {} tuples",
         st_sum.spilled_pages, st_sum.max_level, st_sum.fallbacks, st_sum.bloom_dropped
     );
-    assert!(st_sum.max_level >= 2 && st_sum.fallbacks > 0, "tests must exercise recursion and the skew fallback");
+    assert!(
+        st_sum.max_level >= 2 && st_sum.fallbacks > 0,
+        "tests must exercise recursion and the skew fallback"
+    );
     // Bloom filter: no false negatives by construction (checked via join equality); measure the false-positive rate.
     let mut bf = Bloom::new(10_000, 10);
     (0..10_000u32).for_each(|k| bf.insert(k * 2));
     assert!((0..10_000u32).all(|k| bf.maybe_contains(k * 2)));
-    let fp = (0..100_000u32).filter(|&k| bf.maybe_contains(k * 2 + 1 + 1_000_000)).count();
-    println!("  Bloom (10 bits/key, k=6): false positive rate {:.2}%", fp as f64 / 1000.0);
+    let fp = (0..100_000u32)
+        .filter(|&k| bf.maybe_contains(k * 2 + 1 + 1_000_000))
+        .count();
+    println!(
+        "  Bloom (10 bits/key, k=6): false positive rate {:.2}%",
+        fp as f64 / 1000.0
+    );
     assert!(fp < 3000, "FP rate should be about 1%");
 }
 
@@ -475,8 +596,18 @@ fn run_all(r: &[T], s: &[T], cfg: Cfg, pairs: u64) -> Vec<(&'static str, Cost, u
         let n = block_nested_loop(r, s, cfg, &mut c).len();
         push("block nested loop", c, n, false);
     } else {
-        push("nested loop", model_nested_loop(r.len(), s.len(), cfg), expect, true);
-        push("block nested loop", model_block_nl(r.len(), s.len(), cfg), expect, true);
+        push(
+            "nested loop",
+            model_nested_loop(r.len(), s.len(), cfg),
+            expect,
+            true,
+        );
+        push(
+            "block nested loop",
+            model_block_nl(r.len(), s.len(), cfg),
+            expect,
+            true,
+        );
     }
     let mut c = Cost::default();
     let n = index_nl_sorted(r, s, cfg, &mut c).len();
@@ -497,17 +628,38 @@ fn run_all(r: &[T], s: &[T], cfg: Cfg, pairs: u64) -> Vec<(&'static str, Cost, u
     rows
 }
 
-fn print_scenario(title: &str, r: &[T], s: &[T], cfg: Cfg) -> Vec<(&'static str, Cost, usize, bool)> {
+fn print_scenario(
+    title: &str,
+    r: &[T],
+    s: &[T],
+    cfg: Cfg,
+) -> Vec<(&'static str, Cost, usize, bool)> {
     let rows = run_all(r, s, cfg, r.len() as u64 * s.len() as u64);
     let best = rows.iter().map(|x| x.1.total()).min().unwrap();
     println!(
         "\n{title}: |R|={} ({} pages), |S|={} ({} pages), memory {} tuples, {} result rows",
-        r.len(), cfg.pages(r.len()), s.len(), cfg.pages(s.len()), cfg.mem(), rows[0].2
+        r.len(),
+        cfg.pages(r.len()),
+        s.len(),
+        cfg.pages(s.len()),
+        cfg.mem(),
+        rows[0].2
     );
-    println!("  {:<24}{:>12}{:>14}{:>16}", "algorithm", "IO pages", "cmp/probes", "weighted cost");
+    println!(
+        "  {:<24}{:>12}{:>14}{:>16}",
+        "algorithm", "IO pages", "cmp/probes", "weighted cost"
+    );
     for (name, c, _, model) in &rows {
         let mark = if c.total() == best { " <== wins" } else { "" };
-        println!("  {:<24}{:>12}{:>14}{:>16}{}{}", name, c.io, c.cmp, c.total(), if *model { " (model)" } else { "" }, mark);
+        println!(
+            "  {:<24}{:>12}{:>14}{:>16}{}{}",
+            name,
+            c.io,
+            c.cmp,
+            c.total(),
+            if *model { " (model)" } else { "" },
+            mark
+        );
     }
     rows
 }
@@ -519,34 +671,68 @@ fn cost_of(rows: &[(&'static str, Cost, usize, bool)], name: &str) -> Cost {
 }
 
 fn scenarios(rng: &mut Rng) {
-    let cfg = Cfg { page: 100, buf_pages: 40 }; // 3800 tuples: one partitioning level suffices for 600-page inputs
+    let cfg = Cfg {
+        page: 100,
+        buf_pages: 40,
+    }; // 3800 tuples: one partitioning level suffices for 600-page inputs
     // A: small inner fits in memory.
     let r = gen_rel(rng, 60_000, 100_000, 0);
     let s: Vec<T> = (0..800u32).map(|i| (i * 97 % 100_000, i)).collect();
     let a = print_scenario("A. small inner", &r, &s, cfg);
-    assert!(winner(&a).starts_with("hash"), "small inner: hash join wins");
-    assert!(cost_of(&a, "hash / GRACE").io == cfg.pages(r.len()) + cfg.pages(s.len()), "single pass, no spill");
+    assert!(
+        winner(&a).starts_with("hash"),
+        "small inner: hash join wins"
+    );
+    assert!(
+        cost_of(&a, "hash / GRACE").io == cfg.pages(r.len()) + cfg.pages(s.len()),
+        "single pass, no spill"
+    );
 
     // B: tiny outer probing a big indexed inner.
     let r = gen_rel(rng, 40, 100_000, 0);
     let s = gen_rel(rng, 100_000, 100_000, 0);
     let b = print_scenario("B. tiny outer, big indexed inner", &r, &s, cfg);
-    assert!(winner(&b).starts_with("index NL"), "tiny outer: index nested loop wins");
+    assert!(
+        winner(&b).starts_with("index NL"),
+        "tiny outer: index nested loop wins"
+    );
 
     // C: both inputs sorted already.
-    let (r, s) = (gen_rel(rng, 60_000, 30_000, 2), gen_rel(rng, 60_000, 30_000, 2));
+    let (r, s) = (
+        gen_rel(rng, 60_000, 30_000, 2),
+        gen_rel(rng, 60_000, 30_000, 2),
+    );
     let c = print_scenario("C. both inputs sorted", &r, &s, cfg);
-    assert_eq!(winner(&c), "sort-merge", "sorted inputs: merge needs no sort and no spill");
-    assert_eq!(cost_of(&c, "sort-merge").io, cfg.pages(r.len()) + cfg.pages(s.len()));
+    assert_eq!(
+        winner(&c),
+        "sort-merge",
+        "sorted inputs: merge needs no sort and no spill"
+    );
+    assert_eq!(
+        cost_of(&c, "sort-merge").io,
+        cfg.pages(r.len()) + cfg.pages(s.len())
+    );
 
     // D: large unsorted uniform.
-    let (r, s) = (gen_rel(rng, 60_000, 60_000, 0), gen_rel(rng, 60_000, 60_000, 0));
+    let (r, s) = (
+        gen_rel(rng, 60_000, 60_000, 0),
+        gen_rel(rng, 60_000, 60_000, 0),
+    );
     let d = print_scenario("D. large uniform inputs", &r, &s, cfg);
-    assert!(winner(&d).starts_with("hash"), "large unsorted: GRACE hash beats sorting both");
-    assert!(cost_of(&d, "hash / GRACE").io * 100 <= cost_of(&d, "sort-merge").io * 105, "equal IO class (3 passes) within page rounding");
+    assert!(
+        winner(&d).starts_with("hash"),
+        "large unsorted: GRACE hash beats sorting both"
+    );
+    assert!(
+        cost_of(&d, "hash / GRACE").io * 100 <= cost_of(&d, "sort-merge").io * 105,
+        "equal IO class (3 passes) within page rounding"
+    );
 
     // E: skewed build side: a hot key of 1200 tuples exceeds the 1000-tuple memory and cannot be partitioned away.
-    let cfg = Cfg { page: 100, buf_pages: 12 }; // small memory (1000 tuples) so the hot key cannot fit
+    let cfg = Cfg {
+        page: 100,
+        buf_pages: 12,
+    }; // small memory (1000 tuples) so the hot key cannot fit
     let mut r = gen_rel(rng, 58_500, 20_000, 0);
     r.extend((0..1500).map(|i| (7, i))); // hot on BOTH sides: building on the smaller side would otherwise dodge the skew
     let mut s = gen_rel(rng, 38_800, 20_000, 0);
@@ -554,8 +740,16 @@ fn scenarios(rng: &mut Rng) {
     let mut st = GraceStats::default();
     let mut c = Cost::default();
     let n = grace_join(&r, &s, cfg, false, &mut c, &mut st).len();
-    let e = print_scenario("E. large skewed (hot key on both sides, > memory)", &r, &s, cfg);
-    println!("  GRACE on E: depth {}, spilled {} pages, hot-key fallbacks {}, result {n}", st.max_level, st.spilled_pages, st.fallbacks);
+    let e = print_scenario(
+        "E. large skewed (hot key on both sides, > memory)",
+        &r,
+        &s,
+        cfg,
+    );
+    println!(
+        "  GRACE on E: depth {}, spilled {} pages, hot-key fallbacks {}, result {n}",
+        st.max_level, st.spilled_pages, st.fallbacks
+    );
     assert!(st.fallbacks >= 1 && winner(&e) != "nested loop");
 
     // F: Bloom filter benefit when few probe tuples match.
@@ -568,7 +762,10 @@ fn scenarios(rng: &mut Rng) {
     assert_eq!(n0, n1);
     println!(
         "\nF. Bloom pre-filter (R 80k tuples, ~95% non-matching): IO {} -> {} pages, R tuples dropped before spilling: {} ({:.0}%)",
-        c0.io, c1.io, s1.bloom_dropped, 100.0 * s1.bloom_dropped as f64 / r.len() as f64
+        c0.io,
+        c1.io,
+        s1.bloom_dropped,
+        100.0 * s1.bloom_dropped as f64 / r.len() as f64
     );
     assert!(c1.io < c0.io, "Bloom filter must cut spill IO");
 }
@@ -578,12 +775,23 @@ fn main() {
     // Tiny worked example first, so the semantics of each variant are visible.
     let r: Vec<T> = vec![(1, 10), (2, 20), (2, 21), (4, 40)];
     let s: Vec<T> = vec![(2, 200), (2, 201), (3, 300), (4, 400)];
-    let cfg = Cfg { page: 2, buf_pages: 4 };
+    let cfg = Cfg {
+        page: 2,
+        buf_pages: 4,
+    };
     let mut c = Cost::default();
     println!("inner:      {:?}", sorted(sort_merge(&r, &s, cfg, &mut c)));
     println!("left outer: {:?}", sorted(outer_join(&r, &s, false)));
-    println!("semi: {:?}  anti: {:?}", semi_join(&r, &s, false), semi_join(&r, &s, true));
-    assert_eq!(sort_merge(&r, &s, cfg, &mut c).len(), 2 * 2 + 1, "duplicates on both sides: 2x2 for key 2, plus key 4");
+    println!(
+        "semi: {:?}  anti: {:?}",
+        semi_join(&r, &s, false),
+        semi_join(&r, &s, true)
+    );
+    assert_eq!(
+        sort_merge(&r, &s, cfg, &mut c).len(),
+        2 * 2 + 1,
+        "duplicates on both sides: 2x2 for key 2, plus key 4"
+    );
 
     differential_test(&mut rng);
     scenarios(&mut rng);

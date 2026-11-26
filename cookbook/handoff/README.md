@@ -4,6 +4,28 @@ The old session (`46de2e77-65d5-447d-a9c3-c8a64f095d49`) hit the 5-hour usage li
 while subagents were running; the machine was later restarted. Of 114 subagent transcripts, 93 completed and
 21 were cut off. All transcripts survive. `/tmp` was wiped.
 
+## Progress (read this first; the tables below are the state at the time of the cut-off)
+
+**Wave 1 done and re-verified** (each file built without warnings and exited 0 three times):
+agents `a8d88e75`, `af518059`, `a07469c9`, `a087c819`, `affa802d`, `acef9467`.
+Covers 4 files from the first two, 9 compiler/PL files, 7 database files, 18 crate-tour examples (+19 crate tests).
+Not committed yet. Full `./check.sh` still not run.
+
+Open from wave 1:
+- Several files exceed the brief's line targets; 15 of 18 crate examples are shorter than the 400-line minimum.
+- Crate tour gaps: clap env fallback not exercised; eyre/miette and bit-set/bitvec not covered.
+- User decision: the union-find unifier in term_rewriting has a DFS cycle check, and dataflow_analysis_framework
+  computes reverse post-order. Both are close to stage topics that CLAUDE.md bars from the cookbook.
+
+**Wave 2:** `a9a7b76a`, `aa050814`, `a7b75077` done and re-verified (17 files built without warnings, exit 0 three times).
+`ab709a45` (vector) done and re-verified (8 files; capstone also 25 extra runs, 0 failures). WAVE 2 COMPLETE.
+Not met: filtered_ann_hybrid_search planner is up to 7.7x worse than best-in-hindsight (brief asked 3x); header says so.
+G1 (crate tour) done and re-verified: 18 examples, 20 tests. color-eyre and miette `fancy` not covered.
+Open from wave 2: markdown_block_parser round-trip fails on 32 of 100,000 unseen seeds (documented in its header);
+FugueMax is not implemented (basic Fugue only); some files exceed line targets; session windows beyond lateness bounds
+check only count/sum conservation (G2); the editor's tree-move cycle check is also close to a stage topic.
+**Wave 3:** `a0943d56`, `a1193267`, `a64051c9`.
+
 ## Backup
 `~/flowforge-backups/<timestamp>/`: `project.tgz` (repo without build output) and `claude-sessions.tgz`
 (session history and memory). The repo had no git commits when this was written.
@@ -78,3 +100,70 @@ detection (from the assertion text only). CLAUDE.md bars cycle detection from th
 - [ ] Final report: separate verified from agent-reported (Linux/Windows/x86 code only type-checked; Miri not run).
 
 Older context: `coordinator_last_summary.md`. The FlowForge stages themselves are untouched by this batch.
+
+## Gap queue (user asked on 2026-11-26 to fix identified gaps)
+Run at most 4 agents at once, counting waves. Do NOT trim over-length files: that deletes working lessons.
+- [x] G1 crate tour: deepen the 15 examples under the 400-line minimum; exercise clap env fallback; cover eyre/miette and
+      bit-set/bitvec; itertools sorted_by; run the "std Mutex across await" broken case safely if it can be deterministic.
+- [ ] G2 time-series/streaming: exact oracle for session windows beyond lateness bounds (now only count/sum conservation);
+      targeted test for the t-digest upper-tail fix; test that catches a source keeping pre-crash max_ts after restore.
+- [ ] G3 PL/compiler test gaps: directed test for loop unroll's compare-register refusal; check the random tests (not only
+      hand-written ones) catch a guarded-arm coverage bug in pattern_match; random 0..=255 range columns there;
+      random generator/scheduler programs in algebraic_effects.
+- [ ] G4 gaps reported by wave 2 and wave 3 agents (add here as they report).
+- [ ] G5 old briefs with no known failure that were never confirmed complete: std tours (`a1225a63`, `a5caad3b`,
+      `a3100f75`, `a9abed3e`), HPC `a02843e9`, compiler gaps `a9e2e0ab`, Bw-tree hang `a2c4523b`, web `a6e61dcf`.
+- [ ] G6 (after all agents) five invented recipe names in projects/, practice docs, regenerate INDEX/courses/paths,
+      full ./check.sh on an idle machine, check links.
+
+Waiting on the user: spoiler warnings for the cycle-check / reverse post-order sections; per-wave commits.
+
+## Wave 3
+- `a0943d56` (concurrency, interview, microservices, P1 gaps) done and re-verified: 14 files, no warnings, 10 runs each, 0 failures.
+- `a1193267` + `a9e2e0ab` (compiler tooling) done and re-verified: cb-compiler 70 and cb-compiler-tools 83 tests pass, 3 runs.
+  NOT started: compiler brief item 4 (modules, imports, cross-file navigation) and item 6 (unqualified enum variants).
+  lsp_golden was re-blessed by the agent after its own review; not re-reviewed here. cargo fmt reformatted much of cb-compiler.
+- `a64051c9` (reference backend) still running when this was written.
+- Owner decision: Q11 in concurrency_interview_questions is graph cycle detection (SPOILER note in the header).
+
+
+## Wave 4 (user: "continue old agent tasks", 2026-11-26)
+Running with at most 4 agents at once (reference backend `a64051c9` may still be running).
+- W4a: std tours A + B (`a1225a63`, `a5caad3b`); notes in progress/std_ab.md
+- W4b: std tours C + D (`a3100f75`, `a9abed3e`); notes in progress/std_cd.md
+- W4c: Bw-tree hang (`a2c4523b`), then HPC and algorithms (`a02843e9`); notes in progress/hpc_bwtree.md
+Queued for wave 5: web backend gap fillers (`a6e61dcf`), G2, G3, compiler brief items 4 and 6. Then G6.
+
+- 2026-11-26: reference backend `a64051c9` done and re-verified (153 tests, 3 runs). WAVE 3 COMPLETE.
+  Dockerfile/compose never built; gaps listed in crates/cb-backend-reference/docs/PRODUCTION_CHECKLIST.md.
+  Its report says it ran rm -rf on scratchpad/mut/crate (a temporary folder another agent used) without checking first.
+- Wave 4 (std AB, std CD, Bw-tree + HPC) still running.
+- Wave 4 std tours done and re-verified: all 45 files in examples/std_tour build without warnings and exit 0 three times;
+  std_hashmap_entry_api_patterns had been flaky (78/300 per its agent), now 0 failures in 100 runs here.
+  Pages A/B are shorter than the brief (310-710 lines vs 600-1500). Linux/Windows/x86 never run.
+- Still running: Bw-tree + HPC. Queued: web backend gap fillers, G2, G3, compiler items 4 and 6, then G6.
+
+## Owner direction (2026-11-26)
+Finish all recipes and generate the additional information here first; then move the cookbook into anneal
+(`~/projects/learn-rust`) and implement it there. Plan: `learn-rust/docs/COOKBOOK.md` (section 19), outline in
+`learn-rust/docs/cookbook/OUTLINE.md`. Write pages in anneal's SdMd format; approve one page per kind before bulk writing.
+
+- Bw-tree + HPC agent reported: hang reproduced and fixed (bounded delta chain); HPC/algorithm files 880-893 already present.
+  OLC B-tree old slow run not reproduced, no fix claimed.
+- Re-verified 2026-11-26: bw_tree_latch_free, logging_schemes_group_commit, optimistic_lock_coupling_btree and
+  lru_k_replacer_disk_scheduler each passed 100 runs (worst 0.47 s, 3.57 s, 4.54 s, 1.41 s). WAVE 4 COMPLETE.
+
+## Sample pages (user agreed to the "ready to move" checklist and samples first)
+- Format: ../pages/FORMAT.md; checker: ../pages/check.py (self-test: passes a good page, rejects 7 planted faults).
+- Three agents writing 6 samples: testing-unsafe-code, mini-kv-store, hashmap-entry-api, cow-borrow-until-you-must-own,
+  choosing-an-error-type, acquire-release-ordering. Owner approves these before any bulk page writing.
+- Still queued: web backend gap fillers, G2, G3, compiler brief items 4 and 6, then G6.
+- Agreed and in the mockup: GitBook-like structure (COOKBOOK.md section 21).
+- 2026-11-26: user said "do what's best and useful" on format questions. Format upgraded (compile_fail, [[methods]],
+  anchors, hl and title checks, --strict); decisions in pages/FORMAT.md. hashmap-entry-api and cow pages reported, checked,
+  and sent back to adopt the upgrade. Waiting on: those revisions, testing-unsafe-code, mini-kv-store,
+  choosing-an-error-type, acquire-release-ordering.
+
+- 4/6 samples verified (strict + links): hashmap, cow, choosing-an-error-type, acquire-release-ordering (+8 loom, 5 miri tests). Waiting: testing-unsafe-code, mini-kv-store. Pending format gaps: loom/miri not run by check.py; compile_fail std-only; quoted output unchecked; inline links unchecked.
+- rustfmt applied (544 cookbook files differ from checkpoint incl. earlier edits; root tests/ formatted, src/ unchanged); full check.sh running. Mockup: subject tabs, one-page subject indexes, all stored user features removed (COOKBOOK.md section 22).
+- 2026-11-26 post-rustfmt: full check.sh 473 pass, 1 fail (cb-macros-demo trybuild stderr, quoted source lines only; re-blessed, crate tests pass; full script not rerun after fix). Two 2021-edition page crates reformatted with cargo fmt; 6/6 pages pass --strict --links; loom 8, planted 4/4, miri sound 20. Format with cargo fmt per project, not rustfmt --edition 2024 on every file. Awaiting owner approval of samples.

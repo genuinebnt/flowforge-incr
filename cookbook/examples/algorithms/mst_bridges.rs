@@ -46,7 +46,10 @@ struct Dsu {
 }
 impl Dsu {
     fn new(n: usize) -> Self {
-        Dsu { parent: (0..n).collect(), size: vec![1; n] }
+        Dsu {
+            parent: (0..n).collect(),
+            size: vec![1; n],
+        }
     }
     fn find(&mut self, mut x: usize) -> usize {
         while self.parent[x] != x {
@@ -74,7 +77,10 @@ fn kruskal(n: usize, edges: &[Edge]) -> Vec<Edge> {
     let mut sorted = edges.to_vec();
     sorted.sort_by_key(|e| e.2);
     let mut dsu = Dsu::new(n);
-    sorted.into_iter().filter(|&(u, v, _)| dsu.union(u, v)).collect()
+    sorted
+        .into_iter()
+        .filter(|&(u, v, _)| dsu.union(u, v))
+        .collect()
 }
 
 /// Single-linkage clustering: stop Kruskal early at `k` components.
@@ -180,7 +186,10 @@ fn low_link(n: usize, edges: &[Edge]) -> LowLink {
         articulation[root] = root_children >= 2;
     }
     bridges.sort();
-    LowLink { bridges, articulation }
+    LowLink {
+        bridges,
+        articulation,
+    }
 }
 
 /// Label vertices by 2-edge-connected component: union everything except across bridges.
@@ -197,11 +206,22 @@ fn two_edge_components(n: usize, edges: &[Edge], bridges: &[usize]) -> Vec<usize
 /// Relabel by first occurrence so two partitions compare equal regardless of representative choice.
 fn canonical(labels: Vec<usize>) -> Vec<usize> {
     let mut map = std::collections::HashMap::new();
-    labels.iter().map(|&l| { let k = map.len(); *map.entry(l).or_insert(k) }).collect()
+    labels
+        .iter()
+        .map(|&l| {
+            let k = map.len();
+            *map.entry(l).or_insert(k)
+        })
+        .collect()
 }
 
 /// Oracle: components among vertices not `skip_v`, using edges not `skip_e`.
-fn count_components(n: usize, edges: &[Edge], skip_e: Option<usize>, skip_v: Option<usize>) -> usize {
+fn count_components(
+    n: usize,
+    edges: &[Edge],
+    skip_e: Option<usize>,
+    skip_v: Option<usize>,
+) -> usize {
     let mut dsu = Dsu::new(n);
     let mut comps = n - skip_v.is_some() as usize;
     for (id, &(u, v, _)) in edges.iter().enumerate() {
@@ -213,7 +233,9 @@ fn count_components(n: usize, edges: &[Edge], skip_e: Option<usize>, skip_v: Opt
 }
 
 fn random_connected(rng: &mut Rng, n: usize, extra: usize) -> Vec<Edge> {
-    let mut edges: Vec<Edge> = (1..n).map(|v| (rng.below(v as u64) as usize, v, 1 + rng.below(50))).collect();
+    let mut edges: Vec<Edge> = (1..n)
+        .map(|v| (rng.below(v as u64) as usize, v, 1 + rng.below(50)))
+        .collect();
     for _ in 0..extra {
         let (u, v) = (rng.below(n as u64) as usize, rng.below(n as u64) as usize);
         if u != v {
@@ -247,14 +269,27 @@ fn main() {
     for _ in 0..3000 {
         let n = 1 + rng.below(12) as usize;
         let m = rng.below(2 * n as u64 + 3) as usize;
-        let edges: Vec<Edge> = (0..m).map(|_| (rng.below(n as u64) as usize, rng.below(n as u64) as usize, 1)).collect();
+        let edges: Vec<Edge> = (0..m)
+            .map(|_| {
+                (
+                    rng.below(n as u64) as usize,
+                    rng.below(n as u64) as usize,
+                    1,
+                )
+            })
+            .collect();
         let ll = low_link(n, &edges);
         let base = count_components(n, &edges, None, None);
-        let want_bridges: Vec<usize> = (0..m).filter(|&e| count_components(n, &edges, Some(e), None) > base).collect();
+        let want_bridges: Vec<usize> = (0..m)
+            .filter(|&e| count_components(n, &edges, Some(e), None) > base)
+            .collect();
         assert_eq!(ll.bridges, want_bridges, "bridges differ on {edges:?}");
         for v in 0..n {
             let is_cut = count_components(n, &edges, None, Some(v)) > base;
-            assert_eq!(ll.articulation[v], is_cut, "articulation {v} differs on {edges:?}");
+            assert_eq!(
+                ll.articulation[v], is_cut,
+                "articulation {v} differs on {edges:?}"
+            );
             cut_total += is_cut as usize;
         }
         // 2ECC oracle: delete the brute-force bridges, label by connectivity with a fresh DSU
@@ -268,7 +303,9 @@ fn main() {
         assert_eq!(two_edge_components(n, &edges, &ll.bridges), want);
         bridge_total += want_bridges.len();
     }
-    println!("low-link == brute force on 3000 small graphs ({bridge_total} bridges, {cut_total} articulation points seen)");
+    println!(
+        "low-link == brute force on 3000 small graphs ({bridge_total} bridges, {cut_total} articulation points seen)"
+    );
 
     // Deep graph: 200k-node path. Recursion would overflow; the iterative DFS does not.
     let n = 200_000;
@@ -283,6 +320,10 @@ fn main() {
     ring.push((n - 1, 0, 1));
     let ll = low_link(n, &ring);
     assert!(ll.bridges.is_empty() && ll.articulation.iter().all(|&a| !a));
-    println!("200k path: {} bridges, {} cut vertices; closed into a ring: none", n - 1, n - 2);
+    println!(
+        "200k path: {} bridges, {} cut vertices; closed into a ring: none",
+        n - 1,
+        n - 2
+    );
     println!("OK");
 }

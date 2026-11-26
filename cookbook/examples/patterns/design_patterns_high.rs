@@ -74,7 +74,11 @@ impl ServerBuilder {
         if workers == 0 {
             return Err(BuildError::ZeroWorkers);
         }
-        Ok(Server { host, port: self.port.unwrap_or(8080), workers })
+        Ok(Server {
+            host,
+            port: self.port.unwrap_or(8080),
+            workers,
+        })
     }
 }
 
@@ -93,15 +97,37 @@ impl ServerBuilderMut {
         self
     }
     fn build(&self) -> Result<Server, BuildError> {
-        ServerBuilder { host: self.inner.host.clone(), port: self.inner.port, workers: self.inner.workers }.build()
+        ServerBuilder {
+            host: self.inner.host.clone(),
+            port: self.inner.port,
+            workers: self.inner.workers,
+        }
+        .build()
     }
 }
 
 fn demo_builder() {
-    let s = ServerBuilder::default().host("example.org").port(9000).build().unwrap();
-    assert_eq!(s, Server { host: "example.org".into(), port: 9000, workers: 4 });
-    assert_eq!(ServerBuilder::default().build(), Err(BuildError::MissingHost));
-    assert_eq!(ServerBuilder::default().host("h").workers(0).build(), Err(BuildError::ZeroWorkers));
+    let s = ServerBuilder::default()
+        .host("example.org")
+        .port(9000)
+        .build()
+        .unwrap();
+    assert_eq!(
+        s,
+        Server {
+            host: "example.org".into(),
+            port: 9000,
+            workers: 4
+        }
+    );
+    assert_eq!(
+        ServerBuilder::default().build(),
+        Err(BuildError::MissingHost)
+    );
+    assert_eq!(
+        ServerBuilder::default().host("h").workers(0).build(),
+        Err(BuildError::ZeroWorkers)
+    );
     let mut b = ServerBuilderMut::default();
     b.host("a");
     for n in [1, 2, 3] {
@@ -140,9 +166,16 @@ fn demo_strategy() {
     // measured cost model: a non-capturing closure stores nothing; a boxed strategy is a fat pointer (data + vtable).
     let double = |x: i64| x * 2;
     assert_eq!(std::mem::size_of_val(&double), 0);
-    assert_eq!(std::mem::size_of::<Box<dyn Fn(i64) -> i64>>(), 2 * std::mem::size_of::<usize>());
+    assert_eq!(
+        std::mem::size_of::<Box<dyn Fn(i64) -> i64>>(),
+        2 * std::mem::size_of::<usize>()
+    );
     // runtime choice needs a trait object (or an enum)
-    let pick: Box<dyn Pricing> = if xs.len() > 2 { Box::new(Percent(10)) } else { Box::new(Flat) };
+    let pick: Box<dyn Pricing> = if xs.len() > 2 {
+        Box::new(Percent(10))
+    } else {
+        Box::new(Flat)
+    };
     assert_eq!(pick.price(200), 180);
 }
 
@@ -182,9 +215,13 @@ impl Subject {
 }
 fn demo_observer() {
     let mut subject = Subject::default();
-    let a = Rc::new(Recorder { seen: RefCell::default() });
+    let a = Rc::new(Recorder {
+        seen: RefCell::default(),
+    });
     {
-        let b = Rc::new(Recorder { seen: RefCell::default() });
+        let b = Rc::new(Recorder {
+            seen: RefCell::default(),
+        });
         subject.subscribe(&a);
         subject.subscribe(&b);
         assert_eq!(subject.publish("one"), 2);
@@ -268,7 +305,9 @@ impl Visitor for NodeCount {
 fn eval(e: &Expr, env: &HashMap<&str, f64>) -> Result<f64, String> {
     Ok(match e {
         Num(n) => *n,
-        Var(s) => *env.get(s.as_str()).ok_or_else(|| format!("unbound variable {s}"))?,
+        Var(s) => *env
+            .get(s.as_str())
+            .ok_or_else(|| format!("unbound variable {s}"))?,
         Neg(i) => -eval(i, env)?,
         Bin(l, op, r) => {
             let (a, b) = (eval(l, env)?, eval(r, env)?);
@@ -285,15 +324,26 @@ fn eval(e: &Expr, env: &HashMap<&str, f64>) -> Result<f64, String> {
 }
 fn demo_visitor_interpreter() {
     // (x + 2) * -y
-    let ast = bin(bin(Var("x".into()), '+', Num(2.0)), '*', Neg(Box::new(Var("y".into()))));
+    let ast = bin(
+        bin(Var("x".into()), '+', Num(2.0)),
+        '*',
+        Neg(Box::new(Var("y".into()))),
+    );
     assert_eq!(walk(&ast, &mut Printer), "((x + 2) * -y)");
     let mut c = NodeCount(0);
     walk(&ast, &mut c);
     assert_eq!(c.0, 6);
     let env = HashMap::from([("x", 3.0), ("y", 2.0)]);
     assert_eq!(eval(&ast, &env), Ok(-10.0));
-    assert_eq!(eval(&bin(Num(1.0), '/', Num(0.0)), &env), Err("division by zero".into()));
-    assert!(eval(&Var("z".into()), &env).unwrap_err().contains("unbound"));
+    assert_eq!(
+        eval(&bin(Num(1.0), '/', Num(0.0)), &env),
+        Err("division by zero".into())
+    );
+    assert!(
+        eval(&Var("z".into()), &env)
+            .unwrap_err()
+            .contains("unbound")
+    );
 }
 
 // ------------------------------------------------- 5. command with undo/redo
@@ -308,11 +358,17 @@ impl Cmd {
         match self {
             Cmd::Insert { at, text } => {
                 buf.insert_str(*at, text);
-                Cmd::Delete { at: *at, len: text.len() }
+                Cmd::Delete {
+                    at: *at,
+                    len: text.len(),
+                }
             }
             Cmd::Delete { at, len } => {
                 let removed: String = buf.drain(*at..*at + *len).collect();
-                Cmd::Insert { at: *at, text: removed }
+                Cmd::Insert {
+                    at: *at,
+                    text: removed,
+                }
             }
         }
     }
@@ -330,13 +386,17 @@ impl Editor {
         self.redo.clear(); // a new edit invalidates the redo history
     }
     fn undo(&mut self) -> bool {
-        let Some(inv) = self.undo.pop() else { return false };
+        let Some(inv) = self.undo.pop() else {
+            return false;
+        };
         let fwd = inv.apply(&mut self.text);
         self.redo.push(fwd);
         true
     }
     fn redo(&mut self) -> bool {
-        let Some(fwd) = self.redo.pop() else { return false };
+        let Some(fwd) = self.redo.pop() else {
+            return false;
+        };
         let inv = fwd.apply(&mut self.text);
         self.undo.push(inv);
         true
@@ -363,11 +423,19 @@ fn demo_command() {
         for _ in 0..steps {
             let len = ed.text.len();
             let cmd = if len == 0 || rng.below(3) > 0 {
-                let word: String = (0..1 + rng.below(4)).map(|_| (b'a' + rng.below(26) as u8) as char).collect();
-                Cmd::Insert { at: rng.below(len + 1), text: word }
+                let word: String = (0..1 + rng.below(4))
+                    .map(|_| (b'a' + rng.below(26) as u8) as char)
+                    .collect();
+                Cmd::Insert {
+                    at: rng.below(len + 1),
+                    text: word,
+                }
             } else {
                 let at = rng.below(len);
-                Cmd::Delete { at, len: 1 + rng.below(len - at) }
+                Cmd::Delete {
+                    at,
+                    len: 1 + rng.below(len - at),
+                }
             };
             ed.exec(cmd);
             snapshots.push(ed.text.clone());
@@ -406,7 +474,13 @@ struct Next<'a> {
 impl Next<'_> {
     fn run(&self, req: &Request) -> Response {
         match self.rest.split_first() {
-            Some((m, tail)) => m.handle(req, &Next { rest: tail, endpoint: self.endpoint }),
+            Some((m, tail)) => m.handle(
+                req,
+                &Next {
+                    rest: tail,
+                    endpoint: self.endpoint,
+                },
+            ),
             None => (self.endpoint)(req),
         }
     }
@@ -419,7 +493,10 @@ struct Auth;
 impl Middleware for Auth {
     fn handle(&self, req: &Request, next: &Next) -> Response {
         if req.user.is_none() {
-            return Response { status: 401, body: "login required".into() };
+            return Response {
+                status: 401,
+                body: "login required".into(),
+            };
         }
         next.run(req)
     }
@@ -428,18 +505,41 @@ struct Log(Rc<RefCell<Vec<String>>>);
 impl Middleware for Log {
     fn handle(&self, req: &Request, next: &Next) -> Response {
         let resp = next.run(req);
-        self.0.borrow_mut().push(format!("{} -> {}", req.path, resp.status));
+        self.0
+            .borrow_mut()
+            .push(format!("{} -> {}", req.path, resp.status));
         resp
     }
 }
 fn demo_chain() {
     let log = Rc::new(RefCell::new(vec![]));
     let chain: Vec<Box<dyn Middleware>> = vec![Box::new(Log(log.clone())), Box::new(Auth)];
-    let endpoint = |r: &Request| Response { status: 200, body: format!("hello {}", r.user.as_deref().unwrap_or("?")) };
-    let run = |req: &Request| Next { rest: &chain, endpoint: &endpoint }.run(req);
-    let ok = run(&Request { path: "/a".into(), user: Some("ann".into()) });
-    let denied = run(&Request { path: "/b".into(), user: None });
-    assert_eq!(ok, Response { status: 200, body: "hello ann".into() });
+    let endpoint = |r: &Request| Response {
+        status: 200,
+        body: format!("hello {}", r.user.as_deref().unwrap_or("?")),
+    };
+    let run = |req: &Request| {
+        Next {
+            rest: &chain,
+            endpoint: &endpoint,
+        }
+        .run(req)
+    };
+    let ok = run(&Request {
+        path: "/a".into(),
+        user: Some("ann".into()),
+    });
+    let denied = run(&Request {
+        path: "/b".into(),
+        user: None,
+    });
+    assert_eq!(
+        ok,
+        Response {
+            status: 200,
+            body: "hello ann".into()
+        }
+    );
     assert_eq!(denied.status, 401);
     // Log is outermost so it sees the short-circuited 401 too: ORDER matters (see tower_service_layer for the async/tower version).
     assert_eq!(*log.borrow(), vec!["/a -> 200", "/b -> 401"]);
@@ -488,11 +588,22 @@ impl<T: Mailer + ?Sized> Mailer for Arc<T> {
 }
 fn demo_di() {
     let fake = Arc::new(FakeMailer::default());
-    let svc = Signup { mailer: fake.clone() }; // generic, inspect the fake afterwards through our Arc
+    let svc = Signup {
+        mailer: fake.clone(),
+    }; // generic, inspect the fake afterwards through our Arc
     svc.register("ann@x.io").unwrap();
-    assert_eq!(fake.sent.lock().unwrap()[0], ("ann@x.io".to_string(), "welcome".to_string()));
-    let failing: Arc<dyn Mailer> = Arc::new(FakeMailer { fail: true, ..Default::default() });
-    assert_eq!(SignupDyn { mailer: failing }.register("b").unwrap_err(), "smtp down");
+    assert_eq!(
+        fake.sent.lock().unwrap()[0],
+        ("ann@x.io".to_string(), "welcome".to_string())
+    );
+    let failing: Arc<dyn Mailer> = Arc::new(FakeMailer {
+        fail: true,
+        ..Default::default()
+    });
+    assert_eq!(
+        SignupDyn { mailer: failing }.register("b").unwrap_err(),
+        "smtp down"
+    );
 }
 
 // ----------------------------------------------------------- 9. plugin registry
@@ -519,7 +630,10 @@ struct Registry {
 }
 impl Registry {
     fn register(&mut self, name: &'static str, f: fn() -> Box<dyn Plugin>) -> &mut Self {
-        assert!(self.factories.insert(name, f).is_none(), "duplicate plugin {name}");
+        assert!(
+            self.factories.insert(name, f).is_none(),
+            "duplicate plugin {name}"
+        );
         self
     }
     fn create(&self, name: &str) -> Option<Box<dyn Plugin>> {
@@ -528,7 +642,8 @@ impl Registry {
 }
 fn demo_plugins() {
     let mut reg = Registry::default();
-    reg.register("upper", || Box::new(Upper)).register("reverse", || Box::new(Reverse));
+    reg.register("upper", || Box::new(Upper))
+        .register("reverse", || Box::new(Reverse));
     assert_eq!(reg.create("upper").unwrap().run("abc"), "ABC");
     assert_eq!(reg.create("reverse").unwrap().run("abc"), "cba");
     assert!(reg.create("nope").is_none());
@@ -603,9 +718,13 @@ impl Conn {
     fn on_event(self, ev: &str) -> Conn {
         match (self, ev) {
             (Conn::Disconnected, "dial") => Conn::Connecting { attempt: 1 },
-            (Conn::Connecting { attempt }, "fail") if attempt < 3 => Conn::Connecting { attempt: attempt + 1 },
+            (Conn::Connecting { attempt }, "fail") if attempt < 3 => Conn::Connecting {
+                attempt: attempt + 1,
+            },
             (Conn::Connecting { .. }, "fail") => Conn::Disconnected,
-            (Conn::Connecting { attempt }, "ok") => Conn::Connected { session: attempt as u64 * 1000 },
+            (Conn::Connecting { attempt }, "ok") => Conn::Connected {
+                session: attempt as u64 * 1000,
+            },
             (Conn::Connected { .. }, "drop") => Conn::Disconnected,
             (s, _) => s, // ignore events that make no sense in this state
         }
@@ -618,7 +737,10 @@ fn demo_states() {
     }
     assert_eq!(c, Conn::Connected { session: 3000 });
     assert_eq!(c.on_event("dial"), Conn::Connected { session: 3000 }); // illegal transition ignored
-    assert_eq!(Conn::Connecting { attempt: 3 }.on_event("fail"), Conn::Disconnected);
+    assert_eq!(
+        Conn::Connecting { attempt: 3 }.on_event("fail"),
+        Conn::Disconnected
+    );
     assert!(std::mem::size_of::<Conn>() <= 16);
 }
 

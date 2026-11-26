@@ -1,13 +1,13 @@
 # Optimisations
 
-`pebblec --opt-level=N` selects a pipeline (`opt::pipeline`); `--dump-after=PASS` prints the MIR after every run of a pass (`all` for every pass). After **every** pass the MIR verifier runs in tests (`OptOptions.verify`), so a buggy pass is named in the error. `tests/backend.rs` also runs *each pass alone* over all 52 run tests and all examples and compares output and errors with the interpreter.
+`pebblec --opt-level=N` selects a pipeline (`opt::pipeline`); `--dump-after=PASS` prints the MIR after every run of a pass (`all` for every pass). After **every** pass the MIR verifier runs in tests (`OptOptions.verify`), so a buggy pass is named in the error. `tests/backend.rs` also runs *each pass alone* over all run tests and all examples and compares output and errors with the interpreter.
 
 | Level | Pipeline |
 |---|---|
 | 0 | none (lowering already removes unreachable blocks) |
 | 1 | simplify-cfg, const-prop, copy-prop, dce, simplify-cfg |
 | 2 | 1 + cse, strength, tco, bce (with clean-ups in between) |
-| 3 | inline first, then level 2, then a last const-prop/copy-prop/cse/dce round |
+| 3 | inline first, then level 2, then `ssa, sccp, gvn, licm, out-of-ssa`, then a last const-prop/copy-prop/cse/dce round |
 
 **Trap-preserving rule.** PEBBLE traps on overflow, division by zero, bounds, empty `pop`, assertions. A pass may *remove* a computation only if it cannot trap (`Rvalue::may_trap_or_effect`); `x = a + b` with `x` unused is kept because the overflow is observable. Folding never evaluates an operation that would trap: `1 / 0` and `MAX + 1` stay as instructions and trap at run time with the original message.
 
@@ -25,7 +25,7 @@
 
 ## cse (`opt/cse.rs`): local value numbering
 
-*What:* within a block, rvalues with the same operator and the same operand *value numbers* reuse the first result (commutative operators are canonicalised; `+` on strings is not commutative). Array reads (`Index`, `Len`) are forgotten at every `SetIndex`/`push`/`pop`. *Why:* repeated `a * b`, `xs[i]`, `len(xs)`, field reads. *Example:* `cse_local.mir`: the second `a * b` becomes a copy. *Pitfalls:* aggregate construction and `chars` allocate fresh identity and are never merged; replacing a *trapping* op by a copy is sound because the first occurrence already ran. Global value numbering (via SSA) is deliberately not implemented.
+*What:* within a block, rvalues with the same operator and the same operand *value numbers* reuse the first result (commutative operators are canonicalised; `+` on strings is not commutative). Array reads (`Index`, `Len`) are forgotten at every `SetIndex`/`push`/`pop`. *Why:* repeated `a * b`, `xs[i]`, `len(xs)`, field reads. *Example:* `cse_local.mir`: the second `a * b` becomes a copy. *Pitfalls:* aggregate construction and `chars` allocate fresh identity and are never merged; replacing a *trapping* op by a copy is sound because the first occurrence already ran. The cross-block version is `gvn` below.
 
 ## strength (`opt/strength.rs`)
 
@@ -47,6 +47,24 @@
 
 *What:* a forward must-analysis tracks: `nonneg(i)` (assigned constants `>= 0`, `i + c` with `c >= 0`, lengths; overflow traps so no wrap-around), `n = len(a)`, `t = (i < n)`, and facts `0 <= i < len(a)` established on the *true edge* of `branch t`. A fact is killed when `i` or `a` is reassigned, and all array facts are killed by `push`, `pop` and any call (callees can mutate aliased arrays). `a[i]` with a fact in scope becomes `a[i] !nocheck` (`indexu` in bytecode); likewise `SetIndex`. *Why:* the canonical counted loop `while i < len(xs) { ... xs[i] ... i += 1 }`. *Examples:* `bce_counted_loop.mir` (check removed), `bce_length_hoisted.mir` (`let n = len(xs)` before the loop), `bce_not_proved.mir` (`pop` in the loop keeps the check; that program then traps). *Pitfall:* optimism: unvisited loop back-edges start as "everything holds" and the meet converges; starting pessimistic would never prove anything in a loop.
 
+## ssa and out-of-ssa (`opt/ssa.rs`, `opt/dom.rs`)
+
+*What:* `ssa` computes dominators (Cooper-Harvey-Kennedy) and dominance frontiers, places pruned phis (only where the local is live) and renames along the dominator tree. `SetField` becomes the functional `with_field`. The SSA verifier checks single definition, dominance of every use and one phi argument per predecessor. `sccp`, `gvn` and `licm` run only on this form (`opt::SSA_ONLY`; the pass manager refuses the wrong form). `out-of-ssa` splits critical edges and call edges, turns the phis of each edge into a parallel copy, orders it (a temporary only for a cycle), restores `SetField` and **coalesces** copies whose two locals do not interfere. *Pitfalls:* the **lost-copy problem** (a copy at the end of a block with two successors destroys a value the other path needs) and the **swap problem** (`a, b = b, a` run one copy at a time). Without coalescing the round trip left enough extra moves that `sieve_1m` at -O3 executed more VM instructions than at -O0. Byte-code generation needs the register form (`driver::compile_passes` leaves SSA on a copy when a pass list ends in SSA). Tests: `tests/ssa.rs` (random CFGs, including irreducible ones, against a brute-force dominator oracle and a small MIR evaluator; parallel copies; verifier negatives), goldens `ssa_phi_placement`, `out_of_ssa_swap`.
+
+## sccp (`opt/sccp.rs`): sparse conditional constant propagation
+
+*What:* Wegman-Zadeck: one worklist of executable CFG edges and one of changed SSA values. A phi meets only the arguments of executable edges, so a constant that depends on a branch which depends on the constant is still found. *Example:* `sccp_loop_constant.mir` (`x` stays 1 around a loop; `const-prop` cannot see it). *Pitfall:* folding never evaluates a trapping operation.
+
+## gvn (`opt/gvn.rs`): global value numbering
+
+*What:* a dominator-tree walk with a scoped table: an expression computed in a block is reused in every block it dominates. Array reads are keyed by a memory epoch that advances at each store, `push`, `pop`, call and at joins and loop headers. *Example:* `gvn_across_blocks.mir`: four multiplications become one.
+
+## licm (`opt/licm.rs`): loop-invariant code motion
+
+*What:* natural loops from the dominator tree, innermost first; invariant assignments move to a preheader (created if needed). *Safety:* operations that cannot trap may move from anywhere in the loop; operations that can trap move only from the trap- and effect-free prefix of the loop header, which runs whenever the loop is entered; they are never hoisted out of the body, which may run zero times. `len(array)` and checked loads move only if the loop has no store or call. *Goldens:* `licm_hoist`, `licm_no_speculation`. No loop rotation is done, so body-only trapping invariants stay where they are.
+
+Executed VM instructions, the -O3 pipeline with and without `licm` (`cargo test --release -p cb-compiler --test ssa licm_instruction -- --nocapture`; run it for current numbers): the gain is large on `examples/bench/loop_invariant.peb` (written to show it) and zero or tiny on most other benchmarks.
+
 ## Not implemented
 
-Global value numbering / SSA, loop-invariant code motion, register-immediate comparison for `==`, escape analysis for avoiding copy-on-write clones. Each is a good next exercise; the verifier and the differential tests make them safe to try.
+Loop rotation, register-immediate comparison for `==`, escape analysis for avoiding copy-on-write clones. Each is a good next exercise; the verifier and the differential tests make them safe to try.

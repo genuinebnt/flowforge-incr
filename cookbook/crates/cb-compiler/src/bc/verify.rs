@@ -32,7 +32,11 @@ fn verify_func(c: &Chunk, fi: usize, f: &BcFunc, errs: &mut Vec<String>) {
     if f.pc_scope.iter().any(|s| *s as usize >= f.scopes.len()) {
         err(0, "instruction scope out of range".into());
     }
-    if f.scopes.iter().enumerate().any(|(i, s)| s.parent.is_some_and(|p| p as usize >= i)) {
+    if f.scopes
+        .iter()
+        .enumerate()
+        .any(|(i, s)| s.parent.is_some_and(|p| p as usize >= i))
+    {
         err(0, "scope parent out of range".into());
     }
     let n = f.code.len() as u32;
@@ -49,32 +53,58 @@ fn verify_func(c: &Chunk, fi: usize, f: &BcFunc, errs: &mut Vec<String>) {
     for (pc, ins) in f.code.iter().enumerate() {
         let mut bad: Vec<String> = Vec::new();
         ins.visit(&mut |v| match v {
-            Visit::Reg(r) if r >= f.nregs => bad.push(format!("register r{r} >= nregs {}", f.nregs)),
-            Visit::Const(k) if k as usize >= c.consts.len() => bad.push(format!("constant k{k} out of range")),
+            Visit::Reg(r) if r >= f.nregs => {
+                bad.push(format!("register r{r} >= nregs {}", f.nregs))
+            }
+            Visit::Const(k) if k as usize >= c.consts.len() => {
+                bad.push(format!("constant k{k} out of range"))
+            }
             Visit::Target(t) if t >= n => bad.push(format!("jump target @{t} out of range")),
-            Visit::Func(x) if x as usize >= c.funcs.len() => bad.push(format!("function f{x} out of range")),
-            Visit::List(l) if l as usize >= f.lists.len() => bad.push(format!("list {l} out of range")),
-            Visit::Switch(s) if s as usize >= f.switches.len() => bad.push(format!("switch {s} out of range")),
+            Visit::Func(x) if x as usize >= c.funcs.len() => {
+                bad.push(format!("function f{x} out of range"))
+            }
+            Visit::List(l) if l as usize >= f.lists.len() => {
+                bad.push(format!("list {l} out of range"))
+            }
+            Visit::Switch(s) if s as usize >= f.switches.len() => {
+                bad.push(format!("switch {s} out of range"))
+            }
             _ => {}
         });
         for m in bad {
             err(pc, m);
         }
         match ins {
-            Instr::Call { f: callee, args, .. } => {
-                if let (Some(g), Some(l)) = (c.funcs.get(callee.0 as usize), f.lists.get(args.0 as usize))
+            Instr::Call {
+                f: callee, args, ..
+            } => {
+                if let (Some(g), Some(l)) =
+                    (c.funcs.get(callee.0 as usize), f.lists.get(args.0 as usize))
                     && g.nparams as usize != l.len()
                 {
-                    err(pc, format!("call passes {} arguments to `{}` which takes {}", l.len(), g.name, g.nparams));
+                    err(
+                        pc,
+                        format!(
+                            "call passes {} arguments to `{}` which takes {}",
+                            l.len(),
+                            g.name,
+                            g.nparams
+                        ),
+                    );
                 }
             }
-            Instr::LoadFn { f: callee, .. } if c.funcs.get(callee.0 as usize).is_some_and(|g| g.is_const) => {
+            Instr::LoadFn { f: callee, .. }
+                if c.funcs.get(callee.0 as usize).is_some_and(|g| g.is_const) =>
+            {
                 err(pc, "function value of a const initialiser".into());
             }
             _ => {}
         }
     }
     if f.code.last().is_some_and(|l| l.falls_through()) {
-        err(f.code.len() - 1, "control can fall off the end of the function".into());
+        err(
+            f.code.len() - 1,
+            "control can fall off the end of the function".into(),
+        );
     }
 }

@@ -106,23 +106,43 @@ struct LockManager {
 impl LockManager {
     fn acquire(&mut self, txn: TxId, res: Res, mode: Mode) -> Outcome {
         let q = self.table.entry(res).or_default();
-        assert!(!q.iter().any(|e| e.txn == txn && !e.granted), "a blocked transaction cannot issue requests");
+        assert!(
+            !q.iter().any(|e| e.txn == txn && !e.granted),
+            "a blocked transaction cannot issue requests"
+        );
         if let Some(g) = q.iter().position(|e| e.txn == txn && e.granted) {
             let want = join(q[g].mode, mode);
             if want == q[g].mode {
                 return Outcome::Granted; // already strong enough
             }
-            if q.iter().all(|e| e.txn == txn || !e.granted || compatible(e.mode, want)) {
+            if q.iter()
+                .all(|e| e.txn == txn || !e.granted || compatible(e.mode, want))
+            {
                 q[g].mode = want; // in-place upgrade
                 return Outcome::Granted;
             }
             let pos = q.iter().position(|e| !e.granted).unwrap_or(q.len()); // front of the waiters
-            q.insert(pos, Entry { txn, mode: want, granted: false });
+            q.insert(
+                pos,
+                Entry {
+                    txn,
+                    mode: want,
+                    granted: false,
+                },
+            );
             return Outcome::Waiting;
         }
         let ok = q.iter().all(|e| e.txn == txn || compatible(e.mode, mode)); // granted AND waiting: FIFO fairness
-        q.push(Entry { txn, mode, granted: ok });
-        if ok { Outcome::Granted } else { Outcome::Waiting }
+        q.push(Entry {
+            txn,
+            mode,
+            granted: ok,
+        });
+        if ok {
+            Outcome::Granted
+        } else {
+            Outcome::Waiting
+        }
     }
 
     /// grant as many waiters as the FIFO rule allows; returns the transactions that were woken
@@ -134,8 +154,12 @@ impl LockManager {
                 continue;
             }
             let (t, m) = (q[i].txn, q[i].mode);
-            let ok = q.iter().all(|e| e.txn == t || !e.granted || compatible(e.mode, m))
-                && blocked_ahead.iter().all(|&(bt, bm)| bt == t || compatible(bm, m));
+            let ok = q
+                .iter()
+                .all(|e| e.txn == t || !e.granted || compatible(e.mode, m))
+                && blocked_ahead
+                    .iter()
+                    .all(|&(bt, bm)| bt == t || compatible(bm, m));
             if !ok {
                 blocked_ahead.push((t, m)); // later requests may not overtake an incompatible waiter
                 i += 1;
@@ -170,7 +194,11 @@ impl LockManager {
     }
 
     fn held_count(&self, txn: TxId) -> usize {
-        self.table.values().flatten().filter(|e| e.txn == txn && e.granted).count()
+        self.table
+            .values()
+            .flatten()
+            .filter(|e| e.txn == txn && e.granted)
+            .count()
     }
 
     /// wait-for edges (waiter, blocker, resource)
@@ -179,7 +207,8 @@ impl LockManager {
         for (&res, q) in &self.table {
             for (i, w) in q.iter().enumerate().filter(|(_, e)| !e.granted) {
                 for (j, e) in q.iter().enumerate() {
-                    let blocks = e.txn != w.txn && !compatible(e.mode, w.mode) && (e.granted || j < i);
+                    let blocks =
+                        e.txn != w.txn && !compatible(e.mode, w.mode) && (e.granted || j < i);
                     if blocks {
                         out.push((w.txn, e.txn, res));
                     }
@@ -192,7 +221,11 @@ impl LockManager {
     }
 
     fn blockers(&self, txn: TxId) -> BTreeSet<TxId> {
-        self.wait_edges().into_iter().filter(|e| e.0 == txn).map(|e| e.1).collect()
+        self.wait_edges()
+            .into_iter()
+            .filter(|e| e.0 == txn)
+            .map(|e| e.1)
+            .collect()
     }
 
     fn graph(&self) -> BTreeMap<TxId, BTreeSet<TxId>> {
@@ -208,7 +241,12 @@ impl LockManager {
         for (res, q) in &self.table {
             for (i, a) in q.iter().enumerate().filter(|(_, e)| e.granted) {
                 for b in q[i + 1..].iter().filter(|e| e.granted && e.txn != a.txn) {
-                    assert!(compatible(a.mode, b.mode), "{res}: {:?} and {:?} granted together", a.mode, b.mode);
+                    assert!(
+                        compatible(a.mode, b.mode),
+                        "{res}: {:?} and {:?} granted together",
+                        a.mode,
+                        b.mode
+                    );
                 }
             }
         }
@@ -216,7 +254,12 @@ impl LockManager {
 }
 
 fn find_cycle(g: &BTreeMap<TxId, BTreeSet<TxId>>) -> Option<Vec<TxId>> {
-    fn dfs(g: &BTreeMap<TxId, BTreeSet<TxId>>, u: TxId, color: &mut HashMap<TxId, u8>, path: &mut Vec<TxId>) -> Option<Vec<TxId>> {
+    fn dfs(
+        g: &BTreeMap<TxId, BTreeSet<TxId>>,
+        u: TxId,
+        color: &mut HashMap<TxId, u8>,
+        path: &mut Vec<TxId>,
+    ) -> Option<Vec<TxId>> {
         color.insert(u, 1);
         path.push(u);
         for &v in g.get(&u).into_iter().flatten() {
@@ -235,7 +278,13 @@ fn find_cycle(g: &BTreeMap<TxId, BTreeSet<TxId>>) -> Option<Vec<TxId>> {
         None
     }
     let mut color = HashMap::new();
-    g.keys().find_map(|&u| if color.contains_key(&u) { None } else { dfs(g, u, &mut color, &mut vec![]) })
+    g.keys().find_map(|&u| {
+        if color.contains_key(&u) {
+            None
+        } else {
+            dfs(g, u, &mut color, &mut vec![])
+        }
+    })
 }
 
 // ---- transactions and the scheduler -------------------------------------------------------------------------------------
@@ -243,8 +292,8 @@ fn find_cycle(g: &BTreeMap<TxId, BTreeSet<TxId>>) -> Option<Vec<TxId>> {
 enum Op {
     Read(usize),
     Write(usize),
-    Scan(usize),               // read every row of a table under one table S lock
-    ScanUpdate(usize, usize),  // SIX on the table, X on one row
+    Scan(usize),              // read every row of a table under one table S lock
+    ScanUpdate(usize, usize), // SIX on the table, X on one row
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -257,8 +306,18 @@ enum Step {
 /// expand an operation into the lock path (root to leaf) followed by its data accesses
 fn expand(op: Op) -> Vec<Step> {
     match op {
-        Op::Read(r) => vec![Step::Lock(Res::Db, IS), Step::Lock(Res::Table(table_of(r)), IS), Step::Lock(Res::Row(r), S), Step::Data(false, r)],
-        Op::Write(r) => vec![Step::Lock(Res::Db, IX), Step::Lock(Res::Table(table_of(r)), IX), Step::Lock(Res::Row(r), X), Step::Data(true, r)],
+        Op::Read(r) => vec![
+            Step::Lock(Res::Db, IS),
+            Step::Lock(Res::Table(table_of(r)), IS),
+            Step::Lock(Res::Row(r), S),
+            Step::Data(false, r),
+        ],
+        Op::Write(r) => vec![
+            Step::Lock(Res::Db, IX),
+            Step::Lock(Res::Table(table_of(r)), IX),
+            Step::Lock(Res::Row(r), X),
+            Step::Data(true, r),
+        ],
         Op::Scan(t) => {
             let mut v = vec![Step::Lock(Res::Db, IS), Step::Lock(Res::Table(t), S)];
             v.extend((t * ROWS_PER_TABLE..(t + 1) * ROWS_PER_TABLE).map(|r| Step::Data(false, r)));
@@ -266,7 +325,11 @@ fn expand(op: Op) -> Vec<Step> {
         }
         Op::ScanUpdate(t, r) => {
             assert_eq!(table_of(r), t);
-            let mut v = vec![Step::Lock(Res::Db, IX), Step::Lock(Res::Table(t), SIX), Step::Lock(Res::Row(r), X)];
+            let mut v = vec![
+                Step::Lock(Res::Db, IX),
+                Step::Lock(Res::Table(t), SIX),
+                Step::Lock(Res::Row(r), X),
+            ];
             v.extend((t * ROWS_PER_TABLE..(t + 1) * ROWS_PER_TABLE).map(|r| Step::Data(false, r)));
             v.push(Step::Data(true, r));
             v
@@ -325,10 +388,22 @@ impl Sim {
             .map(|ops| {
                 let mut script: Vec<Step> = ops.iter().flat_map(|&o| expand(o)).collect();
                 script.push(Step::Commit);
-                Tx { script, pc: 0, status: Status::Running, attempt: 0, restarts: 0 }
+                Tx {
+                    script,
+                    pc: 0,
+                    status: Status::Running,
+                    attempt: 0,
+                    restarts: 0,
+                }
             })
             .collect();
-        Sim { policy, lm: LockManager::default(), tx, log: vec![], stats: Stats::default() }
+        Sim {
+            policy,
+            lm: LockManager::default(),
+            tx,
+            log: vec![],
+            stats: Stats::default(),
+        }
     }
 
     /// abort + immediate restart with the SAME timestamp (so the oldest transaction is never starved by restarts)
@@ -348,7 +423,10 @@ impl Sim {
     fn pick_victim(&self, cycle: &[TxId], v: Victim) -> TxId {
         match v {
             Victim::Youngest => *cycle.iter().max().unwrap(),
-            Victim::LeastWork => *cycle.iter().min_by_key(|&&t| (self.lm.held_count(t), usize::MAX - t)).unwrap(),
+            Victim::LeastWork => *cycle
+                .iter()
+                .min_by_key(|&&t| (self.lm.held_count(t), usize::MAX - t))
+                .unwrap(),
         }
     }
 
@@ -374,7 +452,10 @@ impl Sim {
             }
             Policy::WaitDie => {
                 // a waiter that is younger than any of its blockers dies; afterwards every wait edge points old -> young
-                while let Some(t) = (0..self.tx.len()).find(|&t| self.tx[t].status == Status::Blocked && self.lm.blockers(t).iter().any(|&b| b < t)) {
+                while let Some(t) = (0..self.tx.len()).find(|&t| {
+                    self.tx[t].status == Status::Blocked
+                        && self.lm.blockers(t).iter().any(|&b| b < t)
+                }) {
                     self.abort(t);
                     self.stats.dies += 1;
                 }
@@ -416,7 +497,11 @@ impl Sim {
         self.enforce();
         self.lm.check_invariants();
         if self.policy != Policy::Nothing {
-            assert!(find_cycle(&self.lm.graph()).is_none(), "{:?} must never leave a deadlock", self.policy);
+            assert!(
+                find_cycle(&self.lm.graph()).is_none(),
+                "{:?} must never leave a deadlock",
+                self.policy
+            );
         }
     }
 
@@ -432,7 +517,9 @@ impl Sim {
     /// random scheduling until everyone commits; false = stuck (everyone left is blocked)
     fn run(&mut self, rng: &mut Rng) -> bool {
         for _ in 0..50_000 {
-            let runnable: Vec<TxId> = (0..self.tx.len()).filter(|&t| self.tx[t].status == Status::Running).collect();
+            let runnable: Vec<TxId> = (0..self.tx.len())
+                .filter(|&t| self.tx[t].status == Status::Running)
+                .collect();
             if runnable.is_empty() {
                 return self.tx.iter().all(|t| t.status == Status::Committed);
             }
@@ -444,8 +531,13 @@ impl Sim {
 
     /// precedence graph over the committed (final-attempt) data accesses; acyclic <=> conflict-serializable
     fn precedence_cycle(&self) -> Option<Vec<TxId>> {
-        let ops: Vec<_> = self.log.iter().filter(|e| e.1 == self.tx[e.0].attempt).collect();
-        let mut g: BTreeMap<TxId, BTreeSet<TxId>> = (0..self.tx.len()).map(|t| (t, BTreeSet::new())).collect();
+        let ops: Vec<_> = self
+            .log
+            .iter()
+            .filter(|e| e.1 == self.tx[e.0].attempt)
+            .collect();
+        let mut g: BTreeMap<TxId, BTreeSet<TxId>> =
+            (0..self.tx.len()).map(|t| (t, BTreeSet::new())).collect();
         for (i, a) in ops.iter().enumerate() {
             for b in &ops[i + 1..] {
                 if a.0 != b.0 && a.3 == b.3 && (a.2 || b.2) {
@@ -507,7 +599,10 @@ fn demo_matrix() {
             // the join is at least as strong as both: anything incompatible with a or b is incompatible with j
             for c in MODES {
                 if !compatible(a, c) || !compatible(b, c) {
-                    assert!(!compatible(j, c), "join({a:?},{b:?}) must conflict with {c:?}");
+                    assert!(
+                        !compatible(j, c),
+                        "join({a:?},{b:?}) must conflict with {c:?}"
+                    );
                 }
             }
         }
@@ -515,7 +610,9 @@ fn demo_matrix() {
     }
     assert!(MODES.iter().all(|&m| !compatible(X, m)));
     assert_eq!(join(IX, S), SIX);
-    println!("   join(IX, S) = SIX: one transaction reading a table and updating some rows needs exactly that.");
+    println!(
+        "   join(IX, S) = SIX: one transaction reading a table and updating some rows needs exactly that."
+    );
 }
 
 fn demo_hierarchy_and_fifo() {
@@ -534,35 +631,73 @@ fn demo_hierarchy_and_fifo() {
     assert_eq!(lm.acquire(3, Res::Table(0), IS), Outcome::Granted);
     // T4 wants IX: compatible with the granted locks but NOT with the waiting S -> it must queue behind T2 (no starvation)
     assert_eq!(lm.acquire(4, Res::Table(0), IX), Outcome::Waiting);
-    println!("   table0 queue: T0 IS, T1 IX granted; T2 S waits (blocked by T1's IX); T3 IS passes; T4 IX waits behind T2");
+    println!(
+        "   table0 queue: T0 IS, T1 IX granted; T2 S waits (blocked by T1's IX); T3 IS passes; T4 IX waits behind T2"
+    );
     let edges = lm.wait_edges();
     assert!(edges.contains(&(2, 1, Res::Table(0))) && edges.contains(&(4, 2, Res::Table(0))));
-    assert!(lm.release_all(1).contains(&2), "when the writer commits, the table scan proceeds");
-    assert_eq!(lm.table[&Res::Table(0)].iter().find(|e| e.txn == 4).unwrap().granted, false, "IX still waits for S");
+    assert!(
+        lm.release_all(1).contains(&2),
+        "when the writer commits, the table scan proceeds"
+    );
+    assert_eq!(
+        lm.table[&Res::Table(0)]
+            .iter()
+            .find(|e| e.txn == 4)
+            .unwrap()
+            .granted,
+        false,
+        "IX still waits for S"
+    );
     lm.release_all(2);
-    assert!(lm.table[&Res::Table(0)].iter().find(|e| e.txn == 4).unwrap().granted);
+    assert!(
+        lm.table[&Res::Table(0)]
+            .iter()
+            .find(|e| e.txn == 4)
+            .unwrap()
+            .granted
+    );
     // plain FIFO: readers share, a waiting writer blocks later readers
     let mut lm = LockManager::default();
     assert_eq!(lm.acquire(0, Res::Row(0), S), Outcome::Granted);
     assert_eq!(lm.acquire(1, Res::Row(0), X), Outcome::Waiting);
-    assert_eq!(lm.acquire(2, Res::Row(0), S), Outcome::Waiting, "S is compatible with the holder, but must not overtake the waiting X");
+    assert_eq!(
+        lm.acquire(2, Res::Row(0), S),
+        Outcome::Waiting,
+        "S is compatible with the holder, but must not overtake the waiting X"
+    );
     lm.release_all(0);
     assert!(lm.table[&Res::Row(0)][0].granted && lm.table[&Res::Row(0)][0].mode == X);
     lm.release_all(1);
     assert!(lm.table[&Res::Row(0)][0].granted && lm.table[&Res::Row(0)][0].txn == 2);
-    println!("   row0: S holder, X waits, a later S queues behind X (FIFO); order of grants was T0, T1, T2");
+    println!(
+        "   row0: S holder, X waits, a later S queues behind X (FIFO); order of grants was T0, T1, T2"
+    );
 }
 
 fn print_graph(lm: &LockManager) {
     for (a, b, res) in lm.wait_edges() {
-        let held = lm.table[&res].iter().find(|e| e.txn == b && e.granted).unwrap();
-        println!("      T{} --waits for {} ({:?} held by T{})--> T{}", a + 1, res, held.mode, b + 1, b + 1);
+        let held = lm.table[&res]
+            .iter()
+            .find(|e| e.txn == b && e.granted)
+            .unwrap();
+        println!(
+            "      T{} --waits for {} ({:?} held by T{})--> T{}",
+            a + 1,
+            res,
+            held.mode,
+            b + 1,
+            b + 1
+        );
     }
 }
 
 fn demo_classic_deadlock() {
     println!("-- the classic deadlock: T1 locks row0 then row1, T2 locks row1 then row0");
-    let scripts = vec![vec![Op::Write(0), Op::Write(1)], vec![Op::Write(1), Op::Write(0)]];
+    let scripts = vec![
+        vec![Op::Write(0), Op::Write(1)],
+        vec![Op::Write(1), Op::Write(0)],
+    ];
     let mut sim = Sim::new(Policy::Nothing, &scripts);
     sim.steps(0, 4); // T1: db IX, table IX, row0 X, data
     sim.steps(1, 4); // T2: row1 X
@@ -572,22 +707,45 @@ fn demo_classic_deadlock() {
     println!("   wait-for graph at the deadlock:");
     print_graph(&sim.lm);
     let cycle = find_cycle(&sim.lm.graph()).expect("deadlock");
-    println!("   cycle found by DFS: {:?}", cycle.iter().map(|t| format!("T{}", t + 1)).collect::<Vec<_>>());
+    println!(
+        "   cycle found by DFS: {:?}",
+        cycle
+            .iter()
+            .map(|t| format!("T{}", t + 1))
+            .collect::<Vec<_>>()
+    );
     assert_eq!(cycle.len(), 2);
     let victims = sim.detect_and_resolve(Victim::Youngest);
     assert_eq!(victims, vec![1], "the youngest (T2) is the victim");
-    assert_eq!(sim.tx[0].status, Status::Running, "T1 was woken: its row1 lock was granted");
+    assert_eq!(
+        sim.tx[0].status,
+        Status::Running,
+        "T1 was woken: its row1 lock was granted"
+    );
     let mut rng = Rng(5);
     assert!(sim.run(&mut rng));
     assert_eq!((sim.tx[0].restarts, sim.tx[1].restarts), (0, 1));
     assert!(sim.precedence_cycle().is_none());
-    println!("   victim T2 aborted and restarted; both committed (restarts: T1={}, T2={})", sim.tx[0].restarts, sim.tx[1].restarts);
+    println!(
+        "   victim T2 aborted and restarted; both committed (restarts: T1={}, T2={})",
+        sim.tx[0].restarts, sim.tx[1].restarts
+    );
 }
 
 fn demo_upgrade_deadlock() {
-    println!("-- lock upgrade deadlock: both transactions read row0 (S) and then want to write it (S -> X)");
-    let scripts = vec![vec![Op::Read(0), Op::Write(0)], vec![Op::Read(0), Op::Write(0)]];
-    for policy in [Policy::Nothing, Policy::Detect(Victim::Youngest), Policy::WaitDie, Policy::WoundWait] {
+    println!(
+        "-- lock upgrade deadlock: both transactions read row0 (S) and then want to write it (S -> X)"
+    );
+    let scripts = vec![
+        vec![Op::Read(0), Op::Write(0)],
+        vec![Op::Read(0), Op::Write(0)],
+    ];
+    for policy in [
+        Policy::Nothing,
+        Policy::Detect(Victim::Youngest),
+        Policy::WaitDie,
+        Policy::WoundWait,
+    ] {
         let mut sim = Sim::new(policy, &scripts);
         sim.steps(0, 4); // read row0 completely
         sim.steps(1, 4);
@@ -595,20 +753,37 @@ fn demo_upgrade_deadlock() {
         sim.steps(1, 3);
         if policy == Policy::Nothing {
             assert!(find_cycle(&sim.lm.graph()).is_some());
-            println!("   {:<22} stuck: T1 waits for T2's S and T2 waits for T1's S", format!("{policy:?}"));
+            println!(
+                "   {:<22} stuck: T1 waits for T2's S and T2 waits for T1's S",
+                format!("{policy:?}")
+            );
             print_graph(&sim.lm);
             continue;
         }
         let ok = sim.run(&mut Rng(9));
         assert!(ok && sim.precedence_cycle().is_none());
-        println!("   {:<22} resolved: {:?}, restarts T1={} T2={}", format!("{policy:?}"), sim.stats, sim.tx[0].restarts, sim.tx[1].restarts);
-        assert_eq!(sim.tx[0].restarts, 0, "the older transaction never restarts");
+        println!(
+            "   {:<22} resolved: {:?}, restarts T1={} T2={}",
+            format!("{policy:?}"),
+            sim.stats,
+            sim.tx[0].restarts,
+            sim.tx[1].restarts
+        );
+        assert_eq!(
+            sim.tx[0].restarts, 0,
+            "the older transaction never restarts"
+        );
     }
 }
 
 fn random_workloads() {
-    println!("-- 3000 random workloads (5 txns, 2 tables x 3 rows, reads/writes/scans/SIX) x 5 policies");
-    println!("   {:<22}{:>9}{:>10}{:>7}{:>8}{:>10}{:>17}", "policy", "finished", "deadlocks", "dies", "wounds", "restarts", "oldest restarts");
+    println!(
+        "-- 3000 random workloads (5 txns, 2 tables x 3 rows, reads/writes/scans/SIX) x 5 policies"
+    );
+    println!(
+        "   {:<22}{:>9}{:>10}{:>7}{:>8}{:>10}{:>17}",
+        "policy", "finished", "deadlocks", "dies", "wounds", "restarts", "oldest restarts"
+    );
     let policies = [
         Policy::Nothing,
         Policy::Detect(Victim::Youngest),
@@ -617,17 +792,28 @@ fn random_workloads() {
         Policy::WoundWait,
     ];
     for policy in policies {
-        let (mut finished, mut restarts, mut oldest, mut deadlocks, mut dies, mut wounds) = (0, 0, 0, 0, 0, 0);
+        let (mut finished, mut restarts, mut oldest, mut deadlocks, mut dies, mut wounds) =
+            (0, 0, 0, 0, 0, 0);
         for seed in 1..=3000u64 {
             let mut sim = Sim::new(policy, &random_workload(seed));
             let done = sim.run(&mut Rng(seed ^ 0xABCDEF));
             if done {
                 finished += 1;
                 // strict 2PL => conflict-serializable
-                assert!(sim.precedence_cycle().is_none(), "seed {seed}: strict 2PL history not serializable");
+                assert!(
+                    sim.precedence_cycle().is_none(),
+                    "seed {seed}: strict 2PL history not serializable"
+                );
             } else {
-                assert_eq!(policy, Policy::Nothing, "only the unprotected policy may deadlock (seed {seed})");
-                assert!(find_cycle(&sim.lm.graph()).is_some(), "stuck means a real wait-for cycle");
+                assert_eq!(
+                    policy,
+                    Policy::Nothing,
+                    "only the unprotected policy may deadlock (seed {seed})"
+                );
+                assert!(
+                    find_cycle(&sim.lm.graph()).is_some(),
+                    "stuck means a real wait-for cycle"
+                );
             }
             restarts += sim.tx.iter().map(|t| t.restarts).sum::<usize>();
             oldest += sim.tx[0].restarts;
@@ -635,16 +821,32 @@ fn random_workloads() {
             dies += sim.stats.dies;
             wounds += sim.stats.wounds;
         }
-        println!("   {:<22}{:>9}{:>10}{:>7}{:>8}{:>10}{:>17}", format!("{policy:?}"), finished, deadlocks, dies, wounds, restarts, oldest);
+        println!(
+            "   {:<22}{:>9}{:>10}{:>7}{:>8}{:>10}{:>17}",
+            format!("{policy:?}"),
+            finished,
+            deadlocks,
+            dies,
+            wounds,
+            restarts,
+            oldest
+        );
         match policy {
-            Policy::Nothing => assert!(finished < 3000, "without handling, some workloads deadlock"),
+            Policy::Nothing => {
+                assert!(finished < 3000, "without handling, some workloads deadlock")
+            }
             _ => assert_eq!(finished, 3000),
         }
         if policy != Policy::Detect(Victim::LeastWork) && policy != Policy::Nothing {
-            assert_eq!(oldest, 0, "{policy:?}: the oldest transaction is never aborted, so it cannot starve");
+            assert_eq!(
+                oldest, 0,
+                "{policy:?}: the oldest transaction is never aborted, so it cannot starve"
+            );
         }
     }
-    println!("   (LeastWork may abort the oldest transaction: it minimises lost work but gives up the no-starvation guarantee.)");
+    println!(
+        "   (LeastWork may abort the oldest transaction: it minimises lost work but gives up the no-starvation guarantee.)"
+    );
 }
 
 fn main() {

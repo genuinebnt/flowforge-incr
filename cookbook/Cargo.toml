@@ -222,8 +222,14 @@ path = "examples/capstones/typeahead_service.rs"
 name = "abstract_interpretation_intervals"
 path = "examples/compilers_runtimes/abstract_interpretation_intervals.rs"
 [[example]]
+name = "algebraic_effects_handlers"
+path = "examples/compilers_runtimes/algebraic_effects_handlers.rs"
+[[example]]
 name = "alias_analysis_points_to"
 path = "examples/compilers_runtimes/alias_analysis_points_to.rs"
+[[example]]
+name = "cps_closure_conversion_lambda_lifting"
+path = "examples/compilers_runtimes/cps_closure_conversion_lambda_lifting.rs"
 [[example]]
 name = "dataflow_analysis_framework"
 path = "examples/compilers_runtimes/dataflow_analysis_framework.rs"
@@ -245,6 +251,9 @@ path = "examples/compilers_runtimes/loop_optimizations.rs"
 [[example]]
 name = "parser_generators_lr_peg_earley"
 path = "examples/compilers_runtimes/parser_generators_lr_peg_earley.rs"
+[[example]]
+name = "pattern_match_compilation_decision_trees"
+path = "examples/compilers_runtimes/pattern_match_compilation_decision_trees.rs"
 [[example]]
 name = "ssa_register_allocation"
 path = "examples/compilers_runtimes/ssa_register_allocation.rs"
@@ -459,6 +468,9 @@ path = "examples/database/asof_joins_gap_filling.rs"
 name = "bitweaving_bit_sliced_scans"
 path = "examples/database/bitweaving_bit_sliced_scans.rs"
 [[example]]
+name = "buffer_management_vmcache_swizzling"
+path = "examples/database/buffer_management_vmcache_swizzling.rs"
+[[example]]
 name = "buffer_pool_clock"
 path = "examples/database/buffer_pool_clock.rs"
 [[example]]
@@ -476,6 +488,9 @@ path = "examples/database/cloud_warehouse_micro_partitions.rs"
 [[example]]
 name = "columnar_encodings"
 path = "examples/database/columnar_encodings.rs"
+[[example]]
+name = "consistent_snapshots_sql_logic_tests"
+path = "examples/database/consistent_snapshots_sql_logic_tests.rs"
 [[example]]
 name = "database_cracking_zone_maps_imprints"
 path = "examples/database/database_cracking_zone_maps_imprints.rs"
@@ -497,6 +512,9 @@ path = "examples/database/external_sort_hash_aggregation.rs"
 [[example]]
 name = "hash_and_bitmap_indexes"
 path = "examples/database/hash_and_bitmap_indexes.rs"
+[[example]]
+name = "hybrid_logical_clock_snapshots_percolator"
+path = "examples/database/hybrid_logical_clock_snapshots_percolator.rs"
 [[example]]
 name = "hypertables_continuous_aggregates"
 path = "examples/database/hypertables_continuous_aggregates.rs"
@@ -543,6 +561,9 @@ path = "examples/database/parametric_query_optimization.rs"
 name = "plan_cache_multiplan_trial"
 path = "examples/database/plan_cache_multiplan_trial.rs"
 [[example]]
+name = "query_compilation_data_centric_codegen"
+path = "examples/database/query_compilation_data_centric_codegen.rs"
+[[example]]
 name = "query_rewrite_rules_magic_sets"
 path = "examples/database/query_rewrite_rules_magic_sets.rs"
 [[example]]
@@ -587,6 +608,9 @@ path = "examples/database/volcano_vectorized_push.rs"
 [[example]]
 name = "clap_cli"
 path = "examples/dev_tools/clap_cli.rs"
+[[example]]
+name = "metrics_prometheus_histograms_load_testing"
+path = "examples/dev_tools/metrics_prometheus_histograms_load_testing.rs"
 [[example]]
 name = "shrinking"
 path = "examples/dev_tools/shrinking.rs"
@@ -653,6 +677,9 @@ path = "examples/distributed/saga_orchestrator.rs"
 [[example]]
 name = "spanner_truetime_commit_wait"
 path = "examples/distributed/spanner_truetime_commit_wait.rs"
+[[example]]
+name = "stream_processing_windows"
+path = "examples/distributed/stream_processing_windows.rs"
 [[example]]
 name = "swim_gossip"
 path = "examples/distributed/swim_gossip.rs"
@@ -779,6 +806,9 @@ path = "examples/interview/rust_unsafe_memory_layout_qa.rs"
 [[example]]
 name = "stacks_queues_heaps_questions"
 path = "examples/interview/stacks_queues_heaps_questions.rs"
+[[example]]
+name = "systems_design_in_code"
+path = "examples/interview/systems_design_in_code.rs"
 [[example]]
 name = "tries_advanced_questions"
 path = "examples/interview/tries_advanced_questions.rs"
@@ -930,6 +960,15 @@ path = "examples/memory/size_class_allocator.rs"
 name = "slab_generational"
 path = "examples/memory/slab_generational.rs"
 [[example]]
+name = "api_gateway_service_discovery"
+path = "examples/microservices/api_gateway_service_discovery.rs"
+[[example]]
+name = "idempotency_dedup_leader_fencing_store"
+path = "examples/microservices/idempotency_dedup_leader_fencing_store.rs"
+[[example]]
+name = "strangler_fig_shadow_traffic"
+path = "examples/microservices/strangler_fig_shadow_traffic.rs"
+[[example]]
 name = "transactional_outbox_inbox_sqlite"
 path = "examples/microservices/transactional_outbox_inbox_sqlite.rs"
 [[example]]
@@ -947,6 +986,9 @@ path = "examples/networking/mio_event_loop.rs"
 [[example]]
 name = "packet_parsing_checksums"
 path = "examples/networking/packet_parsing_checksums.rs"
+[[example]]
+name = "protobuf_grpc_wire_format"
+path = "examples/networking/protobuf_grpc_wire_format.rs"
 [[example]]
 name = "resp_protocol"
 path = "examples/networking/resp_protocol.rs"
@@ -1086,11 +1128,17 @@ path = "examples/perf/small_string_inline.rs"
 name = "struct_packing"
 path = "examples/perf/struct_packing.rs"
 [[example]]
+name = "ann_evaluation_harness"
+path = "examples/search_vectors/ann_evaluation_harness.rs"
+[[example]]
 name = "autocomplete_engine"
 path = "examples/search_vectors/autocomplete_engine.rs"
 [[example]]
 name = "bloom_filter"
 path = "examples/search_vectors/bloom_filter.rs"
+[[example]]
+name = "dimensionality_reduction_jl_pca"
+path = "examples/search_vectors/dimensionality_reduction_jl_pca.rs"
 [[example]]
 name = "filtered_ann_hybrid_search"
 path = "examples/search_vectors/filtered_ann_hybrid_search.rs"
@@ -1103,6 +1151,9 @@ path = "examples/search_vectors/ivf_flat.rs"
 [[example]]
 name = "knn_bruteforce"
 path = "examples/search_vectors/knn_bruteforce.rs"
+[[example]]
+name = "mini_vector_database"
+path = "examples/search_vectors/mini_vector_database.rs"
 [[example]]
 name = "product_quantization"
 path = "examples/search_vectors/product_quantization.rs"
@@ -1125,11 +1176,32 @@ path = "examples/search_vectors/vector_distance_kernels_simd.rs"
 name = "vector_index_updates_persistence"
 path = "examples/search_vectors/vector_index_updates_persistence.rs"
 [[example]]
+name = "std_alloc_layout_global_allocator"
+path = "examples/std_tour/std_alloc_layout_global_allocator.rs"
+[[example]]
+name = "std_any_error_marker_traits"
+path = "examples/std_tour/std_any_error_marker_traits.rs"
+[[example]]
+name = "std_array_tuple_unit_never"
+path = "examples/std_tour/std_array_tuple_unit_never.rs"
+[[example]]
+name = "std_atomics_ordering_use_cases"
+path = "examples/std_tour/std_atomics_ordering_use_cases.rs"
+[[example]]
+name = "std_btree_binaryheap_ordered"
+path = "examples/std_tour/std_btree_binaryheap_ordered.rs"
+[[example]]
 name = "std_bufreader_bufwriter_patterns"
 path = "examples/std_tour/std_bufreader_bufwriter_patterns.rs"
 [[example]]
 name = "std_char_ascii_unicode"
 path = "examples/std_tour/std_char_ascii_unicode.rs"
+[[example]]
+name = "std_cmp_hash_default_traits"
+path = "examples/std_tour/std_cmp_hash_default_traits.rs"
+[[example]]
+name = "std_collections_choice_guide"
+path = "examples/std_tour/std_collections_choice_guide.rs"
 [[example]]
 name = "std_convert_from_into_asref"
 path = "examples/std_tour/std_convert_from_into_asref.rs"
@@ -1137,14 +1209,35 @@ path = "examples/std_tour/std_convert_from_into_asref.rs"
 name = "std_cow_borrow_toowned"
 path = "examples/std_tour/std_cow_borrow_toowned.rs"
 [[example]]
+name = "std_env_args_vars"
+path = "examples/std_tour/std_env_args_vars.rs"
+[[example]]
+name = "std_float_methods_total_order"
+path = "examples/std_tour/std_float_methods_total_order.rs"
+[[example]]
+name = "std_fmt_display_debug_deep"
+path = "examples/std_tour/std_fmt_display_debug_deep.rs"
+[[example]]
 name = "std_fs_file_operations_usecases"
 path = "examples/std_tour/std_fs_file_operations_usecases.rs"
+[[example]]
+name = "std_fs_watch_polling_tempdir_testing"
+path = "examples/std_tour/std_fs_watch_polling_tempdir_testing.rs"
+[[example]]
+name = "std_hash_collections_io_serialization_formats"
+path = "examples/std_tour/std_hash_collections_io_serialization_formats.rs"
 [[example]]
 name = "std_hashmap_entry_api_patterns"
 path = "examples/std_tour/std_hashmap_entry_api_patterns.rs"
 [[example]]
+name = "std_integer_methods_overflow"
+path = "examples/std_tour/std_integer_methods_overflow.rs"
+[[example]]
 name = "std_io_read_write_seek_traits"
 path = "examples/std_tour/std_io_read_write_seek_traits.rs"
+[[example]]
+name = "std_io_stdio_terminal_text_processing"
+path = "examples/std_tour/std_io_stdio_terminal_text_processing.rs"
 [[example]]
 name = "std_iterator_adapters_lazy"
 path = "examples/std_tour/std_iterator_adapters_lazy.rs"
@@ -1155,14 +1248,44 @@ path = "examples/std_tour/std_iterator_consumers.rs"
 name = "std_iterator_sources_custom"
 path = "examples/std_tour/std_iterator_sources_custom.rs"
 [[example]]
+name = "std_mem_replace_take_swap_forget"
+path = "examples/std_tour/std_mem_replace_take_swap_forget.rs"
+[[example]]
+name = "std_net_tcp_udp_ip_addr"
+path = "examples/std_tour/std_net_tcp_udp_ip_addr.rs"
+[[example]]
+name = "std_num_parsing_formatting"
+path = "examples/std_tour/std_num_parsing_formatting.rs"
+[[example]]
+name = "std_ops_traits_overloading"
+path = "examples/std_tour/std_ops_traits_overloading.rs"
+[[example]]
 name = "std_option_methods"
 path = "examples/std_tour/std_option_methods.rs"
+[[example]]
+name = "std_panic_process_exit_catch"
+path = "examples/std_tour/std_panic_process_exit_catch.rs"
 [[example]]
 name = "std_path_pathbuf_ffi_strings"
 path = "examples/std_tour/std_path_pathbuf_ffi_strings.rs"
 [[example]]
+name = "std_process_command_pipelines"
+path = "examples/std_tour/std_process_command_pipelines.rs"
+[[example]]
+name = "std_ptr_nonnull_slices_raw"
+path = "examples/std_tour/std_ptr_nonnull_slices_raw.rs"
+[[example]]
 name = "std_result_methods"
 path = "examples/std_tour/std_result_methods.rs"
+[[example]]
+name = "std_signals_env_exit_hooks_ctrlc"
+path = "examples/std_tour/std_signals_env_exit_hooks_ctrlc.rs"
+[[example]]
+name = "std_slice_chunks_windows_split"
+path = "examples/std_tour/std_slice_chunks_windows_split.rs"
+[[example]]
+name = "std_slice_search_sort_binary"
+path = "examples/std_tour/std_slice_search_sort_binary.rs"
 [[example]]
 name = "std_smart_pointers_use_cases"
 path = "examples/std_tour/std_smart_pointers_use_cases.rs"
@@ -1172,6 +1295,21 @@ path = "examples/std_tour/std_str_search_split_parse.rs"
 [[example]]
 name = "std_string_building_utf8"
 path = "examples/std_tour/std_string_building_utf8.rs"
+[[example]]
+name = "std_sync_primitives_use_cases"
+path = "examples/std_tour/std_sync_primitives_use_cases.rs"
+[[example]]
+name = "std_thread_scope_local_park"
+path = "examples/std_tour/std_thread_scope_local_park.rs"
+[[example]]
+name = "std_time_instant_duration_systemtime"
+path = "examples/std_tour/std_time_instant_duration_systemtime.rs"
+[[example]]
+name = "std_vec_vecdeque_methods"
+path = "examples/std_tour/std_vec_vecdeque_methods.rs"
+[[example]]
+name = "std_vecdeque_linkedlist_ring_buffers"
+path = "examples/std_tour/std_vecdeque_linkedlist_ring_buffers.rs"
 [[example]]
 name = "binary_format_parsing"
 path = "examples/text_and_parsing/binary_format_parsing.rs"
@@ -1190,6 +1328,9 @@ path = "examples/text_and_parsing/expression_parsing_three_ways.rs"
 [[example]]
 name = "json_parser"
 path = "examples/text_and_parsing/json_parser.rs"
+[[example]]
+name = "markdown_block_parser"
+path = "examples/text_and_parsing/markdown_block_parser.rs"
 [[example]]
 name = "ndjson_serde"
 path = "examples/text_and_parsing/ndjson_serde.rs"
@@ -1280,6 +1421,9 @@ path = "examples/web/rest_api_patterns.rs"
 [[example]]
 name = "reverse_proxy_load_balancer"
 path = "examples/web/reverse_proxy_load_balancer.rs"
+[[example]]
+name = "security_pitfalls_secure_coding"
+path = "examples/web/security_pitfalls_secure_coding.rs"
 [[example]]
 name = "webhooks_signatures"
 path = "examples/web/webhooks_signatures.rs"

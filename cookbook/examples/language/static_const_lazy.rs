@@ -34,7 +34,9 @@ struct Config {
     workers: usize,
 }
 fn config() -> &'static Config {
-    CONFIG.get().expect("config must be initialised in main first")
+    CONFIG
+        .get()
+        .expect("config must be initialised in main first")
 }
 
 static EXIT_NAMES: LazyLock<HashMap<i32, &'static str>> = LazyLock::new(|| {
@@ -49,11 +51,20 @@ thread_local! {
 fn main() {
     println!("{MAX_RETRIES} {BUF} ids {} {}", next_id(), next_id());
     CONFIG.set(Config { workers: 4 }).unwrap();
-    println!("{:?} second set rejected: {}", config(), CONFIG.set(Config { workers: 9 }).is_err());
+    println!(
+        "{:?} second set rejected: {}",
+        config(),
+        CONFIG.set(Config { workers: 9 }).is_err()
+    );
     println!("first use:");
     println!("{:?}", EXIT_NAMES.get(&1));
     println!("second use (no rebuild): {:?}", EXIT_NAMES.get(&2));
     CALLS.with(|c| c.set(c.get() + 1));
-    let other = std::thread::spawn(|| CALLS.with(|c| c.get())).join().unwrap();
-    println!("this thread: {}, other thread sees: {other}", CALLS.with(|c| c.get()));
+    let other = std::thread::spawn(|| CALLS.with(|c| c.get()))
+        .join()
+        .unwrap();
+    println!(
+        "this thread: {}, other thread sees: {other}",
+        CALLS.with(|c| c.get())
+    );
 }

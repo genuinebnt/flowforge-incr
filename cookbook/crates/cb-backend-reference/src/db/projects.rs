@@ -5,6 +5,7 @@ use serde::Serialize;
 use sqlx::SqliteConnection;
 
 use super::Write;
+use crate::error::{AppError, AppResult};
 use crate::query::{Cursor, Page, SortValue};
 
 #[derive(Debug, Clone, sqlx::FromRow, Serialize, PartialEq, Eq)]
@@ -52,10 +53,14 @@ pub async fn list(
     org_id: &str,
     cursor: Option<&Cursor>,
     limit: u32,
-) -> Result<Page<Project>, sqlx::Error> {
+) -> AppResult<Page<Project>> {
     let (after_ts, after_id) = match cursor.map(|c| (&c.value, &c.id)) {
+        None => (i64::MAX, String::from("\u{10FFFF}")),
         Some((SortValue::Int(v), id)) => (*v, id.clone()),
-        _ => (i64::MAX, String::from("\u{10FFFF}")),
+        // Silently restarting at page one would make a paging client loop forever.
+        Some((SortValue::Text(_), _)) => {
+            return Err(AppError::BadRequest("cursor does not match the sort field".into()));
+        }
     };
     let mut rows: Vec<Project> = sqlx::query_as(
         "SELECT * FROM projects WHERE org_id = ? AND deleted_at IS NULL AND (created_at, id) < (?, ?) \
@@ -69,10 +74,9 @@ pub async fn list(
     .await?;
     let has_more = rows.len() > limit as usize;
     rows.truncate(limit as usize);
-    let next_cursor = has_more
-        .then(|| rows.last())
-        .flatten()
-        .map(|p| Cursor { sort: "-created_at".into(), value: SortValue::Int(p.created_at), id: p.id.clone() }.encode());
+    let next_cursor = has_more.then(|| rows.last()).flatten().map(|p| {
+        Cursor { sort: "-created_at".into(), value: SortValue::Int(p.created_at), id: p.id.clone() }.encode()
+    });
     Ok(Page { items: rows, next_cursor })
 }
 
@@ -190,6 +194,14 @@ mod tests {
         assert_eq!(soft_delete(&mut c, "o1", "p1", None, 3).await.unwrap(), Write::NotFound);
         let n: i64 = sqlx::query_scalar("SELECT count(*) FROM projects").fetch_one(&mut *c).await.unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[tokio::test]
+    async fn wrong_cursor_type_is_an_error_not_page_one() {
+        let db = db().await;
+        let mut c = db.pool().acquire().await.unwrap();
+        let bad = Cursor { sort: "-created_at".into(), value: SortValue::Text("x".into()), id: "a".into() };
+        assert!(matches!(list(&mut c, "o1", Some(&bad), 5).await, Err(AppError::BadRequest(_))));
     }
 
     #[tokio::test]

@@ -58,12 +58,23 @@ fn main() {
         }
         v
     });
-    println!("Vec push x1000:           {:>3} allocs {:>6} bytes", grow.0, grow.1);
-    println!("with_capacity(1000):      {:>3} allocs {:>6} bytes", presized.0, presized.1);
+    println!(
+        "Vec push x1000:           {:>3} allocs {:>6} bytes",
+        grow.0, grow.1
+    );
+    println!(
+        "with_capacity(1000):      {:>3} allocs {:>6} bytes",
+        presized.0, presized.1
+    );
     assert_eq!(presized.0, 1);
     assert!(grow.0 > presized.0);
 
-    let formatted = measure(|| (0..100).map(|i| format!("job-{i}")).map(|s| s.len()).sum::<usize>());
+    let formatted = measure(|| {
+        (0..100)
+            .map(|i| format!("job-{i}"))
+            .map(|s| s.len())
+            .sum::<usize>()
+    });
     let mut buf = String::with_capacity(32);
     let reused = measure(|| {
         let mut total = 0;
@@ -78,7 +89,11 @@ fn main() {
     println!("reused String + write! :  {:>3} allocs", reused.0);
     assert!(reused.0 < 5 && formatted.0 >= 100);
 
-    let words = vec![String::from("alpha"), String::from("beta"), String::from("gamma")];
+    let words = vec![
+        String::from("alpha"),
+        String::from("beta"),
+        String::from("gamma"),
+    ];
     let cloned = measure(|| words.iter().cloned().collect::<Vec<String>>());
     let borrowed = measure(|| words.iter().map(|s| s.as_str()).collect::<Vec<&str>>());
     println!("cloning 3 Strings:        {:>3} allocs", cloned.0);

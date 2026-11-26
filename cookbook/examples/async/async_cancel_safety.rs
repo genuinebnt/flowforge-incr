@@ -67,5 +67,7 @@ async fn main() {
     }
     println!("fixed loop produced pairs {pairs:?} (saw {idle_ticks} idle timeouts)");
     assert_eq!(pairs, [(1, 2), (3, 4)]);
-    println!("rule: inside select!, only await futures documented as cancel-safe, or make progress state external.");
+    println!(
+        "rule: inside select!, only await futures documented as cancel-safe, or make progress state external."
+    );
 }

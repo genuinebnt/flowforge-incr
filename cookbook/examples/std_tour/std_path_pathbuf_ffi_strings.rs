@@ -2,9 +2,11 @@
 //! LEVEL: intermediate
 //! Use in: CLIs, servers that serve files (path traversal!), build tools, FFI wrappers, anything crossing OS or C boundaries.   Run: cargo run --release --example std_path_pathbuf_ffi_strings
 //! COMMON USES: `base.join(user_input)` safely; extension/stem manipulation for output names; `OsString` for argv/env that may not be UTF-8; `CString::new` before calling C APIs (`open`, `getenv`).
-//! METHODS: Path::new, PathBuf::from, Path::join, PathBuf::push, PathBuf::pop, Path::file_name, Path::extension, Path::parent, Path::with_extension, Path::display, Path::to_str, Path::to_string_lossy, Path::file_stem, PathBuf::set_extension, PathBuf::set_file_name, Path::with_file_name, Path::ancestors, Path::components, Path::iter, Path::strip_prefix, Path::starts_with, Path::ends_with, Path::is_absolute, Path::is_relative, Path::has_root, Path::canonicalize, Path::as_os_str, PathBuf::into_os_string, std::path::Component, std::path::MAIN_SEPARATOR, std::path::is_separator, OsStr::new, OsStr::to_str, OsStr::to_string_lossy, OsString::into_string, OsString::push, OsStr::len, OsStrExt::as_bytes, OsStringExt::from_vec, OsStrExt::from_bytes, CString::new, NulError::nul_position, CString::as_bytes_with_nul, CString::as_ptr, CString::into_string, CString::into_bytes, CStr::from_bytes_with_nul, CStr::from_bytes_until_nul, CStr::to_str, CStr::to_string_lossy, CStr::to_bytes, CStr::to_owned, c_char, c_int, CString::into_raw, CString::from_raw, std::path::StripPrefixError, PathBuf::extend, PathBuf::as_path, Path::to_path_buf, Path::exists
+//! METHODS: Path::new, PathBuf::from, Path::join, PathBuf::push, PathBuf::pop, Path::file_name, Path::extension, Path::parent, Path::with_extension, Path::display, Path::to_str, Path::to_string_lossy, Path::file_stem, Path::file_prefix, PathBuf::set_extension, PathBuf::set_file_name, Path::with_file_name, Path::ancestors, Path::components, Path::iter, Path::strip_prefix, Path::starts_with, Path::ends_with, Path::is_absolute, Path::is_relative, Path::has_root, Path::canonicalize, Path::as_os_str, PathBuf::into_os_string, std::path::Component, std::path::MAIN_SEPARATOR, std::path::is_separator, OsStr::new, OsStr::to_str, OsStr::to_string_lossy, OsString::into_string, OsString::push, OsStr::len, OsStrExt::as_bytes, OsStringExt::from_vec, OsStrExt::from_bytes, CString::new, NulError::nul_position, CString::as_bytes_with_nul, CString::as_ptr, CString::into_string, CString::into_bytes, CStr::from_bytes_with_nul, CStr::from_bytes_until_nul, CStr::to_str, CStr::to_string_lossy, CStr::to_bytes, CStr::to_owned, c_char, c_int, CString::into_raw, CString::from_raw, std::path::StripPrefixError, PathBuf::extend, PathBuf::as_path, Path::to_path_buf, Path::exists
+//! DEFINED IN: std: `Path`, `PathBuf`, `Component` (`std::path`), `OsStr`, `OsString` (`std::ffi`), `std::os::unix::ffi`.
+//!   core: `CStr`, `c_char` (`core::ffi`). alloc: `CString` (`alloc::ffi`). `std::ffi` re-exports all of them.
 //! DOCS: https://doc.rust-lang.org/std/path/index.html
-//! NOT COVERED (and why): Path::normalize_lexically / Path::file_prefix (nightly or recently added; we hand-roll normalisation, which is the interesting part); Path::as_mut_os_str; Windows-only `PrefixComponent` internals (described and cfg(windows)-asserted, not executable here).
+//! NOT COVERED (and why): Path::normalize_lexically (unstable in 1.98.1; we hand-roll normalisation, which is the interesting part); Path::as_mut_os_str; Windows-only `PrefixComponent` internals (described and cfg(windows)-asserted, not executable here).
 //! Course: none.
 //!
 //! CHEAT SHEET (I want to ... -> use ...)
@@ -39,30 +41,101 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 const COVERED: &[&str] = &[
-    "Path::new", "PathBuf::from", "join", "push", "pop", "file_name", "extension", "parent", "with_extension", "display",
-    "to_str", "to_string_lossy", "file_stem", "set_extension", "set_file_name", "with_file_name", "ancestors", "components",
-    "iter", "strip_prefix", "starts_with", "ends_with", "is_absolute", "is_relative", "has_root", "canonicalize",
-    "as_os_str", "into_os_string", "Component", "MAIN_SEPARATOR", "is_separator", "OsStr::new", "OsString::into_string",
-    "OsString::push", "OsStrExt", "OsStringExt", "CString::new", "nul_position", "as_bytes_with_nul", "as_ptr",
-    "CString::into_string", "from_bytes_with_nul", "from_bytes_until_nul", "CStr::to_str", "CStr::to_string_lossy",
-    "CStr::to_bytes", "c_char", "c_int", "into_raw", "from_raw", "StripPrefixError", "extend", "as_path", "to_path_buf",
-    "exists", "OsStr::len",
+    "Path::new",
+    "PathBuf::from",
+    "join",
+    "push",
+    "pop",
+    "file_name",
+    "extension",
+    "parent",
+    "with_extension",
+    "display",
+    "to_str",
+    "to_string_lossy",
+    "file_stem",
+    "file_prefix",
+    "set_extension",
+    "set_file_name",
+    "with_file_name",
+    "ancestors",
+    "components",
+    "iter",
+    "strip_prefix",
+    "starts_with",
+    "ends_with",
+    "is_absolute",
+    "is_relative",
+    "has_root",
+    "canonicalize",
+    "as_os_str",
+    "into_os_string",
+    "Component",
+    "MAIN_SEPARATOR",
+    "is_separator",
+    "OsStr::new",
+    "OsString::into_string",
+    "OsString::push",
+    "OsStrExt",
+    "OsStringExt",
+    "CString::new",
+    "nul_position",
+    "as_bytes_with_nul",
+    "as_ptr",
+    "CString::into_string",
+    "from_bytes_with_nul",
+    "from_bytes_until_nul",
+    "CStr::to_str",
+    "CStr::to_string_lossy",
+    "CStr::to_bytes",
+    "c_char",
+    "c_int",
+    "into_raw",
+    "from_raw",
+    "StripPrefixError",
+    "extend",
+    "as_path",
+    "to_path_buf",
+    "exists",
+    "OsStr::len",
 ];
 
-fn section(n: u32, t: &str) { println!("\n== {n}. {t}"); }
+fn section(n: u32, t: &str) {
+    println!("\n== {n}. {t}");
+}
 
 // ---------------------------------------------------------------- 1 everyday
 
 fn everyday_core() {
-    section(1, "Everyday core: join, file_name, extension, parent, with_extension, display");
+    section(
+        1,
+        "Everyday core: join, file_name, extension, parent, with_extension, display",
+    );
     let base = Path::new("/var/app/data");
     let report = base.join("reports").join("q3.csv");
     assert_eq!(report, Path::new("/var/app/data/reports/q3.csv"));
     assert_eq!(report.file_name(), Some(OsStr::new("q3.csv")));
     assert_eq!(report.extension().and_then(OsStr::to_str), Some("csv"));
     assert_eq!(report.file_stem(), Some(OsStr::new("q3")));
+    // 1.91: file_stem cuts at the LAST dot, file_prefix at the first one (a leading dot does not count)
+    for (name, stem, prefix) in [
+        ("pkg.tar.gz", "pkg.tar", "pkg"),
+        (".config.toml", ".config", ".config"),
+        (".bashrc", ".bashrc", ".bashrc"),
+        ("plain", "plain", "plain"),
+    ] {
+        let p = Path::new(name);
+        assert_eq!(
+            (p.file_stem(), p.file_prefix()),
+            (Some(OsStr::new(stem)), Some(OsStr::new(prefix))),
+            "{name}"
+        );
+    }
     assert_eq!(report.parent(), Some(Path::new("/var/app/data/reports")));
-    assert_eq!(report.with_extension("parquet"), Path::new("/var/app/data/reports/q3.parquet"));
+    assert_eq!(
+        report.with_extension("parquet"),
+        Path::new("/var/app/data/reports/q3.parquet")
+    );
     assert_eq!(report.display().to_string(), "/var/app/data/reports/q3.csv");
     assert!(report.is_absolute() && !report.is_relative() && report.has_root());
 
@@ -84,11 +157,22 @@ fn everyday_core() {
     // Option-returning accessors are Option for a reason:
     assert_eq!(Path::new("/").file_name(), None);
     assert_eq!(Path::new("/").parent(), None);
-    assert_eq!(Path::new("a").parent(), Some(Path::new("")), "empty path, not None: a classic surprise");
+    assert_eq!(
+        Path::new("a").parent(),
+        Some(Path::new("")),
+        "empty path, not None: a classic surprise"
+    );
     assert_eq!(Path::new(".bashrc").extension(), None);
-    assert_eq!(Path::new(".bashrc").file_stem(), Some(OsStr::new(".bashrc")));
+    assert_eq!(
+        Path::new(".bashrc").file_stem(),
+        Some(OsStr::new(".bashrc"))
+    );
     assert_eq!(Path::new("a.").extension(), Some(OsStr::new("")));
-    assert_eq!(Path::new("dir/").file_name(), Some(OsStr::new("dir")), "trailing slash ignored");
+    assert_eq!(
+        Path::new("dir/").file_name(),
+        Some(OsStr::new("dir")),
+        "trailing slash ignored"
+    );
     println!("everyday ok");
 }
 
@@ -96,7 +180,10 @@ fn everyday_core() {
 
 fn join_pitfalls() {
     section(2, "join/push with an absolute argument REPLACES the path");
-    assert_eq!(Path::new("/srv/www").join("/etc/passwd"), Path::new("/etc/passwd")); // the path-traversal bug in one line
+    assert_eq!(
+        Path::new("/srv/www").join("/etc/passwd"),
+        Path::new("/etc/passwd")
+    ); // the path-traversal bug in one line
     let mut p = PathBuf::from("/srv/www");
     p.push("/etc");
     assert_eq!(p, Path::new("/etc"));
@@ -114,13 +201,19 @@ fn join_pitfalls() {
         assert_eq!(Path::new(r"C:\a").join(r"D:\b"), Path::new(r"D:\b"));
         assert!(Path::new(r"C:\a").has_root());
         assert!(!Path::new(r"C:a").has_root());
-        assert!(matches!(Path::new(r"C:\a").components().next(), Some(Component::Prefix(_))));
+        assert!(matches!(
+            Path::new(r"C:\a").components().next(),
+            Some(Component::Prefix(_))
+        ));
     }
     #[cfg(unix)]
     {
         assert_eq!(std::path::MAIN_SEPARATOR, '/');
         assert!(std::path::is_separator('/') && !std::path::is_separator('\\'));
-        assert!(Path::new(r"a\b").file_name().unwrap() == r"a\b", "backslash is an ordinary char on unix");
+        assert!(
+            Path::new(r"a\b").file_name().unwrap() == r"a\b",
+            "backslash is an ordinary char on unix"
+        );
     }
     println!("join ok");
 }
@@ -128,34 +221,74 @@ fn join_pitfalls() {
 // ---------------------------------------------------------------- 3 components & comparison
 
 fn components_section() {
-    section(3, "components, iter, ancestors, strip_prefix, starts_with, ends_with");
+    section(
+        3,
+        "components, iter, ancestors, strip_prefix, starts_with, ends_with",
+    );
     let p = Path::new("/usr/./lib//x/../y/");
     let comps: Vec<Component> = p.components().collect();
     assert_eq!(comps[0], Component::RootDir);
     assert_eq!(comps[1], Component::Normal(OsStr::new("usr")));
-    assert_eq!(comps.len(), 6, "a '.' in the MIDDLE and duplicate slashes vanish; '..' is kept");
+    assert_eq!(
+        comps.len(),
+        6,
+        "a '.' in the MIDDLE and duplicate slashes vanish; '..' is kept"
+    );
     assert!(comps.contains(&Component::ParentDir));
-    assert_eq!(Path::new("./a").components().next(), Some(Component::CurDir), "a LEADING '.' is kept");
-    assert_eq!(Path::new("a/b/c").iter().collect::<Vec<_>>(), ["a", "b", "c"]); // iter() yields &OsStr
+    assert_eq!(
+        Path::new("./a").components().next(),
+        Some(Component::CurDir),
+        "a LEADING '.' is kept"
+    );
+    assert_eq!(
+        Path::new("a/b/c").iter().collect::<Vec<_>>(),
+        ["a", "b", "c"]
+    ); // iter() yields &OsStr
 
     let anc: Vec<&Path> = Path::new("/a/b/c").ancestors().collect();
-    assert_eq!(anc, [Path::new("/a/b/c"), Path::new("/a/b"), Path::new("/a"), Path::new("/")]);
+    assert_eq!(
+        anc,
+        [
+            Path::new("/a/b/c"),
+            Path::new("/a/b"),
+            Path::new("/a"),
+            Path::new("/")
+        ]
+    );
     // find the project root: nearest ancestor that satisfies a predicate
-    let root = Path::new("/w/proj/src/deep").ancestors().find(|a| a.ends_with("proj"));
+    let root = Path::new("/w/proj/src/deep")
+        .ancestors()
+        .find(|a| a.ends_with("proj"));
     assert_eq!(root, Some(Path::new("/w/proj")));
 
     // starts_with/ends_with compare COMPONENTS, not characters:
     assert!(!Path::new("/data/abc").starts_with("/data/ab"));
-    assert!("/data/abc".starts_with("/data/ab"), "…while str::starts_with is the buggy substring test");
+    assert!(
+        "/data/abc".starts_with("/data/ab"),
+        "…while str::starts_with is the buggy substring test"
+    );
     assert!(Path::new("/data/ab/c").starts_with("/data/ab"));
     assert!(Path::new("x/y.txt").ends_with("y.txt"));
     assert!(!Path::new("x/ay.txt").ends_with("y.txt"));
-    assert_eq!(Path::new("/a/b/c").strip_prefix("/a").unwrap(), Path::new("b/c"));
-    assert!(Path::new("/a/b").strip_prefix("/x").is_err());
+    assert_eq!(
+        Path::new("/a/b/c").strip_prefix("/a").unwrap(),
+        Path::new("b/c")
+    );
+    let not_under: Result<&Path, std::path::StripPrefixError> =
+        Path::new("/a/b").strip_prefix("/x");
+    assert!(not_under.is_err());
+    // owned <-> borrowed: to_path_buf copies, as_path borrows, and a PathBuf can be extended component by component
+    let mut owned: PathBuf = Path::new("/a").to_path_buf();
+    owned.extend(["b", "c.txt"]);
+    assert_eq!(owned.as_path(), Path::new("/a/b/c.txt"));
     // equality is by components too
     assert_eq!(Path::new("a//b/./c"), Path::new("a/b/c"));
     assert_ne!(Path::new("./a"), Path::new("a"));
-    assert_ne!(Path::new("a/../b"), Path::new("b"), "`..` is never resolved without the disk (symlinks!)");
+    assert_ne!(
+        Path::new("a/../b"),
+        Path::new("b"),
+        "`..` is never resolved without the disk (symlinks!)"
+    );
     println!("components ok");
 }
 
@@ -169,7 +302,9 @@ fn normalize(p: &Path) -> Option<PathBuf> {
         match c {
             Component::CurDir => {}
             Component::ParentDir => match out.last() {
-                Some(Component::Normal(_)) => { out.pop(); }
+                Some(Component::Normal(_)) => {
+                    out.pop();
+                }
                 _ => return None, // above root or above the relative start
             },
             other => out.push(other),
@@ -179,16 +314,29 @@ fn normalize(p: &Path) -> Option<PathBuf> {
 }
 
 #[derive(Debug, PartialEq)]
-enum Reject { Absolute, Escapes, Nul, Empty }
+enum Reject {
+    Absolute,
+    Escapes,
+    Nul,
+    Empty,
+}
 
 /// Join untrusted `rel` under `base`. Pure lexical checks first; callers that touch the disk must
 /// ALSO run `confined` (symlinks).
 fn safe_join(base: &Path, rel: &str) -> Result<PathBuf, Reject> {
-    if rel.is_empty() { return Err(Reject::Empty); }
-    if rel.contains('\0') { return Err(Reject::Nul); } // the OS would truncate or reject
+    if rel.is_empty() {
+        return Err(Reject::Empty);
+    }
+    if rel.contains('\0') {
+        return Err(Reject::Nul);
+    } // the OS would truncate or reject
     let p = Path::new(rel);
     // is_absolute() is False for "C:foo" or "\foo" on Windows: check components, not just is_absolute.
-    if p.components().any(|c| matches!(c, Component::RootDir | Component::Prefix(_))) { return Err(Reject::Absolute); }
+    if p.components()
+        .any(|c| matches!(c, Component::RootDir | Component::Prefix(_)))
+    {
+        return Err(Reject::Absolute);
+    }
     let n = normalize(p).ok_or(Reject::Escapes)?;
     Ok(base.join(n))
 }
@@ -204,23 +352,45 @@ fn traversal_section() {
     assert_eq!(n("/a/b/.."), Some(PathBuf::from("/a")));
 
     let base = Path::new("/srv/files");
-    let attacks = ["../../etc/passwd", "/etc/passwd", "a/../../b", "..", "a/b/../../../c", "./../x"];
+    let attacks = [
+        "../../etc/passwd",
+        "/etc/passwd",
+        "a/../../b",
+        "..",
+        "a/b/../../../c",
+        "./../x",
+    ];
     for a in attacks {
         assert!(safe_join(base, a).is_err(), "must reject {a:?}");
     }
-    assert_eq!(safe_join(base, "docs/./a/../b.txt"), Ok(PathBuf::from("/srv/files/docs/b.txt")));
+    assert_eq!(
+        safe_join(base, "docs/./a/../b.txt"),
+        Ok(PathBuf::from("/srv/files/docs/b.txt"))
+    );
     assert_eq!(safe_join(base, "x\0y"), Err(Reject::Nul));
     assert_eq!(safe_join(base, ""), Err(Reject::Empty));
     assert_eq!(safe_join(base, "/etc"), Err(Reject::Absolute));
     // URL-encoded input must be decoded BEFORE the check, never after: "..%2f" is a plain name here.
-    assert!(safe_join(base, "..%2fetc").is_ok(), "a literal name; decode first if your input is a URL path");
+    assert!(
+        safe_join(base, "..%2fetc").is_ok(),
+        "a literal name; decode first if your input is a URL path"
+    );
     // Oracle: for random relative inputs, the result stays under base iff normalize succeeded.
     let mut x = 0x9E3779B97F4A7C15u64;
     let parts = ["a", "b", "..", ".", "c", ""];
     for _ in 0..2000 {
-        let s: Vec<&str> = (0..6).map(|_| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; parts[(x % 6) as usize] }).collect();
+        let s: Vec<&str> = (0..6)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                parts[(x % 6) as usize]
+            })
+            .collect();
         let rel = s.join("/");
-        if rel.is_empty() { continue; }
+        if rel.is_empty() {
+            continue;
+        }
         if let Ok(j) = safe_join(base, &rel) {
             assert!(j.starts_with(base), "{rel:?} escaped: {j:?}");
             assert!(!j.components().any(|c| c == Component::ParentDir));
@@ -242,9 +412,17 @@ fn traversal_section() {
         std::os::unix::fs::symlink(root.join("outside"), root.join("base/escape")).unwrap();
         let b = root.join("base");
         let lexical = safe_join(&b, "escape/secret").unwrap(); // passes the lexical test...
-        assert!(!confined(&b, &lexical).unwrap(), "...but canonicalize reveals the escape");
+        assert!(
+            !confined(&b, &lexical).unwrap(),
+            "...but canonicalize reveals the escape"
+        );
         assert!(confined(&b, &safe_join(&b, "inner/ok").unwrap()).unwrap());
-        assert_eq!(confined(&b, &safe_join(&b, "inner/missing").unwrap()).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(
+            confined(&b, &safe_join(&b, "inner/missing").unwrap())
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::NotFound
+        );
     }
     fs::remove_dir_all(&root).unwrap();
     println!("traversal ok");
@@ -274,8 +452,16 @@ fn osstr_section() {
         assert_eq!(name.as_bytes(), raw);
         let p = Path::new(name);
         assert!(p.to_str().is_none());
-        assert_eq!(p.display().to_string(), "caf\u{fffd}.txt", "display is lossy: never round-trip through it");
-        assert_eq!(p.extension(), Some(OsStr::new("txt")), "path logic works on bytes");
+        assert_eq!(
+            p.display().to_string(),
+            "caf\u{fffd}.txt",
+            "display is lossy: never round-trip through it"
+        );
+        assert_eq!(
+            p.extension(),
+            Some(OsStr::new("txt")),
+            "path logic works on bytes"
+        );
         // into_string returns the original OsString on failure: no data lost.
         let owned = OsString::from_vec(raw.to_vec());
         let back = owned.into_string().unwrap_err();
@@ -291,6 +477,7 @@ fn osstr_section() {
 fn cstring_section() {
     section(6, "CString/CStr for FFI");
     let c = CString::new("hello").unwrap();
+    assert_eq!(c.clone().into_bytes(), b"hello"); // into_bytes drops the trailing nul (into_bytes_with_nul keeps it)
     assert_eq!(c.as_bytes(), b"hello");
     assert_eq!(c.as_bytes_with_nul(), b"hello\0");
     assert_eq!(c.to_str(), Ok("hello"));
@@ -306,10 +493,22 @@ fn cstring_section() {
 
     // Parse a C string out of a byte buffer.
     let buf = b"name\0garbage-after";
-    assert_eq!(CStr::from_bytes_until_nul(buf).unwrap().to_str().unwrap(), "name");
-    assert!(CStr::from_bytes_with_nul(buf).is_err(), "interior nul before the end");
-    assert!(CStr::from_bytes_with_nul(b"abc").is_err(), "missing terminator");
-    assert_eq!(CStr::from_bytes_with_nul(b"abc\0").unwrap().to_bytes(), b"abc");
+    assert_eq!(
+        CStr::from_bytes_until_nul(buf).unwrap().to_str().unwrap(),
+        "name"
+    );
+    assert!(
+        CStr::from_bytes_with_nul(buf).is_err(),
+        "interior nul before the end"
+    );
+    assert!(
+        CStr::from_bytes_with_nul(b"abc").is_err(),
+        "missing terminator"
+    );
+    assert_eq!(
+        CStr::from_bytes_with_nul(b"abc\0").unwrap().to_bytes(),
+        b"abc"
+    );
     let bad = CStr::from_bytes_with_nul(b"\xff\xfe\0").unwrap();
     assert!(bad.to_str().is_err());
     assert_eq!(bad.to_string_lossy(), "\u{fffd}\u{fffd}");
@@ -359,12 +558,16 @@ fn cstring_section() {
 fn production_tips() {
     section(7, "Production tips and tricks");
     // 1. Accept `impl AsRef<Path>` in public APIs: callers pass &str, String, &Path, PathBuf, OsStr.
-    fn ext_of(p: impl AsRef<Path>) -> Option<String> { p.as_ref().extension()?.to_str().map(str::to_owned) }
+    fn ext_of(p: impl AsRef<Path>) -> Option<String> {
+        p.as_ref().extension()?.to_str().map(str::to_owned)
+    }
     assert_eq!(ext_of("a.rs").as_deref(), Some("rs"));
     assert_eq!(ext_of(PathBuf::from("b.md")).as_deref(), Some("md"));
     assert_eq!(ext_of(OsString::from("c.toml")).as_deref(), Some("toml"));
     // 2. Store `PathBuf`, borrow `&Path`: never `&PathBuf` in signatures (clippy::ptr_arg).
-    fn takes(p: &Path) -> usize { p.components().count() }
+    fn takes(p: &Path) -> usize {
+        p.components().count()
+    }
     let owned = PathBuf::from("a/b");
     assert_eq!(takes(&owned), 2);
     // 3. Case-insensitive extension compare without allocating: eq_ignore_ascii_case on OsStr.
@@ -377,11 +580,17 @@ fn production_tips() {
     assert_eq!(format!("{:?}", Path::new("a b")), "\"a b\"");
     assert_eq!(format!("{}", Path::new("a b").display()), "a b");
     // 6. Prefer `to_string_lossy()` (Cow, no allocation when valid) for display text; `to_str()?` when invalid must be an error.
-    assert!(matches!(Path::new("ok").to_string_lossy(), std::borrow::Cow::Borrowed(_)));
+    assert!(matches!(
+        Path::new("ok").to_string_lossy(),
+        std::borrow::Cow::Borrowed(_)
+    ));
     // 7. Do not use `exists()` as a check-then-act guard (TOCTOU); open and handle the error (clippy: none; see std_fs_file_operations_usecases).
     assert!(!Path::new("/definitely/not/here").exists());
     // 8. Temp names: with_extension on a dotted base replaces the last extension only: "a.tar.gz".with_extension("x") = "a.tar.x".
-    assert_eq!(Path::new("a.tar.gz").with_extension("x"), Path::new("a.tar.x"));
+    assert_eq!(
+        Path::new("a.tar.gz").with_extension("x"),
+        Path::new("a.tar.x")
+    );
     //    To ADD an extension, push to the OsString: foo.rs -> foo.rs.bak
     let mut o = OsString::from("foo.rs");
     o.push(".bak");
@@ -401,7 +610,10 @@ fn production_tips() {
 
 fn main() {
     let mut seen = std::collections::HashSet::new();
-    assert!(COVERED.iter().all(|c| seen.insert(*c)), "COVERED has duplicates");
+    assert!(
+        COVERED.iter().all(|c| seen.insert(*c)),
+        "COVERED has duplicates"
+    );
     everyday_core();
     join_pitfalls();
     components_section();

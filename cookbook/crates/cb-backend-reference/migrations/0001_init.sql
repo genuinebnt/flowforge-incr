@@ -125,6 +125,7 @@ CREATE TABLE idempotency (
     state        TEXT NOT NULL CHECK (state IN ('in_progress','done')),
     status       INTEGER,
     content_type TEXT,
+    etag         TEXT,                           -- replayed, so the client can If-Match what it created
     response     BLOB,
     created_at   INTEGER NOT NULL,
     PRIMARY KEY (scope, key)

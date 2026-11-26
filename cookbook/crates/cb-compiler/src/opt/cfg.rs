@@ -37,12 +37,24 @@ fn fold_terminators(f: &mut Func) -> bool {
     let mut changed = false;
     for b in &mut f.blocks {
         let new = match &b.term {
-            Terminator::Branch { cond: Operand::Const(Const::Bool(c)), then_bb, else_bb } => Some(Terminator::Goto(if *c { *then_bb } else { *else_bb })),
-            Terminator::Branch { then_bb, else_bb, .. } if then_bb == else_bb => Some(Terminator::Goto(*then_bb)),
-            Terminator::Switch { value: Operand::Const(Const::Int(v)), cases, default } => {
-                Some(Terminator::Goto(cases.iter().find(|c| c.0 == *v).map_or(*default, |c| c.1)))
+            Terminator::Branch {
+                cond: Operand::Const(Const::Bool(c)),
+                then_bb,
+                else_bb,
+            } => Some(Terminator::Goto(if *c { *then_bb } else { *else_bb })),
+            Terminator::Branch {
+                then_bb, else_bb, ..
+            } if then_bb == else_bb => Some(Terminator::Goto(*then_bb)),
+            Terminator::Switch {
+                value: Operand::Const(Const::Int(v)),
+                cases,
+                default,
+            } => Some(Terminator::Goto(
+                cases.iter().find(|c| c.0 == *v).map_or(*default, |c| c.1),
+            )),
+            Terminator::Switch { cases, default, .. } if cases.iter().all(|c| c.1 == *default) => {
+                Some(Terminator::Goto(*default))
             }
-            Terminator::Switch { cases, default, .. } if cases.iter().all(|c| c.1 == *default) => Some(Terminator::Goto(*default)),
             _ => None,
         };
         if let Some(t) = new {
@@ -97,12 +109,18 @@ fn merge_blocks(f: &mut Func) -> bool {
                 edges[s as usize] += 1;
             }
         }
-        let cand = f.reachable().into_iter().find_map(|a| match f.blocks[a as usize].term {
-            Terminator::Goto(b) if b != a && b != 0 && edges[b as usize] == 1 => Some((a, b)),
-            _ => None,
-        });
+        let cand = f
+            .reachable()
+            .into_iter()
+            .find_map(|a| match f.blocks[a as usize].term {
+                Terminator::Goto(b) if b != a && b != 0 && edges[b as usize] == 1 => Some((a, b)),
+                _ => None,
+            });
         let Some((a, b)) = cand else { return changed };
-        let blk = std::mem::replace(&mut f.blocks[b as usize], Block::new(vec![], Terminator::Unreachable));
+        let blk = std::mem::replace(
+            &mut f.blocks[b as usize],
+            Block::new(vec![], Terminator::Unreachable),
+        );
         let dst = &mut f.blocks[a as usize];
         dst.stmts.extend(blk.stmts);
         dst.term = blk.term;

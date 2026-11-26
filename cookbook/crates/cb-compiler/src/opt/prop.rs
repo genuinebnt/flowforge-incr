@@ -168,7 +168,9 @@ fn entry_states(f: &Func, mode: Mode) -> Vec<Option<State>> {
     while changed {
         changed = false;
         for &b in &order {
-            let Some(mut st) = entry[b as usize].clone() else { continue };
+            let Some(mut st) = entry[b as usize].clone() else {
+                continue;
+            };
             let blk = &f.blocks[b as usize];
             for s in &blk.stmts {
                 apply_stmt(&mut st, s, mode);
@@ -216,7 +218,9 @@ fn propagate_once(f: &mut Func, mode: Mode) -> bool {
     let entry = entry_states(f, mode);
     let mut changed = false;
     for b in 0..f.blocks.len() {
-        let Some(mut st) = entry[b].clone() else { continue };
+        let Some(mut st) = entry[b].clone() else {
+            continue;
+        };
         let blk = &mut f.blocks[b];
         for s in &mut blk.stmts {
             let before = s.clone();

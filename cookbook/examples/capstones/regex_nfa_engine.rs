@@ -31,7 +31,10 @@ struct Class {
 
 impl Class {
     fn literal(c: char) -> Self {
-        Class { negated: false, ranges: vec![(c, c)] }
+        Class {
+            negated: false,
+            ranges: vec![(c, c)],
+        }
     }
     fn matches(&self, c: char) -> bool {
         self.ranges.iter().any(|&(lo, hi)| lo <= c && c <= hi) != self.negated
@@ -74,10 +77,17 @@ struct Parser {
 }
 
 fn parse(src: &str) -> Result<Ast, ParseError> {
-    let mut p = Parser { cs: src.chars().collect(), pos: 0 };
+    let mut p = Parser {
+        cs: src.chars().collect(),
+        pos: 0,
+    };
     let ast = p.alt()?;
     // alt() only stops early at a ')' that no '(' owns.
-    if p.pos < p.cs.len() { Err(ParseError::UnmatchedClose(p.pos)) } else { Ok(ast) }
+    if p.pos < p.cs.len() {
+        Err(ParseError::UnmatchedClose(p.pos))
+    } else {
+        Ok(ast)
+    }
 }
 
 impl Parser {
@@ -101,7 +111,11 @@ impl Parser {
         while self.eat('|') {
             branches.push(self.cat()?);
         }
-        Ok(if branches.len() == 1 { branches.pop().unwrap() } else { Ast::Alt(branches) })
+        Ok(if branches.len() == 1 {
+            branches.pop().unwrap()
+        } else {
+            Ast::Alt(branches)
+        })
     }
 
     // cat := repeat*              an empty concatenation is legal: `a|` and `()` match the empty string
@@ -137,7 +151,11 @@ impl Parser {
         match self.bump().expect("cat() checked for end of input") {
             '(' => {
                 let inner = self.alt()?;
-                if self.eat(')') { Ok(inner) } else { Err(ParseError::UnclosedGroup(start)) }
+                if self.eat(')') {
+                    Ok(inner)
+                } else {
+                    Err(ParseError::UnclosedGroup(start))
+                }
             }
             '[' => self.class(start),
             '.' => Ok(Ast::Any),
@@ -164,7 +182,8 @@ impl Parser {
                 Some('\\') => self.bump().ok_or(ParseError::TrailingEscape(at))?,
                 Some(c) => c,
             };
-            let is_range = self.peek() == Some('-') && !matches!(self.cs.get(self.pos + 1), None | Some(']'));
+            let is_range =
+                self.peek() == Some('-') && !matches!(self.cs.get(self.pos + 1), None | Some(']'));
             if is_range {
                 self.pos += 1;
                 let hi = self.bump().expect("range end checked above");
@@ -211,7 +230,10 @@ struct Nfa {
 }
 
 fn compile(ast: &Ast) -> Nfa {
-    let mut nfa = Nfa { states: vec![State::Match], start: 0 };
+    let mut nfa = Nfa {
+        states: vec![State::Match],
+        start: 0,
+    };
     nfa.start = nfa.emit(ast, MATCH);
     nfa
 }
@@ -364,7 +386,11 @@ struct Budget {
 impl Budget {
     fn tick(&mut self) -> Result<(), StepLimit> {
         self.used += 1;
-        if self.used > self.limit { Err(StepLimit) } else { Ok(()) }
+        if self.used > self.limit {
+            Err(StepLimit)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -379,8 +405,20 @@ fn bt(ast: &Ast, t: &[char], i: usize, b: &mut Budget, k: Cont) -> Res {
         Ast::Empty => k(i, b),
         Ast::Class(c) => one(i < t.len() && c.matches(t[i]), b),
         Ast::Any => one(i < t.len(), b),
-        Ast::Bol => if i == 0 { k(i, b) } else { Ok(false) },
-        Ast::Eol => if i == t.len() { k(i, b) } else { Ok(false) },
+        Ast::Bol => {
+            if i == 0 {
+                k(i, b)
+            } else {
+                Ok(false)
+            }
+        }
+        Ast::Eol => {
+            if i == t.len() {
+                k(i, b)
+            } else {
+                Ok(false)
+            }
+        }
         Ast::Cat(items) => bt_cat(items, t, i, b, k),
         Ast::Alt(branches) => {
             for br in branches {
@@ -391,28 +429,50 @@ fn bt(ast: &Ast, t: &[char], i: usize, b: &mut Budget, k: Cont) -> Res {
             Ok(false)
         }
         Ast::Star(inner) => bt_star(inner, t, i, b, k),
-        Ast::Plus(inner) => bt(inner, t, i, b, &|j: usize, b: &mut Budget| bt_star(inner, t, j, b, k)),
-        Ast::Opt(inner) => if bt(inner, t, i, b, k)? { Ok(true) } else { k(i, b) },
+        Ast::Plus(inner) => bt(inner, t, i, b, &|j: usize, b: &mut Budget| {
+            bt_star(inner, t, j, b, k)
+        }),
+        Ast::Opt(inner) => {
+            if bt(inner, t, i, b, k)? {
+                Ok(true)
+            } else {
+                k(i, b)
+            }
+        }
     }
 }
 
 fn bt_cat(items: &[Ast], t: &[char], i: usize, b: &mut Budget, k: Cont) -> Res {
     match items.split_first() {
         None => k(i, b),
-        Some((first, rest)) => bt(first, t, i, b, &|j: usize, b: &mut Budget| bt_cat(rest, t, j, b, k)),
+        Some((first, rest)) => bt(first, t, i, b, &|j: usize, b: &mut Budget| {
+            bt_cat(rest, t, j, b, k)
+        }),
     }
 }
 
 /// Greedy loop. An iteration that consumed nothing is rejected, otherwise `(a*)*` would recurse forever; it adds no new
 /// match positions, so the answer is unchanged. The exponential blow-up comes from the many ways to SPLIT the text.
 fn bt_star(inner: &Ast, t: &[char], i: usize, b: &mut Budget, k: Cont) -> Res {
-    let again = |j: usize, b: &mut Budget| if j == i { Ok(false) } else { bt_star(inner, t, j, b, k) };
-    if bt(inner, t, i, b, &again)? { Ok(true) } else { k(i, b) }
+    let again = |j: usize, b: &mut Budget| {
+        if j == i {
+            Ok(false)
+        } else {
+            bt_star(inner, t, j, b, k)
+        }
+    };
+    if bt(inner, t, i, b, &again)? {
+        Ok(true)
+    } else {
+        k(i, b)
+    }
 }
 
 fn oracle_is_match(ast: &Ast, text: &[char], limit: u64) -> Result<bool, StepLimit> {
     let mut b = Budget { used: 0, limit };
-    bt(ast, text, 0, &mut b, &|j: usize, _: &mut Budget| Ok(j == text.len()))
+    bt(ast, text, 0, &mut b, &|j: usize, _: &mut Budget| {
+        Ok(j == text.len())
+    })
 }
 
 /// Exhaustive on purpose: the continuation always answers `false`, so every path is explored and the best end is recorded.
@@ -460,7 +520,11 @@ fn gen_regex(rng: &mut Rng, depth: u32) -> String {
             10 => "^".into(),
             _ => "$".into(),
         };
-        return if rng.below(3) == 0 { format!("{atom}{}", ["*", "+", "?"][rng.below(3) as usize]) } else { atom };
+        return if rng.below(3) == 0 {
+            format!("{atom}{}", ["*", "+", "?"][rng.below(3) as usize])
+        } else {
+            atom
+        };
     }
     let (x, y) = (gen_regex(rng, depth - 1), gen_regex(rng, depth - 1));
     match rng.below(6) {
@@ -473,9 +537,10 @@ fn gen_regex(rng: &mut Rng, depth: u32) -> String {
 }
 
 fn gen_text(rng: &mut Rng) -> Vec<char> {
-    (0..rng.below(8)).map(|_| ['a', 'b', 'c'][rng.below(3) as usize]).collect()
+    (0..rng.below(8))
+        .map(|_| ['a', 'b', 'c'][rng.below(3) as usize])
+        .collect()
 }
-
 
 // ---------------------------------------------------------------- main
 
@@ -524,24 +589,40 @@ fn main() {
         let pat = gen_regex(&mut rng, 3);
         let re = Regex::new(&pat).unwrap_or_else(|e| panic!("generator made invalid {pat:?}: {e}"));
         // state count is linear: at most one state per source char, plus the Match state
-        assert!(re.nfa.states.len() <= pat.chars().count() + 1, "{pat:?} has {} states", re.nfa.states.len());
+        assert!(
+            re.nfa.states.len() <= pat.chars().count() + 1,
+            "{pat:?} has {} states",
+            re.nfa.states.len()
+        );
         for _ in 0..8 {
             let text = gen_text(&mut rng);
-            let (want_m, want_f) = match (oracle_is_match(&re.ast, &text, 200_000), oracle_find(&re.ast, &text, 200_000)) {
+            let (want_m, want_f) = match (
+                oracle_is_match(&re.ast, &text, 200_000),
+                oracle_find(&re.ast, &text, 200_000),
+            ) {
                 (Ok(m), Ok(f)) => (m, f),
                 _ => {
                     skipped += 1; // oracle ran out of budget: the weakness being demonstrated
                     continue;
                 }
             };
-            assert_eq!(re.nfa.is_match(&text), want_m, "is_match {pat:?} on {text:?}");
+            assert_eq!(
+                re.nfa.is_match(&text),
+                want_m,
+                "is_match {pat:?} on {text:?}"
+            );
             assert_eq!(re.nfa.find(&text), want_f, "find {pat:?} on {text:?}");
             compared += 1;
             matched += want_m as u32;
         }
     }
-    assert!(compared > 20_000 && matched > 1000, "test must be non-trivial: {compared} compared, {matched} matched");
-    println!("differential: {compared} (regex,text) pairs agree ({matched} matches, {skipped} skipped by oracle budget)");
+    assert!(
+        compared > 20_000 && matched > 1000,
+        "test must be non-trivial: {compared} compared, {matched} matched"
+    );
+    println!(
+        "differential: {compared} (regex,text) pairs agree ({matched} matches, {skipped} skipped by oracle budget)"
+    );
 
     // 4. Catastrophic backtracking vs. linear NFA.
     for pat in ["(a*)*b", "(a|aa)*c"] {
@@ -551,7 +632,10 @@ fn main() {
         assert!(ok.is_ok(), "short input is fine for the backtracker");
         assert_eq!(boom, Err(StepLimit), "{pat} on 40 a's must exceed 1M steps");
         assert!(!re.nfa.is_match(&vec!['a'; 100_000])); // 100 000 chars: instant
-        println!("{pat:<10} backtracker on 40 a's: {boom:?} (>1M steps); NFA on 100000 a's: false, {} states", re.nfa.states.len());
+        println!(
+            "{pat:<10} backtracker on 40 a's: {boom:?} (>1M steps); NFA on 100000 a's: false, {} states",
+            re.nfa.states.len()
+        );
     }
     let re = Regex::new("(a*)*b").unwrap();
     assert_eq!(re.find(&"a".repeat(1000)), None);

@@ -102,7 +102,10 @@ struct Mum(u64);
 impl Hasher for Mum {
     fn write(&mut self, bytes: &[u8]) {
         for c in bytes.chunks(8) {
-            self.0 = mum(self.0 ^ 0xa076_1d64_78bd_642f, word(c) ^ 0xe703_7ed1_a0b4_28db);
+            self.0 = mum(
+                self.0 ^ 0xa076_1d64_78bd_642f,
+                word(c) ^ 0xe703_7ed1_a0b4_28db,
+            );
         }
         self.0 = self.0.wrapping_add(bytes.len() as u64);
     }
@@ -181,7 +184,11 @@ fn chi_square(h: HashFn, keys: &[Vec<u8>]) -> f64 {
 }
 
 fn collisions(h: HashFn, keys: &[Vec<u8>]) -> usize {
-    keys.iter().map(|k| h(k)).collect::<HashSet<_>>().len().abs_diff(keys.len())
+    keys.iter()
+        .map(|k| h(k))
+        .collect::<HashSet<_>>()
+        .len()
+        .abs_diff(keys.len())
 }
 
 fn ns_per_hash(h: HashFn, key: &[u8], reps: u32) -> f64 {
@@ -230,12 +237,22 @@ fn fill_time<S: BuildHasher + Default>(keys: &[String]) -> f64 {
 fn main() {
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
     let seq: Vec<Vec<u8>> = (0..100_000u64).map(|i| i.to_le_bytes().to_vec()).collect();
-    let text: Vec<Vec<u8>> = (0..200_000).map(|i| format!("user:{i}@example.com").into_bytes()).collect();
+    let text: Vec<Vec<u8>> = (0..200_000)
+        .map(|i| format!("user:{i}@example.com").into_bytes())
+        .collect();
 
-    println!("{:<14}{:>10}{:>12}{:>12}{:>12}", "hasher", "avalanche", "chi2 seq", "chi2 text", "collisions");
+    println!(
+        "{:<14}{:>10}{:>12}{:>12}{:>12}",
+        "hasher", "avalanche", "chi2 seq", "chi2 text", "collisions"
+    );
     let mut res = HashMap::new();
     for (name, h) in all_hashers() {
-        let (a, c1, c2, col) = (avalanche(h, &mut rng), chi_square(h, &seq), chi_square(h, &text), collisions(h, &text));
+        let (a, c1, c2, col) = (
+            avalanche(h, &mut rng),
+            chi_square(h, &seq),
+            chi_square(h, &text),
+            collisions(h, &text),
+        );
         println!("{name:<14}{a:>10.1}{c1:>12.0}{c2:>12.0}{col:>12}");
         res.insert(name, (a, c1, c2, col));
     }
@@ -249,15 +266,26 @@ fn main() {
     assert_eq!(res["mum(wy-like)"].3, 0);
     assert_eq!(res["fmix64(u64)"].3, 0);
     assert!(res["fx+fmix64"].3 > 0 && res["fx"].3 > 0);
-    assert!(res["fx"].0 < 28.0, "plain Fx should fail avalanche (low bits are weak)");
-    assert!(res["sum-of-bytes"].0 < 8.0 && res["sum-of-bytes"].2 > 5000.0 && res["sum-of-bytes"].3 > 1000);
+    assert!(
+        res["fx"].0 < 28.0,
+        "plain Fx should fail avalanche (low bits are weak)"
+    );
+    assert!(
+        res["sum-of-bytes"].0 < 8.0
+            && res["sum-of-bytes"].2 > 5000.0
+            && res["sum-of-bytes"].3 > 1000
+    );
     println!("fmix32(1)={:#x} fmix32(2)={:#x}", fmix32(1), fmix32(2));
     assert_ne!(fmix32(1), fmix32(2));
 
     println!("\nns/hash         8-byte key    4 KiB key");
     let big = vec![0xabu8; 4096];
     for (name, h) in all_hashers().into_iter().take(4) {
-        println!("{name:<14}{:>11.1}{:>13.0}", ns_per_hash(h, &[7u8; 8], 2_000_000), ns_per_hash(h, &big, 20_000));
+        println!(
+            "{name:<14}{:>11.1}{:>13.0}",
+            ns_per_hash(h, &[7u8; 8], 2_000_000),
+            ns_per_hash(h, &big, 20_000)
+        );
     }
 
     println!("\nplugged into HashMap<String,_,BuildHasherDefault<H>>:");
@@ -273,7 +301,11 @@ fn main() {
     let weak = fill_time::<BuildHasherDefault<SumHash>>(&keys);
     let safe = fill_time::<RandomState>(&keys);
     println!("\nHashDoS: 10k crafted keys, one byte-sum -> every key in one chain");
-    println!("  sum-of-bytes map: {:.1} ms (O(n^2))   RandomState (SipHash): {:.2} ms", weak * 1e3, safe * 1e3);
+    println!(
+        "  sum-of-bytes map: {:.1} ms (O(n^2))   RandomState (SipHash): {:.2} ms",
+        weak * 1e3,
+        safe * 1e3
+    );
     assert!(weak > 5.0 * safe, "quadratic blowup expected");
     println!("OK");
 }

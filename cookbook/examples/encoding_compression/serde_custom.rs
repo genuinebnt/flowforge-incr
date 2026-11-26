@@ -21,8 +21,14 @@
 //! Read: serde.rs: Custom serialization https://serde.rs/custom-serialization.html ; Deserializer lifetimes https://serde.rs/lifetimes.html
 //! Read: Implementing a Serializer https://serde.rs/impl-serializer.html ; Implementing a Deserializer https://serde.rs/impl-deserializer.html
 //! Read: Container/field attributes https://serde.rs/attributes.html ; Enum representations https://serde.rs/enum-representations.html
-use serde::de::{self, DeserializeSeed, EnumAccess, IntoDeserializer, MapAccess, SeqAccess, VariantAccess, Visitor};
-use serde::ser::{self, SerializeMap, SerializeSeq, SerializeStruct, SerializeStructVariant, SerializeTuple, SerializeTupleStruct, SerializeTupleVariant};
+use serde::de::{
+    self, DeserializeSeed, EnumAccess, IntoDeserializer, MapAccess, SeqAccess, VariantAccess,
+    Visitor,
+};
+use serde::ser::{
+    self, SerializeMap, SerializeSeq, SerializeStruct, SerializeStructVariant, SerializeTuple,
+    SerializeTupleStruct, SerializeTupleVariant,
+};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -94,7 +100,11 @@ fn parse_duration(s: &str) -> Option<u64> {
 impl Serialize for HumanDuration {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         // is_human_readable lets one type serve JSON (text) and compact binary formats (raw integer)
-        if s.is_human_readable() { s.collect_str(self) } else { s.serialize_u64(self.0) }
+        if s.is_human_readable() {
+            s.collect_str(self)
+        } else {
+            s.serialize_u64(self.0)
+        }
     }
 }
 impl<'de> Deserialize<'de> for HumanDuration {
@@ -107,7 +117,9 @@ impl<'de> Deserialize<'de> for HumanDuration {
                 f.write_str("a duration like \"1h30m\" or a number of seconds")
             }
             fn visit_str<E: de::Error>(self, v: &str) -> Result<HumanDuration, E> {
-                parse_duration(v).map(HumanDuration).ok_or_else(|| E::invalid_value(de::Unexpected::Str(v), &self))
+                parse_duration(v)
+                    .map(HumanDuration)
+                    .ok_or_else(|| E::invalid_value(de::Unexpected::Str(v), &self))
             }
             fn visit_u64<E: de::Error>(self, v: u64) -> Result<HumanDuration, E> {
                 Ok(HumanDuration(v))
@@ -143,7 +155,9 @@ impl<'de> Deserialize<'de> for Color {
                 f.write_str("a colour as \"#rrggbb\", [r, g, b] or {r, g, b}")
             }
             fn visit_str<E: de::Error>(self, v: &str) -> Result<Color, E> {
-                let h = v.strip_prefix('#').filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+                let h = v
+                    .strip_prefix('#')
+                    .filter(|h| h.len() == 6 && h.bytes().all(|b| b.is_ascii_hexdigit()));
                 let h = h.ok_or_else(|| E::invalid_value(de::Unexpected::Str(v), &self))?;
                 let p = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap();
                 Ok(Color(p(0), p(2), p(4)))
@@ -154,7 +168,10 @@ impl<'de> Deserialize<'de> for Color {
                 self.visit_str(v)
             }
             fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Color, A::Error> {
-                let mut next = |i| a.next_element()?.ok_or_else(|| de::Error::invalid_length(i, &"3 components"));
+                let mut next = |i| {
+                    a.next_element()?
+                        .ok_or_else(|| de::Error::invalid_length(i, &"3 components"))
+                };
                 Ok(Color(next(0)?, next(1)?, next(2)?))
             }
             fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Color, A::Error> {
@@ -177,7 +194,11 @@ impl<'de> Deserialize<'de> for Color {
                 ))
             }
         }
-        if d.is_human_readable() { d.deserialize_any(V) } else { d.deserialize_tuple(3, V) }
+        if d.is_human_readable() {
+            d.deserialize_any(V)
+        } else {
+            d.deserialize_tuple(3, V)
+        }
     }
 }
 
@@ -188,7 +209,12 @@ const PERM_NAMES: [&str; 3] = ["read", "write", "exec"];
 impl Serialize for Perms {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         // collect first: a `filter` iterator has no exact length, and length-prefixed formats (like ours) need one
-        let names: Vec<_> = PERM_NAMES.iter().enumerate().filter(|(i, _)| self.0 >> i & 1 == 1).map(|(_, n)| n).collect();
+        let names: Vec<_> = PERM_NAMES
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.0 >> i & 1 == 1)
+            .map(|(_, n)| n)
+            .collect();
         s.collect_seq(names)
     }
 }
@@ -203,7 +229,10 @@ impl<'de> Deserialize<'de> for Perms {
             fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Perms, A::Error> {
                 let mut bits = 0u8;
                 while let Some(name) = a.next_element::<Cow<str>>()? {
-                    let i = PERM_NAMES.iter().position(|n| *n == name).ok_or_else(|| de::Error::unknown_variant(&name, &PERM_NAMES))?;
+                    let i = PERM_NAMES
+                        .iter()
+                        .position(|n| *n == name)
+                        .ok_or_else(|| de::Error::unknown_variant(&name, &PERM_NAMES))?;
                     bits |= 1 << i;
                 }
                 Ok(Perms(bits))
@@ -220,28 +249,75 @@ fn custom_impls_demo() {
         let json = serde_json::to_string(&d).unwrap();
         assert_eq!(serde_json::from_str::<HumanDuration>(&json).unwrap(), d);
         let c = Color(rng.next() as u8, rng.next() as u8, rng.next() as u8);
-        assert_eq!(serde_json::from_str::<Color>(&serde_json::to_string(&c).unwrap()).unwrap(), c);
+        assert_eq!(
+            serde_json::from_str::<Color>(&serde_json::to_string(&c).unwrap()).unwrap(),
+            c
+        );
         let p = Perms(rng.below(8) as u8);
-        assert_eq!(serde_json::from_str::<Perms>(&serde_json::to_string(&p).unwrap()).unwrap(), p);
+        assert_eq!(
+            serde_json::from_str::<Perms>(&serde_json::to_string(&p).unwrap()).unwrap(),
+            p
+        );
     }
-    assert_eq!(serde_json::to_string(&HumanDuration(5400)).unwrap(), "\"1h30m\"");
-    assert_eq!(serde_json::from_str::<HumanDuration>("90").unwrap(), HumanDuration(90));
-    assert_eq!(serde_json::to_string(&Perms(0b101)).unwrap(), r#"["read","exec"]"#);
-    for (input, c) in [(r##""#ff8000""##, Color(255, 128, 0)), ("[1,2,3]", Color(1, 2, 3)), (r#"{"b":3,"r":1,"g":2}"#, Color(1, 2, 3))] {
+    assert_eq!(
+        serde_json::to_string(&HumanDuration(5400)).unwrap(),
+        "\"1h30m\""
+    );
+    assert_eq!(
+        serde_json::from_str::<HumanDuration>("90").unwrap(),
+        HumanDuration(90)
+    );
+    assert_eq!(
+        serde_json::to_string(&Perms(0b101)).unwrap(),
+        r#"["read","exec"]"#
+    );
+    for (input, c) in [
+        (r##""#ff8000""##, Color(255, 128, 0)),
+        ("[1,2,3]", Color(1, 2, 3)),
+        (r#"{"b":3,"r":1,"g":2}"#, Color(1, 2, 3)),
+    ] {
         assert_eq!(serde_json::from_str::<Color>(input).unwrap(), c);
     }
     // `expecting` shows up in messages; the Unexpected value says what was actually found
-    let e = serde_json::from_str::<HumanDuration>("\"5x\"").unwrap_err().to_string();
-    assert!(e.contains("invalid value: string \"5x\", expected a duration like"), "{e}");
-    let e = serde_json::from_str::<Color>("true").unwrap_err().to_string();
-    assert!(e.contains("invalid type: boolean `true`, expected a colour as"), "{e}");
-    assert!(serde_json::from_str::<Color>("[1,2]").unwrap_err().to_string().contains("invalid length 2, expected 3 components"));
-    assert!(serde_json::from_str::<Color>(r#"{"r":1,"x":2}"#).unwrap_err().to_string().contains("unknown field `x`, expected one of `r`, `g`, `b`"));
-    assert!(serde_json::from_str::<Perms>(r#"["fly"]"#).unwrap_err().to_string().contains("unknown variant `fly`"));
+    let e = serde_json::from_str::<HumanDuration>("\"5x\"")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("invalid value: string \"5x\", expected a duration like"),
+        "{e}"
+    );
+    let e = serde_json::from_str::<Color>("true")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("invalid type: boolean `true`, expected a colour as"),
+        "{e}"
+    );
+    assert!(
+        serde_json::from_str::<Color>("[1,2]")
+            .unwrap_err()
+            .to_string()
+            .contains("invalid length 2, expected 3 components")
+    );
+    assert!(
+        serde_json::from_str::<Color>(r#"{"r":1,"x":2}"#)
+            .unwrap_err()
+            .to_string()
+            .contains("unknown field `x`, expected one of `r`, `g`, `b`")
+    );
+    assert!(
+        serde_json::from_str::<Perms>(r#"["fly"]"#)
+            .unwrap_err()
+            .to_string()
+            .contains("unknown variant `fly`")
+    );
     for bad in ["", "h", "1", "1m1h", "1h1h", "99999999999999999999s", "1 h"] {
         assert_eq!(parse_duration(bad), None, "{bad:?}");
     }
-    println!("1. hand-written impls: 2000 random round trips; 5400s -> {}; error: {e}", serde_json::to_string(&HumanDuration(5400)).unwrap());
+    println!(
+        "1. hand-written impls: 2000 random round trips; 5400s -> {}; error: {e}",
+        serde_json::to_string(&HumanDuration(5400)).unwrap()
+    );
 }
 
 // =================================================================================================================
@@ -257,9 +333,14 @@ mod hex_bytes {
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
         let s = String::deserialize(d)?;
         if s.len() % 2 != 0 || !s.is_ascii() {
-            return Err(de::Error::custom(format!("hex string of odd length or non-ASCII: {s:?}")));
+            return Err(de::Error::custom(format!(
+                "hex string of odd length or non-ASCII: {s:?}"
+            )));
         }
-        (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(de::Error::custom)).collect()
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(de::Error::custom))
+            .collect()
     }
 }
 // serialize_with / deserialize_with are the same idea for a single direction, as free functions.
@@ -281,7 +362,8 @@ struct Server {
     port: u16,
     #[serde(alias = "timeout", alias = "ttl")] // accept old spellings, always write requestTimeout
     request_timeout: HumanDuration,
-    #[serde(default, skip_serializing_if = "Option::is_none")] // absent in output when None, absent in input is fine
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    // absent in output when None, absent in input is fine
     tls_cert: Option<String>,
     #[serde(default, with = "hex_bytes")]
     secret: Vec<u8>,
@@ -342,42 +424,98 @@ fn attributes_demo() {
     assert_eq!(s.secret, [0, 255, 16], "with = module");
     assert_eq!(s.region, "eu-west", "deserialize_with trims");
     let out = serde_json::to_string(&s).unwrap();
-    assert!(out.contains(r#""requestTimeout":"1h30m""#) && out.contains(r#""region":"EU-WEST""#), "{out}");
+    assert!(
+        out.contains(r#""requestTimeout":"1h30m""#) && out.contains(r#""region":"EU-WEST""#),
+        "{out}"
+    );
     assert!(!out.contains("tlsCert"), "skip_serializing_if drops None");
-    let e = serde_json::from_str::<Server>(&json.replace("hostName", "hostname")).unwrap_err().to_string();
-    assert!(e.contains("unknown field `hostname`, expected one of `hostName`"), "{e}");
-    let e = serde_json::from_str::<Server>(r#"{"hostName":"x","secret":"abc","requestTimeout":1,"region":""}"#).unwrap_err().to_string();
+    let e = serde_json::from_str::<Server>(&json.replace("hostName", "hostname"))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("unknown field `hostname`, expected one of `hostName`"),
+        "{e}"
+    );
+    let e = serde_json::from_str::<Server>(
+        r#"{"hostName":"x","secret":"abc","requestTimeout":1,"region":""}"#,
+    )
+    .unwrap_err()
+    .to_string();
     assert!(e.contains("odd length"), "{e}");
     // errors inside nested hand-written code still carry the JSON line/column
     assert!(e.contains("line 1 column"), "{e}");
 
     let q: Query = serde_json::from_str(r#"{"q":"cats","per_page":10,"utm":"a","n":5}"#).unwrap();
-    assert_eq!(q.page, Page { page: 1, per_page: 10 });
+    assert_eq!(
+        q.page,
+        Page {
+            page: 1,
+            per_page: 10
+        }
+    );
     assert_eq!(q.extra.len(), 2);
     assert_eq!(serde_json::to_value(&q).unwrap()["utm"], "a");
 
     assert_eq!(serde_json::from_str::<Id>("7").unwrap(), Id::Num(7));
-    assert_eq!(serde_json::from_str::<Id>("\"x\"").unwrap(), Id::Text("x".into()));
+    assert_eq!(
+        serde_json::from_str::<Id>("\"x\"").unwrap(),
+        Id::Text("x".into())
+    );
     let e = serde_json::from_str::<Id>("[1]").unwrap_err().to_string();
-    assert!(e.contains("data did not match any variant of untagged enum Id"), "{e}"); // no hint WHICH variant or why
+    assert!(
+        e.contains("data did not match any variant of untagged enum Id"),
+        "{e}"
+    ); // no hint WHICH variant or why
     let e = serde_json::from_str::<Id>("-1").unwrap_err().to_string();
-    assert!(e.contains("did not match any variant"), "-1 is neither u64 nor String: {e}");
+    assert!(
+        e.contains("did not match any variant"),
+        "-1 is neither u64 nor String: {e}"
+    );
 
     let ev: Event = serde_json::from_str(r#"{"t":"Click","c":{"x":1,"y":2}}"#).unwrap();
     assert_eq!(ev, Event::Click { x: 1, y: 2 });
-    assert_eq!(serde_json::to_string(&Event::Key('q')).unwrap(), r#"{"t":"Key","c":"q"}"#);
-    assert_eq!(serde_json::from_str::<Event>(r#"{"t":"Quit"}"#).unwrap(), Event::Quit);
-    let e = serde_json::from_str::<Event>(r#"{"t":"Zoom","c":1}"#).unwrap_err().to_string();
-    assert!(e.contains("unknown variant `Zoom`, expected one of `Click`, `Key`, `Quit`"), "{e}");
-    let e = serde_json::from_str::<Event>(r#"{"t":"Click"}"#).unwrap_err().to_string();
+    assert_eq!(
+        serde_json::to_string(&Event::Key('q')).unwrap(),
+        r#"{"t":"Key","c":"q"}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<Event>(r#"{"t":"Quit"}"#).unwrap(),
+        Event::Quit
+    );
+    let e = serde_json::from_str::<Event>(r#"{"t":"Zoom","c":1}"#)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("unknown variant `Zoom`, expected one of `Click`, `Key`, `Quit`"),
+        "{e}"
+    );
+    let e = serde_json::from_str::<Event>(r#"{"t":"Click"}"#)
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("missing field `c`"), "{e}");
 
-    assert_eq!(serde_json::from_str::<Cmd>(r#"{"kind":"run","prog":"ls"}"#).unwrap(), Cmd::Run { prog: "ls".into() });
-    assert!(serde_json::from_str::<Cmd>(r#"{"prog":"ls"}"#).unwrap_err().to_string().contains("missing field `kind`"));
+    assert_eq!(
+        serde_json::from_str::<Cmd>(r#"{"kind":"run","prog":"ls"}"#).unwrap(),
+        Cmd::Run { prog: "ls".into() }
+    );
+    assert!(
+        serde_json::from_str::<Cmd>(r#"{"prog":"ls"}"#)
+            .unwrap_err()
+            .to_string()
+            .contains("missing field `kind`")
+    );
     // internal tagging reports the inner type error well, unlike untagged:
-    let e = serde_json::from_str::<Cmd>(r#"{"kind":"run","prog":5}"#).unwrap_err().to_string();
-    assert!(e.contains("invalid type: integer `5`, expected a string"), "{e}");
-    println!("2. attributes: defaults, alias, with, flatten, tagged enums verified; untagged error: {:?}", "data did not match any variant of untagged enum Id");
+    let e = serde_json::from_str::<Cmd>(r#"{"kind":"run","prog":5}"#)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("invalid type: integer `5`, expected a string"),
+        "{e}"
+    );
+    println!(
+        "2. attributes: defaults, alias, with, flatten, tagged enums verified; untagged error: {:?}",
+        "data did not match any variant of untagged enum Id"
+    );
 }
 
 // =================================================================================================================
@@ -401,18 +539,28 @@ fn borrowed_demo() {
     let input = r#"{"from":"alice","subject":"hello world","to":["bob","carol"]}"#;
     let m: Msg = serde_json::from_str(input).unwrap();
     assert!(within(m.from, input) && matches!(m.subject, Cow::Borrowed(s) if within(s, input)));
-    assert!(m.to.iter().all(|t| within(t, input)), "no byte of the payload was copied");
+    assert!(
+        m.to.iter().all(|t| within(t, input)),
+        "no byte of the payload was copied"
+    );
     // an escape forces a copy: Cow falls back to Owned, which is exactly why it exists
     let escaped = r#"{"from":"alice","subject":"line1\nline2","to":[]}"#;
     let m: Msg = serde_json::from_str(escaped).unwrap();
     assert!(matches!(m.subject, Cow::Owned(_)) && m.subject == "line1\nline2");
     // but &str cannot fall back: the error message names the problem
-    let e = serde_json::from_str::<Msg>(r#"{"from":"a\tb","subject":"s","to":[]}"#).unwrap_err().to_string();
-    assert!(e.contains("invalid type: string \"a\\tb\", expected a borrowed string"), "{e}");
+    let e = serde_json::from_str::<Msg>(r#"{"from":"a\tb","subject":"s","to":[]}"#)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("invalid type: string \"a\\tb\", expected a borrowed string"),
+        "{e}"
+    );
     // from_reader / from_value cannot lend: DeserializeOwned means "no borrowing from the input"
     fn needs_owned<T: serde::de::DeserializeOwned>() {}
     needs_owned::<Server>();
-    println!("3. borrowed: from/to/subject point inside the input buffer; escapes degrade to Owned");
+    println!(
+        "3. borrowed: from/to/subject point inside the input buffer; escapes degrade to Owned"
+    );
 }
 
 // =================================================================================================================
@@ -475,7 +623,12 @@ impl<'de> DeserializeSeed<'de> for Rows {
                 let mut rows = Vec::new();
                 while let Some(row) = a.next_element::<Vec<f64>>()? {
                     if row.len() != self.0 {
-                        return Err(de::Error::custom(format!("row {} has {} columns, schema says {}", rows.len(), row.len(), self.0)));
+                        return Err(de::Error::custom(format!(
+                            "row {} has {} columns, schema says {}",
+                            rows.len(),
+                            row.len(),
+                            self.0
+                        )));
                     }
                     rows.push(row);
                 }
@@ -494,11 +647,20 @@ fn seed_demo() {
     assert!(Rc::ptr_eq(&v[0], &v[2]) && Rc::ptr_eq(&v[0], &v[3]) && Rc::ptr_eq(&v[1], &v[4]));
     assert_eq!(interner.0.borrow().len(), 2, "5 strings, 2 allocations");
     let mut de = serde_json::Deserializer::from_str("[[1,2],[3,4]]");
-    assert_eq!(Rows { cols: 2 }.deserialize(&mut de).unwrap(), vec![vec![1.0, 2.0], vec![3.0, 4.0]]);
+    assert_eq!(
+        Rows { cols: 2 }.deserialize(&mut de).unwrap(),
+        vec![vec![1.0, 2.0], vec![3.0, 4.0]]
+    );
     let mut de = serde_json::Deserializer::from_str("[[1,2],[3]]");
-    let e = Rows { cols: 2 }.deserialize(&mut de).unwrap_err().to_string();
+    let e = Rows { cols: 2 }
+        .deserialize(&mut de)
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("row 1 has 1 columns, schema says 2"), "{e}");
-    println!("4. seeds: 5 strings interned into {} allocations; schema error: {e}", interner.0.borrow().len());
+    println!(
+        "4. seeds: 5 strings interned into {} allocations; schema error: {e}",
+        interner.0.borrow().len()
+    );
 }
 
 // =================================================================================================================
@@ -684,7 +846,13 @@ impl<'a> Serializer for &'a mut Ser {
     fn serialize_newtype_struct<T: Serialize + ?Sized>(self, _: &'static str, v: &T) -> Result<()> {
         v.serialize(self) // transparent: a newtype costs nothing on the wire
     }
-    fn serialize_newtype_variant<T: Serialize + ?Sized>(self, _: &'static str, idx: u32, _: &'static str, v: &T) -> Result<()> {
+    fn serialize_newtype_variant<T: Serialize + ?Sized>(
+        self,
+        _: &'static str,
+        idx: u32,
+        _: &'static str,
+        v: &T,
+    ) -> Result<()> {
         self.out.push(T_ENUM);
         self.varint(idx.into());
         v.serialize(self)
@@ -701,7 +869,13 @@ impl<'a> Serializer for &'a mut Ser {
     fn serialize_tuple_struct(self, _: &'static str, len: usize) -> Result<Compound<'a>> {
         self.serialize_seq(Some(len))
     }
-    fn serialize_tuple_variant(self, _: &'static str, idx: u32, _: &'static str, len: usize) -> Result<Compound<'a>> {
+    fn serialize_tuple_variant(
+        self,
+        _: &'static str,
+        idx: u32,
+        _: &'static str,
+        len: usize,
+    ) -> Result<Compound<'a>> {
         self.out.push(T_ENUM);
         self.varint(idx.into());
         self.serialize_seq(Some(len))
@@ -716,7 +890,13 @@ impl<'a> Serializer for &'a mut Ser {
         // `flatten` are incompatible with this format, and field order is part of the wire contract.
         self.serialize_seq(Some(len))
     }
-    fn serialize_struct_variant(self, _: &'static str, idx: u32, _: &'static str, len: usize) -> Result<Compound<'a>> {
+    fn serialize_struct_variant(
+        self,
+        _: &'static str,
+        idx: u32,
+        _: &'static str,
+        len: usize,
+    ) -> Result<Compound<'a>> {
         self.serialize_tuple_variant("", idx, "", len)
     }
 }
@@ -735,7 +915,12 @@ macro_rules! compound {
         }
     )*};
 }
-compound!(SerializeSeq::serialize_element, SerializeTuple::serialize_element, SerializeTupleStruct::serialize_field, SerializeTupleVariant::serialize_field);
+compound!(
+    SerializeSeq::serialize_element,
+    SerializeTuple::serialize_element,
+    SerializeTupleStruct::serialize_field,
+    SerializeTupleVariant::serialize_field
+);
 // struct fields carry a name we deliberately drop; maps have separate key and value calls
 impl SerializeStruct for Compound<'_> {
     type Ok = ();
@@ -780,13 +965,22 @@ struct De<'de> {
 }
 impl<'de> De<'de> {
     fn byte(&mut self) -> Result<u8> {
-        let b = *self.input.get(self.pos).ok_or(Error::Eof { pos: self.pos })?;
+        let b = *self
+            .input
+            .get(self.pos)
+            .ok_or(Error::Eof { pos: self.pos })?;
         self.pos += 1;
         Ok(b)
     }
     fn take(&mut self, n: usize) -> Result<&'de [u8]> {
         // `checked_add`/`get` so a hostile length can never overflow or index out of range
-        let end = self.pos.checked_add(n).filter(|&e| e <= self.input.len()).ok_or(Error::Eof { pos: self.input.len() })?;
+        let end = self
+            .pos
+            .checked_add(n)
+            .filter(|&e| e <= self.input.len())
+            .ok_or(Error::Eof {
+                pos: self.input.len(),
+            })?;
         let s = &self.input[self.pos..end];
         self.pos = end;
         Ok(s)
@@ -844,13 +1038,19 @@ impl<'de> De<'de> {
             T_SOME => v.visit_some(&mut *self),
             T_SEQ => {
                 let left = self.len()?;
-                let mut acc = Counted { de: &mut *self, left };
+                let mut acc = Counted {
+                    de: &mut *self,
+                    left,
+                };
                 let out = v.visit_seq(&mut acc)?;
                 acc.finish(out)
             }
             T_MAP => {
                 let left = self.len()?;
-                let mut acc = Counted { de: &mut *self, left };
+                let mut acc = Counted {
+                    de: &mut *self,
+                    left,
+                };
                 let out = v.visit_map(&mut acc)?;
                 acc.finish(out)
             }
@@ -870,7 +1070,11 @@ impl<'de> De<'de> {
 }
 
 fn from_bytes<'de, T: Deserialize<'de>>(input: &'de [u8]) -> Result<T> {
-    let mut d = De { input, pos: 0, depth: 0 };
+    let mut d = De {
+        input,
+        pos: 0,
+        depth: 0,
+    };
     let v = T::deserialize(&mut d).map_err(|e| match e {
         Error::Message(msg) => Error::At { pos: d.pos, msg }, // attach the position to errors raised by serde/derive code
         other => other,
@@ -888,7 +1092,11 @@ struct Counted<'a, 'de> {
 impl Counted<'_, '_> {
     fn finish<T>(&self, v: T) -> Result<T> {
         // the visitor returned without consuming everything: a bug or a mismatched type; surface it
-        if self.left == 0 { Ok(v) } else { Err(Error::UnreadItems { pos: self.de.pos }) }
+        if self.left == 0 {
+            Ok(v)
+        } else {
+            Err(Error::UnreadItems { pos: self.de.pos })
+        }
     }
 }
 impl<'de> SeqAccess<'de> for Counted<'_, 'de> {
@@ -928,7 +1136,8 @@ impl<'de> EnumAccess<'de> for EnumAcc<'_, 'de> {
     type Variant = Self;
     fn variant_seed<V: DeserializeSeed<'de>>(self, seed: V) -> Result<(V::Value, Self)> {
         let idx = self.de.varint()?;
-        let idx = u32::try_from(idx).map_err(|_| Error::Message(format!("variant index {idx} out of range")))?;
+        let idx = u32::try_from(idx)
+            .map_err(|_| Error::Message(format!("variant index {idx} out of range")))?;
         // the derived variant identifier accepts a u32 index, so hand it a deserializer over the integer
         let d: de::value::U32Deserializer<Error> = idx.into_deserializer();
         Ok((seed.deserialize(d)?, self))
@@ -949,7 +1158,11 @@ impl<'de> VariantAccess<'de> for EnumAcc<'_, 'de> {
     fn tuple_variant<V: Visitor<'de>>(self, _len: usize, v: V) -> Result<V::Value> {
         self.de.guarded(|d| d.any(v))
     }
-    fn struct_variant<V: Visitor<'de>>(self, _fields: &'static [&'static str], v: V) -> Result<V::Value> {
+    fn struct_variant<V: Visitor<'de>>(
+        self,
+        _fields: &'static [&'static str],
+        v: V,
+    ) -> Result<V::Value> {
         self.de.guarded(|d| d.any(v))
     }
 }
@@ -962,10 +1175,19 @@ impl<'de> Deserializer<'de> for &mut De<'de> {
     fn deserialize_option<V: Visitor<'de>>(self, v: V) -> Result<V::Value> {
         self.guarded(|d| d.any(v)) // NONE -> visit_none, SOME -> visit_some: the tags already say it
     }
-    fn deserialize_newtype_struct<V: Visitor<'de>>(self, _: &'static str, v: V) -> Result<V::Value> {
+    fn deserialize_newtype_struct<V: Visitor<'de>>(
+        self,
+        _: &'static str,
+        v: V,
+    ) -> Result<V::Value> {
         v.visit_newtype_struct(self) // serializer wrote the inner value directly
     }
-    fn deserialize_enum<V: Visitor<'de>>(self, _: &'static str, _: &'static [&'static str], v: V) -> Result<V::Value> {
+    fn deserialize_enum<V: Visitor<'de>>(
+        self,
+        _: &'static str,
+        _: &'static [&'static str],
+        v: V,
+    ) -> Result<V::Value> {
         self.guarded(|d| d.any(v))
     }
     fn is_human_readable(&self) -> bool {
@@ -1007,7 +1229,9 @@ struct Item {
 }
 fn rand_string(r: &mut Rng) -> String {
     const ALPHA: [&str; 8] = ["a", "b", "z", "0", "-", "é", "日", "😀"];
-    (0..r.below(10)).map(|_| ALPHA[r.below(8) as usize]).collect()
+    (0..r.below(10))
+        .map(|_| ALPHA[r.below(8) as usize])
+        .collect()
 }
 fn rand_item(r: &mut Rng, depth: u32) -> Item {
     Item {
@@ -1020,11 +1244,20 @@ fn rand_item(r: &mut Rng, depth: u32) -> Item {
         shape: match r.below(5) {
             0 => Shape::Dot,
             1 => Shape::Circle(r.below(100) as f64 / 4.0),
-            2 => Shape::Rect { w: r.next() as u32, h: r.below(300) as u32 },
-            3 => Shape::Poly((0..r.below(4)).map(|_| (r.next() as i16, r.next() as i16)).collect()),
+            2 => Shape::Rect {
+                w: r.next() as u32,
+                h: r.below(300) as u32,
+            },
+            3 => Shape::Poly(
+                (0..r.below(4))
+                    .map(|_| (r.next() as i16, r.next() as i16))
+                    .collect(),
+            ),
             _ => Shape::Pair(r.next() as u8, rand_string(r)),
         },
-        attrs: (0..r.below(3)).map(|_| (rand_string(r), (r.below(2) == 0).then(|| r.next() as i32))).collect(),
+        attrs: (0..r.below(3))
+            .map(|_| (rand_string(r), (r.below(2) == 0).then(|| r.next() as i32)))
+            .collect(),
         color: Color(r.next() as u8, r.next() as u8, r.next() as u8),
         ttl: HumanDuration(r.below(100_000)),
         perms: Perms(r.below(8) as u8),
@@ -1056,22 +1289,46 @@ fn format_demo() {
         let bin = to_bytes(&item).unwrap();
         assert_eq!(from_bytes::<Item>(&bin).unwrap(), item, "binary round trip");
         let json = serde_json::to_vec(&item).unwrap();
-        assert_eq!(serde_json::from_slice::<Item>(&json).unwrap(), item, "json round trip of the same hand-written types");
+        assert_eq!(
+            serde_json::from_slice::<Item>(&json).unwrap(),
+            item,
+            "json round trip of the same hand-written types"
+        );
         bin_total += bin.len();
         json_total += json.len();
     }
-    assert!(bin_total * 2 < json_total, "positional + varint should be well under half of JSON");
-    println!("5a. format: 2000 random nested Items ({nested} with children): tiny {bin_total} B vs JSON {json_total} B ({:.0}%)", 100.0 * bin_total as f64 / json_total as f64);
+    assert!(
+        bin_total * 2 < json_total,
+        "positional + varint should be well under half of JSON"
+    );
+    println!(
+        "5a. format: 2000 random nested Items ({nested} with children): tiny {bin_total} B vs JSON {json_total} B ({:.0}%)",
+        100.0 * bin_total as f64 / json_total as f64
+    );
 
     // the other containers and the Option/unit edge cases through the same derive-driven path
     let mut m: BTreeMap<String, Vec<Option<(u8, bool)>>> = BTreeMap::new();
     m.insert("k".into(), vec![None, Some((1, true))]);
-    assert_eq!(from_bytes::<BTreeMap<String, Vec<Option<(u8, bool)>>>>(&to_bytes(&m).unwrap()).unwrap(), m);
-    assert_eq!(from_bytes::<Option<Option<()>>>(&to_bytes(&Some(None::<()>)).unwrap()).unwrap(), Some(None));
-    assert_eq!(from_bytes::<[u8; 3]>(&to_bytes(&[1u8, 2, 3]).unwrap()).unwrap(), [1, 2, 3]);
+    assert_eq!(
+        from_bytes::<BTreeMap<String, Vec<Option<(u8, bool)>>>>(&to_bytes(&m).unwrap()).unwrap(),
+        m
+    );
+    assert_eq!(
+        from_bytes::<Option<Option<()>>>(&to_bytes(&Some(None::<()>)).unwrap()).unwrap(),
+        Some(None)
+    );
+    assert_eq!(
+        from_bytes::<[u8; 3]>(&to_bytes(&[1u8, 2, 3]).unwrap()).unwrap(),
+        [1, 2, 3]
+    );
     // type mismatch is an error with a position, not garbage
-    let e = from_bytes::<String>(&to_bytes(&5u8).unwrap()).unwrap_err().to_string();
-    assert!(e.starts_with("at byte 2: invalid type: integer `5`, expected a string"), "{e}");
+    let e = from_bytes::<String>(&to_bytes(&5u8).unwrap())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.starts_with("at byte 2: invalid type: integer `5`, expected a string"),
+        "{e}"
+    );
     // zero-copy from the binary buffer too
     #[derive(Deserialize)]
     struct Borrowing<'a> {
@@ -1082,7 +1339,12 @@ fn format_demo() {
     let buf = to_bytes(&("alice", vec!["x", "yy"])).unwrap();
     let b: Borrowing = from_bytes(&buf).unwrap();
     let range = buf.as_ptr() as usize..buf.as_ptr() as usize + buf.len();
-    assert!(range.contains(&(b.name.as_ptr() as usize)) && b.tags.iter().all(|t| range.contains(&(t.as_ptr() as usize))));
+    assert!(
+        range.contains(&(b.name.as_ptr() as usize))
+            && b.tags
+                .iter()
+                .all(|t| range.contains(&(t.as_ptr() as usize)))
+    );
 }
 fn fuzz_demo() {
     let mut rng = Rng(0xbad_f00d);
@@ -1091,20 +1353,21 @@ fn fuzz_demo() {
         Ok(_) => *kinds.entry("ok").or_default() += 1,
         Err(e) => {
             let _ = e.to_string(); // formatting must not panic either
-            *kinds.entry(match e {
-                Error::Message(_) => "message",
-                Error::At { .. } => "at",
-                Error::Eof { .. } => "eof",
-                Error::BadTag { .. } => "bad-tag",
-                Error::Utf8 { .. } => "utf8",
-                Error::VarintOverflow { .. } => "varint",
-                Error::LengthTooLarge { .. } => "length",
-                Error::TooDeep { .. } => "deep",
-                Error::Trailing { .. } => "trailing",
-                Error::UnreadItems { .. } => "unread",
-                Error::Unsupported(_) => "unsupported",
-            })
-            .or_default() += 1;
+            *kinds
+                .entry(match e {
+                    Error::Message(_) => "message",
+                    Error::At { .. } => "at",
+                    Error::Eof { .. } => "eof",
+                    Error::BadTag { .. } => "bad-tag",
+                    Error::Utf8 { .. } => "utf8",
+                    Error::VarintOverflow { .. } => "varint",
+                    Error::LengthTooLarge { .. } => "length",
+                    Error::TooDeep { .. } => "deep",
+                    Error::Trailing { .. } => "trailing",
+                    Error::UnreadItems { .. } => "unread",
+                    Error::Unsupported(_) => "unsupported",
+                })
+                .or_default() += 1;
         }
     };
     let mut cases = 0usize;
@@ -1113,7 +1376,11 @@ fn fuzz_demo() {
         // 1. every truncation must be an Eof-style error (never Ok: the value is incomplete) and never panic
         for cut in (0..good.len()).step_by(3) {
             let r = from_bytes::<Item>(&good[..cut]);
-            assert!(r.is_err(), "truncated input at {cut}/{} decoded successfully", good.len());
+            assert!(
+                r.is_err(),
+                "truncated input at {cut}/{} decoded successfully",
+                good.len()
+            );
             if let Err(Error::Eof { pos }) = r {
                 assert!(pos <= cut, "error position {pos} beyond input end {cut}");
             }
@@ -1132,21 +1399,45 @@ fn fuzz_demo() {
         }
         let mut extra = good.clone();
         extra.push(0);
-        assert!(matches!(from_bytes::<Item>(&extra), Err(Error::Trailing { n: 1, .. })));
+        assert!(matches!(
+            from_bytes::<Item>(&extra),
+            Err(Error::Trailing { n: 1, .. })
+        ));
     }
     // 4. pure noise, with a bias to small tag bytes so the decoder gets past the first byte
     for _ in 0..3000 {
-        let noise: Vec<u8> = (0..rng.below(64)).map(|_| if rng.below(2) == 0 { rng.below(14) as u8 } else { rng.next() as u8 }).collect();
+        let noise: Vec<u8> = (0..rng.below(64))
+            .map(|_| {
+                if rng.below(2) == 0 {
+                    rng.below(14) as u8
+                } else {
+                    rng.next() as u8
+                }
+            })
+            .collect();
         classify(from_bytes::<Item>(&noise));
         cases += 1;
     }
     // 5. targeted attacks
     let huge_len = [&[T_SEQ][..], &[0xff; 9], &[0x01]].concat();
-    assert!(matches!(from_bytes::<Vec<u8>>(&huge_len), Err(Error::LengthTooLarge { pos: 1, .. })), "{:?}", from_bytes::<Vec<u8>>(&huge_len));
+    assert!(
+        matches!(
+            from_bytes::<Vec<u8>>(&huge_len),
+            Err(Error::LengthTooLarge { pos: 1, .. })
+        ),
+        "{:?}",
+        from_bytes::<Vec<u8>>(&huge_len)
+    );
     let long_varint = [&[T_UINT][..], &[0x80; 12]].concat();
-    assert!(matches!(from_bytes::<u64>(&long_varint), Err(Error::VarintOverflow { .. })));
+    assert!(matches!(
+        from_bytes::<u64>(&long_varint),
+        Err(Error::VarintOverflow { .. })
+    ));
     let overflow = [&[T_UINT][..], &[0xff; 9], &[0x02]].concat(); // 10th byte carries >1 bit
-    assert!(matches!(from_bytes::<u64>(&overflow), Err(Error::VarintOverflow { .. })));
+    assert!(matches!(
+        from_bytes::<u64>(&overflow),
+        Err(Error::VarintOverflow { .. })
+    ));
     let deep = vec![T_SOME; 100_000];
     assert!(matches!(from_bytes::<Option<Option<u8>>>(&deep), Err(_)));
     let mut nest = vec![T_SOME; 100_000];
@@ -1157,9 +1448,19 @@ fn fuzz_demo() {
     let bad_variant = [T_ENUM, 99, T_UNIT];
     let e = from_bytes::<Shape>(&bad_variant).unwrap_err().to_string();
     assert!(e.contains("at byte") && e.contains("`99`"), "{e}");
-    let e = from_bytes::<u8>(&[T_UINT, 0x80, 0x02]).unwrap_err().to_string(); // 256 does not fit u8
-    assert!(e.starts_with("at byte 3: invalid value: integer `256`"), "{e}");
-    assert!(from_bytes::<u8>(&[]).unwrap_err().to_string().contains("unexpected end of input"));
+    let e = from_bytes::<u8>(&[T_UINT, 0x80, 0x02])
+        .unwrap_err()
+        .to_string(); // 256 does not fit u8
+    assert!(
+        e.starts_with("at byte 3: invalid value: integer `256`"),
+        "{e}"
+    );
+    assert!(
+        from_bytes::<u8>(&[])
+            .unwrap_err()
+            .to_string()
+            .contains("unexpected end of input")
+    );
     println!("5b. fuzz: {cases} malformed inputs, no panics; outcomes {kinds:?}");
 }
 

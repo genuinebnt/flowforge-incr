@@ -100,7 +100,10 @@ fn render_error(src: &str, err: &SqlError) -> String {
     let line_end = src[start..].find('\n').map_or(src.len(), |i| start + i);
     let line_no = src[..start].matches('\n').count() + 1;
     let col = src[line_start..start].chars().count();
-    let width = src[start..span.end.min(line_end).max(start)].chars().count().max(1);
+    let width = src[start..span.end.min(line_end).max(start)]
+        .chars()
+        .count()
+        .max(1);
     let gutter = " ".repeat(line_no.to_string().len());
     format!(
         "error: {msg}\n{gutter}--> line {line_no}, col {}\n{gutter} |\n{line_no} | {}\n{gutter} | {}{}",
@@ -126,11 +129,16 @@ struct Token {
 }
 
 fn parse_err<T>(msg: impl Into<String>, start: usize, end: usize) -> Res<T> {
-    Err(SqlError::Parse { msg: msg.into(), span: Span { start, end } })
+    Err(SqlError::Parse {
+        msg: msg.into(),
+        span: Span { start, end },
+    })
 }
 
 fn lex(src: &str) -> Res<Vec<Token>> {
-    const SYMS: [&str; 15] = ["<=", ">=", "<>", "!=", "(", ")", ",", "*", "+", "-", "/", "=", "<", ">", ";"];
+    const SYMS: [&str; 15] = [
+        "<=", ">=", "<>", "!=", "(", ")", ",", "*", "+", "-", "/", "=", "<", ">", ";",
+    ];
     let b = src.as_bytes();
     let (mut i, mut out) = (0, vec![]);
     while i < b.len() {
@@ -176,7 +184,10 @@ fn lex(src: &str) -> Res<Vec<Token>> {
             let ch = src[i..].chars().next().map_or(1, char::len_utf8);
             return parse_err("unexpected character", start, start + ch);
         };
-        out.push(Token { tk, span: Span { start, end: i } });
+        out.push(Token {
+            tk,
+            span: Span { start, end: i },
+        });
     }
     Ok(out)
 }
@@ -228,7 +239,11 @@ impl AggFn {
 enum Item {
     Star,
     Expr(Expr, String),
-    Agg { f: AggFn, col: Option<String>, name: String }, // col None = COUNT(*)
+    Agg {
+        f: AggFn,
+        col: Option<String>,
+        name: String,
+    }, // col None = COUNT(*)
 }
 #[derive(Debug, Clone)]
 struct Select {
@@ -241,15 +256,21 @@ struct Select {
 }
 #[derive(Debug, Clone)]
 enum Stmt {
-    Create { name: String, cols: Vec<(String, Ty)> },
-    Insert { table: String, rows: Vec<Vec<Expr>> },
+    Create {
+        name: String,
+        cols: Vec<(String, Ty)>,
+    },
+    Insert {
+        table: String,
+        rows: Vec<Vec<Expr>>,
+    },
     Select(Select),
 }
 
 // ---------- parser ----------
 const RESERVED: [&str; 21] = [
-    "select", "from", "where", "order", "by", "limit", "group", "and", "or", "not", "insert", "into", "values", "create", "table", "asc",
-    "desc", "is", "null", "true", "false",
+    "select", "from", "where", "order", "by", "limit", "group", "and", "or", "not", "insert",
+    "into", "values", "create", "table", "asc", "desc", "is", "null", "true", "false",
 ];
 
 struct Parser<'a> {
@@ -278,7 +299,11 @@ impl Parser<'_> {
         hit
     }
     fn expect_kw(&mut self, kw: &str) -> Res<()> {
-        if self.eat_kw(kw) { Ok(()) } else { self.fail(format!("expected {}", kw.to_uppercase())) }
+        if self.eat_kw(kw) {
+            Ok(())
+        } else {
+            self.fail(format!("expected {}", kw.to_uppercase()))
+        }
     }
     fn eat_sym(&mut self, s: &str) -> bool {
         let hit = matches!(self.peek_tk(0), Some(Tk::Sym(x)) if *x == s);
@@ -286,7 +311,11 @@ impl Parser<'_> {
         hit
     }
     fn expect_sym(&mut self, s: &str) -> Res<()> {
-        if self.eat_sym(s) { Ok(()) } else { self.fail(format!("expected `{s}`")) }
+        if self.eat_sym(s) {
+            Ok(())
+        } else {
+            self.fail(format!("expected `{s}`"))
+        }
     }
     fn ident(&mut self, what: &str) -> Res<String> {
         if let Some(Tk::Ident(s)) = self.peek_tk(0) {
@@ -352,7 +381,11 @@ impl Parser<'_> {
         if let (Some(Tk::Ident(f)), Some(Tk::Sym("("))) = (self.peek_tk(0), self.peek_tk(1)) {
             if let Some(f) = AggFn::from_name(f) {
                 self.pos += 2;
-                let col = if self.eat_sym("*") { None } else { Some(self.ident("a column name or *")?) };
+                let col = if self.eat_sym("*") {
+                    None
+                } else {
+                    Some(self.ident("a column name or *")?)
+                };
                 self.expect_sym(")")?;
                 let name = format!("{f:?}({})", col.as_deref().unwrap_or("*")).to_lowercase();
                 return Ok(Item::Agg { f, col, name });
@@ -362,7 +395,9 @@ impl Parser<'_> {
         let e = self.expr(0)?;
         let name = match &e {
             Expr::Col(c) => c.clone(),
-            _ => self.src[self.toks[first].span.start..self.toks[self.pos - 1].span.end].to_string(),
+            _ => {
+                self.src[self.toks[first].span.start..self.toks[self.pos - 1].span.end].to_string()
+            }
         };
         Ok(Item::Expr(e, name))
     }
@@ -374,7 +409,11 @@ impl Parser<'_> {
         }
         self.expect_kw("from")?;
         let table = self.ident("a table name")?;
-        let filter = if self.eat_kw("where") { Some(self.expr(0)?) } else { None };
+        let filter = if self.eat_kw("where") {
+            Some(self.expr(0)?)
+        } else {
+            None
+        };
         let group_by = if self.eat_kw("group") {
             self.expect_kw("by")?;
             Some(self.ident("a column name")?)
@@ -391,14 +430,23 @@ impl Parser<'_> {
             None
         };
         let limit = if self.eat_kw("limit") {
-            let Some(Tk::Int(n)) = self.peek_tk(0) else { return self.fail("expected a row count") };
+            let Some(Tk::Int(n)) = self.peek_tk(0) else {
+                return self.fail("expected a row count");
+            };
             let n = *n as usize; // the lexer only produces non-negative integers
             self.pos += 1;
             Some(n)
         } else {
             None
         };
-        Ok(Stmt::Select(Select { items, table, filter, group_by, order_by, limit }))
+        Ok(Stmt::Select(Select {
+            items,
+            table,
+            filter,
+            group_by,
+            order_by,
+            limit,
+        }))
     }
 
     /// Binding powers (higher binds tighter): OR 1, AND 2, NOT 3, comparison/IS 4, + - 5, * / 6, unary minus 7.
@@ -415,7 +463,9 @@ impl Parser<'_> {
                 lhs = Expr::IsNull(Box::new(lhs), negated);
                 continue;
             }
-            let Some((op, bp)) = self.peek_tk(0).and_then(infix) else { break };
+            let Some((op, bp)) = self.peek_tk(0).and_then(infix) else {
+                break;
+            };
             if bp < min_bp {
                 break;
             }
@@ -427,7 +477,9 @@ impl Parser<'_> {
     }
 
     fn prefix(&mut self) -> Res<Expr> {
-        let Some(tk) = self.peek_tk(0).cloned() else { return self.fail("expected an expression") };
+        let Some(tk) = self.peek_tk(0).cloned() else {
+            return self.fail("expected an expression");
+        };
         let e = match tk {
             Tk::Int(n) => Expr::Lit(Value::Int(n)),
             Tk::Str(s) => Expr::Lit(Value::Text(s)),
@@ -476,7 +528,11 @@ fn infix(tk: &Tk) -> Option<(BinOp, u8)> {
 }
 
 fn parse(src: &str) -> Res<Stmt> {
-    let mut p = Parser { src, toks: lex(src)?, pos: 0 };
+    let mut p = Parser {
+        src,
+        toks: lex(src)?,
+        pos: 0,
+    };
     let stmt = if p.eat_kw("create") {
         p.create()?
     } else if p.eat_kw("insert") {
@@ -507,7 +563,10 @@ enum Bound {
 }
 
 fn col_index(schema: &Schema, name: &str) -> Res<usize> {
-    schema.iter().position(|(n, _)| n == name).ok_or_else(|| SqlError::Catalog(format!("unknown column `{name}`")))
+    schema
+        .iter()
+        .position(|(n, _)| n == name)
+        .ok_or_else(|| SqlError::Catalog(format!("unknown column `{name}`")))
 }
 
 /// `None` as a type means "the NULL literal": it is compatible with everything.
@@ -536,7 +595,10 @@ fn bind(e: &Expr, schema: &Schema) -> Res<(Bound, Option<Ty>)> {
             expect_ty(t, Ty::Int, "operand of unary -")?;
             (Bound::Neg(b.into()), Some(Ty::Int))
         }
-        Expr::IsNull(x, neg) => (Bound::IsNull(bind(x, schema)?.0.into(), *neg), Some(Ty::Bool)),
+        Expr::IsNull(x, neg) => (
+            Bound::IsNull(bind(x, schema)?.0.into(), *neg),
+            Some(Ty::Bool),
+        ),
         Expr::Bin(op, l, r) => {
             let ((lb, lt), (rb, rt)) = (bind(l, schema)?, bind(r, schema)?);
             let out = match op {
@@ -565,7 +627,11 @@ fn bind(e: &Expr, schema: &Schema) -> Res<(Bound, Option<Ty>)> {
 }
 
 fn tri(v: &Value) -> Option<bool> {
-    if let Value::Bool(b) = v { Some(*b) } else { None }
+    if let Value::Bool(b) = v {
+        Some(*b)
+    } else {
+        None
+    }
 }
 fn from_tri(b: Option<bool>) -> Value {
     b.map_or(Value::Null, Value::Bool)
@@ -625,7 +691,10 @@ fn apply(op: BinOp, l: Value, r: Value) -> Res<Value> {
 fn eval(b: &Bound, row: &[Value]) -> Res<Value> {
     Ok(match b {
         Bound::Lit(v) => v.clone(),
-        Bound::Col(i) => row.get(*i).cloned().ok_or_else(|| SqlError::Runtime("column index out of range".into()))?,
+        Bound::Col(i) => row
+            .get(*i)
+            .cloned()
+            .ok_or_else(|| SqlError::Runtime("column index out of range".into()))?,
         Bound::Not(x) => from_tri(tri(&eval(x, row)?).map(|v| !v)),
         Bound::Neg(x) => match eval(x, row)? {
             Value::Int(i) => Value::Int(i.checked_neg().ok_or_else(overflow)?),
@@ -680,7 +749,13 @@ impl Operator for Sort {
                 all.push(r);
             }
             // sort_by is stable, and DESC reverses only the comparison, so ties keep their input order either way.
-            all.sort_by(|a, b| if self.desc { b[self.key].cmp(&a[self.key]) } else { a[self.key].cmp(&b[self.key]) });
+            all.sort_by(|a, b| {
+                if self.desc {
+                    b[self.key].cmp(&a[self.key])
+                } else {
+                    a[self.key].cmp(&b[self.key])
+                }
+            });
             self.sorted = Some(all.into_iter());
         }
         Ok(self.sorted.as_mut().and_then(Iterator::next))
@@ -707,8 +782,14 @@ struct Project {
 }
 impl Operator for Project {
     fn next(&mut self) -> Res<Option<Row>> {
-        let Some(row) = self.child.next()? else { return Ok(None) };
-        self.exprs.iter().map(|e| eval(e, &row)).collect::<Res<Row>>().map(Some)
+        let Some(row) = self.child.next()? else {
+            return Ok(None);
+        };
+        self.exprs
+            .iter()
+            .map(|e| eval(e, &row))
+            .collect::<Res<Row>>()
+            .map(Some)
     }
 }
 
@@ -729,9 +810,15 @@ impl Acc {
         }
         self.n += 1;
         match (f, v) {
-            (AggFn::Sum, Value::Int(i)) => self.sum = Some(self.sum.unwrap_or(0).checked_add(*i).ok_or_else(overflow)?),
-            (AggFn::Min, x) if self.ext.as_ref().is_none_or(|e| x < e) => self.ext = Some(x.clone()),
-            (AggFn::Max, x) if self.ext.as_ref().is_none_or(|e| x > e) => self.ext = Some(x.clone()),
+            (AggFn::Sum, Value::Int(i)) => {
+                self.sum = Some(self.sum.unwrap_or(0).checked_add(*i).ok_or_else(overflow)?)
+            }
+            (AggFn::Min, x) if self.ext.as_ref().is_none_or(|e| x < e) => {
+                self.ext = Some(x.clone())
+            }
+            (AggFn::Max, x) if self.ext.as_ref().is_none_or(|e| x > e) => {
+                self.ext = Some(x.clone())
+            }
             _ => {}
         }
         Ok(())
@@ -763,7 +850,9 @@ impl Operator for Aggregate {
             let mut groups: BTreeMap<Value, Vec<Acc>> = BTreeMap::new();
             while let Some(row) = self.child.next()? {
                 let key = self.group.map_or(Value::Null, |g| row[g].clone());
-                let accs = groups.entry(key).or_insert_with(|| vec![Acc::default(); self.aggs.len()]);
+                let accs = groups
+                    .entry(key)
+                    .or_insert_with(|| vec![Acc::default(); self.aggs.len()]);
                 for (acc, (f, col)) in accs.iter_mut().zip(&self.aggs) {
                     acc.add(*f, col.map(|c| &row[c]))?;
                 }
@@ -796,29 +885,58 @@ struct Table {
 }
 
 fn plan(sel: &Select, tables: &HashMap<String, Table>) -> Res<(Box<dyn Operator>, Vec<String>)> {
-    let t = tables.get(&sel.table).ok_or_else(|| SqlError::Catalog(format!("no such table `{}`", sel.table)))?;
-    let mut node: Box<dyn Operator> = Box::new(Scan { rows: t.rows.clone().into_iter() });
+    let t = tables
+        .get(&sel.table)
+        .ok_or_else(|| SqlError::Catalog(format!("no such table `{}`", sel.table)))?;
+    let mut node: Box<dyn Operator> = Box::new(Scan {
+        rows: t.rows.clone().into_iter(),
+    });
     if let Some(f) = &sel.filter {
         let (pred, ty) = bind(f, &t.cols)?;
         expect_ty(ty, Ty::Bool, "WHERE clause")?;
         node = Box::new(Filter { child: node, pred });
     }
-    let aggregated = sel.group_by.is_some() || sel.items.iter().any(|i| matches!(i, Item::Agg { .. }));
-    if aggregated { plan_aggregate(sel, t, node) } else { plan_plain(sel, t, node) }
+    let aggregated =
+        sel.group_by.is_some() || sel.items.iter().any(|i| matches!(i, Item::Agg { .. }));
+    if aggregated {
+        plan_aggregate(sel, t, node)
+    } else {
+        plan_plain(sel, t, node)
+    }
 }
 
-fn with_sort_limit(sel: &Select, key: Option<usize>, mut node: Box<dyn Operator>) -> Box<dyn Operator> {
+fn with_sort_limit(
+    sel: &Select,
+    key: Option<usize>,
+    mut node: Box<dyn Operator>,
+) -> Box<dyn Operator> {
     if let (Some(key), Some((_, desc))) = (key, &sel.order_by) {
-        node = Box::new(Sort { child: node, key, desc: *desc, sorted: None });
+        node = Box::new(Sort {
+            child: node,
+            key,
+            desc: *desc,
+            sorted: None,
+        });
     }
     match sel.limit {
-        Some(n) => Box::new(Limit { child: node, left: n }),
+        Some(n) => Box::new(Limit {
+            child: node,
+            left: n,
+        }),
         None => node,
     }
 }
 
-fn plan_plain(sel: &Select, t: &Table, node: Box<dyn Operator>) -> Res<(Box<dyn Operator>, Vec<String>)> {
-    let key = sel.order_by.as_ref().map(|(c, _)| col_index(&t.cols, c)).transpose()?;
+fn plan_plain(
+    sel: &Select,
+    t: &Table,
+    node: Box<dyn Operator>,
+) -> Res<(Box<dyn Operator>, Vec<String>)> {
+    let key = sel
+        .order_by
+        .as_ref()
+        .map(|(c, _)| col_index(&t.cols, c))
+        .transpose()?;
     let node = with_sort_limit(sel, key, node); // sort BEFORE project so ORDER BY can use columns that are not selected
     let (mut exprs, mut names) = (vec![], vec![]);
     for item in &sel.items {
@@ -839,8 +957,16 @@ fn plan_plain(sel: &Select, t: &Table, node: Box<dyn Operator>) -> Res<(Box<dyn 
     Ok((Box::new(Project { child: node, exprs }), names))
 }
 
-fn plan_aggregate(sel: &Select, t: &Table, node: Box<dyn Operator>) -> Res<(Box<dyn Operator>, Vec<String>)> {
-    let group = sel.group_by.as_ref().map(|g| col_index(&t.cols, g)).transpose()?;
+fn plan_aggregate(
+    sel: &Select,
+    t: &Table,
+    node: Box<dyn Operator>,
+) -> Res<(Box<dyn Operator>, Vec<String>)> {
+    let group = sel
+        .group_by
+        .as_ref()
+        .map(|g| col_index(&t.cols, g))
+        .transpose()?;
     let (mut aggs, mut layout, mut names) = (vec![], vec![], vec![]);
     for item in &sel.items {
         match item {
@@ -849,12 +975,16 @@ fn plan_aggregate(sel: &Select, t: &Table, node: Box<dyn Operator>) -> Res<(Box<
                 layout.push(Out::Group);
                 names.push(name.clone());
             }
-            Item::Expr(..) => return type_err("a non-aggregate select item must be the GROUP BY column"),
+            Item::Expr(..) => {
+                return type_err("a non-aggregate select item must be the GROUP BY column");
+            }
             Item::Agg { f, col, name } => {
                 let idx = col.as_ref().map(|c| col_index(&t.cols, c)).transpose()?;
                 match idx {
                     None if *f != AggFn::Count => return type_err("only COUNT accepts *"),
-                    Some(i) if *f == AggFn::Sum && t.cols[i].1 != Ty::Int => return type_err("SUM needs an INT column"),
+                    Some(i) if *f == AggFn::Sum && t.cols[i].1 != Ty::Int => {
+                        return type_err("SUM needs an INT column");
+                    }
                     _ => {}
                 }
                 layout.push(Out::Agg(aggs.len()));
@@ -863,10 +993,21 @@ fn plan_aggregate(sel: &Select, t: &Table, node: Box<dyn Operator>) -> Res<(Box<
             }
         }
     }
-    let node: Box<dyn Operator> = Box::new(Aggregate { child: node, group, aggs, layout, out: None });
+    let node: Box<dyn Operator> = Box::new(Aggregate {
+        child: node,
+        group,
+        aggs,
+        layout,
+        out: None,
+    });
     // after aggregation the schema is the output names, so ORDER BY resolves against those
     let key = match &sel.order_by {
-        Some((c, _)) => Some(names.iter().position(|n| n == c).ok_or_else(|| SqlError::Catalog(format!("unknown output column `{c}`")))?),
+        Some((c, _)) => Some(
+            names
+                .iter()
+                .position(|n| n == c)
+                .ok_or_else(|| SqlError::Catalog(format!("unknown output column `{c}`")))?,
+        ),
         None => None,
     };
     Ok((with_sort_limit(sel, key, node), names))
@@ -895,11 +1036,18 @@ impl Database {
                 Ok(Output::Created)
             }
             Stmt::Insert { table, rows } => {
-                let t = self.tables.get_mut(&table).ok_or_else(|| SqlError::Catalog(format!("no such table `{table}`")))?;
+                let t = self
+                    .tables
+                    .get_mut(&table)
+                    .ok_or_else(|| SqlError::Catalog(format!("no such table `{table}`")))?;
                 let mut staged = Vec::with_capacity(rows.len());
                 for exprs in &rows {
                     if exprs.len() != t.cols.len() {
-                        return Err(SqlError::Catalog(format!("expected {} values, got {}", t.cols.len(), exprs.len())));
+                        return Err(SqlError::Catalog(format!(
+                            "expected {} values, got {}",
+                            t.cols.len(),
+                            exprs.len()
+                        )));
                     }
                     let mut row = vec![];
                     for (e, (name, ty)) in exprs.iter().zip(&t.cols) {
@@ -935,11 +1083,32 @@ impl Database {
 }
 
 fn render_table(cols: &[String], rows: &[Row]) -> String {
-    let cells: Vec<Vec<String>> = rows.iter().map(|r| r.iter().map(Value::to_string).collect()).collect();
-    let widths: Vec<usize> =
-        (0..cols.len()).map(|i| cells.iter().map(|r| r[i].chars().count()).chain([cols[i].chars().count()]).max().unwrap_or(0)).collect();
-    let line = |cs: &[String]| cs.iter().zip(&widths).map(|(c, w)| format!("{c:<w$}")).collect::<Vec<_>>().join(" | ");
-    let rule = widths.iter().map(|w| "-".repeat(*w)).collect::<Vec<_>>().join("-+-");
+    let cells: Vec<Vec<String>> = rows
+        .iter()
+        .map(|r| r.iter().map(Value::to_string).collect())
+        .collect();
+    let widths: Vec<usize> = (0..cols.len())
+        .map(|i| {
+            cells
+                .iter()
+                .map(|r| r[i].chars().count())
+                .chain([cols[i].chars().count()])
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    let line = |cs: &[String]| {
+        cs.iter()
+            .zip(&widths)
+            .map(|(c, w)| format!("{c:<w$}"))
+            .collect::<Vec<_>>()
+            .join(" | ")
+    };
+    let rule = widths
+        .iter()
+        .map(|w| "-".repeat(*w))
+        .collect::<Vec<_>>()
+        .join("-+-");
     let mut out = format!("{}\n{rule}\n", line(cols));
     for r in &cells {
         out += &format!("{}\n", line(r));
@@ -962,12 +1131,15 @@ impl Rng {
 }
 
 fn cells(rows: &[Row]) -> Vec<String> {
-    rows.iter().map(|r| r.iter().map(Value::to_string).collect::<Vec<_>>().join("|")).collect()
+    rows.iter()
+        .map(|r| r.iter().map(Value::to_string).collect::<Vec<_>>().join("|"))
+        .collect()
 }
 
 fn hand_checked() {
     let mut db = Database::default();
-    db.execute("CREATE TABLE emp (id INT, name TEXT, dept TEXT, salary INT, active BOOL)").unwrap();
+    db.execute("CREATE TABLE emp (id INT, name TEXT, dept TEXT, salary INT, active BOOL)")
+        .unwrap();
     let n = db
         .execute(
             "INSERT INTO emp VALUES (1,'ann','eng',100,true),(2,'bob','eng',80,true),(3,'cy','ops',70,false),(4,'di','ops',NULL,true),(5,'ed','hr',60,NULL)",
@@ -979,54 +1151,166 @@ fn hand_checked() {
         assert_eq!(got, want, "{sql}");
     };
     check("SELECT name FROM emp WHERE salary > 70", &["ann", "bob"]); // di's NULL salary is NULL > 70 = NULL: rejected
-    check("SELECT name FROM emp WHERE NOT (salary > 70)", &["cy", "ed"]); // NOT NULL is still NULL
-    check("SELECT name FROM emp WHERE salary > 70 OR active", &["ann", "bob", "di"]); // NULL OR true = true
-    check("SELECT name FROM emp WHERE salary > 70 AND active", &["ann", "bob"]);
+    check(
+        "SELECT name FROM emp WHERE NOT (salary > 70)",
+        &["cy", "ed"],
+    ); // NOT NULL is still NULL
+    check(
+        "SELECT name FROM emp WHERE salary > 70 OR active",
+        &["ann", "bob", "di"],
+    ); // NULL OR true = true
+    check(
+        "SELECT name FROM emp WHERE salary > 70 AND active",
+        &["ann", "bob"],
+    );
     check("SELECT name FROM emp WHERE active = NULL", &[]); // `= NULL` is never true; IS NULL is the right test
     check("SELECT name FROM emp WHERE salary IS NULL", &["di"]);
-    check("SELECT name FROM emp WHERE salary IS NOT NULL AND dept <> 'eng'", &["cy", "ed"]);
-    check("SELECT name, salary FROM emp ORDER BY salary DESC LIMIT 2", &["ann|100", "bob|80"]);
+    check(
+        "SELECT name FROM emp WHERE salary IS NOT NULL AND dept <> 'eng'",
+        &["cy", "ed"],
+    );
+    check(
+        "SELECT name, salary FROM emp ORDER BY salary DESC LIMIT 2",
+        &["ann|100", "bob|80"],
+    );
     check("SELECT name FROM emp ORDER BY salary LIMIT 1", &["di"]); // NULL sorts first ascending
-    check("SELECT salary * 2 + 1, -id FROM emp WHERE id = 1", &["201|-1"]);
-    check("SELECT id FROM emp WHERE 2 + 3 * 4 = 14 AND (1 + 2) * 3 = 9 AND 7 / 2 = 3 AND 10 - 4 - 3 = 3 LIMIT 1", &["1"]);
-    check("SELECT dept, COUNT(*), SUM(salary), MAX(salary) FROM emp GROUP BY dept ORDER BY dept", &["eng|2|180|100", "hr|1|60|60", "ops|2|70|70"]);
-    check("SELECT COUNT(*), COUNT(salary), MIN(name) FROM emp", &["5|4|ann"]);
-    check("SELECT COUNT(*), SUM(salary) FROM emp WHERE id > 99", &["0|NULL"]);
-    check("SELECT dept, COUNT(*) FROM emp GROUP BY dept ORDER BY dept DESC LIMIT 1", &["ops|2"]);
+    check(
+        "SELECT salary * 2 + 1, -id FROM emp WHERE id = 1",
+        &["201|-1"],
+    );
+    check(
+        "SELECT id FROM emp WHERE 2 + 3 * 4 = 14 AND (1 + 2) * 3 = 9 AND 7 / 2 = 3 AND 10 - 4 - 3 = 3 LIMIT 1",
+        &["1"],
+    );
+    check(
+        "SELECT dept, COUNT(*), SUM(salary), MAX(salary) FROM emp GROUP BY dept ORDER BY dept",
+        &["eng|2|180|100", "hr|1|60|60", "ops|2|70|70"],
+    );
+    check(
+        "SELECT COUNT(*), COUNT(salary), MIN(name) FROM emp",
+        &["5|4|ann"],
+    );
+    check(
+        "SELECT COUNT(*), SUM(salary) FROM emp WHERE id > 99",
+        &["0|NULL"],
+    );
+    check(
+        "SELECT dept, COUNT(*) FROM emp GROUP BY dept ORDER BY dept DESC LIMIT 1",
+        &["ops|2"],
+    );
     check("select NAME from EMP where Id=3;", &["cy"]); // keywords and identifiers are case-insensitive
     check("SELECT name FROM emp WHERE name = 'it''s'", &[]);
 }
 
 fn error_cases() {
     let mut db = Database::default();
-    db.execute("CREATE TABLE emp (id INT, name TEXT, salary INT)").unwrap();
+    db.execute("CREATE TABLE emp (id INT, name TEXT, salary INT)")
+        .unwrap();
     db.execute("INSERT INTO emp VALUES (1,'ann',100)").unwrap();
-    let kind = |db: &mut Database, sql: &str| db.execute(sql).err().unwrap_or_else(|| panic!("expected an error for {sql}"));
+    let kind = |db: &mut Database, sql: &str| {
+        db.execute(sql)
+            .err()
+            .unwrap_or_else(|| panic!("expected an error for {sql}"))
+    };
 
     let src = "SELECT FROM emp";
     let e = kind(&mut db, src);
-    assert_eq!(e, SqlError::Parse { msg: "expected an expression".into(), span: Span { start: 7, end: 11 } });
+    assert_eq!(
+        e,
+        SqlError::Parse {
+            msg: "expected an expression".into(),
+            span: Span { start: 7, end: 11 }
+        }
+    );
     let shown = render_error(src, &e);
-    assert!(shown.contains("^^^^") && shown.contains("line 1, col 8") && shown.contains(src), "{shown}");
+    assert!(
+        shown.contains("^^^^") && shown.contains("line 1, col 8") && shown.contains(src),
+        "{shown}"
+    );
     let e = kind(&mut db, "SELECT * FROM emp WHERE name = 'oops");
-    assert!(matches!(e, SqlError::Parse { span: Span { start: 31, .. }, .. }), "{e:?}");
-    assert!(matches!(kind(&mut db, "SELECT * FROM emp LIMIT"), SqlError::Parse { span: Span { start: 23, end: 23 }, .. }));
-    assert!(matches!(kind(&mut db, "SELECT * FROM emp WHERE id = 1 junk"), SqlError::Parse { .. }));
-    assert!(matches!(kind(&mut db, "SELECT * FROM emp WHERE id = #"), SqlError::Parse { .. }));
-    assert!(matches!(kind(&mut db, "SELECT * FROM emp WHERE salary > 'x'"), SqlError::Type(_)));
-    assert!(matches!(kind(&mut db, "SELECT * FROM emp WHERE salary"), SqlError::Type(_)));
-    assert!(matches!(kind(&mut db, "SELECT name + 1 FROM emp"), SqlError::Type(_)));
-    assert!(matches!(kind(&mut db, "SELECT SUM(name) FROM emp"), SqlError::Type(_)));
-    assert!(matches!(kind(&mut db, "SELECT name, COUNT(*) FROM emp"), SqlError::Type(_)));
-    assert!(matches!(kind(&mut db, "INSERT INTO emp VALUES ('x','y',1)"), SqlError::Type(_)));
-    assert!(matches!(kind(&mut db, "INSERT INTO emp VALUES (1,'y')"), SqlError::Catalog(_)));
-    assert!(matches!(kind(&mut db, "SELECT nope FROM emp"), SqlError::Catalog(_)));
-    assert!(matches!(kind(&mut db, "SELECT * FROM ghost"), SqlError::Catalog(_)));
-    assert!(matches!(kind(&mut db, "CREATE TABLE emp (a INT)"), SqlError::Catalog(_)));
-    assert_eq!(kind(&mut db, "SELECT 1 / 0 FROM emp"), SqlError::Runtime("division by zero".into()));
-    assert!(matches!(kind(&mut db, "SELECT 9223372036854775807 + 1 FROM emp"), SqlError::Runtime(_)));
-    assert_eq!(db.query("SELECT id FROM emp").unwrap().len(), 1, "failed INSERT must not append rows");
-    assert_eq!(db.query("SELECT 1 / 0 FROM emp LIMIT 0").unwrap().len(), 0, "LIMIT 0 never pulls rows, so no error");
+    assert!(
+        matches!(
+            e,
+            SqlError::Parse {
+                span: Span { start: 31, .. },
+                ..
+            }
+        ),
+        "{e:?}"
+    );
+    assert!(matches!(
+        kind(&mut db, "SELECT * FROM emp LIMIT"),
+        SqlError::Parse {
+            span: Span { start: 23, end: 23 },
+            ..
+        }
+    ));
+    assert!(matches!(
+        kind(&mut db, "SELECT * FROM emp WHERE id = 1 junk"),
+        SqlError::Parse { .. }
+    ));
+    assert!(matches!(
+        kind(&mut db, "SELECT * FROM emp WHERE id = #"),
+        SqlError::Parse { .. }
+    ));
+    assert!(matches!(
+        kind(&mut db, "SELECT * FROM emp WHERE salary > 'x'"),
+        SqlError::Type(_)
+    ));
+    assert!(matches!(
+        kind(&mut db, "SELECT * FROM emp WHERE salary"),
+        SqlError::Type(_)
+    ));
+    assert!(matches!(
+        kind(&mut db, "SELECT name + 1 FROM emp"),
+        SqlError::Type(_)
+    ));
+    assert!(matches!(
+        kind(&mut db, "SELECT SUM(name) FROM emp"),
+        SqlError::Type(_)
+    ));
+    assert!(matches!(
+        kind(&mut db, "SELECT name, COUNT(*) FROM emp"),
+        SqlError::Type(_)
+    ));
+    assert!(matches!(
+        kind(&mut db, "INSERT INTO emp VALUES ('x','y',1)"),
+        SqlError::Type(_)
+    ));
+    assert!(matches!(
+        kind(&mut db, "INSERT INTO emp VALUES (1,'y')"),
+        SqlError::Catalog(_)
+    ));
+    assert!(matches!(
+        kind(&mut db, "SELECT nope FROM emp"),
+        SqlError::Catalog(_)
+    ));
+    assert!(matches!(
+        kind(&mut db, "SELECT * FROM ghost"),
+        SqlError::Catalog(_)
+    ));
+    assert!(matches!(
+        kind(&mut db, "CREATE TABLE emp (a INT)"),
+        SqlError::Catalog(_)
+    ));
+    assert_eq!(
+        kind(&mut db, "SELECT 1 / 0 FROM emp"),
+        SqlError::Runtime("division by zero".into())
+    );
+    assert!(matches!(
+        kind(&mut db, "SELECT 9223372036854775807 + 1 FROM emp"),
+        SqlError::Runtime(_)
+    ));
+    assert_eq!(
+        db.query("SELECT id FROM emp").unwrap().len(),
+        1,
+        "failed INSERT must not append rows"
+    );
+    assert_eq!(
+        db.query("SELECT 1 / 0 FROM emp LIMIT 0").unwrap().len(),
+        0,
+        "LIMIT 0 never pulls rows, so no error"
+    );
 }
 
 const GRPS: [&str; 4] = ["a", "b", "c", "it's"];
@@ -1071,8 +1355,14 @@ impl Pred {
             4 => Pred::IsNull(1 + r.below(3) as usize, r.below(2) == 0),
             5 => Pred::Score(op, r.below(30) as i64 - 15),
             6 => Pred::Not(Box::new(Pred::random(r, depth - 1))),
-            7 => Pred::And(Box::new(Pred::random(r, depth - 1)), Box::new(Pred::random(r, depth - 1))),
-            _ => Pred::Or(Box::new(Pred::random(r, depth - 1)), Box::new(Pred::random(r, depth - 1))),
+            7 => Pred::And(
+                Box::new(Pred::random(r, depth - 1)),
+                Box::new(Pred::random(r, depth - 1)),
+            ),
+            _ => Pred::Or(
+                Box::new(Pred::random(r, depth - 1)),
+                Box::new(Pred::random(r, depth - 1)),
+            ),
         }
     }
     fn sql(&self) -> String {
@@ -1081,7 +1371,11 @@ impl Pred {
             Pred::Arith(op, k) => format!("score + id * 2 {op} {k}"),
             Pred::Grp(op, g) => format!("grp {op} '{}'", g.replace('\'', "''")),
             Pred::Flag(b) => format!("flag = {b}"),
-            Pred::IsNull(c, neg) => format!("{} IS {}NULL", ["id", "score", "grp", "flag"][*c], if *neg { "NOT " } else { "" }),
+            Pred::IsNull(c, neg) => format!(
+                "{} IS {}NULL",
+                ["id", "score", "grp", "flag"][*c],
+                if *neg { "NOT " } else { "" }
+            ),
             Pred::Not(p) => format!("NOT ({})", p.sql()),
             Pred::And(a, b) => format!("({}) AND ({})", a.sql(), b.sql()),
             Pred::Or(a, b) => format!("({}) OR ({})", a.sql(), b.sql()),
@@ -1093,7 +1387,9 @@ impl Pred {
             Pred::Arith(op, k) => r.score.map(|s| cmp_op(op, &(s + r.id * 2), k)),
             Pred::Grp(op, g) => r.grp.map(|x| cmp_op(op, &x, g)),
             Pred::Flag(b) => r.flag.map(|f| f == *b),
-            Pred::IsNull(c, neg) => Some([false, r.score.is_none(), r.grp.is_none(), r.flag.is_none()][*c] != *neg),
+            Pred::IsNull(c, neg) => {
+                Some([false, r.score.is_none(), r.grp.is_none(), r.flag.is_none()][*c] != *neg)
+            }
             Pred::Not(p) => p.eval(r).map(|v| !v),
             Pred::And(a, b) => match (a.eval(r), b.eval(r)) {
                 (Some(false), _) | (_, Some(false)) => Some(false),
@@ -1110,7 +1406,8 @@ impl Pred {
 }
 
 fn random_table(r: &mut Rng, db: &mut Database) -> Vec<OracleRow> {
-    db.execute("CREATE TABLE t (id INT, score INT, grp TEXT, flag BOOL)").unwrap();
+    db.execute("CREATE TABLE t (id INT, score INT, grp TEXT, flag BOOL)")
+        .unwrap();
     let n = r.below(40) as usize;
     let rows: Vec<OracleRow> = (0..n as i64)
         .map(|id| OracleRow {
@@ -1126,16 +1423,25 @@ fn random_table(r: &mut Rng, db: &mut Database) -> Vec<OracleRow> {
             .iter()
             .map(|x| {
                 let grp = x.grp.map(|g| format!("'{}'", g.replace('\'', "''")));
-                format!("({}, {}, {}, {})", x.id, lit(x.score.map(|s| s.to_string())), lit(grp), lit(x.flag.map(|f| f.to_string())))
+                format!(
+                    "({}, {}, {}, {})",
+                    x.id,
+                    lit(x.score.map(|s| s.to_string())),
+                    lit(grp),
+                    lit(x.flag.map(|f| f.to_string()))
+                )
             })
             .collect();
-        db.execute(&format!("INSERT INTO t VALUES {}", tuples.join(", "))).unwrap();
+        db.execute(&format!("INSERT INTO t VALUES {}", tuples.join(", ")))
+            .unwrap();
     }
     rows
 }
 
 fn ids(rows: &[Row]) -> Vec<i64> {
-    rows.iter().map(|r| if let Value::Int(i) = r[0] { i } else { -1 }).collect()
+    rows.iter()
+        .map(|r| if let Value::Int(i) = r[0] { i } else { -1 })
+        .collect()
 }
 
 fn property_tests(seed: u64, iterations: usize) {
@@ -1148,15 +1454,32 @@ fn property_tests(seed: u64, iterations: usize) {
 
         // (c) + (d): WHERE equals a brute-force closure filter, and is a subset of the unfiltered rows.
         let p = Pred::random(&mut r, 3);
-        let want: Vec<i64> = table.iter().filter(|x| p.eval(x) == Some(true)).map(|x| x.id).collect();
-        let got = ids(&db.query(&format!("SELECT id FROM t WHERE {}", p.sql())).unwrap());
+        let want: Vec<i64> = table
+            .iter()
+            .filter(|x| p.eval(x) == Some(true))
+            .map(|x| x.id)
+            .collect();
+        let got = ids(&db
+            .query(&format!("SELECT id FROM t WHERE {}", p.sql()))
+            .unwrap());
         assert_eq!(got, want, "WHERE {}", p.sql());
         assert!(got.iter().all(|i| all_ids.contains(i)));
 
         // (a) ORDER BY output is sorted (NULLs first when ascending) and ties keep scan order.
         let desc = r.below(2) == 0;
-        let sorted = db.query(&format!("SELECT id, score FROM t ORDER BY score {}", if desc { "DESC" } else { "ASC" })).unwrap();
-        let key = |row: &Row| if let Value::Int(s) = row[1] { Some(s) } else { None };
+        let sorted = db
+            .query(&format!(
+                "SELECT id, score FROM t ORDER BY score {}",
+                if desc { "DESC" } else { "ASC" }
+            ))
+            .unwrap();
+        let key = |row: &Row| {
+            if let Value::Int(s) = row[1] {
+                Some(s)
+            } else {
+                None
+            }
+        };
         for w in sorted.windows(2) {
             let (a, b) = (key(&w[0]), key(&w[1]));
             assert!(if desc { a >= b } else { a <= b }, "not sorted: {sorted:?}");
@@ -1168,19 +1491,26 @@ fn property_tests(seed: u64, iterations: usize) {
 
         // (b) LIMIT n returns min(n, rows) and is a prefix of the unlimited result.
         let n = r.below(50) as usize;
-        let limited = ids(&db.query(&format!("SELECT id FROM t ORDER BY score LIMIT {n}")).unwrap());
+        let limited = ids(&db
+            .query(&format!("SELECT id FROM t ORDER BY score LIMIT {n}"))
+            .unwrap());
         assert_eq!(limited.len(), n.min(table.len()));
         assert_eq!(limited[..], ids(&sorted_asc(&mut db))[..limited.len()]);
 
         // (d) the full pipeline WHERE + ORDER BY + LIMIT against the oracle.
-        let mut oracle: Vec<&OracleRow> = table.iter().filter(|x| p.eval(x) == Some(true)).collect();
+        let mut oracle: Vec<&OracleRow> =
+            table.iter().filter(|x| p.eval(x) == Some(true)).collect();
         oracle.sort_by_key(|x| std::cmp::Reverse(x.score)); // stable; Reverse(None) sorts last, matching DESC
-        let sql = format!("SELECT id FROM t WHERE {} ORDER BY score DESC LIMIT {n}", p.sql());
+        let sql = format!(
+            "SELECT id FROM t WHERE {} ORDER BY score DESC LIMIT {n}",
+            p.sql()
+        );
         let want: Vec<i64> = oracle.iter().take(n).map(|x| x.id).collect();
         assert_eq!(ids(&db.query(&sql).unwrap()), want, "{sql}");
 
         // GROUP BY against a BTreeMap fold: (count, sum, min, max); NULL group sorts first in both.
-        let mut groups: BTreeMap<Option<&str>, (i64, Option<i64>, Option<i64>, Option<i64>)> = BTreeMap::new();
+        let mut groups: BTreeMap<Option<&str>, (i64, Option<i64>, Option<i64>, Option<i64>)> =
+            BTreeMap::new();
         for x in &table {
             let g = groups.entry(x.grp).or_insert((0, None, None, None));
             g.0 += 1;
@@ -1191,8 +1521,19 @@ fn property_tests(seed: u64, iterations: usize) {
             }
         }
         let opt = |o: Option<i64>| o.map_or("NULL".to_string(), |v| v.to_string());
-        let want: Vec<String> =
-            groups.iter().map(|(g, a)| format!("{}|{}|{}|{}|{}", g.unwrap_or("NULL"), a.0, opt(a.1), opt(a.2), opt(a.3))).collect();
+        let want: Vec<String> = groups
+            .iter()
+            .map(|(g, a)| {
+                format!(
+                    "{}|{}|{}|{}|{}",
+                    g.unwrap_or("NULL"),
+                    a.0,
+                    opt(a.1),
+                    opt(a.2),
+                    opt(a.3)
+                )
+            })
+            .collect();
         let got = cells(&db.query("SELECT grp, COUNT(*), SUM(score), MIN(score), MAX(score) FROM t GROUP BY grp ORDER BY grp").unwrap());
         assert_eq!(got, want);
     }
@@ -1221,11 +1562,16 @@ fn main() {
         }
     }
     let bad = "SELECT name FROM emp WHERE salary >> 5";
-    println!("sql> {bad}\n{}\n", render_error(bad, &db.execute(bad).err().expect("must fail")));
+    println!(
+        "sql> {bad}\n{}\n",
+        render_error(bad, &db.execute(bad).err().expect("must fail"))
+    );
 
     hand_checked();
     error_cases();
     property_tests(0x5EED_C0DE, 400);
     property_tests(0xDEAD_BEEF_1234_5678, 400);
-    println!("hand-checked queries, error cases and 800 seeded random tables (WHERE/ORDER BY/LIMIT/GROUP BY vs oracle): all passed");
+    println!(
+        "hand-checked queries, error cases and 800 seeded random tables (WHERE/ORDER BY/LIMIT/GROUP BY vs oracle): all passed"
+    );
 }

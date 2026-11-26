@@ -45,14 +45,22 @@ pub struct TicketGuard<'a, T> {
 }
 impl<T> TicketLock<T> {
     pub fn new(v: T) -> Self {
-        Self { next: AtomicUsize::new(0), serving: AtomicUsize::new(0), data: UnsafeCell::new(v) }
+        Self {
+            next: AtomicUsize::new(0),
+            serving: AtomicUsize::new(0),
+            data: UnsafeCell::new(v),
+        }
     }
     pub fn lock(&self) -> TicketGuard<'_, T> {
         let ticket = self.next.fetch_add(1, Ordering::Relaxed);
         let mut spins = 0u32;
         while self.serving.load(Ordering::Acquire) != ticket {
             spins += 1;
-            if spins < 200 { std::hint::spin_loop() } else { thread::yield_now() } // yield: holder may be descheduled
+            if spins < 200 {
+                std::hint::spin_loop()
+            } else {
+                thread::yield_now()
+            } // yield: holder may be descheduled
         }
         TicketGuard { lock: self, ticket }
     }
@@ -87,7 +95,10 @@ unsafe impl<T: Send> Sync for TtasLock<T> {}
 pub struct TtasGuard<'a, T>(&'a TtasLock<T>);
 impl<T> TtasLock<T> {
     pub fn new(v: T) -> Self {
-        Self { locked: AtomicBool::new(false), data: UnsafeCell::new(v) }
+        Self {
+            locked: AtomicBool::new(false),
+            data: UnsafeCell::new(v),
+        }
     }
     pub fn lock(&self) -> TtasGuard<'_, T> {
         let mut exp = 0u32;
@@ -95,14 +106,20 @@ impl<T> TtasLock<T> {
             while self.locked.load(Ordering::Relaxed) {
                 // test: read-only spin; the line stays Shared in every core's cache
                 if exp < 6 {
-                    for _ in 0..(1u32 << exp) { std::hint::spin_loop() }
+                    for _ in 0..(1u32 << exp) {
+                        std::hint::spin_loop()
+                    }
                     exp += 1;
                 } else {
                     thread::yield_now();
                 }
             }
             // test-and-set: only now try to write
-            if self.locked.compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed).is_ok() {
+            if self
+                .locked
+                .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+                .is_ok()
+            {
                 return TtasGuard(self);
             }
             exp = (exp + 1).min(6); // lost the race: back off more
@@ -146,10 +163,18 @@ pub struct ParkGuard<'a, T> {
 }
 impl<T> ParkMutex<T> {
     pub fn new(v: T) -> Self {
-        Self { state: AtomicU32::new(UNLOCKED), waiters: Mutex::new(VecDeque::new()), data: UnsafeCell::new(v) }
+        Self {
+            state: AtomicU32::new(UNLOCKED),
+            waiters: Mutex::new(VecDeque::new()),
+            data: UnsafeCell::new(v),
+        }
     }
     pub fn lock(&self) -> ParkGuard<'_, T> {
-        if self.state.compare_exchange(UNLOCKED, LOCKED, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        if self
+            .state
+            .compare_exchange(UNLOCKED, LOCKED, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
             self.lock_slow();
         }
         ParkGuard { m: self }
@@ -157,7 +182,11 @@ impl<T> ParkMutex<T> {
     fn lock_slow(&self) {
         for _ in 0..100 {
             // brief spin first: critical sections are usually short
-            if self.state.compare_exchange_weak(UNLOCKED, LOCKED, Ordering::Acquire, Ordering::Relaxed).is_ok() {
+            if self
+                .state
+                .compare_exchange_weak(UNLOCKED, LOCKED, Ordering::Acquire, Ordering::Relaxed)
+                .is_ok()
+            {
                 return;
             }
             std::hint::spin_loop();
@@ -218,7 +247,10 @@ impl MyCondvar {
     pub fn wait<'a, T>(&self, guard: ParkGuard<'a, T>) -> ParkGuard<'a, T> {
         let m = guard.m;
         let flag = Arc::new(AtomicBool::new(false));
-        self.waiters.lock().unwrap().push_back((thread::current(), flag.clone())); // register BEFORE unlocking
+        self.waiters
+            .lock()
+            .unwrap()
+            .push_back((thread::current(), flag.clone())); // register BEFORE unlocking
         drop(guard);
         while !flag.load(Ordering::Acquire) {
             thread::park();
@@ -292,7 +324,15 @@ pub struct Channel<T> {
 impl<T> Channel<T> {
     pub fn new(cap: usize) -> Self {
         assert!(cap > 0);
-        Self { st: Mutex::new(St { q: VecDeque::new(), closed: false }), not_full: Condvar::new(), not_empty: Condvar::new(), cap }
+        Self {
+            st: Mutex::new(St {
+                q: VecDeque::new(),
+                closed: false,
+            }),
+            not_full: Condvar::new(),
+            not_empty: Condvar::new(),
+            cap,
+        }
     }
     /// Blocks while full. Err(v) gives the value back if the channel is (or becomes) closed.
     pub fn send(&self, v: T) -> Result<(), T> {
@@ -342,7 +382,10 @@ pub struct Semaphore {
 }
 impl Semaphore {
     pub fn new(n: usize) -> Self {
-        Self { permits: Mutex::new(n), cv: Condvar::new() }
+        Self {
+            permits: Mutex::new(n),
+            cv: Condvar::new(),
+        }
     }
     pub fn acquire(&self) {
         let mut p = self.permits.lock().unwrap();
@@ -364,7 +407,11 @@ pub struct Barrier {
 }
 impl Barrier {
     pub fn new(n: usize) -> Self {
-        Self { n, st: Mutex::new((0, 0)), cv: Condvar::new() }
+        Self {
+            n,
+            st: Mutex::new((0, 0)),
+            cv: Condvar::new(),
+        }
     }
     /// Returns true for exactly one thread per round (the last to arrive).
     pub fn wait(&self) -> bool {
@@ -393,27 +440,51 @@ trait Lk: Sync + Send + 'static {
 }
 impl Lk for TicketLock<u64> {
     const NAME: &'static str = "ticket";
-    fn make() -> Self { TicketLock::new(0) }
-    fn incr(&self) { *self.lock() += 1 }
-    fn get(&self) -> u64 { *self.lock() }
+    fn make() -> Self {
+        TicketLock::new(0)
+    }
+    fn incr(&self) {
+        *self.lock() += 1
+    }
+    fn get(&self) -> u64 {
+        *self.lock()
+    }
 }
 impl Lk for TtasLock<u64> {
     const NAME: &'static str = "ttas+backoff";
-    fn make() -> Self { TtasLock::new(0) }
-    fn incr(&self) { *self.lock() += 1 }
-    fn get(&self) -> u64 { *self.lock() }
+    fn make() -> Self {
+        TtasLock::new(0)
+    }
+    fn incr(&self) {
+        *self.lock() += 1
+    }
+    fn get(&self) -> u64 {
+        *self.lock()
+    }
 }
 impl Lk for ParkMutex<u64> {
     const NAME: &'static str = "park-mutex";
-    fn make() -> Self { ParkMutex::new(0) }
-    fn incr(&self) { *self.lock() += 1 }
-    fn get(&self) -> u64 { *self.lock() }
+    fn make() -> Self {
+        ParkMutex::new(0)
+    }
+    fn incr(&self) {
+        *self.lock() += 1
+    }
+    fn get(&self) -> u64 {
+        *self.lock()
+    }
 }
 impl Lk for Mutex<u64> {
     const NAME: &'static str = "std Mutex";
-    fn make() -> Self { Mutex::new(0) }
-    fn incr(&self) { *self.lock().unwrap() += 1 }
-    fn get(&self) -> u64 { *self.lock().unwrap() }
+    fn make() -> Self {
+        Mutex::new(0)
+    }
+    fn incr(&self) {
+        *self.lock().unwrap() += 1
+    }
+    fn get(&self) -> u64 {
+        *self.lock().unwrap()
+    }
 }
 
 /// Run `threads` x (total/threads) increments; assert the exact total; return elapsed.
@@ -496,10 +567,17 @@ fn main() {
         .collect();
     prods.into_iter().for_each(|h| h.join().unwrap());
     ch.close();
-    let (n, sum) = cons.into_iter().map(|h| h.join().unwrap()).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    let (n, sum) = cons
+        .into_iter()
+        .map(|h| h.join().unwrap())
+        .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
     let total = P * PER;
     assert_eq!(n, total);
-    assert_eq!(sum, total * (total + 1) / 2, "every item delivered exactly once");
+    assert_eq!(
+        sum,
+        total * (total + 1) / 2,
+        "every item delivered exactly once"
+    );
     assert!(max_len.load(Ordering::Relaxed) <= 16, "bound respected");
     println!("channel 4x4 moved {n} items, bound respected");
 
@@ -512,7 +590,11 @@ fn main() {
     };
     thread::sleep(Duration::from_millis(30));
     ch.close();
-    assert_eq!(blocked.join().unwrap(), Err(2), "blocked send returns its value on close");
+    assert_eq!(
+        blocked.join().unwrap(),
+        Err(2),
+        "blocked send returns its value on close"
+    );
     assert_eq!(ch.send(3), Err(3));
     assert_eq!(ch.recv(), Some(1), "drain after close");
     assert_eq!(ch.recv(), None);
@@ -528,7 +610,12 @@ fn main() {
     println!("close/drain semantics ok");
 
     // custom ParkMutex + MyCondvar queue: 4x4, 100k items, tiny capacity to force blocking both ways
-    let q = Arc::new(ParkQueue { st: ParkMutex::new((VecDeque::new(), false)), not_empty: MyCondvar::new(), not_full: MyCondvar::new(), cap: 4 });
+    let q = Arc::new(ParkQueue {
+        st: ParkMutex::new((VecDeque::new(), false)),
+        not_empty: MyCondvar::new(),
+        not_full: MyCondvar::new(),
+        cap: 4,
+    });
     let prods: Vec<_> = (0..4u64)
         .map(|p| {
             let q = q.clone();
@@ -551,7 +638,10 @@ fn main() {
         .collect();
     prods.into_iter().for_each(|h| h.join().unwrap());
     q.close();
-    let (n, sum) = cons.into_iter().map(|h| h.join().unwrap()).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+    let (n, sum) = cons
+        .into_iter()
+        .map(|h| h.join().unwrap())
+        .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
     assert_eq!((n, sum), (100_000, 100_000u64 * 100_001 / 2));
     println!("ParkMutex+MyCondvar queue: no lost wakeups ({n} items)");
 
@@ -575,7 +665,10 @@ fn main() {
         .collect();
     hs.into_iter().for_each(|h| h.join().unwrap());
     assert!(peak.load(Ordering::SeqCst) <= 3 && cur.load(Ordering::SeqCst) == 0);
-    println!("semaphore: peak holders {} (limit 3)", peak.load(Ordering::SeqCst));
+    println!(
+        "semaphore: peak holders {} (limit 3)",
+        peak.load(Ordering::SeqCst)
+    );
 
     // reusable barrier: after each round every thread must see the full count of that round
     const T: usize = 6;
@@ -603,9 +696,15 @@ fn main() {
     println!("barrier: {R} rounds x {T} threads ok");
 
     // fairness observation (printed only)
-    for (name, v) in [("ticket", fairness::<TicketLock<u64>>(4)), ("ttas", fairness::<TtasLock<u64>>(4))] {
+    for (name, v) in [
+        ("ticket", fairness::<TicketLock<u64>>(4)),
+        ("ttas", fairness::<TtasLock<u64>>(4)),
+    ] {
         let (mn, mx) = (*v.iter().min().unwrap(), *v.iter().max().unwrap());
-        println!("fairness {name:<7} per-thread acquisitions {v:?}  max/min = {:.2}", mx as f64 / mn.max(1) as f64);
+        println!(
+            "fairness {name:<7} per-thread acquisitions {v:?}  max/min = {:.2}",
+            mx as f64 / mn.max(1) as f64
+        );
     }
 
     // throughput (printed only): Mops/s for 400k total increments

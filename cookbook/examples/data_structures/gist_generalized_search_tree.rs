@@ -83,7 +83,17 @@ struct Tree<G: Gist> {
 impl<G: Gist> Tree<G> {
     fn new(max: usize) -> Self {
         // min = max/3 so that both halves of a split (each >= max/2) satisfy the fill bound.
-        Tree { nodes: vec![Node { leaf: true, entries: vec![] }], free: vec![], root: 0, max, min: max / 3, len: 0 }
+        Tree {
+            nodes: vec![Node {
+                leaf: true,
+                entries: vec![],
+            }],
+            free: vec![],
+            root: 0,
+            max,
+            min: max / 3,
+            len: 0,
+        }
     }
 
     fn alloc(&mut self, node: Node<G::Key>) -> usize {
@@ -97,7 +107,11 @@ impl<G: Gist> Tree<G> {
     }
 
     fn node_key(&self, n: usize) -> G::Key {
-        let keys: Vec<G::Key> = self.nodes[n].entries.iter().map(|e| e.key.clone()).collect();
+        let keys: Vec<G::Key> = self.nodes[n]
+            .entries
+            .iter()
+            .map(|e| e.key.clone())
+            .collect();
         G::union(&keys)
     }
 
@@ -129,16 +143,29 @@ impl<G: Gist> Tree<G> {
     /// Walk back to the root: split overflowing nodes, refresh the key of the entry we came through, add the new sibling.
     fn fix_upwards(&mut self, mut cur: usize, mut path: Vec<(usize, usize)>) {
         loop {
-            let sibling = if self.nodes[cur].entries.len() > self.max { Some(self.split(cur)) } else { None };
+            let sibling = if self.nodes[cur].entries.len() > self.max {
+                Some(self.split(cur))
+            } else {
+                None
+            };
             match path.pop() {
                 None => {
                     if let Some(s) = sibling {
                         // The root split: the tree grows one level, the only way height ever increases.
                         let entries = vec![
-                            Entry { key: self.node_key(cur), ptr: cur as u64 },
-                            Entry { key: self.node_key(s), ptr: s as u64 },
+                            Entry {
+                                key: self.node_key(cur),
+                                ptr: cur as u64,
+                            },
+                            Entry {
+                                key: self.node_key(s),
+                                ptr: s as u64,
+                            },
                         ];
-                        self.root = self.alloc(Node { leaf: false, entries });
+                        self.root = self.alloc(Node {
+                            leaf: false,
+                            entries,
+                        });
                     }
                     return;
                 }
@@ -159,9 +186,16 @@ impl<G: Gist> Tree<G> {
         let old = std::mem::take(&mut self.nodes[n].entries);
         let keys: Vec<G::Key> = old.iter().map(|e| e.key.clone()).collect();
         let (a, b) = G::pick_split(&keys);
-        assert!(a.len() >= self.min && b.len() >= self.min, "pick_split must respect the minimum fill");
+        assert!(
+            a.len() >= self.min && b.len() >= self.min,
+            "pick_split must respect the minimum fill"
+        );
         let mut slots: Vec<Option<Entry<G::Key>>> = old.into_iter().map(Some).collect();
-        let mut take = |idx: &[usize]| -> Vec<Entry<G::Key>> { idx.iter().map(|&i| slots[i].take().expect("index used twice")).collect() };
+        let mut take = |idx: &[usize]| -> Vec<Entry<G::Key>> {
+            idx.iter()
+                .map(|&i| slots[i].take().expect("index used twice"))
+                .collect()
+        };
         let (ea, eb) = (take(&a), take(&b));
         self.nodes[n].entries = ea;
         self.alloc(Node { leaf, entries: eb })
@@ -203,7 +237,12 @@ impl<G: Gist> Tree<G> {
             let node = &self.nodes[ptr as usize];
             for e in &node.entries {
                 seq += 1;
-                heap.push(Reverse((G::min_dist(&e.key, t).to_bits(), seq, node.leaf, e.ptr)));
+                heap.push(Reverse((
+                    G::min_dist(&e.key, t).to_bits(),
+                    seq,
+                    node.leaf,
+                    e.ptr,
+                )));
             }
         }
         out
@@ -233,9 +272,18 @@ impl<G: Gist> Tree<G> {
         true
     }
 
-    fn delete_rec(&mut self, n: usize, key: &G::Key, id: u64, orphans: &mut Vec<(G::Key, u64)>) -> bool {
+    fn delete_rec(
+        &mut self,
+        n: usize,
+        key: &G::Key,
+        id: u64,
+        orphans: &mut Vec<(G::Key, u64)>,
+    ) -> bool {
         if self.nodes[n].leaf {
-            let pos = self.nodes[n].entries.iter().position(|e| e.ptr == id && G::same(&e.key, key));
+            let pos = self.nodes[n]
+                .entries
+                .iter()
+                .position(|e| e.ptr == id && G::same(&e.key, key));
             return match pos {
                 Some(p) => {
                     self.nodes[n].entries.remove(p);
@@ -285,7 +333,12 @@ impl<G: Gist> Tree<G> {
         let node = &self.nodes[n];
         assert!(node.entries.len() <= self.max, "overflow");
         if !is_root {
-            assert!(node.entries.len() >= self.min, "underflow ({} < {})", node.entries.len(), self.min);
+            assert!(
+                node.entries.len() >= self.min,
+                "underflow ({} < {})",
+                node.entries.len(),
+                self.min
+            );
         }
         if node.leaf {
             return (1, node.entries.len());
@@ -298,7 +351,10 @@ impl<G: Gist> Tree<G> {
             assert!(height == 0 || height == h, "leaves at different depths");
             height = h;
             count += k;
-            assert!(G::same(&e.key, &self.node_key(c)), "parent key is not the union of the child's keys");
+            assert!(
+                G::same(&e.key, &self.node_key(c)),
+                "parent key is not the union of the child's keys"
+            );
         }
         (height + 1, count)
     }
@@ -335,7 +391,10 @@ impl Gist for Ranges {
         !(k.hi < q.0 || k.lo > q.1) // interval overlap; for a point key this is "inside the range"
     }
     fn union(keys: &[Span]) -> Span {
-        Span { lo: keys.iter().map(|k| k.lo).min().unwrap(), hi: keys.iter().map(|k| k.hi).max().unwrap() }
+        Span {
+            lo: keys.iter().map(|k| k.lo).min().unwrap(),
+            hi: keys.iter().map(|k| k.hi).max().unwrap(),
+        }
     }
     fn penalty(old: &Span, new: &Span) -> f64 {
         // How much the interval must widen. Zero when `new` already lies inside, which is the B-tree's "go to the right child".
@@ -356,7 +415,13 @@ impl Gist for Ranges {
         o.lo <= i.lo && i.hi <= o.hi
     }
     fn min_dist(k: &Span, t: &i64) -> f64 {
-        if *t < k.lo { (k.lo - t) as f64 } else if *t > k.hi { (t - k.hi) as f64 } else { 0.0 }
+        if *t < k.lo {
+            (k.lo - t) as f64
+        } else if *t > k.hi {
+            (t - k.hi) as f64
+        } else {
+            0.0
+        }
     }
 }
 
@@ -394,11 +459,20 @@ impl Gist for Rects {
     type Target = (f64, f64);
     fn consistent(k: &Rect, q: &RectQuery, leaf: bool) -> bool {
         // Internal levels always use overlap: a child can hold a "within" match whenever its bounding box merely overlaps.
-        if leaf && q.within { k.inside(&q.area) } else { k.overlaps(&q.area) }
+        if leaf && q.within {
+            k.inside(&q.area)
+        } else {
+            k.overlaps(&q.area)
+        }
     }
     fn union(keys: &[Rect]) -> Rect {
         let f = |g: fn(&Rect) -> f64, m: fn(f64, f64) -> f64| keys.iter().map(g).reduce(m).unwrap();
-        Rect { x0: f(|r| r.x0, f64::min), y0: f(|r| r.y0, f64::min), x1: f(|r| r.x1, f64::max), y1: f(|r| r.y1, f64::max) }
+        Rect {
+            x0: f(|r| r.x0, f64::min),
+            y0: f(|r| r.y0, f64::min),
+            x1: f(|r| r.x1, f64::max),
+            y1: f(|r| r.y1, f64::max),
+        }
     }
     fn penalty(old: &Rect, new: &Rect) -> f64 {
         // Guttman's least-enlargement rule, with a tiny tie-break towards the smaller box.
@@ -416,7 +490,11 @@ impl Gist for Rects {
         let use_x = spread(&cx) >= spread(&cy);
         let mut idx: Vec<usize> = (0..keys.len()).collect();
         idx.sort_by(|&a, &b| {
-            let (ka, kb) = if use_x { (cx(&keys[a]), cx(&keys[b])) } else { (cy(&keys[a]), cy(&keys[b])) };
+            let (ka, kb) = if use_x {
+                (cx(&keys[a]), cx(&keys[b]))
+            } else {
+                (cy(&keys[a]), cy(&keys[b]))
+            };
             ka.partial_cmp(&kb).unwrap().then(a.cmp(&b))
         });
         let b = idx.split_off(idx.len() / 2);
@@ -451,7 +529,8 @@ fn run<G: Gist>(w: Workload<G>, max: usize, ops: usize, seed: u64) {
     let mut rng = Rng(seed);
     let mut tree: Tree<G> = Tree::new(max);
     let mut live: Vec<(G::Key, u64)> = vec![];
-    let (mut next_id, mut searches, mut visited_sum, mut knn_checks, mut max_h) = (0u64, 0usize, 0usize, 0usize, 1);
+    let (mut next_id, mut searches, mut visited_sum, mut knn_checks, mut max_h) =
+        (0u64, 0usize, 0usize, 0usize, 1);
     for step in 0..ops {
         let r = rng.below(100);
         if r < 55 || live.is_empty() {
@@ -461,12 +540,20 @@ fn run<G: Gist>(w: Workload<G>, max: usize, ops: usize, seed: u64) {
             next_id += 1;
         } else if r < 80 {
             let (k, id) = live.swap_remove(rng.below(live.len() as u64) as usize);
-            assert!(tree.delete(&k, id), "{}: live record not found on delete", w.name);
+            assert!(
+                tree.delete(&k, id),
+                "{}: live record not found on delete",
+                w.name
+            );
             assert!(!tree.delete(&k, id), "{}: double delete must fail", w.name);
         } else if r < 92 {
             let q = (w.gen_query)(&mut rng);
             let (mut got, visited) = tree.search(&q);
-            let mut want: Vec<u64> = live.iter().filter(|(k, _)| (w.oracle_match)(k, &q)).map(|(_, i)| *i).collect();
+            let mut want: Vec<u64> = live
+                .iter()
+                .filter(|(k, _)| (w.oracle_match)(k, &q))
+                .map(|(_, i)| *i)
+                .collect();
             got.sort();
             want.sort();
             assert_eq!(got, want, "{}: search mismatch at step {step}", w.name);
@@ -476,12 +563,19 @@ fn run<G: Gist>(w: Workload<G>, max: usize, ops: usize, seed: u64) {
             let t = (w.gen_target)(&mut rng);
             let k = 1 + rng.below(8) as usize;
             let got: Vec<f64> = tree.nearest(&t, k).iter().map(|x| x.0).collect();
-            let mut want: Vec<f64> = live.iter().map(|(key, _)| (w.oracle_dist)(key, &t)).collect();
+            let mut want: Vec<f64> = live
+                .iter()
+                .map(|(key, _)| (w.oracle_dist)(key, &t))
+                .collect();
             want.sort_by(|a, b| a.partial_cmp(b).unwrap());
             want.truncate(k);
             assert_eq!(got.len(), want.len(), "{}: kNN count", w.name);
             for (a, b) in got.iter().zip(&want) {
-                assert!((a - b).abs() < 1e-9, "{}: kNN distance mismatch {got:?} vs {want:?}", w.name);
+                assert!(
+                    (a - b).abs() < 1e-9,
+                    "{}: kNN distance mismatch {got:?} vs {want:?}",
+                    w.name
+                );
             }
             knn_checks += 1;
         }
@@ -532,18 +626,49 @@ fn main() {
             name: "rects",
             gen_key: |r| {
                 let (x, y) = (r.below(1000) as f64, r.below(1000) as f64);
-                Rect { x0: x, y0: y, x1: x + r.below(30) as f64, y1: y + r.below(30) as f64 }
+                Rect {
+                    x0: x,
+                    y0: y,
+                    x1: x + r.below(30) as f64,
+                    y1: y + r.below(30) as f64,
+                }
             },
             gen_query: |r| {
                 let (x, y) = (r.below(1000) as f64, r.below(1000) as f64);
-                let area = Rect { x0: x, y0: y, x1: x + r.below(200) as f64, y1: y + r.below(200) as f64 };
-                RectQuery { area, within: r.below(2) == 0 }
+                let area = Rect {
+                    x0: x,
+                    y0: y,
+                    x1: x + r.below(200) as f64,
+                    y1: y + r.below(200) as f64,
+                };
+                RectQuery {
+                    area,
+                    within: r.below(2) == 0,
+                }
             },
             gen_target: |r| (r.below(1000) as f64, r.below(1000) as f64),
-            oracle_match: |k, q| if q.within { k.inside(&q.area) } else { k.overlaps(&q.area) },
+            oracle_match: |k, q| {
+                if q.within {
+                    k.inside(&q.area)
+                } else {
+                    k.overlaps(&q.area)
+                }
+            },
             oracle_dist: |k, t| {
-                let dx = if t.0 < k.x0 { k.x0 - t.0 } else if t.0 > k.x1 { t.0 - k.x1 } else { 0.0 };
-                let dy = if t.1 < k.y0 { k.y0 - t.1 } else if t.1 > k.y1 { t.1 - k.y1 } else { 0.0 };
+                let dx = if t.0 < k.x0 {
+                    k.x0 - t.0
+                } else if t.0 > k.x1 {
+                    t.0 - k.x1
+                } else {
+                    0.0
+                };
+                let dy = if t.1 < k.y0 {
+                    k.y0 - t.1
+                } else if t.1 > k.y1 {
+                    t.1 - k.y1
+                } else {
+                    0.0
+                };
                 (dx * dx + dy * dy).sqrt()
             },
         },
@@ -557,10 +682,33 @@ fn main() {
     let mut t: Tree<Rects> = Tree::new(10);
     for i in 0..4000u64 {
         let (x, y) = (rng.below(2000) as f64, rng.below(2000) as f64);
-        t.insert(Rect { x0: x, y0: y, x1: x + 3.0, y1: y + 3.0 }, i);
+        t.insert(
+            Rect {
+                x0: x,
+                y0: y,
+                x1: x + 3.0,
+                y1: y + 3.0,
+            },
+            i,
+        );
     }
-    let (_, visited) = t.search(&RectQuery { area: Rect { x0: 100.0, y0: 100.0, x1: 160.0, y1: 160.0 }, within: false });
-    assert!(visited * 5 < t.live_nodes(), "a small window query should prune most of the tree");
-    println!("pruning: small window visited {visited} of {} nodes (height {})", t.live_nodes(), t.height());
+    let (_, visited) = t.search(&RectQuery {
+        area: Rect {
+            x0: 100.0,
+            y0: 100.0,
+            x1: 160.0,
+            y1: 160.0,
+        },
+        within: false,
+    });
+    assert!(
+        visited * 5 < t.live_nodes(),
+        "a small window query should prune most of the tree"
+    );
+    println!(
+        "pruning: small window visited {visited} of {} nodes (height {})",
+        t.live_nodes(),
+        t.height()
+    );
     println!("all GiST checks passed");
 }

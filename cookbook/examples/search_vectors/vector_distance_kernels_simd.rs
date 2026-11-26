@@ -110,7 +110,12 @@ fn l2_unroll4(a: &[f32], b: &[f32]) -> f32 {
     let (mut s0, mut s1, mut s2, mut s3) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
     let mut i = 0;
     while i + 4 <= n {
-        let (d0, d1, d2, d3) = (a[i] - b[i], a[i + 1] - b[i + 1], a[i + 2] - b[i + 2], a[i + 3] - b[i + 3]);
+        let (d0, d1, d2, d3) = (
+            a[i] - b[i],
+            a[i + 1] - b[i + 1],
+            a[i + 2] - b[i + 2],
+            a[i + 3] - b[i + 3],
+        );
         s0 += d0 * d0;
         s1 += d1 * d1;
         s2 += d2 * d2;
@@ -183,7 +188,11 @@ mod x86 {
         // SAFETY: every load reads 8 floats at offset i with i + 16 <= n (or i + 8 <= n), inside both slices.
         while i + 16 <= n {
             s0 = _mm256_fmadd_ps(_mm256_loadu_ps(pa.add(i)), _mm256_loadu_ps(pb.add(i)), s0);
-            s1 = _mm256_fmadd_ps(_mm256_loadu_ps(pa.add(i + 8)), _mm256_loadu_ps(pb.add(i + 8)), s1);
+            s1 = _mm256_fmadd_ps(
+                _mm256_loadu_ps(pa.add(i + 8)),
+                _mm256_loadu_ps(pb.add(i + 8)),
+                s1,
+            );
             i += 16;
         }
         if i + 8 <= n {
@@ -206,7 +215,10 @@ mod x86 {
         // SAFETY: same bounds argument as dot_impl.
         while i + 16 <= n {
             let d0 = _mm256_sub_ps(_mm256_loadu_ps(pa.add(i)), _mm256_loadu_ps(pb.add(i)));
-            let d1 = _mm256_sub_ps(_mm256_loadu_ps(pa.add(i + 8)), _mm256_loadu_ps(pb.add(i + 8)));
+            let d1 = _mm256_sub_ps(
+                _mm256_loadu_ps(pa.add(i + 8)),
+                _mm256_loadu_ps(pb.add(i + 8)),
+            );
             s0 = _mm256_fmadd_ps(d0, d0, s0);
             s1 = _mm256_fmadd_ps(d1, d1, s1);
             i += 16;
@@ -244,7 +256,8 @@ mod x86 {
         let (ca, cb) = (a.chunks_exact(8), b.chunks_exact(8));
         let (ra, rb) = (ca.remainder(), cb.remainder());
         for (x, y) in ca.zip(cb) {
-            let w = u64::from_le_bytes(x.try_into().unwrap()) ^ u64::from_le_bytes(y.try_into().unwrap());
+            let w = u64::from_le_bytes(x.try_into().unwrap())
+                ^ u64::from_le_bytes(y.try_into().unwrap());
             total += w.count_ones(); // compiles to the POPCNT instruction under this target_feature
         }
         for (x, y) in ra.iter().zip(rb) {
@@ -274,7 +287,11 @@ mod arm {
         // SAFETY: each iteration loads 4 floats at i, i+4, i+8, i+12 with i + 16 <= n, inside both slices.
         while i + 16 <= n {
             for j in 0..4 {
-                s[j] = vfmaq_f32(s[j], vld1q_f32(pa.add(i + 4 * j)), vld1q_f32(pb.add(i + 4 * j)));
+                s[j] = vfmaq_f32(
+                    s[j],
+                    vld1q_f32(pa.add(i + 4 * j)),
+                    vld1q_f32(pb.add(i + 4 * j)),
+                );
             }
             i += 16;
         }
@@ -362,16 +379,36 @@ struct Kernels {
 }
 fn variants() -> Vec<Kernels> {
     let mut v = vec![
-        Kernels { name: "scalar", dot: dot_scalar, l2: l2_scalar },
-        Kernels { name: "unroll4", dot: dot_unroll4, l2: l2_unroll4 },
-        Kernels { name: "chunked", dot: dot_chunked, l2: l2_chunked },
+        Kernels {
+            name: "scalar",
+            dot: dot_scalar,
+            l2: l2_scalar,
+        },
+        Kernels {
+            name: "unroll4",
+            dot: dot_unroll4,
+            l2: l2_unroll4,
+        },
+        Kernels {
+            name: "chunked",
+            dot: dot_chunked,
+            l2: l2_chunked,
+        },
     ];
     #[cfg(target_arch = "x86_64")]
     if x86::available() {
-        v.push(Kernels { name: "avx2_fma", dot: x86::dot, l2: x86::l2 });
+        v.push(Kernels {
+            name: "avx2_fma",
+            dot: x86::dot,
+            l2: x86::l2,
+        });
     }
     #[cfg(target_arch = "aarch64")]
-    v.push(Kernels { name: "neon", dot: arm::dot, l2: arm::l2 });
+    v.push(Kernels {
+        name: "neon",
+        dot: arm::dot,
+        l2: arm::l2,
+    });
     v
 }
 fn best() -> &'static Kernels {
@@ -379,7 +416,8 @@ fn best() -> &'static Kernels {
     BEST.get_or_init(|| *variants().last().unwrap())
 }
 fn hamming_variants() -> Vec<(&'static str, HamKernel)> {
-    let mut v: Vec<(&'static str, HamKernel)> = vec![("scalar", hamming_scalar), ("u64_words", hamming_u64)];
+    let mut v: Vec<(&'static str, HamKernel)> =
+        vec![("scalar", hamming_scalar), ("u64_words", hamming_u64)];
     #[cfg(target_arch = "x86_64")]
     if is_x86_feature_detected!("popcnt") {
         v.push(("popcnt", x86::hamming));
@@ -396,7 +434,9 @@ fn hamming_u64(a: &[u8], b: &[u8]) -> u32 {
     let (ra, rb) = (ca.remainder(), cb.remainder());
     let mut t = 0u32;
     for (x, y) in ca.zip(cb) {
-        t += (u64::from_le_bytes(x.try_into().unwrap()) ^ u64::from_le_bytes(y.try_into().unwrap())).count_ones();
+        t += (u64::from_le_bytes(x.try_into().unwrap())
+            ^ u64::from_le_bytes(y.try_into().unwrap()))
+        .count_ones();
     }
     t + hamming_scalar(ra, rb)
 }
@@ -409,7 +449,11 @@ fn neg_ip(k: &Kernels, a: &[f32], b: &[f32]) -> f32 {
 /// Cosine distance; a zero vector has no direction, so by convention distance 1 (similarity 0) instead of NaN.
 fn cosine(k: &Kernels, a: &[f32], b: &[f32]) -> f32 {
     let (d, na, nb) = ((k.dot)(a, b), (k.dot)(a, a), (k.dot)(b, b));
-    if na == 0.0 || nb == 0.0 { 1.0 } else { 1.0 - d / (na.sqrt() * nb.sqrt()) }
+    if na == 0.0 || nb == 0.0 {
+        1.0
+    } else {
+        1.0 - d / (na.sqrt() * nb.sqrt())
+    }
 }
 /// L2 through the dot product with precomputed squared norms; clamped because cancellation can make it slightly negative.
 fn l2_via_norms(k: &Kernels, a: &[f32], na: f32, b: &[f32], nb: f32) -> f32 {
@@ -428,12 +472,19 @@ fn dot_f64(a: &[f32], b: &[f32]) -> (f64, f64) {
     (s, abs)
 }
 fn l2_f64(a: &[f32], b: &[f32]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| (*x as f64 - *y as f64).powi(2)).sum()
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| (*x as f64 - *y as f64).powi(2))
+        .sum()
 }
 fn cos_f64(a: &[f32], b: &[f32]) -> f64 {
     let (d, _) = dot_f64(a, b);
     let (na, nb) = (dot_f64(a, a).0, dot_f64(b, b).0);
-    if na == 0.0 || nb == 0.0 { 1.0 } else { 1.0 - d / (na.sqrt() * nb.sqrt()) }
+    if na == 0.0 || nb == 0.0 {
+        1.0
+    } else {
+        1.0 - d / (na.sqrt() * nb.sqrt())
+    }
 }
 
 // ---------- half precision and int8 storage ----------
@@ -510,7 +561,11 @@ fn dot_f16(a: &[u16], b: &[u16]) -> f32 {
             lanes[l] += f16_to_f32(x[l]) * f16_to_f32(y[l]); // widen per element: the memory read is half the size
         }
     }
-    let tail: f32 = ra.iter().zip(rb).map(|(x, y)| f16_to_f32(*x) * f16_to_f32(*y)).sum();
+    let tail: f32 = ra
+        .iter()
+        .zip(rb)
+        .map(|(x, y)| f16_to_f32(*x) * f16_to_f32(*y))
+        .sum();
     lanes.iter().sum::<f32>() + tail
 }
 fn dot_bf16(a: &[u16], b: &[u16]) -> f32 {
@@ -522,7 +577,11 @@ fn dot_bf16(a: &[u16], b: &[u16]) -> f32 {
             lanes[l] += bf16_to_f32(x[l]) * bf16_to_f32(y[l]);
         }
     }
-    let tail: f32 = ra.iter().zip(rb).map(|(x, y)| bf16_to_f32(*x) * bf16_to_f32(*y)).sum();
+    let tail: f32 = ra
+        .iter()
+        .zip(rb)
+        .map(|(x, y)| bf16_to_f32(*x) * bf16_to_f32(*y))
+        .sum();
     lanes.iter().sum::<f32>() + tail
 }
 
@@ -534,7 +593,12 @@ struct QVec {
 fn quantize_i8(x: &[f32]) -> QVec {
     let m = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
     let scale = if m == 0.0 { 1.0 } else { m / 127.0 };
-    QVec { q: x.iter().map(|v| (v / scale).round().clamp(-127.0, 127.0) as i8).collect(), scale }
+    QVec {
+        q: x.iter()
+            .map(|v| (v / scale).round().clamp(-127.0, 127.0) as i8)
+            .collect(),
+        scale,
+    }
 }
 /// Integer dot, i32 accumulators: exact as long as dim * 127 * 127 < 2^31 (dim < 133k).
 fn dot_i8(a: &[i8], b: &[i8]) -> i32 {
@@ -546,10 +610,17 @@ fn dot_i8(a: &[i8], b: &[i8]) -> i32 {
             lanes[l] += x[l] as i32 * y[l] as i32; // LLVM maps this to widening multiply-add (pmaddwd / sdot-like)
         }
     }
-    lanes.iter().sum::<i32>() + ra.iter().zip(rb).map(|(x, y)| *x as i32 * *y as i32).sum::<i32>()
+    lanes.iter().sum::<i32>()
+        + ra.iter()
+            .zip(rb)
+            .map(|(x, y)| *x as i32 * *y as i32)
+            .sum::<i32>()
 }
 fn l2_i8(a: &[i8], b: &[i8]) -> i32 {
-    a.iter().zip(b).map(|(x, y)| (*x as i32 - *y as i32).pow(2)).sum()
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| (*x as i32 - *y as i32).pow(2))
+        .sum()
 }
 
 // ---------- batch: one query vs a contiguous matrix ----------
@@ -677,12 +748,28 @@ fn make_pair(rng: &mut Rng, dim: usize, mag: Mag) -> (Vec<f32>, Vec<f32>) {
 
 const EPS: f64 = f32::EPSILON as f64;
 fn assert_close(what: &str, got: f64, want: f64, tol: f64) {
-    assert!((got - want).abs() <= tol, "{what}: got {got:e}, want {want:e}, tol {tol:e}");
+    assert!(
+        (got - want).abs() <= tol,
+        "{what}: got {got:e}, want {want:e}, tol {tol:e}"
+    );
 }
 
 fn test_float_kernels() {
-    let dims = [1usize, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 100, 127, 128, 129, 255, 300, 384, 513, 768, 1000];
-    let mags = [Mag::Normal, Mag::Normal, Mag::Normal, Mag::Huge, Mag::Tiny, Mag::HugeTiny, Mag::Zero, Mag::OneHot, Mag::Antipodal];
+    let dims = [
+        1usize, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 100, 127, 128, 129, 255,
+        300, 384, 513, 768, 1000,
+    ];
+    let mags = [
+        Mag::Normal,
+        Mag::Normal,
+        Mag::Normal,
+        Mag::Huge,
+        Mag::Tiny,
+        Mag::HugeTiny,
+        Mag::Zero,
+        Mag::OneHot,
+        Mag::Antipodal,
+    ];
     let mut rng = Rng(0x870_870_870);
     let ks = variants();
     let mut worst = 0.0f64;
@@ -697,20 +784,49 @@ fn test_float_kernels() {
         let n = dim as f64 + 8.0;
         for k in &ks {
             let d = (k.dot)(&a, &b) as f64;
-            assert_close(&format!("{} dot {mag:?} dim {dim}", k.name), d, d64, n * EPS * abs64 + 1e-37);
+            assert_close(
+                &format!("{} dot {mag:?} dim {dim}", k.name),
+                d,
+                d64,
+                n * EPS * abs64 + 1e-37,
+            );
             worst = worst.max((d - d64).abs() / (n * EPS * abs64 + 1e-37));
             let l = (k.l2)(&a, &b) as f64;
-            assert_close(&format!("{} l2 {mag:?} dim {dim}", k.name), l, l64, 4.0 * n * EPS * l64 + 1e-37);
+            assert_close(
+                &format!("{} l2 {mag:?} dim {dim}", k.name),
+                l,
+                l64,
+                4.0 * n * EPS * l64 + 1e-37,
+            );
             let c = cosine(k, &a, &b) as f64;
-            assert_close(&format!("{} cosine {mag:?} dim {dim}", k.name), c, c64, 8.0 * n * EPS + 1e-6);
-            assert_close(&format!("{} neg_ip", k.name), neg_ip(k, &a, &b) as f64, -d64, n * EPS * abs64 + 1e-37);
+            assert_close(
+                &format!("{} cosine {mag:?} dim {dim}", k.name),
+                c,
+                c64,
+                8.0 * n * EPS + 1e-6,
+            );
+            assert_close(
+                &format!("{} neg_ip", k.name),
+                neg_ip(k, &a, &b) as f64,
+                -d64,
+                n * EPS * abs64 + 1e-37,
+            );
             // norm trick: error is relative to the norms, not to the (possibly tiny) answer
             let v = l2_via_norms(k, &a, (k.dot)(&a, &a), &b, (k.dot)(&b, &b)) as f64;
             assert!(v >= 0.0);
-            assert_close(&format!("{} l2_via_norms {mag:?} dim {dim}", k.name), v, l64, 8.0 * n * EPS * (na64 + nb64) + 1e-37);
+            assert_close(
+                &format!("{} l2_via_norms {mag:?} dim {dim}", k.name),
+                v,
+                l64,
+                8.0 * n * EPS * (na64 + nb64) + 1e-37,
+            );
         }
     }
-    println!("float kernels ({} variants): 2000 pairs OK; worst dot error = {:.3} of the proven bound", ks.len(), worst);
+    println!(
+        "float kernels ({} variants): 2000 pairs OK; worst dot error = {:.3} of the proven bound",
+        ks.len(),
+        worst
+    );
 }
 
 fn test_hamming() {
@@ -720,13 +836,18 @@ fn test_hamming() {
         let len = rng.below(200) + 1; // bytes: includes every remainder modulo 8 and 16
         let a: Vec<u8> = (0..len).map(|_| rng.next_u64() as u8).collect();
         let b: Vec<u8> = (0..len).map(|_| rng.next_u64() as u8).collect();
-        let oracle: u32 = (0..len * 8).filter(|&i| (a[i / 8] >> (i % 8)) & 1 != (b[i / 8] >> (i % 8)) & 1).count() as u32;
+        let oracle: u32 = (0..len * 8)
+            .filter(|&i| (a[i / 8] >> (i % 8)) & 1 != (b[i / 8] >> (i % 8)) & 1)
+            .count() as u32;
         for (name, f) in &vs {
             assert_eq!(f(&a, &b), oracle, "hamming {name} len {len}");
         }
     }
     assert_eq!(hamming_scalar(&[0xff; 5], &[0x00; 5]), 40);
-    println!("hamming variants {:?}: 2000 random byte strings OK", vs.iter().map(|v| v.0).collect::<Vec<_>>());
+    println!(
+        "hamming variants {:?}: 2000 random byte strings OK",
+        vs.iter().map(|v| v.0).collect::<Vec<_>>()
+    );
 }
 
 fn test_half_and_int8() {
@@ -749,14 +870,20 @@ fn test_half_and_int8() {
         for nb in [h.wrapping_add(1), h.wrapping_sub(1)] {
             let z = f16_to_f32(nb);
             if z.is_finite() && (nb ^ h) & 0x8000 == 0 {
-                assert!((x - y).abs() <= (x - z).abs(), "f16 rounding of {x} chose {y}, neighbour {z} is nearer");
+                assert!(
+                    (x - y).abs() <= (x - z).abs(),
+                    "f16 rounding of {x} chose {y}, neighbour {z} is nearer"
+                );
             }
         }
         if x.abs() > 6.2e-5 && x.abs() < 60000.0 {
             worst_rel = worst_rel.max(((x - y) / x).abs() as f64);
         }
     }
-    assert!(worst_rel <= 2f64.powi(-11) * 1.0001, "f16 relative error {worst_rel:e} exceeds 2^-11");
+    assert!(
+        worst_rel <= 2f64.powi(-11) * 1.0001,
+        "f16 relative error {worst_rel:e} exceeds 2^-11"
+    );
     assert_eq!(f16_to_f32(f32_to_f16(1e6)), f32::INFINITY);
     assert_eq!(f16_to_f32(f32_to_f16(65504.0)), 65504.0); // largest finite half
     // bf16: 8 exponent bits keep f32 range; 8 bits of precision give relative error <= 2^-8
@@ -766,8 +893,14 @@ fn test_half_and_int8() {
         let y = bf16_to_f32(f32_to_bf16(x));
         worst_bf = worst_bf.max(((x - y) / x).abs() as f64);
     }
-    assert!(worst_bf <= 2f64.powi(-8) * 1.0001, "bf16 relative error {worst_bf:e}");
-    println!("f16: 65536 patterns round-trip, nearest-rounding verified, rel err {:.2e} (<= 2^-11); bf16 rel err {:.2e} (<= 2^-8)", worst_rel, worst_bf);
+    assert!(
+        worst_bf <= 2f64.powi(-8) * 1.0001,
+        "bf16 relative error {worst_bf:e}"
+    );
+    println!(
+        "f16: 65536 patterns round-trip, nearest-rounding verified, rel err {:.2e} (<= 2^-11); bf16 rel err {:.2e} (<= 2^-8)",
+        worst_rel, worst_bf
+    );
 
     // dot products on stored formats are checked against the f64 dot of the DECODED values (exact kernel check) ...
     let mut rng = Rng(0xdd);
@@ -775,28 +908,67 @@ fn test_half_and_int8() {
         let dim = [1usize, 7, 8, 9, 33, 100, 129, 300, 768][rng.below(9)];
         let a: Vec<f32> = (0..dim).map(|_| rng.gauss()).collect();
         let b: Vec<f32> = (0..dim).map(|_| rng.gauss()).collect();
-        let (ah, bh): (Vec<u16>, Vec<u16>) = (a.iter().map(|x| f32_to_f16(*x)).collect(), b.iter().map(|x| f32_to_f16(*x)).collect());
-        let (da, db): (Vec<f32>, Vec<f32>) = (ah.iter().map(|h| f16_to_f32(*h)).collect(), bh.iter().map(|h| f16_to_f32(*h)).collect());
+        let (ah, bh): (Vec<u16>, Vec<u16>) = (
+            a.iter().map(|x| f32_to_f16(*x)).collect(),
+            b.iter().map(|x| f32_to_f16(*x)).collect(),
+        );
+        let (da, db): (Vec<f32>, Vec<f32>) = (
+            ah.iter().map(|h| f16_to_f32(*h)).collect(),
+            bh.iter().map(|h| f16_to_f32(*h)).collect(),
+        );
         let (want, abs) = dot_f64(&da, &db);
-        assert_close("dot_f16", dot_f16(&ah, &bh) as f64, want, (dim as f64 + 8.0) * EPS * abs + 1e-30);
-        let (ab, bb): (Vec<u16>, Vec<u16>) = (a.iter().map(|x| f32_to_bf16(*x)).collect(), b.iter().map(|x| f32_to_bf16(*x)).collect());
-        let (da, db): (Vec<f32>, Vec<f32>) = (ab.iter().map(|h| bf16_to_f32(*h)).collect(), bb.iter().map(|h| bf16_to_f32(*h)).collect());
+        assert_close(
+            "dot_f16",
+            dot_f16(&ah, &bh) as f64,
+            want,
+            (dim as f64 + 8.0) * EPS * abs + 1e-30,
+        );
+        let (ab, bb): (Vec<u16>, Vec<u16>) = (
+            a.iter().map(|x| f32_to_bf16(*x)).collect(),
+            b.iter().map(|x| f32_to_bf16(*x)).collect(),
+        );
+        let (da, db): (Vec<f32>, Vec<f32>) = (
+            ab.iter().map(|h| bf16_to_f32(*h)).collect(),
+            bb.iter().map(|h| bf16_to_f32(*h)).collect(),
+        );
         let (want, abs) = dot_f64(&da, &db);
-        assert_close("dot_bf16", dot_bf16(&ab, &bb) as f64, want, (dim as f64 + 8.0) * EPS * abs + 1e-30);
+        assert_close(
+            "dot_bf16",
+            dot_bf16(&ab, &bb) as f64,
+            want,
+            (dim as f64 + 8.0) * EPS * abs + 1e-30,
+        );
         // ... and the i8 integer dot is EXACT; the dequantised result obeys a rigorous quantisation bound.
         let (qa, qb) = (quantize_i8(&a), quantize_i8(&b));
-        let exact: i64 = qa.q.iter().zip(&qb.q).map(|(x, y)| *x as i64 * *y as i64).sum();
+        let exact: i64 =
+            qa.q.iter()
+                .zip(&qb.q)
+                .map(|(x, y)| *x as i64 * *y as i64)
+                .sum();
         assert_eq!(dot_i8(&qa.q, &qb.q) as i64, exact);
-        let l2exact: i64 = qa.q.iter().zip(&qb.q).map(|(x, y)| (*x as i64 - *y as i64).pow(2)).sum();
+        let l2exact: i64 =
+            qa.q.iter()
+                .zip(&qb.q)
+                .map(|(x, y)| (*x as i64 - *y as i64).pow(2))
+                .sum();
         assert_eq!(l2_i8(&qa.q, &qb.q) as i64, l2exact);
         let approx = dot_i8(&qa.q, &qb.q) as f64 * qa.scale as f64 * qb.scale as f64;
         let (truth, _) = dot_f64(&a, &b);
         let (ea, eb) = (qa.scale as f64 / 2.0, qb.scale as f64 / 2.0);
-        let (sa, sb): (f64, f64) = (a.iter().map(|x| x.abs() as f64).sum(), b.iter().map(|x| x.abs() as f64).sum());
+        let (sa, sb): (f64, f64) = (
+            a.iter().map(|x| x.abs() as f64).sum(),
+            b.iter().map(|x| x.abs() as f64).sum(),
+        );
         let bound = ea * sb + eb * sa + dim as f64 * ea * eb;
-        assert!((approx - truth).abs() <= bound * 1.001 + 1e-9, "i8 dot error {} > bound {bound}", (approx - truth).abs());
+        assert!(
+            (approx - truth).abs() <= bound * 1.001 + 1e-9,
+            "i8 dot error {} > bound {bound}",
+            (approx - truth).abs()
+        );
     }
-    println!("dot_f16 / dot_bf16 match f64 oracle on decoded values; i8 dot and L2 are exact in i32; dequantised error within the proven bound");
+    println!(
+        "dot_f16 / dot_bf16 match f64 oracle on decoded values; i8 dot and L2 are exact in i32; dequantised error within the proven bound"
+    );
 }
 
 fn test_norm_trick_cancellation() {
@@ -813,15 +985,27 @@ fn test_norm_trick_cancellation() {
         let v = l2_via_norms(k, &base, (k.dot)(&base, &base), &b, (k.dot)(&b, &b)) as f64;
         trick_err = trick_err.max((v - truth).abs() / truth);
     }
-    println!("near-duplicates at offset 100: relative error of squared L2 -> direct {direct_err:.1e}, norm trick {trick_err:.1e}");
+    println!(
+        "near-duplicates at offset 100: relative error of squared L2 -> direct {direct_err:.1e}, norm trick {trick_err:.1e}"
+    );
     assert!(direct_err < 1e-3);
-    assert!(trick_err > direct_err * 10.0, "cancellation should visibly hurt the norm trick");
+    assert!(
+        trick_err > direct_err * 10.0,
+        "cancellation should visibly hurt the norm trick"
+    );
 }
 
 fn test_batch_and_early_abandon() {
     let mut rng = Rng(0xba7c4);
     let k = best();
-    for &(rows, dim) in &[(1usize, 5usize), (7, 33), (8, 64), (9, 100), (100, 129), (257, 768)] {
+    for &(rows, dim) in &[
+        (1usize, 5usize),
+        (7, 33),
+        (8, 64),
+        (9, 100),
+        (100, 129),
+        (257, 768),
+    ] {
         let mat: Vec<f32> = (0..rows * dim).map(|_| rng.gauss()).collect();
         let q: Vec<f32> = (0..dim).map(|_| rng.gauss()).collect();
         let mut row_out = vec![0.0f32; rows];
@@ -848,14 +1032,28 @@ fn test_batch_and_early_abandon() {
         total += dim;
         saved += dim - read;
         if truth <= bound as f64 * 0.999 {
-            assert_close("early abandon (finished)", got as f64, truth, 4.0 * (dim as f64 + 8.0) * EPS * truth);
+            assert_close(
+                "early abandon (finished)",
+                got as f64,
+                truth,
+                4.0 * (dim as f64 + 8.0) * EPS * truth,
+            );
             assert_eq!(read, dim);
         } else if truth > bound as f64 * 1.001 {
-            assert!(got > bound || read == dim, "abandoned result must exceed the bound");
-            assert!(got as f64 <= truth * (1.0 + 1e-4), "partial sum cannot exceed the full distance");
+            assert!(
+                got > bound || read == dim,
+                "abandoned result must exceed the bound"
+            );
+            assert!(
+                got as f64 <= truth * (1.0 + 1e-4),
+                "partial sum cannot exceed the full distance"
+            );
         }
     }
-    println!("blocked and row-major batch kernels agree with the oracle; early abandon skipped {:.0}% of the dimension reads", 100.0 * saved as f64 / total as f64);
+    println!(
+        "blocked and row-major batch kernels agree with the oracle; early abandon skipped {:.0}% of the dimension reads",
+        100.0 * saved as f64 / total as f64
+    );
     assert!(saved > 0);
 }
 
@@ -868,18 +1066,28 @@ fn test_summation() {
         (sum_lanes(&x) as f64 - exact).abs() / exact,
         (sum_kahan(&x) as f64 - exact).abs() / exact,
     );
-    println!("sum of 2e6 x 0.1f32, relative error: naive {e_naive:.1e}, 16 lanes {e_lanes:.1e}, Kahan {e_kahan:.1e}");
+    println!(
+        "sum of 2e6 x 0.1f32, relative error: naive {e_naive:.1e}, 16 lanes {e_lanes:.1e}, Kahan {e_kahan:.1e}"
+    );
     assert!(e_kahan <= e_lanes + 1e-12 && e_lanes < e_naive && e_kahan < 1e-6);
     // order dependence: the same multiset summed forwards and backwards is not bit-identical in general
     let mut rng = Rng(0x0dd);
-    let v: Vec<f32> = (0..10_000).map(|_| rng.gauss() * 10f32.powi(rng.below(6) as i32 - 3)).collect();
+    let v: Vec<f32> = (0..10_000)
+        .map(|_| rng.gauss() * 10f32.powi(rng.below(6) as i32 - 3))
+        .collect();
     let rev: Vec<f32> = v.iter().rev().copied().collect();
     let (f, r) = (sum_naive(&v), sum_naive(&rev));
-    println!("same numbers, forward vs reverse order: {f:e} vs {r:e} (bit-identical: {})", f.to_bits() == r.to_bits());
+    println!(
+        "same numbers, forward vs reverse order: {f:e} vs {r:e} (bit-identical: {})",
+        f.to_bits() == r.to_bits()
+    );
     let oracle: f64 = v.iter().map(|x| *x as f64).sum();
     let abs: f64 = v.iter().map(|x| x.abs() as f64).sum();
     for s in [f, r, sum_lanes(&v), sum_kahan(&v)] {
-        assert!((s as f64 - oracle).abs() <= 10_000.0 * EPS * abs, "sum outside the n*eps*sum|x| bound");
+        assert!(
+            (s as f64 - oracle).abs() <= 10_000.0 * EPS * abs,
+            "sum outside the n*eps*sum|x| bound"
+        );
     }
     // consequence for search: two kernels can disagree in the last bits, so equal-distance ties must be broken by id, not by float luck.
 }
@@ -891,11 +1099,18 @@ fn bench() {
     let mat: Vec<f32> = (0..rows * dim).map(|_| rng.gauss()).collect();
     let q: Vec<f32> = (0..dim).map(|_| rng.gauss()).collect();
     let mut out = vec![0.0f32; rows];
-    println!("\nbench: 1 query vs {rows} x {dim}-dim f32 ({} MB, larger than L2 so this is bandwidth-bound)", rows * dim * 4 / (1 << 20));
+    println!(
+        "\nbench: 1 query vs {rows} x {dim}-dim f32 ({} MB, larger than L2 so this is bandwidth-bound)",
+        rows * dim * 4 / (1 << 20)
+    );
     println!("{:<22} {:>10} {:>10}", "kernel", "GFLOP/s", "GB/s");
     let report = |name: &str, secs: f64, reps: usize, flops_per: f64, bytes_per: f64| {
         let n = (rows * reps) as f64;
-        println!("{name:<22} {:>10.2} {:>10.2}", n * flops_per / secs / 1e9, n * bytes_per / secs / 1e9);
+        println!(
+            "{name:<22} {:>10.2} {:>10.2}",
+            n * flops_per / secs / 1e9,
+            n * bytes_per / secs / 1e9
+        );
     };
     let reps = 20;
     for k in variants() {
@@ -906,7 +1121,13 @@ fn bench() {
             }
             black_box(&out);
         }
-        report(&format!("dot {}", k.name), t.elapsed().as_secs_f64(), reps, 2.0 * dim as f64, 4.0 * dim as f64);
+        report(
+            &format!("dot {}", k.name),
+            t.elapsed().as_secs_f64(),
+            reps,
+            2.0 * dim as f64,
+            4.0 * dim as f64,
+        );
     }
     let blocked = BlockedMat::from_rows(&mat, dim);
     let t = Instant::now();
@@ -914,7 +1135,13 @@ fn bench() {
         blocked.dot_all(black_box(&q), &mut out);
         black_box(&out);
     }
-    report("dot blocked8 layout", t.elapsed().as_secs_f64(), reps, 2.0 * dim as f64, 4.0 * dim as f64);
+    report(
+        "dot blocked8 layout",
+        t.elapsed().as_secs_f64(),
+        reps,
+        2.0 * dim as f64,
+        4.0 * dim as f64,
+    );
     let half: Vec<u16> = mat.iter().map(|x| f32_to_f16(*x)).collect();
     let qh: Vec<u16> = q.iter().map(|x| f32_to_f16(*x)).collect();
     let t = Instant::now();
@@ -924,9 +1151,18 @@ fn bench() {
         }
         black_box(&out);
     }
-    report("dot f16 (widen)", t.elapsed().as_secs_f64(), reps, 2.0 * dim as f64, 2.0 * dim as f64);
+    report(
+        "dot f16 (widen)",
+        t.elapsed().as_secs_f64(),
+        reps,
+        2.0 * dim as f64,
+        2.0 * dim as f64,
+    );
     let q8 = quantize_i8(&q).q;
-    let m8: Vec<i8> = mat.iter().map(|x| (x * 40.0).clamp(-127.0, 127.0) as i8).collect();
+    let m8: Vec<i8> = mat
+        .iter()
+        .map(|x| (x * 40.0).clamp(-127.0, 127.0) as i8)
+        .collect();
     let t = Instant::now();
     let mut acc = 0i64;
     for _ in 0..reps {
@@ -935,8 +1171,20 @@ fn bench() {
         }
     }
     black_box(acc);
-    report("dot i8 (i32 acc)", t.elapsed().as_secs_f64(), reps, 2.0 * dim as f64, dim as f64);
-    let codes: Vec<u8> = mat.iter().map(|x| (*x > 0.0) as u8).collect::<Vec<_>>().chunks(8).map(|c| c.iter().enumerate().fold(0u8, |a, (i, b)| a | (b << i))).collect();
+    report(
+        "dot i8 (i32 acc)",
+        t.elapsed().as_secs_f64(),
+        reps,
+        2.0 * dim as f64,
+        dim as f64,
+    );
+    let codes: Vec<u8> = mat
+        .iter()
+        .map(|x| (*x > 0.0) as u8)
+        .collect::<Vec<_>>()
+        .chunks(8)
+        .map(|c| c.iter().enumerate().fold(0u8, |a, (i, b)| a | (b << i)))
+        .collect();
     let cb = dim / 8;
     for (name, f) in hamming_variants() {
         let t = Instant::now();
@@ -947,12 +1195,22 @@ fn bench() {
             }
         }
         black_box(tot);
-        report(&format!("hamming {name} ({} bit)", dim), t.elapsed().as_secs_f64(), reps, dim as f64, cb as f64);
+        report(
+            &format!("hamming {name} ({} bit)", dim),
+            t.elapsed().as_secs_f64(),
+            reps,
+            dim as f64,
+            cb as f64,
+        );
     }
 }
 
 fn main() {
-    println!("kernels on this machine: {:?}; dispatch picks '{}'", variants().iter().map(|k| k.name).collect::<Vec<_>>(), best().name);
+    println!(
+        "kernels on this machine: {:?}; dispatch picks '{}'",
+        variants().iter().map(|k| k.name).collect::<Vec<_>>(),
+        best().name
+    );
     test_float_kernels();
     test_hamming();
     test_half_and_int8();

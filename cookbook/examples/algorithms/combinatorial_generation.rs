@@ -87,7 +87,12 @@ struct Combos {
 }
 impl Combos {
     fn new(n: usize, k: usize) -> Self {
-        Combos { n, c: (0..k).collect(), started: false, done: k > n }
+        Combos {
+            n,
+            c: (0..k).collect(),
+            started: false,
+            done: k > n,
+        }
     }
 }
 impl Iterator for Combos {
@@ -133,7 +138,10 @@ struct Gosper {
 impl Gosper {
     fn new(n: u32, k: u32) -> Self {
         let first = if k == 0 { 0 } else { (1u64 << k) - 1 };
-        Gosper { cur: if k > n { None } else { Some(first) }, limit: 1 << n }
+        Gosper {
+            cur: if k > n { None } else { Some(first) },
+            limit: 1 << n,
+        }
     }
 }
 impl Iterator for Gosper {
@@ -210,7 +218,12 @@ struct Heap {
 }
 impl Heap {
     fn new(n: usize) -> Self {
-        Heap { a: (0..n).collect(), c: vec![0; n], i: 1, first: true }
+        Heap {
+            a: (0..n).collect(),
+            c: vec![0; n],
+            i: 1,
+            first: true,
+        }
     }
 }
 impl Iterator for Heap {
@@ -248,7 +261,12 @@ struct Sjt {
 }
 impl Sjt {
     fn new(n: usize) -> Self {
-        Sjt { p: (0..n).collect(), dir: vec![-1; n], first: true, done: false }
+        Sjt {
+            p: (0..n).collect(),
+            dir: vec![-1; n],
+            first: true,
+            done: false,
+        }
     }
 }
 impl Iterator for Sjt {
@@ -324,7 +342,10 @@ struct Partitions {
 }
 impl Partitions {
     fn new(n: usize) -> Self {
-        Partitions { p: if n == 0 { vec![] } else { vec![n] }, done: false }
+        Partitions {
+            p: if n == 0 { vec![] } else { vec![n] },
+            done: false,
+        }
     }
 }
 impl Iterator for Partitions {
@@ -378,7 +399,10 @@ struct Rgs {
 }
 impl Rgs {
     fn new(n: usize) -> Self {
-        Rgs { a: vec![0; n], done: n == 0 }
+        Rgs {
+            a: vec![0; n],
+            done: n == 0,
+        }
     }
 }
 impl Iterator for Rgs {
@@ -499,7 +523,10 @@ fn word_to_tree(w: &[bool]) -> Tree {
             break;
         }
     }
-    Tree::Node(Box::new(word_to_tree(&w[1..close])), Box::new(word_to_tree(&w[close + 1..])))
+    Tree::Node(
+        Box::new(word_to_tree(&w[1..close])),
+        Box::new(word_to_tree(&w[close + 1..])),
+    )
 }
 
 fn tree_to_word(t: &Tree, out: &mut Vec<bool>) {
@@ -541,7 +568,12 @@ struct Lyndon {
 }
 impl Lyndon {
     fn new(n: usize, k: usize) -> Self {
-        Lyndon { w: vec![], n, k, started: false }
+        Lyndon {
+            w: vec![],
+            n,
+            k,
+            started: false,
+        }
     }
 }
 impl Iterator for Lyndon {
@@ -574,7 +606,10 @@ fn necklaces(n: usize, k: usize) -> Vec<Vec<usize>> {
 }
 
 fn de_bruijn(n: usize, k: usize) -> Vec<usize> {
-    Lyndon::new(n, k).filter(|w| n % w.len() == 0).flatten().collect()
+    Lyndon::new(n, k)
+        .filter(|w| n % w.len() == 0)
+        .flatten()
+        .collect()
 }
 
 fn gcd(a: usize, b: usize) -> usize {
@@ -592,7 +627,17 @@ fn necklace_count_formula(n: usize, k: usize) -> usize {
 }
 
 fn min_rotation(w: &[usize]) -> Vec<usize> {
-    (0..w.len()).map(|r| w.iter().cycle().skip(r).take(w.len()).cloned().collect::<Vec<_>>()).min().unwrap()
+    (0..w.len())
+        .map(|r| {
+            w.iter()
+                .cycle()
+                .skip(r)
+                .take(w.len())
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .min()
+        .unwrap()
 }
 
 fn main() {
@@ -610,9 +655,16 @@ fn main() {
         for (i, &g) in codes.iter().enumerate() {
             assert_eq!(gray_inverse(g), i as u64);
         }
-        assert_eq!((codes[0] ^ codes[codes.len() - 1]).count_ones(), 1, "cyclic");
+        assert_eq!(
+            (codes[0] ^ codes[codes.len() - 1]).count_ones(),
+            1,
+            "cyclic"
+        );
     }
-    println!("Gray(3): {:?}", Gray::new(3).map(|g| format!("{g:03b}")).collect::<Vec<_>>());
+    println!(
+        "Gray(3): {:?}",
+        Gray::new(3).map(|g| format!("{g:03b}")).collect::<Vec<_>>()
+    );
 
     // ---- combinations
     for n in 0..=12usize {
@@ -623,33 +675,51 @@ fn main() {
             sorted.sort();
             assert_eq!(sorted, lex, "lexicographic order");
             // oracle: filter all masks by popcount
-            let brute: Vec<u64> = (0..1u64 << n).filter(|m| m.count_ones() as usize == k).collect();
+            let brute: Vec<u64> = (0..1u64 << n)
+                .filter(|m| m.count_ones() as usize == k)
+                .collect();
             let gos: Vec<u64> = Gosper::new(n as u32, k as u32).collect();
             assert_eq!(gos, brute, "Gosper order = increasing numeric order");
-            let as_masks: std::collections::BTreeSet<u64> =
-                lex.iter().map(|c| c.iter().fold(0u64, |m, &i| m | 1 << i)).collect();
+            let as_masks: std::collections::BTreeSet<u64> = lex
+                .iter()
+                .map(|c| c.iter().fold(0u64, |m, &i| m | 1 << i))
+                .collect();
             assert_eq!(as_masks, brute.iter().cloned().collect());
         }
     }
-    println!("C(5,3) lex: {:?}", Combos::new(5, 3).take(4).collect::<Vec<_>>());
+    println!(
+        "C(5,3) lex: {:?}",
+        Combos::new(5, 3).take(4).collect::<Vec<_>>()
+    );
 
     // ---- permutations
     for n in 1..=7usize {
         let f = factorial(n) as usize;
-        let lex: Vec<Vec<usize>> = LexPerms { a: (0..n).collect(), done: false }.collect();
+        let lex: Vec<Vec<usize>> = LexPerms {
+            a: (0..n).collect(),
+            done: false,
+        }
+        .collect();
         assert_eq!(lex.len(), f);
         assert!(lex.windows(2).all(|w| w[0] < w[1]));
 
         let heap: Vec<Vec<usize>> = Heap::new(n).collect();
         assert_eq!(heap.len(), f);
         for w in heap.windows(2) {
-            assert_eq!(differ_positions(&w[0], &w[1]).len(), 2, "Heap: one swap per step");
+            assert_eq!(
+                differ_positions(&w[0], &w[1]).len(),
+                2,
+                "Heap: one swap per step"
+            );
         }
         let sjt: Vec<Vec<usize>> = Sjt::new(n).collect();
         assert_eq!(sjt.len(), f);
         for w in sjt.windows(2) {
             let d = differ_positions(&w[0], &w[1]);
-            assert!(d.len() == 2 && d[1] == d[0] + 1, "SJT: adjacent transposition");
+            assert!(
+                d.len() == 2 && d[1] == d[0] + 1,
+                "SJT: adjacent transposition"
+            );
         }
         for set in [&heap, &sjt] {
             let mut s = set.clone();
@@ -660,7 +730,11 @@ fn main() {
     println!("SJT(3): {:?}", Sjt::new(3).collect::<Vec<_>>());
 
     // ---- ranking / unranking
-    let all7: Vec<Vec<usize>> = LexPerms { a: (0..7).collect(), done: false }.collect();
+    let all7: Vec<Vec<usize>> = LexPerms {
+        a: (0..7).collect(),
+        done: false,
+    }
+    .collect();
     for (i, p) in all7.iter().enumerate() {
         assert_eq!(perm_rank(p), i as u64, "lex rank is the index");
         assert_eq!(&perm_unrank(7, i as u64), p);
@@ -668,11 +742,21 @@ fn main() {
     }
     let mut rng = Rng(0x5eed_1234_abcd_ef01);
     let r = rng.next() % factorial(15);
-    assert_eq!(perm_rank(&perm_unrank(15, r)), r, "works far beyond enumerable sizes");
-    println!("rank/unrank verified for all 5040 permutations of 7; unrank(15, {r}) = {:?}", perm_unrank(15, r));
+    assert_eq!(
+        perm_rank(&perm_unrank(15, r)),
+        r,
+        "works far beyond enumerable sizes"
+    );
+    println!(
+        "rank/unrank verified for all 5040 permutations of 7; unrank(15, {r}) = {:?}",
+        perm_unrank(15, r)
+    );
 
     // ---- integer partitions
-    let known = [1u64, 2, 3, 5, 7, 11, 15, 22, 30, 42, 56, 77, 101, 135, 176, 231, 297, 385, 490, 627, 792, 1002, 1255, 1575, 1958, 2436, 3010, 3718, 4565, 5604];
+    let known = [
+        1u64, 2, 3, 5, 7, 11, 15, 22, 30, 42, 56, 77, 101, 135, 176, 231, 297, 385, 490, 627, 792,
+        1002, 1255, 1575, 1958, 2436, 3010, 3718, 4565, 5604,
+    ];
     for n in 1..=30usize {
         let count = Partitions::new(n).count() as u64;
         assert_eq!(count, known[n - 1], "p({n})");
@@ -682,7 +766,10 @@ fn main() {
         assert_eq!(p.iter().sum::<usize>(), 12);
         assert!(p.windows(2).all(|w| w[0] >= w[1]));
     }
-    println!("partitions of 5: {:?}", Partitions::new(5).collect::<Vec<_>>());
+    println!(
+        "partitions of 5: {:?}",
+        Partitions::new(5).collect::<Vec<_>>()
+    );
 
     // ---- set partitions
     let bell = bell_numbers(10);
@@ -733,8 +820,15 @@ fn main() {
             assert_eq!(&back, w);
         }
     }
-    let show = |w: &Vec<bool>| w.iter().map(|&b| if b { '(' } else { ')' }).collect::<String>();
-    println!("Dyck n=3: {:?}", Dyck::new(3).map(|w| show(&w)).collect::<Vec<_>>());
+    let show = |w: &Vec<bool>| {
+        w.iter()
+            .map(|&b| if b { '(' } else { ')' })
+            .collect::<String>()
+    };
+    println!(
+        "Dyck n=3: {:?}",
+        Dyck::new(3).map(|w| show(&w)).collect::<Vec<_>>()
+    );
 
     // ---- necklaces and Lyndon words
     let lyndon_bin = [2usize, 1, 2, 3, 6, 9, 18, 30];
@@ -760,10 +854,24 @@ fn main() {
             assert_eq!(canon, ns.iter().cloned().collect());
         }
     }
-    println!("binary Lyndon words (len<=4): {:?}", Lyndon::new(4, 2).collect::<Vec<_>>());
+    println!(
+        "binary Lyndon words (len<=4): {:?}",
+        Lyndon::new(4, 2).collect::<Vec<_>>()
+    );
 
     // ---- de Bruijn sequences
-    for (k, n) in [(2usize, 1usize), (2, 2), (2, 3), (2, 4), (2, 8), (3, 2), (3, 4), (3, 5), (4, 3), (5, 3)] {
+    for (k, n) in [
+        (2usize, 1usize),
+        (2, 2),
+        (2, 3),
+        (2, 4),
+        (2, 8),
+        (3, 2),
+        (3, 4),
+        (3, 5),
+        (4, 3),
+        (5, 3),
+    ] {
         let s = de_bruijn(n, k);
         assert_eq!(s.len(), k.pow(n as u32));
         let mut seen = std::collections::HashSet::new();
@@ -773,6 +881,12 @@ fn main() {
         }
         assert_eq!(seen.len(), k.pow(n as u32), "every n-gram exactly once");
     }
-    println!("de Bruijn B(2,4) = {}", de_bruijn(4, 2).iter().map(|d| d.to_string()).collect::<String>());
+    println!(
+        "de Bruijn B(2,4) = {}",
+        de_bruijn(4, 2)
+            .iter()
+            .map(|d| d.to_string())
+            .collect::<String>()
+    );
     println!("all generators verified");
 }

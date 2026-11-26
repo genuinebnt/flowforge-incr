@@ -43,7 +43,9 @@ impl Rng {
 /// Clustered data: real embeddings are not uniform noise, they sit in dense regions. ANN structures only
 /// help when such structure exists, so we draw `clusters` centres and add noise around a random centre.
 fn make_data(n: usize, dim: usize, clusters: usize, rng: &mut Rng) -> Vec<Vec<f32>> {
-    let centres: Vec<Vec<f32>> = (0..clusters).map(|_| (0..dim).map(|_| rng.gauss() * 2.0).collect()).collect();
+    let centres: Vec<Vec<f32>> = (0..clusters)
+        .map(|_| (0..dim).map(|_| rng.gauss() * 2.0).collect())
+        .collect();
     (0..n)
         .map(|_| {
             let c = &centres[rng.below(clusters)];
@@ -66,7 +68,11 @@ fn cosine_dist(a: &[f32], b: &[f32]) -> f32 {
 
 /// ORACLE: exact top-k by scanning everything. Every approximate answer is judged against this.
 fn exact_topk(q: &[f32], data: &[Vec<f32>], k: usize) -> Vec<usize> {
-    let mut all: Vec<(f32, usize)> = data.iter().enumerate().map(|(i, v)| (l2(q, v), i)).collect();
+    let mut all: Vec<(f32, usize)> = data
+        .iter()
+        .enumerate()
+        .map(|(i, v)| (l2(q, v), i))
+        .collect();
     all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     all.into_iter().take(k).map(|(_, i)| i).collect()
 }
@@ -102,7 +108,12 @@ fn kmeanspp(data: &[Vec<f32>], k: usize, rng: &mut Rng) -> Vec<Vec<f32>> {
 }
 
 fn nearest(v: &[f32], centres: &[Vec<f32>]) -> (usize, f32) {
-    centres.iter().enumerate().map(|(i, c)| (i, l2(v, c))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap()
+    centres
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (i, l2(v, c)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .unwrap()
 }
 
 /// Lloyd iterations: assign, then move each centre to the mean of its members.
@@ -120,7 +131,9 @@ fn kmeans(data: &[Vec<f32>], k: usize, iters: usize, rng: &mut Rng) -> Vec<Vec<f
         for c in 0..k {
             if counts[c] == 0 {
                 // Empty cluster: re-seed on the worst-served point (the one its centroid represents worst).
-                let far = (0..data.len()).max_by(|&a, &b| assigned[a].1.total_cmp(&assigned[b].1)).unwrap();
+                let far = (0..data.len())
+                    .max_by(|&a, &b| assigned[a].1.total_cmp(&assigned[b].1))
+                    .unwrap();
                 centres[c] = data[far].clone();
             } else {
                 centres[c] = sums[c].iter().map(|s| s / counts[c] as f32).collect();
@@ -148,7 +161,12 @@ impl IvfFlat {
 
     /// Returns (top-k ids, number of vectors scanned).
     fn search(&self, q: &[f32], data: &[Vec<f32>], k: usize, nprobe: usize) -> (Vec<usize>, usize) {
-        let mut order: Vec<(f32, usize)> = self.centroids.iter().enumerate().map(|(i, c)| (l2(q, c), i)).collect();
+        let mut order: Vec<(f32, usize)> = self
+            .centroids
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (l2(q, c), i))
+            .collect();
         order.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut cand: Vec<(f32, usize)> = Vec::new();
         for &(_, list) in order.iter().take(nprobe) {
@@ -156,7 +174,10 @@ impl IvfFlat {
         }
         let scanned = cand.len();
         cand.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        (cand.into_iter().take(k).map(|(_, id)| id).collect(), scanned)
+        (
+            cand.into_iter().take(k).map(|(_, id)| id).collect(),
+            scanned,
+        )
     }
 }
 
@@ -171,11 +192,23 @@ fn main() {
     let truth: Vec<Vec<usize>> = queries.iter().map(|q| exact_topk(q, &data, k)).collect();
     let index = IvfFlat::build(&data, nlist, 15, &mut rng);
     let sizes: Vec<usize> = index.lists.iter().map(Vec::len).collect();
-    assert_eq!(sizes.iter().sum::<usize>(), n, "every vector lives in exactly one list");
+    assert_eq!(
+        sizes.iter().sum::<usize>(),
+        n,
+        "every vector lives in exactly one list"
+    );
     assert!(sizes.iter().all(|&s| s > 0), "no empty lists after repair");
-    println!("nlist={nlist} list sizes: min={} max={} (ideal {})", sizes.iter().min().unwrap(), sizes.iter().max().unwrap(), n / nlist);
+    println!(
+        "nlist={nlist} list sizes: min={} max={} (ideal {})",
+        sizes.iter().min().unwrap(),
+        sizes.iter().max().unwrap(),
+        n / nlist
+    );
 
-    println!("{:>7} {:>10} {:>12} {:>10}", "nprobe", "recall@10", "scanned %", "queries/s");
+    println!(
+        "{:>7} {:>10} {:>12} {:>10}",
+        "nprobe", "recall@10", "scanned %", "queries/s"
+    );
     let mut rows: Vec<(usize, f64, f64)> = Vec::new();
     for nprobe in [1, 2, 4, 8, 16, 32, 64] {
         let t = std::time::Instant::now();
@@ -187,14 +220,28 @@ fn main() {
         }
         let rec = rec / nq as f64;
         let frac = scanned as f64 / (nq * n) as f64;
-        println!("{nprobe:>7} {rec:>10.3} {:>11.1}% {:>10.0}", frac * 100.0, nq as f64 / t.elapsed().as_secs_f64());
+        println!(
+            "{nprobe:>7} {rec:>10.3} {:>11.1}% {:>10.0}",
+            frac * 100.0,
+            nq as f64 / t.elapsed().as_secs_f64()
+        );
         rows.push((nprobe, rec, frac));
     }
     // More probing never hurts recall: lists scanned at nprobe are a subset of those at 2*nprobe.
-    assert!(rows.windows(2).all(|w| w[1].1 + 1e-9 >= w[0].1), "recall must be monotone in nprobe");
+    assert!(
+        rows.windows(2).all(|w| w[1].1 + 1e-9 >= w[0].1),
+        "recall must be monotone in nprobe"
+    );
     let at16 = rows.iter().find(|r| r.0 == 16).unwrap();
     assert!(at16.1 >= 0.9, "recall@10 at nprobe=16 was {}", at16.1);
-    assert!(at16.2 < 0.5, "nprobe=16 should scan well under half the data, scanned {}", at16.2);
-    assert!(rows.last().unwrap().1 > 0.999, "nprobe=nlist is exact search");
+    assert!(
+        at16.2 < 0.5,
+        "nprobe=16 should scan well under half the data, scanned {}",
+        at16.2
+    );
+    assert!(
+        rows.last().unwrap().1 > 0.999,
+        "nprobe=nlist is exact search"
+    );
     assert!(rows[0].2 < 0.1, "nprobe=1 scans a small fraction");
 }

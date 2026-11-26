@@ -64,7 +64,9 @@ struct Sharded {
 }
 impl Sharded {
     fn new(n: usize) -> Self {
-        Sharded { shards: (0..n).map(|_| Padded(AtomicU64::new(0))).collect() }
+        Sharded {
+            shards: (0..n).map(|_| Padded(AtomicU64::new(0))).collect(),
+        }
     }
     fn add(&self, tid: usize, d: u64) {
         // Release/Acquire (not Relaxed) ONLY so the bracket test below is formally valid: a pure statistics counter can use Relaxed.
@@ -175,7 +177,12 @@ fn bucket_lower(i: usize) -> u64 {
 }
 impl Histogram {
     fn new() -> Self {
-        Histogram { buckets: (0..NB).map(|_| AtomicU64::new(0)).collect(), count: AtomicU64::new(0), sum: AtomicU64::new(0), max: AtomicU64::new(0) }
+        Histogram {
+            buckets: (0..NB).map(|_| AtomicU64::new(0)).collect(),
+            count: AtomicU64::new(0),
+            sum: AtomicU64::new(0),
+            max: AtomicU64::new(0),
+        }
     }
     fn record(&self, v: u64) {
         self.buckets[bucket_of(v)].fetch_add(1, Relaxed);
@@ -206,7 +213,9 @@ struct Hll {
 }
 impl Hll {
     fn new() -> Self {
-        Hll { regs: (0..M).map(|_| AtomicU8::new(0)).collect() }
+        Hll {
+            regs: (0..M).map(|_| AtomicU8::new(0)).collect(),
+        }
     }
     fn add(&self, item: u64) {
         let h = mix(item);
@@ -233,7 +242,11 @@ impl Hll {
             zeros += (v == 0) as usize;
         }
         let e = alpha * m * m / sum;
-        if e <= 2.5 * m && zeros > 0 { m * (m / zeros as f64).ln() } else { e } // small-range: linear counting
+        if e <= 2.5 * m && zeros > 0 {
+            m * (m / zeros as f64).ln()
+        } else {
+            e
+        } // small-range: linear counting
     }
 }
 
@@ -260,7 +273,10 @@ fn sharded_bracket_test() {
                 let lo = finished.load(SeqCst);
                 let r = c.read();
                 let hi = started.load(SeqCst);
-                assert!(lo <= r && r <= hi, "sharded read {r} escaped its bracket [{lo}, {hi}]");
+                assert!(
+                    lo <= r && r <= hi,
+                    "sharded read {r} escaped its bracket [{lo}, {hi}]"
+                );
                 if lo == 700_000 {
                     break;
                 }
@@ -269,7 +285,9 @@ fn sharded_bracket_test() {
     });
     stop.store(1, Relaxed);
     assert_eq!(c.read(), 700_000);
-    println!("  sharded: 7 writers x 100k, concurrent reads always inside [finished, started]; final exact");
+    println!(
+        "  sharded: 7 writers x 100k, concurrent reads always inside [finished, started]; final exact"
+    );
 }
 
 fn tls_test() {
@@ -291,7 +309,10 @@ fn tls_test() {
 }
 
 fn sloppy_test() {
-    let c = Sloppy { global: AtomicU64::new(0), threshold: 100 };
+    let c = Sloppy {
+        global: AtomicU64::new(0),
+        threshold: 100,
+    };
     let handles: Vec<SloppyHandle> = thread::scope(|s| {
         let hs: Vec<_> = (0..THREADS)
             .map(|t| {
@@ -310,10 +331,17 @@ fn sloppy_test() {
     let truth: u64 = (0..THREADS).map(|t| 10_000 + t as u64 * 37).sum();
     let read = c.global.load(Relaxed);
     let bound = THREADS as u64 * (c.threshold - 1);
-    assert!(read <= truth && truth - read <= bound, "sloppy error {} exceeds bound {bound}", truth - read);
+    assert!(
+        read <= truth && truth - read <= bound,
+        "sloppy error {} exceeds bound {bound}",
+        truth - read
+    );
     drop(handles);
     assert_eq!(c.global.load(Relaxed), truth);
-    println!("  sloppy: read {read} vs truth {truth} (error {} <= bound {bound}); exact after flush", truth - read);
+    println!(
+        "  sloppy: read {read} vs truth {truth} (error {} <= bound {bound}); exact after flush",
+        truth - read
+    );
 }
 
 fn morris_test() {
@@ -332,16 +360,39 @@ fn morris_test() {
     let mean = est.iter().sum::<f64>() / trials as f64;
     let rel = (mean - n as f64).abs() / n as f64;
     assert!(rel < 0.05, "Morris estimator biased? mean {mean}");
-    let sd = (est.iter().map(|e| (e - mean).powi(2)).sum::<f64>() / trials as f64).sqrt() / n as f64;
-    assert!(sd < 0.35, "variance far above sqrt(a/2) = {:.2}", (a / 2.0f64).sqrt());
-    println!("  morris(a=0.1): n={n}, mean estimate {mean:.0} (bias {:.1}%), relative sd {sd:.2}, register max {max_reg} (fits in a u8)", rel * 100.0);
+    let sd =
+        (est.iter().map(|e| (e - mean).powi(2)).sum::<f64>() / trials as f64).sqrt() / n as f64;
+    assert!(
+        sd < 0.35,
+        "variance far above sqrt(a/2) = {:.2}",
+        (a / 2.0f64).sqrt()
+    );
+    println!(
+        "  morris(a=0.1): n={n}, mean estimate {mean:.0} (bias {:.1}%), relative sd {sd:.2}, register max {max_reg} (fits in a u8)",
+        rel * 100.0
+    );
 }
 
 fn histogram_test() {
     // bucket arithmetic first
-    for v in [0u64, 1, 7, 8, 9, 15, 16, 17, 1000, 123_456_789, u64::MAX / 2] {
+    for v in [
+        0u64,
+        1,
+        7,
+        8,
+        9,
+        15,
+        16,
+        17,
+        1000,
+        123_456_789,
+        u64::MAX / 2,
+    ] {
         let i = bucket_of(v);
-        assert!(bucket_lower(i) <= v && (i + 1 >= NB || v < bucket_lower(i + 1)), "bucket arithmetic wrong at {v}");
+        assert!(
+            bucket_lower(i) <= v && (i + 1 >= NB || v < bucket_lower(i + 1)),
+            "bucket arithmetic wrong at {v}"
+        );
     }
     let h = Histogram::new();
     let all: Vec<Vec<u64>> = thread::scope(|s| {
@@ -350,7 +401,9 @@ fn histogram_test() {
                 let h = &h;
                 s.spawn(move || {
                     let mut r = Rng(t + 11);
-                    let vals: Vec<u64> = (0..50_000).map(|_| 1 + (r.unit().powi(3) * 5_000_000.0) as u64).collect(); // heavy-ish tail
+                    let vals: Vec<u64> = (0..50_000)
+                        .map(|_| 1 + (r.unit().powi(3) * 5_000_000.0) as u64)
+                        .collect(); // heavy-ish tail
                     vals.iter().for_each(|&v| h.record(v));
                     vals
                 })
@@ -368,9 +421,16 @@ fn histogram_test() {
         let rank = ((q * sorted.len() as f64).ceil() as usize).max(1);
         let truth = sorted[rank - 1];
         let b = h.quantile_bucket(q);
-        assert_eq!(b, bucket_of(truth), "q={q}: histogram bucket differs from the true quantile's bucket");
+        assert_eq!(
+            b,
+            bucket_of(truth),
+            "q={q}: histogram bucket differs from the true quantile's bucket"
+        );
         let (lo, hi) = (bucket_lower(b), bucket_lower(b + 1));
-        assert!((hi - lo) as f64 <= 0.126 * lo.max(8) as f64 + 1.0, "bucket wider than 12.5%");
+        assert!(
+            (hi - lo) as f64 <= 0.126 * lo.max(8) as f64 + 1.0,
+            "bucket wider than 12.5%"
+        );
         line += &format!(" p{}={} in [{lo},{hi})", q * 100.0, truth);
     }
     println!("  histogram: 400000 samples from 8 threads, exact count/sum/max;{line}");
@@ -409,16 +469,31 @@ fn hll_test() {
             s.spawn(move || ids(t).for_each(|i| shared.add(i)));
         }
     });
-    assert_eq!(merged.snapshot(), sequential.snapshot(), "merge must equal the sequential sketch");
-    assert_eq!(shared.snapshot(), sequential.snapshot(), "concurrent fetch_max must equal the sequential sketch");
+    assert_eq!(
+        merged.snapshot(),
+        sequential.snapshot(),
+        "merge must equal the sequential sketch"
+    );
+    assert_eq!(
+        shared.snapshot(),
+        sequential.snapshot(),
+        "concurrent fetch_max must equal the sequential sketch"
+    );
     let est = merged.estimate();
     let err = (est - truth as f64).abs() / truth as f64;
-    assert!(err < 3.0 * 1.04 / (M as f64).sqrt(), "HLL error {err:.4} above 3 sigma");
+    assert!(
+        err < 3.0 * 1.04 / (M as f64).sqrt(),
+        "HLL error {err:.4} above 3 sigma"
+    );
     // tiny cardinalities use linear counting
     let small = Hll::new();
     (0..100).for_each(|i| small.add(i));
     assert!((small.estimate() - 100.0).abs() < 5.0);
-    println!("  hll: truth {truth}, estimate {est:.0} (error {:.2}%, sigma {:.2}%); merged == shared == sequential registers", err * 100.0, 104.0 / (M as f64).sqrt());
+    println!(
+        "  hll: truth {truth}, estimate {est:.0} (error {:.2}%, sigma {:.2}%); merged == shared == sequential registers",
+        err * 100.0,
+        104.0 / (M as f64).sqrt()
+    );
 }
 
 fn false_sharing_bench() {
@@ -450,8 +525,13 @@ fn false_sharing_bench() {
         padded[t].0.fetch_add(1, Relaxed);
     });
     assert_eq!(single.load(Relaxed), (THREADS * ITERS) as u64);
-    assert_eq!(packed.0.iter().map(|x| x.load(Relaxed)).sum::<u64>(), (THREADS * ITERS) as u64);
-    println!("  8 threads x {ITERS} increments: one shared atomic {a:.0} ms | 8 adjacent atomics (false sharing) {b:.0} ms | 8 padded atomics {c:.0} ms");
+    assert_eq!(
+        packed.0.iter().map(|x| x.load(Relaxed)).sum::<u64>(),
+        (THREADS * ITERS) as u64
+    );
+    println!(
+        "  8 threads x {ITERS} increments: one shared atomic {a:.0} ms | 8 adjacent atomics (false sharing) {b:.0} ms | 8 padded atomics {c:.0} ms"
+    );
 }
 
 fn main() {

@@ -28,7 +28,9 @@ fn write_spans(s: &Snapshot) -> HashSet<Span> {
                         }
                         t = b;
                     }
-                    ExprKind::Index(b, _) | ExprKind::TupleField(b, _, _) | ExprKind::Paren(b) => t = b,
+                    ExprKind::Index(b, _) | ExprKind::TupleField(b, _, _) | ExprKind::Paren(b) => {
+                        t = b
+                    }
                     ExprKind::Path(p) => {
                         if let Some(last) = p.segments.last() {
                             out.insert(last.span);
@@ -47,7 +49,9 @@ fn write_spans(s: &Snapshot) -> HashSet<Span> {
 /// and assignment targets, kind 2 (read) for the rest.
 pub fn document_highlight(s: &Snapshot, p: &Value) -> Value {
     let off = s.offset(&p["position"]);
-    let Some((_, def)) = s.names.lookup(off) else { return Value::Null };
+    let Some((_, def)) = s.names.lookup(off) else {
+        return Value::Null;
+    };
     let d = s.an.index.def(def);
     let writes = write_spans(s);
     Value::Array(
@@ -68,7 +72,11 @@ pub fn selection_chain(s: &Snapshot, offset: usize) -> Vec<Span> {
     let mut node = s.an.ast.node();
     loop {
         chain.push(node.span());
-        let next = node.children().into_iter().find(|c| c.span().start as usize <= offset && offset <= c.span().end as usize && !c.span().is_empty());
+        let next = node.children().into_iter().find(|c| {
+            c.span().start as usize <= offset
+                && offset <= c.span().end as usize
+                && !c.span().is_empty()
+        });
         match next {
             Some(c) if c.span() != node.span() => node = c,
             _ => break,
@@ -91,7 +99,11 @@ pub fn selection_chain(s: &Snapshot, offset: usize) -> Vec<Span> {
 }
 
 pub fn selection_ranges(s: &Snapshot, p: &Value) -> Value {
-    let positions = p.get("positions").and_then(Value::as_array).cloned().unwrap_or_default();
+    let positions = p
+        .get("positions")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     Value::Array(
         positions
             .iter()
@@ -159,7 +171,10 @@ fn fn_item(s: &Snapshot, def: DefId) -> Option<Value> {
 /// The function definition that the hierarchy item (or position) denotes.
 fn def_of_item(s: &Snapshot, item: &Value) -> Option<DefId> {
     let off = s.offset(&item["selectionRange"]["start"]);
-    s.names.lookup(off).map(|(_, d)| d).filter(|d| s.an.index.def(*d).kind == DefKind::Fn)
+    s.names
+        .lookup(off)
+        .map(|(_, d)| d)
+        .filter(|d| s.an.index.def(*d).kind == DefKind::Fn)
 }
 
 pub fn prepare_call_hierarchy(s: &Snapshot, p: &Value) -> Value {
@@ -174,7 +189,9 @@ pub fn prepare_call_hierarchy(s: &Snapshot, p: &Value) -> Value {
 fn calls(s: &Snapshot) -> Vec<(Span, Option<DefId>, Span)> {
     let mut out = Vec::new();
     for item in &s.an.ast.items {
-        let ItemKind::Fn(f) = &item.kind else { continue };
+        let ItemKind::Fn(f) = &item.kind else {
+            continue;
+        };
         let owner = s.names.lookup(f.name.span.start as usize).map(|(_, d)| d);
         walk(Node::Item(item), &mut |n| {
             if let Node::Expr(e) = n
@@ -190,7 +207,9 @@ fn calls(s: &Snapshot) -> Vec<(Span, Option<DefId>, Span)> {
 }
 
 pub fn incoming_calls(s: &Snapshot, p: &Value) -> RpcResult {
-    let Some(def) = def_of_item(s, &p["item"]) else { return Err(rpc_err(INVALID_PARAMS, "not a function")) };
+    let Some(def) = def_of_item(s, &p["item"]) else {
+        return Err(rpc_err(INVALID_PARAMS, "not a function"));
+    };
     let refs: HashSet<Span> = s.an.index.references(def, false).into_iter().collect();
     let mut by_caller: BTreeMap<u32, (DefId, Vec<Span>)> = BTreeMap::new();
     for (callee_span, owner, _) in calls(s) {
@@ -198,7 +217,11 @@ pub fn incoming_calls(s: &Snapshot, p: &Value) -> RpcResult {
             continue;
         }
         let Some(owner) = owner else { continue };
-        by_caller.entry(s.an.index.def(owner).span.start).or_insert((owner, vec![])).1.push(callee_span);
+        by_caller
+            .entry(s.an.index.def(owner).span.start)
+            .or_insert((owner, vec![]))
+            .1
+            .push(callee_span);
     }
     Ok(Value::Array(
         by_caller
@@ -212,17 +235,25 @@ pub fn incoming_calls(s: &Snapshot, p: &Value) -> RpcResult {
 }
 
 pub fn outgoing_calls(s: &Snapshot, p: &Value) -> RpcResult {
-    let Some(def) = def_of_item(s, &p["item"]) else { return Err(rpc_err(INVALID_PARAMS, "not a function")) };
+    let Some(def) = def_of_item(s, &p["item"]) else {
+        return Err(rpc_err(INVALID_PARAMS, "not a function"));
+    };
     let mut by_target: BTreeMap<u32, (DefId, Vec<Span>)> = BTreeMap::new();
     for (callee_span, owner, _) in calls(s) {
         if owner != Some(def) {
             continue;
         }
-        let Some((_, target)) = s.names.lookup(callee_span.start as usize) else { continue };
+        let Some((_, target)) = s.names.lookup(callee_span.start as usize) else {
+            continue;
+        };
         if s.an.index.def(target).kind != DefKind::Fn {
             continue;
         }
-        by_target.entry(s.an.index.def(target).span.start).or_insert((target, vec![])).1.push(callee_span);
+        by_target
+            .entry(s.an.index.def(target).span.start)
+            .or_insert((target, vec![]))
+            .1
+            .push(callee_span);
     }
     Ok(Value::Array(
         by_target

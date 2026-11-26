@@ -10,19 +10,34 @@ pub mod cse;
 pub mod dce;
 pub mod dom;
 pub mod gvn;
-pub mod licm;
 pub mod inline;
+pub mod licm;
 pub mod live;
 pub mod loops;
+pub mod prop;
 pub mod sccp;
 pub mod ssa;
-pub mod prop;
 pub mod strength;
 
 use crate::mir::{MirProgram, verify};
 
 /// Every pass name accepted by `--dump-after` and [`run_pass`].
-pub const PASS_NAMES: &[&str] = &["simplify-cfg", "const-prop", "copy-prop", "cse", "strength", "dce", "inline", "tco", "bce", "ssa", "sccp", "gvn", "licm", "out-of-ssa"];
+pub const PASS_NAMES: &[&str] = &[
+    "simplify-cfg",
+    "const-prop",
+    "copy-prop",
+    "cse",
+    "strength",
+    "dce",
+    "inline",
+    "tco",
+    "bce",
+    "ssa",
+    "sccp",
+    "gvn",
+    "licm",
+    "out-of-ssa",
+];
 
 /// Passes that only make sense on SSA functions (`ssa` creates the form, `out-of-ssa` removes it).
 pub const SSA_ONLY: &[&str] = &["sccp", "gvn", "licm", "out-of-ssa"];
@@ -39,8 +54,24 @@ fn per_func(p: &mut MirProgram, f: impl Fn(&mut crate::mir::Func, u32) -> bool) 
 pub fn run_pass(name: &str, p: &mut MirProgram) -> Option<bool> {
     Some(match name {
         "simplify-cfg" => per_func(p, |f, _| cfg::simplify_cfg(f)),
-        "const-prop" => per_func(p, |f, _| prop::propagate(f, prop::Mode { consts: true, copies: false })),
-        "copy-prop" => per_func(p, |f, _| prop::propagate(f, prop::Mode { consts: false, copies: true })),
+        "const-prop" => per_func(p, |f, _| {
+            prop::propagate(
+                f,
+                prop::Mode {
+                    consts: true,
+                    copies: false,
+                },
+            )
+        }),
+        "copy-prop" => per_func(p, |f, _| {
+            prop::propagate(
+                f,
+                prop::Mode {
+                    consts: false,
+                    copies: true,
+                },
+            )
+        }),
         "cse" => per_func(p, |f, _| cse::cse(f)),
         "strength" => per_func(p, |f, _| strength::strength(f)),
         "dce" => per_func(p, |f, _| dce::dce(f)),
@@ -58,8 +89,28 @@ pub fn run_pass(name: &str, p: &mut MirProgram) -> Option<bool> {
 
 /// The pass sequence for an optimisation level (0 = none, 3 = everything).
 pub fn pipeline(level: u8) -> Vec<&'static str> {
-    let scalar = ["simplify-cfg", "const-prop", "copy-prop", "dce", "simplify-cfg"];
-    let l2 = ["simplify-cfg", "const-prop", "copy-prop", "cse", "copy-prop", "strength", "const-prop", "dce", "simplify-cfg", "tco", "bce", "dce", "simplify-cfg"];
+    let scalar = [
+        "simplify-cfg",
+        "const-prop",
+        "copy-prop",
+        "dce",
+        "simplify-cfg",
+    ];
+    let l2 = [
+        "simplify-cfg",
+        "const-prop",
+        "copy-prop",
+        "cse",
+        "copy-prop",
+        "strength",
+        "const-prop",
+        "dce",
+        "simplify-cfg",
+        "tco",
+        "bce",
+        "dce",
+        "simplify-cfg",
+    ];
     match level {
         0 => vec![],
         1 => scalar.to_vec(),
@@ -84,18 +135,34 @@ pub struct OptOptions {
 }
 
 /// Run an explicit pass list; `dump` receives `(pass, program)` for dumped passes.
-pub fn run_passes(p: &mut MirProgram, passes: &[&str], opts: &OptOptions, dump: &mut dyn FnMut(&str, &MirProgram)) -> Result<(), String> {
+pub fn run_passes(
+    p: &mut MirProgram,
+    passes: &[&str],
+    opts: &OptOptions,
+    dump: &mut dyn FnMut(&str, &MirProgram),
+) -> Result<(), String> {
     for name in passes {
         // SSA functions carry phis that the register-form passes do not understand.
         let want_ssa = SSA_ONLY.contains(name);
-        if let Some(f) = p.funcs.iter().find(|f| f.ssa != want_ssa && !(*name == "ssa" && f.ssa)) {
-            return Err(format!("pass `{name}` cannot run on `{}`: it {} in SSA form", f.inst_name, if want_ssa { "is not" } else { "is" }));
+        if let Some(f) = p
+            .funcs
+            .iter()
+            .find(|f| f.ssa != want_ssa && !(*name == "ssa" && f.ssa))
+        {
+            return Err(format!(
+                "pass `{name}` cannot run on `{}`: it {} in SSA form",
+                f.inst_name,
+                if want_ssa { "is not" } else { "is" }
+            ));
         }
         run_pass(name, p).ok_or_else(|| format!("unknown pass `{name}`"))?;
         if opts.verify
             && let Err(errs) = verify::verify(p)
         {
-            return Err(format!("MIR verification failed after pass `{name}`:\n{}", errs.join("\n")));
+            return Err(format!(
+                "MIR verification failed after pass `{name}`:\n{}",
+                errs.join("\n")
+            ));
         }
         if opts.dump_after.iter().any(|d| d == name || d == "all") {
             dump(name, p);
@@ -104,6 +171,10 @@ pub fn run_passes(p: &mut MirProgram, passes: &[&str], opts: &OptOptions, dump: 
     Ok(())
 }
 
-pub fn optimize(p: &mut MirProgram, opts: &OptOptions, dump: &mut dyn FnMut(&str, &MirProgram)) -> Result<(), String> {
+pub fn optimize(
+    p: &mut MirProgram,
+    opts: &OptOptions,
+    dump: &mut dyn FnMut(&str, &MirProgram),
+) -> Result<(), String> {
     run_passes(p, &pipeline(opts.level), opts, dump)
 }

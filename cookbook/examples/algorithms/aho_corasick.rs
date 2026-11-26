@@ -38,7 +38,9 @@ impl Rng {
     }
     fn string(&mut self, min: u64, max: u64, alphabet: u8) -> Vec<u8> {
         let len = min + self.below(max - min);
-        (0..len).map(|_| b'a' + self.below(alphabet as u64) as u8).collect()
+        (0..len)
+            .map(|_| b'a' + self.below(alphabet as u64) as u8)
+            .collect()
     }
 }
 
@@ -92,11 +94,18 @@ impl Automaton {
                     f = nodes[f].fail;
                 };
                 nodes[child].fail = target;
-                nodes[child].dict = if nodes[target].ends.is_empty() { nodes[target].dict } else { Some(target) };
+                nodes[child].dict = if nodes[target].ends.is_empty() {
+                    nodes[target].dict
+                } else {
+                    Some(target)
+                };
                 queue.push_back(child);
             }
         }
-        Automaton { nodes, lens: patterns.iter().map(|p| p.len()).collect() }
+        Automaton {
+            nodes,
+            lens: patterns.iter().map(|p| p.len()).collect(),
+        }
     }
 
     /// Returns all matches plus the number of fail-link hops taken (to show the linear bound).
@@ -109,7 +118,11 @@ impl Automaton {
             }
             state = self.nodes[state].next.get(&b).copied().unwrap_or(0);
             // own patterns first, then the dictionary chain: only nodes that really end a pattern are visited
-            let mut v = if self.nodes[state].ends.is_empty() { self.nodes[state].dict } else { Some(state) };
+            let mut v = if self.nodes[state].ends.is_empty() {
+                self.nodes[state].dict
+            } else {
+                Some(state)
+            };
             while let Some(n) = v {
                 for &id in &self.nodes[n].ends {
                     out.push((i + 1 - self.lens[id], id));
@@ -126,7 +139,11 @@ fn naive(patterns: &[&[u8]], text: &[u8]) -> Vec<Match> {
     let mut out = vec![];
     for (id, p) in patterns.iter().enumerate() {
         if p.len() <= text.len() {
-            out.extend((0..=text.len() - p.len()).filter(|&i| &text[i..i + p.len()] == *p).map(|i| (i, id)));
+            out.extend(
+                (0..=text.len() - p.len())
+                    .filter(|&i| &text[i..i + p.len()] == *p)
+                    .map(|i| (i, id)),
+            );
         }
     }
     out
@@ -161,7 +178,10 @@ fn main() {
         let want = naive(&pats, &text);
         assert_eq!(got.len(), want.len(), "no duplicate or missing reports");
         assert_eq!(as_set(&got), as_set(&want), "pats {owned:?} text {text:?}");
-        assert!(hops <= text.len(), "amortised bound: fail hops never exceed bytes consumed");
+        assert!(
+            hops <= text.len(),
+            "amortised bound: fail hops never exceed bytes consumed"
+        );
     }
 
     // scale: 1000 patterns, 200k-byte text
@@ -189,6 +209,10 @@ fn main() {
     let text2: Vec<u8> = text.iter().chain(&text).copied().collect();
     let (_, hops2) = ac.search(&text2);
     assert!(hops2 <= text2.len());
-    println!("hops: {hops} for n={}, {hops2} for n={}: linear in the text, not in the pattern count", text.len(), text2.len());
+    println!(
+        "hops: {hops} for n={}, {hops2} for n={}: linear in the text, not in the pattern count",
+        text.len(),
+        text2.len()
+    );
     println!("all aho-corasick checks passed");
 }

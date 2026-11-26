@@ -74,9 +74,19 @@ impl MsQueue {
     fn new(cap: usize) -> Self {
         // node 0 is the initial dummy; nodes 1..cap start on the free list
         let nodes: Vec<MsNode> = (0..cap)
-            .map(|i| MsNode { val: AtomicU64::new(0), next: AtomicU64::new(pack(NIL, 0)), fnext: AtomicU32::new(if i + 1 < cap { i as u32 + 1 } else { NIL }) })
+            .map(|i| MsNode {
+                val: AtomicU64::new(0),
+                next: AtomicU64::new(pack(NIL, 0)),
+                fnext: AtomicU32::new(if i + 1 < cap { i as u32 + 1 } else { NIL }),
+            })
             .collect();
-        MsQueue { nodes, head: AtomicU64::new(pack(0, 0)), tail: AtomicU64::new(pack(0, 0)), free: AtomicU64::new(pack(1, 0)), recycled: AtomicUsize::new(0) }
+        MsQueue {
+            nodes,
+            head: AtomicU64::new(pack(0, 0)),
+            tail: AtomicU64::new(pack(0, 0)),
+            free: AtomicU64::new(pack(1, 0)),
+            recycled: AtomicUsize::new(0),
+        }
     }
     fn alloc(&self) -> u32 {
         loop {
@@ -84,7 +94,11 @@ impl MsQueue {
             let i = idx(h);
             assert!(i != NIL, "arena exhausted");
             let nx = self.nodes[i as usize].fnext.load(Relaxed);
-            if self.free.compare_exchange(h, pack(nx, tag(h).wrapping_add(1)), AcqRel, Acquire).is_ok() {
+            if self
+                .free
+                .compare_exchange(h, pack(nx, tag(h).wrapping_add(1)), AcqRel, Acquire)
+                .is_ok()
+            {
                 return i;
             }
         }
@@ -93,7 +107,11 @@ impl MsQueue {
         loop {
             let h = self.free.load(Acquire);
             self.nodes[i as usize].fnext.store(idx(h), Relaxed);
-            if self.free.compare_exchange(h, pack(i, tag(h).wrapping_add(1)), AcqRel, Acquire).is_ok() {
+            if self
+                .free
+                .compare_exchange(h, pack(i, tag(h).wrapping_add(1)), AcqRel, Acquire)
+                .is_ok()
+            {
                 self.recycled.fetch_add(1, Relaxed);
                 return;
             }
@@ -108,7 +126,10 @@ impl Queue for MsQueue {
         let n = self.alloc();
         let node = &self.nodes[n as usize];
         node.val.store(v, Relaxed);
-        node.next.store(pack(NIL, tag(node.next.load(Relaxed)).wrapping_add(1)), Relaxed);
+        node.next.store(
+            pack(NIL, tag(node.next.load(Relaxed)).wrapping_add(1)),
+            Relaxed,
+        );
         loop {
             let t = self.tail.load(Acquire);
             let tn = &self.nodes[idx(t) as usize].next;
@@ -118,13 +139,26 @@ impl Queue for MsQueue {
             }
             if idx(next) == NIL {
                 // tail really is last: try to link our node after it
-                if tn.compare_exchange(next, pack(n, tag(next).wrapping_add(1)), AcqRel, Acquire).is_ok() {
-                    let _ = self.tail.compare_exchange(t, pack(n, tag(t).wrapping_add(1)), AcqRel, Acquire);
+                if tn
+                    .compare_exchange(next, pack(n, tag(next).wrapping_add(1)), AcqRel, Acquire)
+                    .is_ok()
+                {
+                    let _ = self.tail.compare_exchange(
+                        t,
+                        pack(n, tag(t).wrapping_add(1)),
+                        AcqRel,
+                        Acquire,
+                    );
                     return;
                 }
             } else {
                 // lagging tail: help whoever linked a node but has not swung the tail yet
-                let _ = self.tail.compare_exchange(t, pack(idx(next), tag(t).wrapping_add(1)), AcqRel, Acquire);
+                let _ = self.tail.compare_exchange(
+                    t,
+                    pack(idx(next), tag(t).wrapping_add(1)),
+                    AcqRel,
+                    Acquire,
+                );
             }
         }
     }
@@ -140,11 +174,20 @@ impl Queue for MsQueue {
                 if idx(next) == NIL {
                     return None; // empty
                 }
-                let _ = self.tail.compare_exchange(t, pack(idx(next), tag(t).wrapping_add(1)), AcqRel, Acquire);
+                let _ = self.tail.compare_exchange(
+                    t,
+                    pack(idx(next), tag(t).wrapping_add(1)),
+                    AcqRel,
+                    Acquire,
+                );
             } else {
                 // read the value BEFORE the CAS: after it, another thread may recycle `next` and overwrite it
                 let v = self.nodes[idx(next) as usize].val.load(Acquire);
-                if self.head.compare_exchange(h, pack(idx(next), tag(h).wrapping_add(1)), AcqRel, Acquire).is_ok() {
+                if self
+                    .head
+                    .compare_exchange(h, pack(idx(next), tag(h).wrapping_add(1)), AcqRel, Acquire)
+                    .is_ok()
+                {
                     self.release(idx(h)); // the old dummy is garbage now; `next` becomes the new dummy
                     return Some(v);
                 }
@@ -196,7 +239,12 @@ struct FlatCombining {
 impl FlatCombining {
     fn new(threads: usize) -> Self {
         FlatCombining {
-            slots: (0..threads).map(|_| Slot { state: AtomicU64::new(IDLE), val: AtomicU64::new(0) }).collect(),
+            slots: (0..threads)
+                .map(|_| Slot {
+                    state: AtomicU64::new(IDLE),
+                    val: AtomicU64::new(0),
+                })
+                .collect(),
             q: Mutex::new(VecDeque::new()),
             combined: AtomicUsize::new(0),
             passes: AtomicUsize::new(0),
@@ -271,7 +319,17 @@ struct Ring {
 impl Ring {
     fn new(cap: usize) -> Self {
         assert!(cap.is_power_of_two());
-        Ring { cells: (0..cap).map(|i| Cell { seq: AtomicUsize::new(i), val: AtomicU64::new(0) }).collect(), mask: cap - 1, enq: AtomicUsize::new(0), deq: AtomicUsize::new(0) }
+        Ring {
+            cells: (0..cap)
+                .map(|i| Cell {
+                    seq: AtomicUsize::new(i),
+                    val: AtomicU64::new(0),
+                })
+                .collect(),
+            mask: cap - 1,
+            enq: AtomicUsize::new(0),
+            deq: AtomicUsize::new(0),
+        }
     }
     fn try_push(&self, v: u64) -> bool {
         let mut pos = self.enq.load(Relaxed);
@@ -280,7 +338,10 @@ impl Ring {
             let seq = c.seq.load(Acquire);
             let diff = seq as isize - pos as isize;
             if diff == 0 {
-                match self.enq.compare_exchange_weak(pos, pos + 1, Relaxed, Relaxed) {
+                match self
+                    .enq
+                    .compare_exchange_weak(pos, pos + 1, Relaxed, Relaxed)
+                {
                     Ok(_) => {
                         c.val.store(v, Relaxed);
                         c.seq.store(pos + 1, Release); // hand the cell to the consumer
@@ -302,7 +363,10 @@ impl Ring {
             let seq = c.seq.load(Acquire);
             let diff = seq as isize - (pos + 1) as isize;
             if diff == 0 {
-                match self.deq.compare_exchange_weak(pos, pos + 1, Relaxed, Relaxed) {
+                match self
+                    .deq
+                    .compare_exchange_weak(pos, pos + 1, Relaxed, Relaxed)
+                {
                     Ok(_) => {
                         let v = c.val.load(Relaxed);
                         c.seq.store(pos + self.mask + 1, Release); // free the cell for the next lap
@@ -354,7 +418,12 @@ fn sequential_oracle(q: &dyn Queue, cap_limit: usize) {
             q.push(0, i);
             model.push_back(i);
         } else {
-            assert_eq!(q.pop(0), model.pop_front(), "{} diverged from VecDeque at step {i}", q.name());
+            assert_eq!(
+                q.pop(0),
+                model.pop_front(),
+                "{} diverged from VecDeque at step {i}",
+                q.name()
+            );
         }
     }
     while let Some(v) = model.pop_front() {
@@ -405,7 +474,12 @@ fn stress(q: &dyn Queue, per_producer: u64) -> f64 {
         let mut last = [0u64; PRODUCERS];
         for &v in log {
             let (p, seq) = ((v >> 32) as usize, v & 0xffff_ffff);
-            assert!(seq > last[p], "{}: a consumer saw producer {p}'s items out of order ({seq} after {})", q.name(), last[p]);
+            assert!(
+                seq > last[p],
+                "{}: a consumer saw producer {p}'s items out of order ({seq} after {})",
+                q.name(),
+                last[p]
+            );
             last[p] = seq;
             let slot = &mut seen[p * per_producer as usize + seq as usize - 1];
             assert_eq!(*slot, 0, "{}: duplicate delivery of ({p},{seq})", q.name());
@@ -413,14 +487,25 @@ fn stress(q: &dyn Queue, per_producer: u64) -> f64 {
         }
     }
     assert!(seen.iter().all(|&b| b == 1), "{}: lost items", q.name());
-    assert_eq!(q.pop(0), None, "{}: queue should be empty afterwards", q.name());
+    assert_eq!(
+        q.pop(0),
+        None,
+        "{}: queue should be empty afterwards",
+        q.name()
+    );
     secs
 }
 
 fn main() {
     println!("== sequential differential tests vs VecDeque ==");
     sequential_oracle(&MsQueue::new(64), 40);
-    sequential_oracle(&TwoLock { inp: Mutex::new(vec![]), out: Mutex::new(vec![]) }, usize::MAX);
+    sequential_oracle(
+        &TwoLock {
+            inp: Mutex::new(vec![]),
+            out: Mutex::new(vec![]),
+        },
+        usize::MAX,
+    );
     sequential_oracle(&FlatCombining::new(1), usize::MAX);
     sequential_oracle(&Ring::new(16), 16);
     let ring = Ring::new(4);
@@ -436,15 +521,28 @@ fn main() {
     const N: u64 = 40_000;
     let ms = MsQueue::new(1 << 18);
     let fc = FlatCombining::new(PRODUCERS + CONSUMERS);
-    let tl = TwoLock { inp: Mutex::new(vec![]), out: Mutex::new(vec![]) };
+    let tl = TwoLock {
+        inp: Mutex::new(vec![]),
+        out: Mutex::new(vec![]),
+    };
     let rg = Ring::new(1024);
     println!("  {:<24}{:>12}{:>14}", "queue", "seconds", "Mitems/s");
     let queues: [&dyn Queue; 4] = [&ms, &tl, &fc, &rg];
     for q in queues {
         let secs = stress(q, N);
-        println!("  {:<24}{:>12.3}{:>14.2}", q.name(), secs, (PRODUCERS as u64 * N) as f64 / secs / 1e6);
+        println!(
+            "  {:<24}{:>12.3}{:>14.2}",
+            q.name(),
+            secs,
+            (PRODUCERS as u64 * N) as f64 / secs / 1e6
+        );
     }
-    println!("  flat combining: {} requests in {} passes ({:.1} per pass)", fc.combined.load(Relaxed), fc.passes.load(Relaxed), fc.combined.load(Relaxed) as f64 / fc.passes.load(Relaxed) as f64);
+    println!(
+        "  flat combining: {} requests in {} passes ({:.1} per pass)",
+        fc.combined.load(Relaxed),
+        fc.passes.load(Relaxed),
+        fc.combined.load(Relaxed) as f64 / fc.passes.load(Relaxed) as f64
+    );
 
     println!("== MS queue with a tiny arena: heavy node recycling (the ABA stress) ==");
     // Producers are gated to at most ~1000 items ahead of consumers, so 4096 nodes suffice and every node is recycled many times.
@@ -491,8 +589,15 @@ fn main() {
             count[p * per as usize + seq - 1] += 1;
         }
     }
-    assert!(count.iter().all(|&c| c == 1), "recycled nodes corrupted the queue");
-    println!("  {} items through a 4096-node arena, {} node recycles, no loss, no duplicates", total, small.recycled.load(Relaxed));
+    assert!(
+        count.iter().all(|&c| c == 1),
+        "recycled nodes corrupted the queue"
+    );
+    println!(
+        "  {} items through a 4096-node arena, {} node recycles, no loss, no duplicates",
+        total,
+        small.recycled.load(Relaxed)
+    );
     assert!(small.recycled.load(Relaxed) as u64 >= total / 2);
     println!("all queue checks passed");
 }

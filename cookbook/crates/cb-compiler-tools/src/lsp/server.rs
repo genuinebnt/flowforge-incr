@@ -15,8 +15,8 @@
 use super::snapshot::{Snapshot, apply_change};
 use super::workspace::{self, Workspace};
 use super::{completion, features, nav, semtok};
-use crate::fmt;
 use crate::analysis::diag::{Diagnostic, Severity};
+use crate::fmt;
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::io::{BufRead, Write};
@@ -43,7 +43,10 @@ pub struct RpcError {
 pub type RpcResult = Result<Value, RpcError>;
 
 pub fn rpc_err(code: i64, message: impl Into<String>) -> RpcError {
-    RpcError { code, message: message.into() }
+    RpcError {
+        code,
+        message: message.into(),
+    }
 }
 
 /// Which `textDocument/didChange` form the server advertises (it accepts both always).
@@ -113,7 +116,21 @@ fn notification(method: &str, params: Value) -> Value {
 
 impl Server {
     pub fn new(sync: SyncKind) -> Server {
-        Server { state: State::Uninitialized, sync, docs: HashMap::new(), dirty: BTreeSet::new(), exit_code: None, internal_errors: 0, analyses: 0, settings: Value::Null, workspace: Workspace::default(), token_results: HashMap::new(), next_result_id: 0, next_request_id: 0, client_watches_files: false }
+        Server {
+            state: State::Uninitialized,
+            sync,
+            docs: HashMap::new(),
+            dirty: BTreeSet::new(),
+            exit_code: None,
+            internal_errors: 0,
+            analyses: 0,
+            settings: Value::Null,
+            workspace: Workspace::default(),
+            token_results: HashMap::new(),
+            next_result_id: 0,
+            next_request_id: 0,
+            client_watches_files: false,
+        }
     }
 
     /// `Some(code)` once an `exit` notification was processed: 0 after `shutdown`, else 1.
@@ -138,7 +155,11 @@ impl Server {
     pub fn handle_bytes(&mut self, body: &[u8]) -> Vec<Value> {
         match serde_json::from_slice::<Value>(body) {
             Ok(v) => self.handle(v),
-            Err(e) => vec![error(&Value::Null, PARSE_ERROR, &format!("parse error: {e}"))],
+            Err(e) => vec![error(
+                &Value::Null,
+                PARSE_ERROR,
+                &format!("parse error: {e}"),
+            )],
         }
     }
 
@@ -148,7 +169,11 @@ impl Server {
         let cancelled: HashSet<String> = msgs
             .iter()
             .filter(|m| m.get("method").and_then(Value::as_str) == Some("$/cancelRequest"))
-            .filter_map(|m| m.get("params").and_then(|p| p.get("id")).map(Value::to_string))
+            .filter_map(|m| {
+                m.get("params")
+                    .and_then(|p| p.get("id"))
+                    .map(Value::to_string)
+            })
             .collect();
         let mut out = Vec::new();
         for msg in msgs {
@@ -176,7 +201,11 @@ impl Server {
 
     fn dispatch(&mut self, msg: &Value, cancelled: &HashSet<String>) -> Vec<Value> {
         let Some(obj) = msg.as_object() else {
-            return vec![error(&Value::Null, INVALID_REQUEST, "request must be a JSON object")];
+            return vec![error(
+                &Value::Null,
+                INVALID_REQUEST,
+                "request must be a JSON object",
+            )];
         };
         let id = obj.get("id");
         let Some(method) = obj.get("method").and_then(Value::as_str) else {
@@ -184,7 +213,11 @@ impl Server {
             return if id.is_some() && (obj.contains_key("result") || obj.contains_key("error")) {
                 vec![]
             } else {
-                vec![error(id.unwrap_or(&Value::Null), INVALID_REQUEST, "missing `method`")]
+                vec![error(
+                    id.unwrap_or(&Value::Null),
+                    INVALID_REQUEST,
+                    "missing `method`",
+                )]
             };
         };
         let params = obj.get("params").unwrap_or(&Value::Null);
@@ -209,11 +242,18 @@ impl Server {
             (State::Uninitialized, "initialize") => {
                 self.state = State::Running;
                 self.workspace.folders = workspace::folders_from_initialize(p);
-                self.client_watches_files = p.pointer("/capabilities/workspace/didChangeWatchedFiles/dynamicRegistration").and_then(Value::as_bool).unwrap_or(false);
+                self.client_watches_files = p
+                    .pointer("/capabilities/workspace/didChangeWatchedFiles/dynamicRegistration")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 return Ok(self.initialize_result());
             }
-            (State::Uninitialized, _) => return Err(rpc_err(SERVER_NOT_INITIALIZED, "server not initialized")),
-            (State::Running, "initialize") => return Err(rpc_err(INVALID_REQUEST, "already initialized")),
+            (State::Uninitialized, _) => {
+                return Err(rpc_err(SERVER_NOT_INITIALIZED, "server not initialized"));
+            }
+            (State::Running, "initialize") => {
+                return Err(rpc_err(INVALID_REQUEST, "already initialized"));
+            }
             (State::ShutDown, _) => return Err(rpc_err(INVALID_REQUEST, "server is shut down")),
             (State::Running, "shutdown") => {
                 self.state = State::ShutDown;
@@ -222,12 +262,24 @@ impl Server {
             _ => {}
         }
         match method {
-            "textDocument/formatting" | "textDocument/rangeFormatting" | "textDocument/onTypeFormatting" => self.formatting(method, p),
-            "workspace/symbol" => Ok(self.workspace_symbols(p.get("query").and_then(Value::as_str).unwrap_or(""))),
-            "textDocument/semanticTokens/full" | "textDocument/semanticTokens/full/delta" | "textDocument/semanticTokens/range" => self.semantic_tokens(method, p),
-            "completionItem/resolve" => Ok(completion::resolve(p, &mut |uri| self.snapshot_of(uri))),
+            "textDocument/formatting"
+            | "textDocument/rangeFormatting"
+            | "textDocument/onTypeFormatting" => self.formatting(method, p),
+            "workspace/symbol" => {
+                Ok(self.workspace_symbols(p.get("query").and_then(Value::as_str).unwrap_or("")))
+            }
+            "textDocument/semanticTokens/full"
+            | "textDocument/semanticTokens/full/delta"
+            | "textDocument/semanticTokens/range" => self.semantic_tokens(method, p),
+            "completionItem/resolve" => {
+                Ok(completion::resolve(p, &mut |uri| self.snapshot_of(uri)))
+            }
             _ => {
-                let uri = p.get("textDocument").or_else(|| p.get("item")).and_then(|t| t.get("uri")).and_then(Value::as_str);
+                let uri = p
+                    .get("textDocument")
+                    .or_else(|| p.get("item"))
+                    .and_then(|t| t.get("uri"))
+                    .and_then(Value::as_str);
                 let known = matches!(
                     method,
                     "textDocument/hover"
@@ -249,10 +301,15 @@ impl Server {
                         | "textDocument/foldingRange"
                 );
                 if !known {
-                    return Err(rpc_err(METHOD_NOT_FOUND, format!("method not found: {method}")));
+                    return Err(rpc_err(
+                        METHOD_NOT_FOUND,
+                        format!("method not found: {method}"),
+                    ));
                 }
                 let uri = uri.ok_or_else(|| rpc_err(INVALID_PARAMS, "missing textDocument.uri"))?;
-                let snap = self.snapshot_of(uri).ok_or_else(|| rpc_err(REQUEST_FAILED, format!("document not open: {uri}")))?;
+                let snap = self
+                    .snapshot_of(uri)
+                    .ok_or_else(|| rpc_err(REQUEST_FAILED, format!("document not open: {uri}")))?;
                 Self::feature(method, &snap, p)
             }
         }
@@ -277,7 +334,12 @@ impl Server {
             "textDocument/codeAction" => features::code_actions(s, p),
             "textDocument/inlayHint" => features::inlay_hints(s, p),
             "textDocument/foldingRange" => features::folding_ranges(s),
-            _ => return Err(rpc_err(METHOD_NOT_FOUND, format!("method not found: {method}"))),
+            _ => {
+                return Err(rpc_err(
+                    METHOD_NOT_FOUND,
+                    format!("method not found: {method}"),
+                ));
+            }
         })
     }
 
@@ -323,9 +385,23 @@ impl Server {
         let uri = td.and_then(|t| t.get("uri")).and_then(Value::as_str);
         match (method, uri) {
             ("textDocument/didOpen", Some(uri)) => {
-                let text = td.and_then(|t| t.get("text")).and_then(Value::as_str).unwrap_or("");
-                let version = td.and_then(|t| t.get("version")).and_then(Value::as_i64).unwrap_or(0);
-                self.docs.insert(uri.to_string(), Document { text: text.to_string(), version, generation: 0, cache: None });
+                let text = td
+                    .and_then(|t| t.get("text"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let version = td
+                    .and_then(|t| t.get("version"))
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0);
+                self.docs.insert(
+                    uri.to_string(),
+                    Document {
+                        text: text.to_string(),
+                        version,
+                        generation: 0,
+                        cache: None,
+                    },
+                );
                 self.dirty.insert(uri.to_string());
             }
             ("textDocument/didChange", Some(uri)) => self.did_change(uri, p),
@@ -352,15 +428,32 @@ impl Server {
                 }
             }
             ("workspace/didChangeWatchedFiles", _) => {
-                for c in p.get("changes").and_then(Value::as_array).into_iter().flatten() {
-                    if let (Some(u), Some(t)) = (c.get("uri").and_then(Value::as_str), c.get("type").and_then(Value::as_i64)) {
+                for c in p
+                    .get("changes")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    if let (Some(u), Some(t)) = (
+                        c.get("uri").and_then(Value::as_str),
+                        c.get("type").and_then(Value::as_i64),
+                    ) {
                         self.workspace.file_event(u, t);
                     }
                 }
             }
             ("workspace/didChangeWorkspaceFolders", _) => {
                 let uris = |k: &str| -> Vec<std::path::PathBuf> {
-                    p.pointer(&format!("/event/{k}")).and_then(Value::as_array).into_iter().flatten().filter_map(|f| f.get("uri").and_then(Value::as_str).and_then(workspace::uri_to_path)).collect()
+                    p.pointer(&format!("/event/{k}"))
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|f| {
+                            f.get("uri")
+                                .and_then(Value::as_str)
+                                .and_then(workspace::uri_to_path)
+                        })
+                        .collect()
                 };
                 for f in uris("removed") {
                     self.workspace.remove_folder(&f);
@@ -375,15 +468,25 @@ impl Server {
     }
 
     fn did_change(&mut self, uri: &str, p: &Value) {
-        let version = p.get("textDocument").and_then(|t| t.get("version")).and_then(Value::as_i64);
-        let Some(doc) = self.docs.get_mut(uri) else { return };
+        let version = p
+            .get("textDocument")
+            .and_then(|t| t.get("version"))
+            .and_then(Value::as_i64);
+        let Some(doc) = self.docs.get_mut(uri) else {
+            return;
+        };
         if let Some(v) = version {
             if v < doc.version {
                 return; // stale notification that overtook a newer one
             }
             doc.version = v;
         }
-        for change in p.get("contentChanges").and_then(Value::as_array).into_iter().flatten() {
+        for change in p
+            .get("contentChanges")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             apply_change(&mut doc.text, change);
         }
         doc.generation += 1;
@@ -413,34 +516,64 @@ impl Server {
                     "textDocument/publishDiagnostics",
                     json!({"uri": uri, "version": s.version, "diagnostics": diagnostics_json(&s)}),
                 )),
-                None => out.push(notification("textDocument/publishDiagnostics", json!({"uri": uri, "diagnostics": []}))),
+                None => out.push(notification(
+                    "textDocument/publishDiagnostics",
+                    json!({"uri": uri, "diagnostics": []}),
+                )),
             }
         }
         out
     }
 
     fn formatting(&mut self, method: &str, p: &Value) -> RpcResult {
-        let uri = p.get("textDocument").and_then(|t| t.get("uri")).and_then(Value::as_str).ok_or_else(|| rpc_err(INVALID_PARAMS, "missing textDocument.uri"))?;
-        let s = self.snapshot_of(uri).ok_or_else(|| rpc_err(REQUEST_FAILED, "document not open"))?;
+        let uri = p
+            .get("textDocument")
+            .and_then(|t| t.get("uri"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| rpc_err(INVALID_PARAMS, "missing textDocument.uri"))?;
+        let s = self
+            .snapshot_of(uri)
+            .ok_or_else(|| rpc_err(REQUEST_FAILED, "document not open"))?;
         let edits_of = |reps: Vec<fmt::Replacement>| -> Value {
-            Value::Array(reps.into_iter().map(|r| s.text_edit(crate::analysis::source::Span::new(r.start, r.end), &r.text)).collect())
+            Value::Array(
+                reps.into_iter()
+                    .map(|r| {
+                        s.text_edit(crate::analysis::source::Span::new(r.start, r.end), &r.text)
+                    })
+                    .collect(),
+            )
         };
         match method {
             "textDocument/formatting" => match fmt::format(&s.text) {
                 Ok(formatted) => {
-                    let Some((a, b, new)) = fmt::minimal_edit(&s.text, &formatted) else { return Ok(json!([])) };
-                    Ok(json!([s.text_edit(crate::analysis::source::Span::new(a, b), &new)]))
+                    let Some((a, b, new)) = fmt::minimal_edit(&s.text, &formatted) else {
+                        return Ok(json!([]));
+                    };
+                    Ok(json!([s.text_edit(
+                        crate::analysis::source::Span::new(a, b),
+                        &new
+                    )]))
                 }
                 // The file does not parse: format the error-free items, keep the rest verbatim.
                 Err(fmt::FormatError::Syntax(_)) => Ok(edits_of(fmt::format_items(&s.text, None))),
-                Err(e @ fmt::FormatError::Internal(_)) => Err(rpc_err(REQUEST_FAILED, e.to_string())),
+                Err(e @ fmt::FormatError::Internal(_)) => {
+                    Err(rpc_err(REQUEST_FAILED, e.to_string()))
+                }
             },
             "textDocument/rangeFormatting" => {
                 let want = s.span_of_range(&p["range"]);
-                Ok(edits_of(fmt::format_range(&s.text, want.start as usize, want.end as usize)))
+                Ok(edits_of(fmt::format_range(
+                    &s.text,
+                    want.start as usize,
+                    want.end as usize,
+                )))
             }
             _ => {
-                let ch = p.get("ch").and_then(Value::as_str).and_then(|c| c.chars().next()).unwrap_or(' ');
+                let ch = p
+                    .get("ch")
+                    .and_then(Value::as_str)
+                    .and_then(|c| c.chars().next())
+                    .unwrap_or(' ');
                 let off = s.offset(&p["position"]);
                 Ok(edits_of(fmt::format_on_type(&s.text, off, ch)))
             }
@@ -472,23 +605,42 @@ impl Server {
     }
 
     fn semantic_tokens(&mut self, method: &str, p: &Value) -> RpcResult {
-        let uri = p.get("textDocument").and_then(|t| t.get("uri")).and_then(Value::as_str).ok_or_else(|| rpc_err(INVALID_PARAMS, "missing textDocument.uri"))?;
-        let s = self.snapshot_of(uri).ok_or_else(|| rpc_err(REQUEST_FAILED, format!("document not open: {uri}")))?;
+        let uri = p
+            .get("textDocument")
+            .and_then(|t| t.get("uri"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| rpc_err(INVALID_PARAMS, "missing textDocument.uri"))?;
+        let s = self
+            .snapshot_of(uri)
+            .ok_or_else(|| rpc_err(REQUEST_FAILED, format!("document not open: {uri}")))?;
         if method.ends_with("/range") {
             let at = |v: &Value| {
                 let lc = |k: &str| v.get(k).and_then(Value::as_u64).unwrap_or(0) as usize;
                 (lc("line"), lc("character"))
             };
-            return Ok(json!({"data": semtok::range_data(&s, at(&p["range"]["start"]), at(&p["range"]["end"]))}));
+            return Ok(
+                json!({"data": semtok::range_data(&s, at(&p["range"]["start"]), at(&p["range"]["end"]))}),
+            );
         }
         let data = semtok::full_data(&s);
-        let previous = p.get("previousResultId").and_then(Value::as_str).and_then(|prev| self.token_results.get(uri)?.iter().find(|(id, _)| id == prev).map(|(_, d)| d.clone()));
+        let previous = p
+            .get("previousResultId")
+            .and_then(Value::as_str)
+            .and_then(|prev| {
+                self.token_results
+                    .get(uri)?
+                    .iter()
+                    .find(|(id, _)| id == prev)
+                    .map(|(_, d)| d.clone())
+            });
         let id = self.remember_tokens(uri, &data);
         if method.ends_with("/delta")
             && let Some(old) = previous
         {
             let edits = match semtok::diff(&old, &data) {
-                Some((start, delete, new)) => json!([{"start": start, "deleteCount": delete, "data": new}]),
+                Some((start, delete, new)) => {
+                    json!([{"start": start, "deleteCount": delete, "data": new}])
+                }
                 None => json!([]),
             };
             return Ok(json!({"resultId": id, "edits": edits}));
@@ -498,7 +650,12 @@ impl Server {
 }
 
 pub fn diagnostics_json(s: &Snapshot) -> Value {
-    Value::Array(s.an.diagnostics.iter().map(|d| diagnostic_json(s, d)).collect())
+    Value::Array(
+        s.an.diagnostics
+            .iter()
+            .map(|d| diagnostic_json(s, d))
+            .collect(),
+    )
 }
 
 pub fn diagnostic_json(s: &Snapshot, d: &Diagnostic) -> Value {
@@ -523,7 +680,10 @@ pub fn diagnostic_json(s: &Snapshot, d: &Diagnostic) -> Value {
         .map(|l| json!({"location": s.location(l.span), "message": l.text}))
         .collect();
     let mut tags = vec![];
-    if matches!(d.code, "W0501" | "W0502" | "W0503" | "W0504" | "W0507" | "W0508") {
+    if matches!(
+        d.code,
+        "W0501" | "W0502" | "W0503" | "W0504" | "W0507" | "W0508"
+    ) {
         tags.push(1); // Unnecessary: editors render the range faded
     }
     let mut v = json!({"range": s.range(span), "severity": severity, "code": d.code, "source": "pebble", "message": message});
@@ -543,7 +703,12 @@ pub fn diagnostic_json(s: &Snapshot, d: &Diagnostic) -> Value {
 /// A reader thread parses frames and queues them; the main loop takes everything
 /// queued as one batch (after waiting `debounce` for stragglers when the batch is
 /// only edits), which is how rapid edits coalesce.
-pub fn serve<R: BufRead + Send + 'static, W: Write>(server: &mut Server, input: R, output: &mut W, debounce: Duration) -> i32 {
+pub fn serve<R: BufRead + Send + 'static, W: Write>(
+    server: &mut Server,
+    input: R,
+    output: &mut W,
+    debounce: Duration,
+) -> i32 {
     let (tx, rx) = mpsc::channel::<Result<Vec<u8>, std::io::Error>>();
     std::thread::spawn(move || {
         let mut input = input;
@@ -586,7 +751,11 @@ pub fn serve<R: BufRead + Send + 'static, W: Write>(server: &mut Server, input: 
         for b in &bodies {
             match serde_json::from_slice::<Value>(b) {
                 Ok(v) => msgs.push(v),
-                Err(e) => out.push(error(&Value::Null, PARSE_ERROR, &format!("parse error: {e}"))),
+                Err(e) => out.push(error(
+                    &Value::Null,
+                    PARSE_ERROR,
+                    &format!("parse error: {e}"),
+                )),
             }
         }
         out.extend(server.process(msgs));

@@ -12,12 +12,18 @@
 //!      assertion is PROVED (within the loop bound). Loops are unrolled up to a bound; paths that would exceed it are counted
 //!      as `bound hits` and are the reason a bounded "no bug found" is not an unbounded proof.
 //!   3. STATE MERGING: instead of forking at an `if`, the two end states are joined into one: every variable that differs
-//!      becomes a fresh unknown `v` with the constraints `pc_i => v = value_i` (an `ite`). One path survives, but the solver
+//!      becomes a fresh unknown `v` DEFINED by `guard_i => v = value_i` (an `ite`). One path survives, but the solver
 //!      formulas get harder. This is the classic trade-off (veritesting, KLEE `--use-merge`): fewer paths, harder queries.
+//!      Two details keep the formulas from exploding. (a) `guard_i` is only what state i added AFTER the states forked; the
+//!      shared prefix of the path conditions is kept once. Copying whole path conditions grew them about 4x per merge
+//!      (13, 67, 283, ... 294907 nodes after 8 merges) until DPLL, which recurses once per decision, overflowed the stack.
+//!      (b) The definitions live OUTSIDE the path condition, so an outer merge never copies an inner merge's definitions into
+//!      its guards; a query pulls in just those of the variables it mentions, transitively (cone-of-influence slicing).
 //!   4. CONCOLIC testing (DART / SAGE): run the program on a concrete input while tracking the symbolic path condition on the
-//!      side, then NEGATE each branch constraint in turn (keeping the prefix), solve, and run the new input. Generational
-//!      search covers every feasible path with a concrete run each, and never needs to solve a formula the program could not
-//!      produce, so imprecision is harmless: a wrong guess only costs one wasted run.
+//!      side, then NEGATE each branch constraint in turn (keeping the prefix), solve, and run the new input. GENERATIONAL
+//!      search gives each child the index after the decision it negated and only negates later ones, so (with an exact solver
+//!      and shadow, as here) every feasible path gets exactly one concrete run. It only negates branches of paths that
+//!      really ran. In real tools, where the shadow is imprecise, a wrong guess just costs a wasted (divergent) run.
 //!
 //! THE SOLVER (`solve_f`), DPLL(T) in miniature:
 //!   * formulas are in negation normal form over ATOMS `sum(c_i * x_i) + k <= 0` (equality = two atoms, disequality = a
@@ -35,7 +41,9 @@
 //! VERIFICATION: (a) the solver agrees with brute force over a small box on 3000 random constraint sets and every model
 //! satisfies the formula; (b) a suite of 12 buggy and 6 safe programs: the set of assertions each engine can break equals the
 //! set found by exhaustive concrete execution, every counterexample is REPLAYED concretely and trips exactly that assertion, and
-//! the safe programs report nothing; (c) the sets of explored paths of the symbolic engine and the concolic driver are equal.
+//! the safe programs report nothing; (c) the sets of explored paths of the symbolic engine and the concolic driver are equal;
+//! (d) the same checks on 400 random programs with nested ifs, input-bounded loops, assumes and several asserts; (e) the
+//! concolic driver never runs a path twice or leaves its predicted prefix; (f) merged path conditions stay linear in size.
 //!
 //! COMMON USES: KLEE (symbolic execution of C/LLVM), Microsoft SAGE and DART (concolic fuzzing), angr and other binary
 //! analysers, Java PathFinder / SPF, Rust verifiers such as Kani and Prusti (bounded model checking and deductive proofs use
@@ -46,10 +54,10 @@
 //! Modulo Theories: From an abstract DPLL procedure to DPLL(T)" (J. ACM 2006, title only);
 //! https://klee-se.org/ ; https://en.wikipedia.org/wiki/Symbolic_execution ; https://en.wikipedia.org/wiki/Concolic_testing
 //! TRY NEXT:
-//!   - [S] In `Solver::branch_literal`-style choice (the "first unsatisfied clause" pick in `dpll`), switch to trying the
-//!     NEGATIVE phase first, run the 3000-case test and compare `theory_calls` in the printed stats; predict the direction first.
-//!   - [S] Set `loop_bound` to 3 in `demo_loop_bound` for `loop_sum` and predict which assertion results change; then raise
-//!     the input range to (-8, 20) and explain why `bound hits` can never be zero for a proof there.
+//!   - [S] In `dpll`, try the NEGATIVE phase of the picked literal first (`[-l, l]`), run the 3000-case test and compare the
+//!     printed theory calls; predict the direction first.
+//!   - [S] In `demo_loop_bound`, widen the input range of `loop_sum_wide` to (0, 20): predict which of its assertions then
+//!     fail and explain why `bound hits` cannot be zero at bound 12, so that run proves nothing.
 //!   - [M] Add multiplication of two unknowns by concretising one operand to a model value on first use (as KLEE does) and
 //!     show with a program that this loses completeness while staying sound for the counterexamples it reports.
 //!   - [M] Add array reads `a[i]` with a symbolic index: encode as an `ite` chain over the finite array and prove an
@@ -92,10 +100,16 @@ struct Lin {
 
 impl Lin {
     fn konst(k: i64) -> Lin {
-        Lin { t: BTreeMap::new(), k }
+        Lin {
+            t: BTreeMap::new(),
+            k,
+        }
     }
     fn var(i: usize) -> Lin {
-        Lin { t: BTreeMap::from([(i, 1)]), k: 0 }
+        Lin {
+            t: BTreeMap::from([(i, 1)]),
+            k: 0,
+        }
     }
     fn add(&self, o: &Lin, sign: i64) -> Lin {
         let mut r = self.clone();
@@ -114,7 +128,10 @@ impl Lin {
         if c == 0 {
             return Lin::konst(0);
         }
-        Lin { t: self.t.iter().map(|(&v, &x)| (v, x * c)).collect(), k: self.k * c }
+        Lin {
+            t: self.t.iter().map(|(&v, &x)| (v, x * c)).collect(),
+            k: self.k * c,
+        }
     }
     fn eval(&self, p: &[i64]) -> i64 {
         self.t.iter().map(|(&v, &c)| c * p[v]).sum::<i64>() + self.k
@@ -202,6 +219,21 @@ fn eval_f(f: &F, p: &[i64]) -> bool {
     }
 }
 
+fn f_size(f: &F) -> usize {
+    match f {
+        F::And(v) | F::Or(v) => 1 + v.iter().map(f_size).sum::<usize>(),
+        _ => 1,
+    }
+}
+
+fn f_vars(f: &F, out: &mut BTreeSet<usize>) {
+    match f {
+        F::Le(l) => out.extend(l.t.keys()),
+        F::And(v) | F::Or(v) => v.iter().for_each(|x| f_vars(x, out)),
+        F::True | F::False => {}
+    }
+}
+
 // ---------------------------------------------------------------- theory solver: bounded linear integer arithmetic
 
 type Con = (Vec<(usize, i64)>, i64); // sum(c*x) + k <= 0
@@ -211,7 +243,11 @@ fn negate_con(c: &Con) -> Con {
 }
 fn fdiv(p: i64, q: i64) -> i64 {
     let d = p / q;
-    if p % q != 0 && ((p < 0) != (q < 0)) { d - 1 } else { d }
+    if p % q != 0 && ((p < 0) != (q < 0)) {
+        d - 1
+    } else {
+        d
+    }
 }
 fn cdiv(p: i64, q: i64) -> i64 {
     -fdiv(-p, q)
@@ -222,7 +258,9 @@ fn propagate(cons: &[Con], lo: &mut [i64], hi: &mut [i64]) -> bool {
     loop {
         let mut changed = false;
         for (t, k) in cons {
-            let contrib = |v: usize, a: i64, lo: &[i64], hi: &[i64]| if a > 0 { a * lo[v] } else { a * hi[v] };
+            let contrib = |v: usize, a: i64, lo: &[i64], hi: &[i64]| {
+                if a > 0 { a * lo[v] } else { a * hi[v] }
+            };
             let mn: i64 = *k + t.iter().map(|&(v, a)| contrib(v, a, lo, hi)).sum::<i64>();
             if mn > 0 {
                 return false;
@@ -258,8 +296,12 @@ fn theory_search(cons: &[Con], lo: &mut Vec<i64>, hi: &mut Vec<i64>) -> Option<V
     if !propagate(cons, lo, hi) {
         return None;
     }
-    let pick = (0..lo.len()).filter(|&v| lo[v] < hi[v]).min_by_key(|&v| hi[v] - lo[v]);
-    let Some(v) = pick else { return Some(lo.clone()) }; // every domain is a point and propagation verified all constraints
+    let pick = (0..lo.len())
+        .filter(|&v| lo[v] < hi[v])
+        .min_by_key(|&v| hi[v] - lo[v]);
+    let Some(v) = pick else {
+        return Some(lo.clone());
+    }; // every domain is a point and propagation verified all constraints
     let mid = lo[v] + (hi[v] - lo[v]) / 2;
     let (mut l2, mut h2) = (lo.clone(), hi.clone());
     h2[v] = mid;
@@ -287,7 +329,11 @@ struct Cnf {
 
 impl Cnf {
     fn new() -> Cnf {
-        Cnf { clauses: vec![], atoms: vec![None], ids: HashMap::new() }
+        Cnf {
+            clauses: vec![],
+            atoms: vec![None],
+            ids: HashMap::new(),
+        }
     }
     fn fresh(&mut self, a: Option<Con>) -> i32 {
         self.atoms.push(a);
@@ -395,7 +441,10 @@ impl Dpll<'_> {
             }
         }
         // theory check on the atoms assigned so far (early pruning)
-        let lits: Vec<i32> = (1..a.len()).filter(|&v| self.cnf.atoms[v].is_some() && a[v] != 0).map(|v| v as i32 * a[v] as i32).collect();
+        let lits: Vec<i32> = (1..a.len())
+            .filter(|&v| self.cnf.atoms[v].is_some() && a[v] != 0)
+            .map(|v| v as i32 * a[v] as i32)
+            .collect();
         let Some(model) = self.theory(&lits) else {
             let core = self.minimise(lits);
             self.cnf.clauses.push(core.iter().map(|l| -l).collect());
@@ -595,11 +644,19 @@ fn to_f(c: &Cond, vars: &[Lin], pos: bool) -> F {
         }
         Cond::And(a, b) => {
             let (x, y) = (to_f(a, vars, pos), to_f(b, vars, pos));
-            if pos { f_and(vec![x, y]) } else { f_or(vec![x, y]) }
+            if pos {
+                f_and(vec![x, y])
+            } else {
+                f_or(vec![x, y])
+            }
         }
         Cond::Or(a, b) => {
             let (x, y) = (to_f(a, vars, pos), to_f(b, vars, pos));
-            if pos { f_or(vec![x, y]) } else { f_and(vec![x, y]) }
+            if pos {
+                f_or(vec![x, y])
+            } else {
+                f_and(vec![x, y])
+            }
         }
         Cond::Not(a) => to_f(a, vars, !pos),
     }
@@ -626,7 +683,11 @@ fn exec_concrete(stmts: &[Stmt], vals: &mut Vec<i64>, fuel: &mut i32) -> Option<
         match s {
             Stmt::Assign(d, e) => vals[*d] = eval_expr(e, vals),
             Stmt::If(c, t, e) => {
-                let r = if eval_cond(c, vals) { exec_concrete(t, vals, fuel) } else { exec_concrete(e, vals, fuel) };
+                let r = if eval_cond(c, vals) {
+                    exec_concrete(t, vals, fuel)
+                } else {
+                    exec_concrete(e, vals, fuel)
+                };
                 if r.is_some() {
                     return r;
                 }
@@ -702,6 +763,10 @@ struct Engine<'a> {
     paths: BTreeSet<PathKey>,
     bugs: BTreeMap<usize, Vec<i64>>,
     merges: usize,
+    max_pc_nodes: usize, // largest merged path condition, in formula nodes
+    /// merge variable -> its `guard => v = value` constraints. They DEFINE `v` and restrict nothing else (the guards are
+    /// mutually exclusive), so they live outside the path conditions: an outer merge must not copy them into its guards.
+    defs: BTreeMap<usize, Vec<F>>,
 }
 
 impl<'a> Engine<'a> {
@@ -717,12 +782,28 @@ impl<'a> Engine<'a> {
             paths: BTreeSet::new(),
             bugs: BTreeMap::new(),
             merges: 0,
+            max_pc_nodes: 0,
+            defs: BTreeMap::new(),
         }
     }
 
     fn sat(&mut self, pc: &[F], extra: F) -> Option<Vec<i64>> {
         let mut all = pc.to_vec();
         all.push(extra);
+        // cone of influence: add the definitions of every merge variable the query mentions, directly or through another
+        let mut mentioned = BTreeSet::new();
+        for f in &all {
+            f_vars(f, &mut mentioned);
+        }
+        let mut work: Vec<usize> = mentioned.iter().copied().collect();
+        while let Some(v) = work.pop() {
+            for d in self.defs.get(&v).into_iter().flatten() {
+                let mut more = BTreeSet::new();
+                f_vars(d, &mut more);
+                work.extend(more.into_iter().filter(|&w| mentioned.insert(w)));
+                all.push(d.clone());
+            }
+        }
         solve_f(&f_and(all), &self.bounds, &mut self.stats)
     }
 
@@ -730,7 +811,14 @@ impl<'a> Engine<'a> {
         let p = self.prog;
         let mut vars: Vec<Lin> = (0..p.nin).map(Lin::var).collect();
         vars.extend((0..p.nloc).map(|_| Lin::konst(0)));
-        let ends = self.exec_block(&p.body, State { vars, pc: vec![], dirs: vec![] });
+        let ends = self.exec_block(
+            &p.body,
+            State {
+                vars,
+                pc: vec![],
+                dirs: vec![],
+            },
+        );
         for s in ends {
             self.paths.insert((s.dirs, None));
         }
@@ -818,9 +906,15 @@ impl<'a> Engine<'a> {
             Stmt::Assert(id, c) => {
                 let f = to_f(c, &st.vars, true);
                 let nf = neg(&f);
-                let fail = if nf == F::False { None } else { self.sat(&st.pc, nf.clone()) };
+                let fail = if nf == F::False {
+                    None
+                } else {
+                    self.sat(&st.pc, nf.clone())
+                };
                 if let Some(model) = &fail {
-                    self.bugs.entry(*id).or_insert_with(|| model[..self.prog.nin].to_vec());
+                    self.bugs
+                        .entry(*id)
+                        .or_insert_with(|| model[..self.prog.nin].to_vec());
                     let mut d = st.dirs.clone();
                     if f != F::False {
                         d.push(false);
@@ -874,15 +968,46 @@ impl<'a> Engine<'a> {
     }
 
     fn maybe_merge(&mut self, states: Vec<State>) -> Vec<State> {
-        if self.merge && states.len() >= 2 { vec![self.merge_states(states)] } else { states }
+        if self.merge && states.len() >= 2 {
+            vec![self.merge_states(states)]
+        } else {
+            states
+        }
     }
 
     /// ite-merge: each differing variable becomes a fresh unknown constrained per incoming path condition.
     fn merge_states(&mut self, states: Vec<State>) -> State {
         self.merges += 1;
         let nv = states[0].vars.len();
-        let pcs: Vec<F> = states.iter().map(|s| f_and(s.pc.clone())).collect();
-        let mut out = State { vars: states[0].vars.clone(), pc: vec![f_or(pcs.clone())], dirs: vec![] };
+        // The conjuncts the states share (everything from before they forked) are kept ONCE. Only what each state added
+        // since, its suffix, goes into the disjunction and the guards. Copying whole path conditions instead mentions the old
+        // one four times per two-way merge, so the formula grows as 4^merges (and DPLL's recursion depth with it).
+        let mut shared = 0;
+        while states
+            .iter()
+            .all(|s| s.pc.get(shared).is_some_and(|f| *f == states[0].pc[shared]))
+        {
+            shared += 1;
+        }
+        let guards: Vec<F> = states
+            .iter()
+            .map(|s| f_and(s.pc[shared..].to_vec()))
+            .collect();
+        // The states come from different sides of some fork, so each suffix holds a decision that excludes the others.
+        assert!(
+            guards.iter().all(|g| *g != F::True),
+            "a state with nothing of its own cannot be told apart"
+        );
+        let mut pc = states[0].pc[..shared].to_vec();
+        let any = f_or(guards.clone());
+        if any != F::True {
+            pc.push(any);
+        }
+        let mut out = State {
+            vars: states[0].vars.clone(),
+            pc,
+            dirs: vec![],
+        };
         for j in 0..nv {
             if states.iter().all(|s| s.vars[j] == states[0].vars[j]) {
                 continue;
@@ -895,12 +1020,15 @@ impl<'a> Engine<'a> {
             }
             self.bounds.push((lo, hi));
             let fresh = Lin::var(self.bounds.len() - 1);
-            for (s, pc) in states.iter().zip(&pcs) {
-                let same = eq0(&fresh.add(&s.vars[j], -1));
-                out.pc.push(f_or(vec![neg(pc), same]));
-            }
+            let defs = states
+                .iter()
+                .zip(&guards)
+                .map(|(s, guard)| f_or(vec![neg(guard), eq0(&fresh.add(&s.vars[j], -1))]))
+                .collect();
+            self.defs.insert(self.bounds.len() - 1, defs);
             out.vars[j] = fresh;
         }
+        self.max_pc_nodes = self.max_pc_nodes.max(out.pc.iter().map(f_size).sum());
         out
     }
 }
@@ -922,7 +1050,11 @@ fn concolic_run(p: &Program, input: &[i64], bound: usize) -> CRun {
     vals.resize(p.nin + p.nloc, 0);
     let mut lins: Vec<Lin> = (0..p.nin).map(Lin::var).collect();
     lins.extend((0..p.nloc).map(|_| Lin::konst(0)));
-    let mut run = CRun { outcome: Res::Pass, dirs: vec![], trace: vec![] };
+    let mut run = CRun {
+        outcome: Res::Pass,
+        dirs: vec![],
+        trace: vec![],
+    };
     if let Some(o) = exec_concolic(&p.body, &mut vals, &mut lins, &mut run, bound) {
         run.outcome = o;
     }
@@ -937,7 +1069,13 @@ fn decide(run: &mut CRun, f_pos: F, taken: bool) {
     run.trace.push(if taken { f_pos } else { neg(&f_pos) });
 }
 
-fn exec_concolic(stmts: &[Stmt], vals: &mut Vec<i64>, lins: &mut Vec<Lin>, run: &mut CRun, bound: usize) -> Option<Res> {
+fn exec_concolic(
+    stmts: &[Stmt],
+    vals: &mut Vec<i64>,
+    lins: &mut Vec<Lin>,
+    run: &mut CRun,
+    bound: usize,
+) -> Option<Res> {
     for s in stmts {
         match s {
             Stmt::Assign(d, e) => {
@@ -948,7 +1086,11 @@ fn exec_concolic(stmts: &[Stmt], vals: &mut Vec<i64>, lins: &mut Vec<Lin>, run: 
             Stmt::If(c, t, e) => {
                 let taken = eval_cond(c, vals);
                 decide(run, to_f(c, lins, true), taken);
-                let r = if taken { exec_concolic(t, vals, lins, run, bound) } else { exec_concolic(e, vals, lins, run, bound) };
+                let r = if taken {
+                    exec_concolic(t, vals, lins, run, bound)
+                } else {
+                    exec_concolic(e, vals, lins, run, bound)
+                };
                 if r.is_some() {
                     return r;
                 }
@@ -993,40 +1135,57 @@ fn exec_concolic(stmts: &[Stmt], vals: &mut Vec<i64>, lins: &mut Vec<Lin>, run: 
 
 struct Dart {
     runs: usize,
+    found_at: BTreeMap<usize, usize>, // assertion -> number of the run that first failed it
     paths: BTreeSet<PathKey>,
     bugs: BTreeMap<usize, Vec<i64>>,
 }
 
+/// GENERATIONAL SEARCH: an input made by negating decision i carries the bound i + 1 and only negates decisions from there
+/// on. Earlier ones were already expanded by an ancestor; negating them again would only re-run covered paths. The solver
+/// and the symbolic shadow are exact here, so every child follows the predicted prefix and no path is ever run twice.
 fn dart(p: &Program, bound: usize, start: Vec<i64>) -> Dart {
     let mut stats = Stats::default();
-    let mut out = Dart { runs: 0, paths: BTreeSet::new(), bugs: BTreeMap::new() };
-    let mut queue = vec![start];
-    let mut seen_inputs: BTreeSet<Vec<i64>> = BTreeSet::new();
+    let mut out = Dart {
+        runs: 0,
+        found_at: BTreeMap::new(),
+        paths: BTreeSet::new(),
+        bugs: BTreeMap::new(),
+    };
+    let mut queue = vec![(start, 0usize, None::<Vec<bool>>)]; // input, generation bound, predicted decision prefix
     let mut seen_paths: BTreeSet<Vec<bool>> = BTreeSet::new();
-    while let Some(input) = queue.pop() {
-        if !seen_inputs.insert(input.clone()) {
-            continue;
-        }
+    while let Some((input, first, predicted)) = queue.pop() {
         let r = concolic_run(p, &input, bound);
         out.runs += 1;
-        if !seen_paths.insert(r.dirs.clone()) {
-            continue; // an already-covered path: negating its branches again would add nothing
+        if let Some(prefix) = predicted {
+            assert!(
+                r.dirs.starts_with(&prefix),
+                "{}: divergence, {input:?} left the predicted path",
+                p.name
+            );
         }
+        assert!(
+            seen_paths.insert(r.dirs.clone()),
+            "{}: path run twice by {input:?}",
+            p.name
+        );
         match r.outcome {
             Res::Pass => {
                 out.paths.insert((r.dirs.clone(), None));
             }
             Res::Fail(id) => {
                 out.bugs.entry(id).or_insert_with(|| input.clone());
+                out.found_at.entry(id).or_insert(out.runs);
                 out.paths.insert((r.dirs.clone(), Some(id)));
             }
             _ => {}
         }
-        for i in 0..r.trace.len() {
+        for i in first..r.trace.len() {
             let mut cs: Vec<F> = r.trace[..i].to_vec();
             cs.push(neg(&r.trace[i]));
             if let Some(m) = solve_f(&f_and(cs), &p.bounds, &mut stats) {
-                queue.push(m);
+                let mut prefix = r.dirs[..=i].to_vec();
+                prefix[i] = !prefix[i];
+                queue.push((m, i + 1, Some(prefix)));
             }
         }
     }
@@ -1036,7 +1195,13 @@ fn dart(p: &Program, bound: usize, start: Vec<i64>) -> Dart {
 // ---------------------------------------------------------------- the program suite
 
 fn prog(name: &'static str, nloc: usize, bounds: &[(i64, i64)], body: Vec<Stmt>) -> Program {
-    Program { name, nin: bounds.len(), nloc, bounds: bounds.to_vec(), body }
+    Program {
+        name,
+        nin: bounds.len(),
+        nloc,
+        bounds: bounds.to_vec(),
+        body,
+    }
 }
 fn asg(d: usize, e: Expr) -> Stmt {
     Stmt::Assign(d, e)
@@ -1053,47 +1218,124 @@ fn suite() -> Vec<(Program, bool)> {
     let b3 = [(-8, 8), (-8, 8), (-8, 8)];
     let (x, y, z) = (|| v(0), || v(1), || v(2));
     let buggy = vec![
-        prog("off_by_one", 1, &b3, vec![iff(leq(x(), k(5)), vec![asg(3, add(x(), k(1)))], vec![asg(3, x())]), assert_(0, gt(v(3), x()))]),
-        prog("magic_value", 0, &b3, vec![assert_(0, ne(mul(2, x()), k(14)))]),
-        prog("nested_eq", 0, &b3, vec![iff(gt(x(), k(0)), vec![iff(gt(y(), x()), vec![assert_(0, ne(z(), add(x(), y())))], vec![])], vec![])]),
+        prog(
+            "off_by_one",
+            1,
+            &b3,
+            vec![
+                iff(
+                    leq(x(), k(5)),
+                    vec![asg(3, add(x(), k(1)))],
+                    vec![asg(3, x())],
+                ),
+                assert_(0, gt(v(3), x())),
+            ],
+        ),
+        prog(
+            "magic_value",
+            0,
+            &b3,
+            vec![assert_(0, ne(mul(2, x()), k(14)))],
+        ),
+        prog(
+            "nested_eq",
+            0,
+            &b3,
+            vec![iff(
+                gt(x(), k(0)),
+                vec![iff(
+                    gt(y(), x()),
+                    vec![assert_(0, ne(z(), add(x(), y())))],
+                    vec![],
+                )],
+                vec![],
+            )],
+        ),
         prog(
             "wrong_min",
             1,
             &b3,
-            vec![iff(lt(x(), y()), vec![asg(3, y())], vec![asg(3, x())]), assert_(0, leq(v(3), x())), assert_(1, leq(v(3), y()))],
+            vec![
+                iff(lt(x(), y()), vec![asg(3, y())], vec![asg(3, x())]),
+                assert_(0, leq(v(3), x())),
+                assert_(1, leq(v(3), y())),
+            ],
         ),
         prog(
             "loop_sum",
             2,
             &b3,
-            vec![Stmt::While(lt(v(4), x()), vec![asg(3, add(v(3), v(4))), asg(4, add(v(4), k(1)))]), assert_(0, ne(v(3), k(10)))],
+            vec![
+                Stmt::While(
+                    lt(v(4), x()),
+                    vec![asg(3, add(v(3), v(4))), asg(4, add(v(4), k(1)))],
+                ),
+                assert_(0, ne(v(3), k(10))),
+            ],
         ),
-        prog("linear_eq", 0, &b3, vec![assert_(0, ne(add(mul(3, x()), mul(2, y())), k(7)))]),
-        prog("assume_gap", 1, &b3, vec![Stmt::Assume(gt(x(), y())), asg(3, sub(x(), y())), assert_(0, gt(v(3), k(1)))]),
+        prog(
+            "linear_eq",
+            0,
+            &b3,
+            vec![assert_(0, ne(add(mul(3, x()), mul(2, y())), k(7)))],
+        ),
+        prog(
+            "assume_gap",
+            1,
+            &b3,
+            vec![
+                Stmt::Assume(gt(x(), y())),
+                asg(3, sub(x(), y())),
+                assert_(0, gt(v(3), k(1))),
+            ],
+        ),
         prog(
             "clamp_bug",
             0,
             &b3,
-            vec![iff(gt(x(), k(5)), vec![asg(0, k(5))], vec![]), iff(lt(x(), k(-5)), vec![asg(0, k(-5))], vec![]), assert_(0, lt(x(), k(5)))],
+            vec![
+                iff(gt(x(), k(5)), vec![asg(0, k(5))], vec![]),
+                iff(lt(x(), k(-5)), vec![asg(0, k(-5))], vec![]),
+                assert_(0, lt(x(), k(5))),
+            ],
         ),
         prog(
             "two_asserts",
             1,
             &b3,
-            vec![iff(gt(x(), y()), vec![asg(3, sub(x(), y()))], vec![asg(3, sub(y(), x()))]), assert_(0, ge(v(3), k(0))), assert_(1, ne(v(3), k(3)))],
+            vec![
+                iff(
+                    gt(x(), y()),
+                    vec![asg(3, sub(x(), y()))],
+                    vec![asg(3, sub(y(), x()))],
+                ),
+                assert_(0, ge(v(3), k(0))),
+                assert_(1, ne(v(3), k(3))),
+            ],
         ),
         prog(
             "countdown",
             2,
             &b3,
-            vec![asg(3, x()), Stmt::While(gt(v(3), k(0)), vec![asg(3, sub(v(3), k(2))), asg(4, add(v(4), k(1)))]), assert_(0, ne(v(4), k(3)))],
+            vec![
+                asg(3, x()),
+                Stmt::While(
+                    gt(v(3), k(0)),
+                    vec![asg(3, sub(v(3), k(2))), asg(4, add(v(4), k(1)))],
+                ),
+                assert_(0, ne(v(4), k(3))),
+            ],
         ),
         prog(
             "wrap_sim",
             1,
             &b3,
             vec![
-                iff(gt(add(x(), y()), k(12)), vec![asg(3, sub(add(x(), y()), k(16)))], vec![asg(3, add(x(), y()))]),
+                iff(
+                    gt(add(x(), y()), k(12)),
+                    vec![asg(3, sub(add(x(), y()), k(16)))],
+                    vec![asg(3, add(x(), y()))],
+                ),
                 assert_(0, ge(v(3), k(-8))),
             ],
         ),
@@ -1101,33 +1343,95 @@ fn suite() -> Vec<(Program, bool)> {
             "deep_sum",
             0,
             &b3,
-            vec![iff(gt(x(), k(0)), vec![iff(gt(y(), k(0)), vec![iff(gt(z(), k(0)), vec![assert_(0, ne(add(add(x(), y()), z()), k(12)))], vec![])], vec![])], vec![])],
+            vec![iff(
+                gt(x(), k(0)),
+                vec![iff(
+                    gt(y(), k(0)),
+                    vec![iff(
+                        gt(z(), k(0)),
+                        vec![assert_(0, ne(add(add(x(), y()), z()), k(12)))],
+                        vec![],
+                    )],
+                    vec![],
+                )],
+                vec![],
+            )],
         ),
     ];
     let safe = vec![
-        prog("abs_nonneg", 1, &b3, vec![iff(lt(x(), k(0)), vec![asg(3, sub(k(0), x()))], vec![asg(3, x())]), assert_(0, ge(v(3), k(0)))]),
+        prog(
+            "abs_nonneg",
+            1,
+            &b3,
+            vec![
+                iff(
+                    lt(x(), k(0)),
+                    vec![asg(3, sub(k(0), x()))],
+                    vec![asg(3, x())],
+                ),
+                assert_(0, ge(v(3), k(0))),
+            ],
+        ),
         prog(
             "max_ge",
             1,
             &b3,
-            vec![iff(gt(x(), y()), vec![asg(3, x())], vec![asg(3, y())]), assert_(0, ge(v(3), x())), assert_(1, ge(v(3), y()))],
+            vec![
+                iff(gt(x(), y()), vec![asg(3, x())], vec![asg(3, y())]),
+                assert_(0, ge(v(3), x())),
+                assert_(1, ge(v(3), y())),
+            ],
         ),
-        prog("clamp_ok", 0, &b3, vec![iff(gt(x(), k(5)), vec![asg(0, k(5))], vec![]), assert_(0, leq(x(), k(5)))]),
+        prog(
+            "clamp_ok",
+            0,
+            &b3,
+            vec![
+                iff(gt(x(), k(5)), vec![asg(0, k(5))], vec![]),
+                assert_(0, leq(x(), k(5))),
+            ],
+        ),
         prog(
             "swap",
             3,
             &b3,
-            vec![asg(3, x()), asg(4, y()), asg(5, x()), asg(0, y()), asg(1, v(5)), assert_(0, cand(eq(x(), v(4)), eq(y(), v(3))))],
+            vec![
+                asg(3, x()),
+                asg(4, y()),
+                asg(5, x()),
+                asg(0, y()),
+                asg(1, v(5)),
+                assert_(0, cand(eq(x(), v(4)), eq(y(), v(3)))),
+            ],
         ),
         prog(
             "loop_const",
             2,
             &b3,
-            vec![Stmt::While(lt(v(4), k(4)), vec![asg(3, add(v(3), x())), asg(4, add(v(4), k(1)))]), assert_(0, eq(v(3), mul(4, x())))],
+            vec![
+                Stmt::While(
+                    lt(v(4), k(4)),
+                    vec![asg(3, add(v(3), x())), asg(4, add(v(4), k(1)))],
+                ),
+                assert_(0, eq(v(3), mul(4, x()))),
+            ],
         ),
-        prog("assume_sum", 0, &b3, vec![Stmt::Assume(ge(x(), k(0))), Stmt::Assume(ge(y(), k(0))), assert_(0, ge(add(x(), y()), x()))]),
+        prog(
+            "assume_sum",
+            0,
+            &b3,
+            vec![
+                Stmt::Assume(ge(x(), k(0))),
+                Stmt::Assume(ge(y(), k(0))),
+                assert_(0, ge(add(x(), y()), x())),
+            ],
+        ),
     ];
-    buggy.into_iter().map(|p| (p, true)).chain(safe.into_iter().map(|p| (p, false))).collect()
+    buggy
+        .into_iter()
+        .map(|p| (p, true))
+        .chain(safe.into_iter().map(|p| (p, false)))
+        .collect()
 }
 
 // ---------------------------------------------------------------- tests and demos
@@ -1135,7 +1439,10 @@ fn suite() -> Vec<(Program, bool)> {
 fn gen_atom(rng: &mut Rng, nv: usize) -> F {
     let mut l = Lin::konst(rng.range(-4, 4));
     for _ in 0..(1 + rng.below(3)) {
-        l = l.add(&Lin::var(rng.below(nv as u64) as usize).scale(rng.range(-2, 2)), 1);
+        l = l.add(
+            &Lin::var(rng.below(nv as u64) as usize).scale(rng.range(-2, 2)),
+            1,
+        );
     }
     if rng.chance(25) { eq0(&l) } else { le(l) }
 }
@@ -1143,8 +1450,14 @@ fn gen_f(rng: &mut Rng, nv: usize, depth: u32) -> F {
     if depth == 0 || rng.chance(25) {
         return gen_atom(rng, nv);
     }
-    let kids: Vec<F> = (0..(2 + rng.below(2))).map(|_| gen_f(rng, nv, depth - 1)).collect();
-    let f = if rng.chance(50) { f_and(kids) } else { f_or(kids) };
+    let kids: Vec<F> = (0..(2 + rng.below(2)))
+        .map(|_| gen_f(rng, nv, depth - 1))
+        .collect();
+    let f = if rng.chance(50) {
+        f_and(kids)
+    } else {
+        f_or(kids)
+    };
     if rng.chance(20) { neg(&f) } else { f }
 }
 
@@ -1167,9 +1480,16 @@ fn test_solver_vs_brute_force() {
             }
         }
         let got = solve_f(&f, &bounds, &mut stats);
-        assert_eq!(got.is_some(), brute, "solver disagrees with brute force on {f:?}");
+        assert_eq!(
+            got.is_some(),
+            brute,
+            "solver disagrees with brute force on {f:?}"
+        );
         if let Some(m) = got {
-            assert!(m.iter().zip(&bounds).all(|(x, b)| b.0 <= *x && *x <= b.1), "model outside the box");
+            assert!(
+                m.iter().zip(&bounds).all(|(x, b)| b.0 <= *x && *x <= b.1),
+                "model outside the box"
+            );
             assert!(eval_f(&f, &m), "model does not satisfy the formula");
             sat_count += 1;
         } else {
@@ -1180,22 +1500,162 @@ fn test_solver_vs_brute_force() {
         "solver: 3000 random constraint sets agree with brute force over a 7^3 box ({sat_count} sat, {unsat_count} unsat); {} theory calls, {} learnt lemmas",
         stats.theory_calls, stats.learnt
     );
-    assert!(sat_count > 500 && unsat_count > 500, "generator should produce both outcomes");
+    assert!(
+        sat_count > 500 && unsat_count > 500,
+        "generator should produce both outcomes"
+    );
+}
+
+// Random programs: inputs v0, v1; data locals v2, v3; v4 and v5 count the loops at nesting depth 0 and 1.
+fn gen_linear(rng: &mut Rng) -> Expr {
+    // lean on the inputs: a condition over the zero-initialised locals alone is constant and never forks
+    let leaf = |rng: &mut Rng| match rng.below(20) {
+        0..=9 => v(rng.below(2) as usize),
+        10..=15 => v(2 + rng.below(2) as usize),
+        _ => k(rng.range(-3, 3)),
+    };
+    let a = leaf(rng);
+    match rng.below(4) {
+        0 => add(a, leaf(rng)),
+        1 => sub(a, leaf(rng)),
+        2 => mul(rng.range(-2, 2), a),
+        _ => a,
+    }
+}
+fn gen_cond(rng: &mut Rng) -> Cond {
+    let atom = |rng: &mut Rng| {
+        let rel = [Rel::Lt, Rel::Le, Rel::Eq, Rel::Ne, Rel::Gt, Rel::Ge][rng.below(6) as usize];
+        cmp(gen_linear(rng), rel, gen_linear(rng))
+    };
+    let a = atom(rng);
+    match rng.below(10) {
+        0 => cand(a, atom(rng)),
+        1 => Cond::Or(Box::new(a), Box::new(atom(rng))),
+        2 => cnot(a),
+        _ => a,
+    }
+}
+fn gen_block(rng: &mut Rng, depth: usize, next_assert: &mut usize) -> Vec<Stmt> {
+    let mut out = vec![];
+    for _ in 0..(1 + rng.below(3)) {
+        match rng.below(12) {
+            0..=2 if depth < 2 => {
+                let c = gen_cond(rng);
+                let then = gen_block(rng, depth + 1, next_assert);
+                out.push(iff(c, then, gen_block(rng, depth + 1, next_assert)));
+            }
+            3 if depth < 2 => {
+                let counter = 4 + depth;
+                let limit = if rng.chance(70) {
+                    v(rng.below(2) as usize)
+                } else {
+                    k(rng.range(1, 3))
+                };
+                let mut body = gen_block(rng, depth + 1, next_assert);
+                body.push(asg(counter, add(v(counter), k(1))));
+                out.push(asg(counter, k(0)));
+                out.push(Stmt::While(lt(v(counter), limit), body));
+            }
+            4..=5 => {
+                out.push(assert_(*next_assert, gen_cond(rng)));
+                *next_assert += 1;
+            }
+            6 => out.push(Stmt::Assume(gen_cond(rng))),
+            _ => out.push(asg(2 + rng.below(2) as usize, gen_linear(rng))),
+        }
+    }
+    out
+}
+
+fn test_random_programs() {
+    let mut rng = Rng(0x0000_d1ff_0824);
+    let n = 400;
+    let (mut failing, mut merges, mut paths) = (0, 0, 0);
+    for case in 0..n {
+        let mut asserts = 0;
+        let mut body = gen_block(&mut rng, 0, &mut asserts);
+        body.extend(gen_block(&mut rng, 0, &mut asserts));
+        body.extend(gen_block(&mut rng, 0, &mut asserts));
+        body.push(assert_(asserts, gen_cond(&mut rng)));
+        let p = prog("random", 4, &[(-3, 3), (-3, 3)], body);
+        let truth = brute_force_failures(&p);
+        let mut fork = Engine::new(&p, false, 4);
+        fork.run();
+        let mut merged = Engine::new(&p, true, 4);
+        merged.run();
+        assert_eq!(
+            (fork.bound_hits, merged.bound_hits),
+            (0, 0),
+            "case {case}: loop limits never exceed 3"
+        );
+        for (name, bugs) in [("fork", &fork.bugs), ("merge", &merged.bugs)] {
+            assert_eq!(
+                bugs.keys().copied().collect::<BTreeSet<_>>(),
+                truth,
+                "case {case}: {name} engine: {:?}",
+                p.body
+            );
+            replay(&p, bugs);
+        }
+        let d = dart(&p, 4, vec![0, 0]);
+        // a seed run that fails an `assume` still reaches the rest through the negated decision
+        assert_eq!(
+            d.bugs.keys().copied().collect::<BTreeSet<_>>(),
+            truth,
+            "case {case}: concolic: {:?}",
+            p.body
+        );
+        replay(&p, &d.bugs);
+        assert_eq!(
+            d.paths, fork.paths,
+            "case {case}: path sets differ: {:?}",
+            p.body
+        );
+        failing += usize::from(!truth.is_empty());
+        merges += merged.merges;
+        paths += fork.paths.len();
+    }
+    println!(
+        "random programs: {n} (ifs, input-bounded loops, assume): fork, merge, concolic = exhaustive execution; {failing} have a failing assert, {paths} paths, {merges} merges"
+    );
+    assert!(
+        failing > n / 5 && failing < n && merges > n,
+        "generator too weak: {failing} failing, {merges} merges"
+    );
 }
 
 fn replay(p: &Program, bugs: &BTreeMap<usize, Vec<i64>>) {
     for (id, input) in bugs {
-        assert!(input.iter().zip(&p.bounds).all(|(x, b)| b.0 <= *x && *x <= b.1), "{}: counterexample outside bounds", p.name);
-        assert_eq!(run_concrete(p, input), Res::Fail(*id), "{}: counterexample {input:?} does not fail assert {id} when replayed", p.name);
+        assert!(
+            input
+                .iter()
+                .zip(&p.bounds)
+                .all(|(x, b)| b.0 <= *x && *x <= b.1),
+            "{}: counterexample outside bounds",
+            p.name
+        );
+        assert_eq!(
+            run_concrete(p, input),
+            Res::Fail(*id),
+            "{}: counterexample {input:?} does not fail assert {id} when replayed",
+            p.name
+        );
     }
 }
 
 fn test_suite() {
-    println!("suite (loop bound 12): program | can fail | fork: paths/forks/queries | merge: states/queries | concolic runs");
+    println!(
+        "suite (loop bound 12): program | can fail | fork: paths/forks/queries | merge: states/queries | concolic runs"
+    );
     let mut found_in_buggy = 0;
     for (p, is_buggy) in suite() {
         let truth = brute_force_failures(&p);
-        assert_eq!(!truth.is_empty(), is_buggy, "{}: suite labelling is wrong", p.name);
+        assert_eq!(
+            !truth.is_empty(),
+            is_buggy,
+            "{}: suite labelling is wrong",
+            p.name
+        );
 
         let mut fork = Engine::new(&p, false, 12);
         fork.run();
@@ -1203,9 +1663,21 @@ fn test_suite() {
         merged.run();
         let fork_found: BTreeSet<usize> = fork.bugs.keys().copied().collect();
         let merge_found: BTreeSet<usize> = merged.bugs.keys().copied().collect();
-        assert_eq!(fork_found, truth, "{}: fork-mode symbolic execution", p.name);
-        assert_eq!(merge_found, truth, "{}: merge-mode symbolic execution", p.name);
-        assert_eq!(fork.bound_hits, 0, "{}: loop bound too small for a proof", p.name);
+        assert_eq!(
+            fork_found, truth,
+            "{}: fork-mode symbolic execution",
+            p.name
+        );
+        assert_eq!(
+            merge_found, truth,
+            "{}: merge-mode symbolic execution",
+            p.name
+        );
+        assert_eq!(
+            fork.bound_hits, 0,
+            "{}: loop bound too small for a proof",
+            p.name
+        );
         replay(&p, &fork.bugs);
         replay(&p, &merged.bugs);
 
@@ -1214,7 +1686,11 @@ fn test_suite() {
         let dart_found: BTreeSet<usize> = d.bugs.keys().copied().collect();
         assert_eq!(dart_found, truth, "{}: concolic driver", p.name);
         replay(&p, &d.bugs);
-        assert_eq!(d.paths, fork.paths, "{}: concolic and symbolic path sets differ", p.name);
+        assert_eq!(
+            d.paths, fork.paths,
+            "{}: concolic and symbolic path sets differ",
+            p.name
+        );
 
         if is_buggy {
             found_in_buggy += 1;
@@ -1232,12 +1708,16 @@ fn test_suite() {
         );
     }
     assert_eq!(found_in_buggy, 12);
-    println!("  all 12 buggy programs: every failing assertion found by all three engines and replayed; 6 safe programs: no report, 0 bound hits (proved over the whole input box)");
+    println!(
+        "  all 12 buggy programs: every failing assertion found by all three engines and replayed; 6 safe programs: no report, 0 bound hits (proved over the whole input box)"
+    );
 }
 
 /// Path explosion: k independent branches give 2^k paths; merging collapses them to one state.
 fn demo_path_explosion() {
-    println!("path explosion (8 inputs in {{-1,0,1}}, count how many are positive, assert count != 5):");
+    println!(
+        "path explosion (8 inputs in {{-1,0,1}}, count how many are positive, assert count != 5):"
+    );
     let n = 8;
     let mut body = vec![];
     for i in 0..n {
@@ -1268,6 +1748,15 @@ fn demo_path_explosion() {
     assert_eq!(fork.bugs.keys().copied().collect::<BTreeSet<_>>(), truth);
     assert_eq!(merged.bugs.keys().copied().collect::<BTreeSet<_>>(), truth);
     assert!(fork.paths.len() > 200, "expected about 2^8 paths");
+    println!(
+        "  largest merged path condition: {} formula nodes after {} merges",
+        merged.max_pc_nodes, merged.merges
+    );
+    assert!(
+        merged.max_pc_nodes <= 40 * n,
+        "merged path conditions must grow linearly, got {}",
+        merged.max_pc_nodes
+    );
     replay(&p, &fork.bugs);
     replay(&p, &merged.bugs);
 }
@@ -1278,7 +1767,15 @@ fn demo_concolic_needle() {
         "needle",
         0,
         &[(-1000, 1000), (-1000, 1000)],
-        vec![iff(eq(v(0), k(777)), vec![iff(eq(v(1), k(-333)), vec![assert_(0, ne(k(0), k(0)))], vec![])], vec![])],
+        vec![iff(
+            eq(v(0), k(777)),
+            vec![iff(
+                eq(v(1), k(-333)),
+                vec![assert_(0, ne(k(0), k(0)))],
+                vec![],
+            )],
+            vec![],
+        )],
     );
     let d = dart(&p, 4, vec![0, 0]);
     assert_eq!(d.bugs.get(&0), Some(&vec![777, -333]));
@@ -1292,10 +1789,14 @@ fn demo_concolic_needle() {
         }
     }
     println!(
-        "concolic needle: x==777 && y==-333 in a 2001x2001 box: found after {} runs (seed input (0,0)); 50000 random inputs hit it {} times",
-        d.runs, random_hits
+        "concolic needle: x==777 && y==-333 in a 2001x2001 box: found on run {} of {} (seed input (0,0)); 50000 random inputs hit it {} times",
+        d.found_at[&0], d.runs, random_hits
     );
-    assert!(d.runs <= 4);
+    assert_eq!(
+        (d.found_at[&0], d.runs),
+        (3, 3),
+        "three feasible paths, one run each"
+    );
 }
 
 /// A bounded "no bug" is only as good as the loop bound.
@@ -1305,7 +1806,10 @@ fn demo_loop_bound() {
         2,
         &[(0, 12)],
         vec![
-            Stmt::While(lt(v(2), v(0)), vec![asg(1, add(v(1), v(2))), asg(2, add(v(2), k(1)))]),
+            Stmt::While(
+                lt(v(2), v(0)),
+                vec![asg(1, add(v(1), v(2))), asg(2, add(v(2), k(1)))],
+            ),
             assert_(0, ne(v(1), k(45))), // 0+1+...+9 = 45, needs x = 10 (10 iterations)
         ],
     );
@@ -1315,15 +1819,23 @@ fn demo_loop_bound() {
         let mut e = Engine::new(&p, false, bound);
         e.run();
         let found = e.bugs.contains_key(&0);
-        println!("  bound {bound:>2}: bug found {found:<5} bound hits {}", e.bound_hits);
+        println!(
+            "  bound {bound:>2}: bug found {found:<5} bound hits {}",
+            e.bound_hits
+        );
         assert_eq!(found, bound >= 10);
-        assert_eq!(e.bound_hits > 0, bound < 12, "bound hits are the honest signal that the result is not a proof");
+        assert_eq!(
+            e.bound_hits > 0,
+            bound < 12,
+            "bound hits are the honest signal that the result is not a proof"
+        );
     }
 }
 
 fn main() {
     test_solver_vs_brute_force();
     test_suite();
+    test_random_programs();
     demo_path_explosion();
     demo_concolic_needle();
     demo_loop_bound();

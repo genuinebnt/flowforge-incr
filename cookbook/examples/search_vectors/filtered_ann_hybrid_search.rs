@@ -27,9 +27,13 @@
 //! WEIGHTED min-max normalised scores (needs calibration; a document missing from a list counts as 0). nDCG@10 and recall@50 are
 //! computed against the synthetic relevance set (all docs mentioning the query entity).
 //!
+//! WHAT IS NOT GUARANTEED: against a HINDSIGHT oracle (any plan that happened to work for that one query, reliable or not) the worst
+//! ratio is far above 3x (the run prints it). The planner deliberately skips a graph plan that is cheap on average but fails recall on
+//! more than 10% of the calibration queries in its bucket, because nobody knows in advance which queries will be the failures.
+//!
 //! VERIFIED: every plan returns only rows satisfying the filter (300 queries x 3 plans); in-filter at ef = 800 matches filtered
-//! brute force with recall >= 0.97; the planner's effective cost is within 3x of the best feasible plan on 300 held-out random
-//! queries; BM25 equals a naive per-document oracle; RRF properties (missing docs, ties by id, symmetry, idempotence, single list
+//! brute force with recall >= 0.97; on 300 held-out random queries the planner's effective cost is within 3x of the cheapest feasible
+//! plan AMONG THOSE IT WAS ALLOWED TO PICK (pre-filter, plus graph plans that calibration found reliable in that bucket); BM25 equals a naive per-document oracle; RRF properties (missing docs, ties by id, symmetry, idempotence, single list
 //! keeps order); fusion beats both single retrievers on nDCG@10.
 //! COMMON USES: Qdrant filterable HNSW and payload indexes, Weaviate ACORN/filtered search, Elasticsearch/Lucene kNN with filter and the
 //! "approximate then exact fallback" cutoff, pgvector (post-filter surprise: HNSW + WHERE returns fewer than k rows), Vespa and
@@ -96,9 +100,9 @@ const DIM: usize = 32;
 const NCAT: usize = 50;
 const NCLUSTER: usize = 20;
 struct Row {
-    cat: usize,     // independent of the vector, zipf-skewed (a few huge categories, many tiny)
+    cat: usize, // independent of the vector, zipf-skewed (a few huge categories, many tiny)
     cluster: usize, // CORRELATED with the vector (which blob it came from)
-    price: u32,     // 0..1000 independent
+    price: u32, // 0..1000 independent
 }
 struct Collection {
     vecs: Vec<f32>,
@@ -119,13 +123,23 @@ impl Collection {
             let cluster = rng.below(NCLUSTER);
             vecs.extend((0..DIM).map(|d| centres[cluster * DIM + d] + rng.gauss() * 0.9));
             let cat = ((NCAT as f64).powf(rng.unit()) - 1.0) as usize % NCAT; // log-uniform: many ids near 0
-            rows.push(Row { cat, cluster, price: rng.below(1000) as u32 });
+            rows.push(Row {
+                cat,
+                cluster,
+                price: rng.below(1000) as u32,
+            });
         }
-        Collection { vecs, rows, centres }
+        Collection {
+            vecs,
+            rows,
+            centres,
+        }
     }
     fn query_vec(&self, rng: &mut Rng) -> Vec<f32> {
         let c = rng.below(NCLUSTER);
-        (0..DIM).map(|d| self.centres[c * DIM + d] + rng.gauss() * 0.9).collect()
+        (0..DIM)
+            .map(|d| self.centres[c * DIM + d] + rng.gauss() * 0.9)
+            .collect()
     }
 }
 
@@ -160,9 +174,18 @@ impl AttrIndex {
             by_cat[r.cat].push(i);
             by_cluster[r.cluster].push(i);
         }
-        let mut by_price: Vec<(u32, usize)> = c.rows.iter().enumerate().map(|(i, r)| (r.price, i)).collect();
+        let mut by_price: Vec<(u32, usize)> = c
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.price, i))
+            .collect();
         by_price.sort();
-        AttrIndex { by_cat, by_cluster, by_price }
+        AttrIndex {
+            by_cat,
+            by_cluster,
+            by_price,
+        }
     }
     fn range(&self, lo: u32, hi: u32) -> &[(u32, usize)] {
         let a = self.by_price.partition_point(|p| p.0 < lo);
@@ -174,7 +197,9 @@ impl AttrIndex {
         match f {
             Filter::CatEq(c) => self.by_cat[*c].len() as f64,
             Filter::PriceRange(lo, hi) => self.range(*lo, *hi).len() as f64,
-            Filter::ClusterIn(s) => s.iter().map(|c| self.by_cluster[*c].len()).sum::<usize>() as f64,
+            Filter::ClusterIn(s) => {
+                s.iter().map(|c| self.by_cluster[*c].len()).sum::<usize>() as f64
+            }
             Filter::And(a, b) => self.estimate(a, n) * self.estimate(b, n) / n as f64,
         }
     }
@@ -183,10 +208,20 @@ impl AttrIndex {
         match f {
             Filter::CatEq(x) => self.by_cat[*x].clone(),
             Filter::PriceRange(lo, hi) => self.range(*lo, *hi).iter().map(|p| p.1).collect(),
-            Filter::ClusterIn(s) => s.iter().flat_map(|x| self.by_cluster[*x].iter().copied()).collect(),
+            Filter::ClusterIn(s) => s
+                .iter()
+                .flat_map(|x| self.by_cluster[*x].iter().copied())
+                .collect(),
             Filter::And(a, b) => {
-                let (small, other) = if self.estimate(a, c.n()) <= self.estimate(b, c.n()) { (a, b) } else { (b, a) };
-                self.resolve(c, small).into_iter().filter(|&i| other.matches(&c.rows[i])).collect()
+                let (small, other) = if self.estimate(a, c.n()) <= self.estimate(b, c.n()) {
+                    (a, b)
+                } else {
+                    (b, a)
+                };
+                self.resolve(c, small)
+                    .into_iter()
+                    .filter(|&i| other.matches(&c.rows[i]))
+                    .collect()
             }
         }
     }
@@ -202,7 +237,13 @@ fn random_filter(rng: &mut Rng) -> Filter {
         1 => price(rng),
         2 => Filter::ClusterIn((0..1 + rng.below(4)).map(|_| rng.below(NCLUSTER)).collect()),
         3 => Filter::And(Box::new(Filter::CatEq(rng.below(8))), Box::new(price(rng))),
-        _ => Filter::And(Box::new(Filter::ClusterIn(vec![rng.below(NCLUSTER), rng.below(NCLUSTER)])), Box::new(price(rng))),
+        _ => Filter::And(
+            Box::new(Filter::ClusterIn(vec![
+                rng.below(NCLUSTER),
+                rng.below(NCLUSTER),
+            ])),
+            Box::new(price(rng)),
+        ),
     }
 }
 
@@ -227,8 +268,16 @@ impl Graph {
                 mean[d] += c.vec(i)[d] / n as f32;
             }
         }
-        let entry = (0..n).min_by(|&a, &b| l2(&mean, c.vec(a)).total_cmp(&l2(&mean, c.vec(b)))).unwrap();
-        let mut g = Graph { nbrs: vec![vec![]; n], entry, calls: Cell::new(0), cat_medoid: vec![], cluster_medoid: vec![] };
+        let entry = (0..n)
+            .min_by(|&a, &b| l2(&mean, c.vec(a)).total_cmp(&l2(&mean, c.vec(b))))
+            .unwrap();
+        let mut g = Graph {
+            nbrs: vec![vec![]; n],
+            entry,
+            calls: Cell::new(0),
+            cat_medoid: vec![],
+            cluster_medoid: vec![],
+        };
         let mut order: Vec<usize> = (0..n).collect();
         let mut rng = Rng(0x5eed);
         for i in (1..n).rev() {
@@ -242,7 +291,10 @@ impl Graph {
                 g.nbrs[id].push(nb);
                 g.nbrs[nb].push(id);
                 if g.nbrs[nb].len() > 2 * m {
-                    let mut cand: Vec<(f32, usize)> = g.nbrs[nb].iter().map(|&x| (l2(c.vec(nb), c.vec(x)), x)).collect();
+                    let mut cand: Vec<(f32, usize)> = g.nbrs[nb]
+                        .iter()
+                        .map(|&x| (l2(c.vec(nb), c.vec(x)), x))
+                        .collect();
                     cand.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
                     g.nbrs[nb] = g.select(c, &cand, 2 * m);
                 }
@@ -257,7 +309,10 @@ impl Graph {
                     cen[d] += c.vec(i)[d] / members.len() as f32;
                 }
             }
-            *members.iter().min_by(|&&a, &&b| l2(&cen, c.vec(a)).total_cmp(&l2(&cen, c.vec(b)))).unwrap_or(&entry)
+            *members
+                .iter()
+                .min_by(|&&a, &&b| l2(&cen, c.vec(a)).total_cmp(&l2(&cen, c.vec(b))))
+                .unwrap_or(&entry)
         };
         let ix = AttrIndex::build(c);
         g.cat_medoid = ix.by_cat.iter().map(|m| medoid(m)).collect();
@@ -271,7 +326,11 @@ impl Graph {
             if kept.len() >= m {
                 break;
             }
-            if kept.iter().any(|&(_, r)| l2(c.vec(e), c.vec(r)) < dq) { dropped.push(e) } else { kept.push((dq, e)) }
+            if kept.iter().any(|&(_, r)| l2(c.vec(e), c.vec(r)) < dq) {
+                dropped.push(e)
+            } else {
+                kept.push((dq, e))
+            }
         }
         let mut out: Vec<usize> = kept.into_iter().map(|k| k.1).collect();
         out.extend(dropped.into_iter().take(m - out.len()));
@@ -279,7 +338,14 @@ impl Graph {
     }
     /// Best-first search. `ok(i)` says whether node i may appear in the RESULT; every node may still be traversed.
     /// Returns up to `ef` (dist, id) nearest-first.
-    fn search_in(&self, c: &Collection, q: &[f32], ok: &dyn Fn(usize) -> bool, ef: usize, entries: &[usize]) -> Vec<(f32, usize)> {
+    fn search_in(
+        &self,
+        c: &Collection,
+        q: &[f32],
+        ok: &dyn Fn(usize) -> bool,
+        ef: usize,
+        entries: &[usize],
+    ) -> Vec<(f32, usize)> {
         let mut seen = vec![false; c.n()];
         let mut cand: BinaryHeap<Reverse<(F, usize)>> = BinaryHeap::new();
         let mut res: BinaryHeap<(F, usize)> = BinaryHeap::new();
@@ -353,19 +419,36 @@ impl<'a> Engine<'a> {
         let ids = self.ix.resolve(self.c, f);
         let mut v: Vec<(f32, usize)> = ids.iter().map(|&i| (l2(q, self.c.vec(i)), i)).collect();
         v.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        (v.into_iter().take(k).map(|p| p.1).collect(), ids.len() as u64)
+        (
+            v.into_iter().take(k).map(|p| p.1).collect(),
+            ids.len() as u64,
+        )
     }
     fn post(&self, q: &[f32], f: &Filter, k: usize, sel: f64) -> (Vec<usize>, u64) {
         let ef = ((2.0 * k as f64 / sel.max(1e-9)).ceil() as usize).clamp(k, 400); // over-fetch ~2k/s, capped
         self.g.calls.set(0);
         let found = self.g.search_in(self.c, q, &|_| true, ef, &[self.g.entry]);
-        let ids = found.into_iter().map(|p| p.1).filter(|&i| f.matches(&self.c.rows[i])).take(k).collect();
+        let ids = found
+            .into_iter()
+            .map(|p| p.1)
+            .filter(|&i| f.matches(&self.c.rows[i]))
+            .take(k)
+            .collect();
         (ids, self.g.calls.get())
     }
     fn infilter(&self, q: &[f32], f: &Filter, k: usize, ef: usize) -> (Vec<usize>, u64) {
         self.g.calls.set(0);
-        let found = self.g.search_in(self.c, q, &|i| f.matches(&self.c.rows[i]), ef.max(k), &self.g.entries_for(f));
-        (found.into_iter().take(k).map(|p| p.1).collect(), self.g.calls.get())
+        let found = self.g.search_in(
+            self.c,
+            q,
+            &|i| f.matches(&self.c.rows[i]),
+            ef.max(k),
+            &self.g.entries_for(f),
+        );
+        (
+            found.into_iter().take(k).map(|p| p.1).collect(),
+            self.g.calls.get(),
+        )
     }
     fn run(&self, plan: Plan, q: &[f32], f: &Filter, sel: f64) -> (Vec<usize>, u64) {
         match plan {
@@ -387,13 +470,25 @@ fn bucket(sel: f64) -> usize {
 /// Stats are kept per (predicate kind, selectivity bucket): graph cost depends on HOW the matches are spread (a correlated
 /// cluster filter is cheap with a medoid start node; an independent price range is not), which selectivity alone cannot see.
 const KINDS: usize = 5;
-const KIND_NAMES: [&str; KINDS] = ["cat=", "price in", "cluster in", "cat&price", "cluster&price"];
+const KIND_NAMES: [&str; KINDS] = [
+    "cat=",
+    "price in",
+    "cluster in",
+    "cat&price",
+    "cluster&price",
+];
 fn kind(f: &Filter) -> usize {
     match f {
         Filter::CatEq(_) => 0,
         Filter::PriceRange(..) => 1,
         Filter::ClusterIn(_) => 2,
-        Filter::And(a, _) => if matches!(**a, Filter::CatEq(_)) { 3 } else { 4 },
+        Filter::And(a, _) => {
+            if matches!(**a, Filter::CatEq(_)) {
+                3
+            } else {
+                4
+            }
+        }
     }
 }
 fn slot(f: &Filter, sel: f64) -> usize {
@@ -412,7 +507,11 @@ struct Planner {
 }
 impl Planner {
     fn calibrate(e: &Engine, rng: &mut Rng, queries: usize) -> Self {
-        let mut p = Planner { post: vec![Stat::default(); BUCKETS * KINDS], inf: vec![Stat::default(); BUCKETS * KINDS], pre: vec![Stat::default(); BUCKETS * KINDS] };
+        let mut p = Planner {
+            post: vec![Stat::default(); BUCKETS * KINDS],
+            inf: vec![Stat::default(); BUCKETS * KINDS],
+            pre: vec![Stat::default(); BUCKETS * KINDS],
+        };
         for _ in 0..queries {
             let (f, q) = (random_filter(rng), e.c.query_vec(rng));
             let sel = e.ix.resolve(e.c, &f).len() as f64 / e.c.n() as f64; // exact count (real systems: bitmap popcount)
@@ -488,7 +587,12 @@ impl Bm25 {
             p.sort();
         }
         let doc_len: Vec<u32> = docs.iter().map(|d| d.len() as u32).collect();
-        Bm25 { postings, avg_len: doc_len.iter().sum::<u32>() as f64 / docs.len() as f64, doc_len, n: docs.len() }
+        Bm25 {
+            postings,
+            avg_len: doc_len.iter().sum::<u32>() as f64 / docs.len() as f64,
+            doc_len,
+            n: docs.len(),
+        }
     }
     fn idf(&self, df: usize) -> f64 {
         (1.0 + (self.n as f64 - df as f64 + 0.5) / (df as f64 + 0.5)).ln()
@@ -529,7 +633,12 @@ fn bm25_oracle(docs: &[Vec<u32>], query: &[u32]) -> Vec<f64> {
                 .map(|t| {
                     let tf = d.iter().filter(|x| *x == t).count() as f64;
                     let df = docs.iter().filter(|dd| dd.contains(t)).count() as f64;
-                    if tf == 0.0 { 0.0 } else { (1.0 + (n - df + 0.5) / (df + 0.5)).ln() * tf * (K1 + 1.0) / (tf + K1 * (1.0 - B + B * d.len() as f64 / avg)) }
+                    if tf == 0.0 {
+                        0.0
+                    } else {
+                        (1.0 + (n - df + 0.5) / (df + 0.5)).ln() * tf * (K1 + 1.0)
+                            / (tf + K1 * (1.0 - B + B * d.len() as f64 / avg))
+                    }
                 })
                 .sum()
         })
@@ -553,20 +662,41 @@ fn fuse_rrf(lists: &[Vec<usize>], k: usize) -> Vec<usize> {
 /// Weighted fusion: min-max normalise each list's scores to [0,1], missing doc = 0, score = w*a + (1-w)*b.
 fn fuse_weighted(a: &[(usize, f64)], b: &[(usize, f64)], w: f64, k: usize) -> Vec<usize> {
     let norm = |l: &[(usize, f64)]| -> HashMap<usize, f64> {
-        let (hi, lo) = (l.first().map_or(1.0, |x| x.1), l.last().map_or(0.0, |x| x.1));
-        l.iter().map(|(d, s)| (*d, if hi > lo { (s - lo) / (hi - lo) } else { 1.0 })).collect()
+        let (hi, lo) = (
+            l.first().map_or(1.0, |x| x.1),
+            l.last().map_or(0.0, |x| x.1),
+        );
+        l.iter()
+            .map(|(d, s)| (*d, if hi > lo { (s - lo) / (hi - lo) } else { 1.0 }))
+            .collect()
     };
     let (na, nb) = (norm(a), norm(b));
     let mut ids: Vec<usize> = na.keys().chain(nb.keys()).copied().collect();
     ids.sort();
     ids.dedup();
-    let mut v: Vec<(usize, f64)> = ids.into_iter().map(|d| (d, w * na.get(&d).unwrap_or(&0.0) + (1.0 - w) * nb.get(&d).unwrap_or(&0.0))).collect();
+    let mut v: Vec<(usize, f64)> = ids
+        .into_iter()
+        .map(|d| {
+            (
+                d,
+                w * na.get(&d).unwrap_or(&0.0) + (1.0 - w) * nb.get(&d).unwrap_or(&0.0),
+            )
+        })
+        .collect();
     v.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     v.into_iter().take(k).map(|p| p.0).collect()
 }
 fn ndcg_at(ranked: &[usize], relevant: &std::collections::HashSet<usize>, k: usize) -> f64 {
-    let dcg: f64 = ranked.iter().take(k).enumerate().filter(|(_, d)| relevant.contains(d)).map(|(i, _)| 1.0 / (i as f64 + 2.0).log2()).sum();
-    let ideal: f64 = (0..relevant.len().min(k)).map(|i| 1.0 / (i as f64 + 2.0).log2()).sum();
+    let dcg: f64 = ranked
+        .iter()
+        .take(k)
+        .enumerate()
+        .filter(|(_, d)| relevant.contains(d))
+        .map(|(i, _)| 1.0 / (i as f64 + 2.0).log2())
+        .sum();
+    let ideal: f64 = (0..relevant.len().min(k))
+        .map(|i| 1.0 / (i as f64 + 2.0).log2())
+        .sum();
     if ideal == 0.0 { 0.0 } else { dcg / ideal }
 }
 
@@ -596,10 +726,22 @@ fn make_corpus(n: usize, rng: &mut Rng) -> (Corpus, Vec<f32>, Vec<f32>) {
         toks.extend((0..14).map(|_| topic_word(t, zipf(rng, 30))));
         toks.extend([ENT_BASE + e as u32, ENT_BASE + e as u32]);
         docs.push(toks);
-        vecs.push((0..DIM).map(|d| topic_c[t * DIM + d] + ent_off[e * DIM + d] + rng.gauss() * 0.3).collect());
+        vecs.push(
+            (0..DIM)
+                .map(|d| topic_c[t * DIM + d] + ent_off[e * DIM + d] + rng.gauss() * 0.3)
+                .collect(),
+        );
         entity_of.push(e);
     }
-    (Corpus { docs, vecs, entity_of }, topic_c, ent_off)
+    (
+        Corpus {
+            docs,
+            vecs,
+            entity_of,
+        },
+        topic_c,
+        ent_off,
+    )
 }
 
 fn part_filtered() {
@@ -608,8 +750,16 @@ fn part_filtered() {
     let c = Collection::make(30_000, &mut rng);
     let t0 = std::time::Instant::now();
     let g = Graph::build(&c, 16, 80);
-    let e = Engine { ix: AttrIndex::build(&c), g, c: &c };
-    println!("graph built in {:.1}s (avg degree {:.1})", t0.elapsed().as_secs_f64(), e.g.nbrs.iter().map(|x| x.len()).sum::<usize>() as f64 / c.n() as f64);
+    let e = Engine {
+        ix: AttrIndex::build(&c),
+        g,
+        c: &c,
+    };
+    println!(
+        "graph built in {:.1}s (avg degree {:.1})",
+        t0.elapsed().as_secs_f64(),
+        e.g.nbrs.iter().map(|x| x.len()).sum::<usize>() as f64 / c.n() as f64
+    );
 
     // (b) in-filter at high ef must match filtered brute force
     let mut rec = vec![];
@@ -624,13 +774,21 @@ fn part_filtered() {
         rec.push(recall(&got, &truth));
     }
     let avg = rec.iter().sum::<f64>() / rec.len() as f64;
-    println!("in-filter at ef=800 vs filtered brute force: mean recall@10 {avg:.4} over {} filters", rec.len());
+    println!(
+        "in-filter at ef=800 vs filtered brute force: mean recall@10 {avg:.4} over {} filters",
+        rec.len()
+    );
     assert!(avg >= 0.97);
 
     // calibrate planner, then test on held-out queries
     let planner = Planner::calibrate(&e, &mut rng, 1500);
-    println!("\ncalibrated cost table (avg distance computations; feasible = recall>=0.8 on fraction):");
-    println!("{:<14} {:>9} {:>5} {:>8} {:>12} {:>12} {:>8}", "predicate", "selectivity", "n", "pre", "post", "in-filter", "chosen");
+    println!(
+        "\ncalibrated cost table (avg distance computations; feasible = recall>=0.8 on fraction):"
+    );
+    println!(
+        "{:<14} {:>9} {:>5} {:>8} {:>12} {:>12} {:>8}",
+        "predicate", "selectivity", "n", "pre", "post", "in-filter", "chosen"
+    );
     for kd in 0..KINDS {
         for b in 0..BUCKETS {
             let i = kd * BUCKETS + b;
@@ -638,14 +796,30 @@ fn part_filtered() {
             if s.n < 8 {
                 continue;
             }
-            let f = |t: &Vec<Stat>| format!("{:.0} ({:.0}%)", t[i].cost / t[i].n.max(1) as f64, 100.0 * t[i].feasible as f64 / t[i].n.max(1) as f64);
+            let f = |t: &Vec<Stat>| {
+                format!(
+                    "{:.0} ({:.0}%)",
+                    t[i].cost / t[i].n.max(1) as f64,
+                    100.0 * t[i].feasible as f64 / t[i].n.max(1) as f64
+                )
+            };
             let est = Planner::avg(s).unwrap();
-            println!("{:<14} {:>9} {:>5} {:>8.0} {:>12} {:>12} {:>8?}", KIND_NAMES[kd], format!("~2^-{b}"), s.n, est, f(&planner.post), f(&planner.inf), planner.choose(i, est));
+            println!(
+                "{:<14} {:>9} {:>5} {:>8.0} {:>12} {:>12} {:>8?}",
+                KIND_NAMES[kd],
+                format!("~2^-{b}"),
+                s.n,
+                est,
+                f(&planner.post),
+                f(&planner.inf),
+                planner.choose(i, est)
+            );
         }
     }
     let mut worst_hind = 0.0f64;
-    let (mut worst_ratio, mut total_chosen, mut total_pre, mut recall_sum, mut cnt) = (0.0f64, 0.0, 0.0, 0.0, 0);
-    let mut chosen_count: HashMap<String, usize> = HashMap::new();
+    let (mut worst_ratio, mut total_chosen, mut total_pre, mut recall_sum, mut cnt) =
+        (0.0f64, 0.0, 0.0, 0.0, 0);
+    let mut chosen_count: std::collections::BTreeMap<String, usize> = Default::default();
     for _ in 0..300 {
         let (f, q) = (random_filter(&mut rng), c.query_vec(&mut rng));
         let matches = e.ix.resolve(&c, &f).len() as f64;
@@ -654,7 +828,10 @@ fn part_filtered() {
         let mut costs = vec![];
         for plan in [Plan::Pre, Plan::Post, Plan::In] {
             let (got, cost) = e.run(plan, &q, &f, sel);
-            assert!(got.iter().all(|&i| f.matches(&c.rows[i])), "{plan:?} returned a row that violates {f:?}");
+            assert!(
+                got.iter().all(|&i| f.matches(&c.rows[i])),
+                "{plan:?} returned a row that violates {f:?}"
+            );
             assert!(got.len() <= K);
             let feasible = recall(&got, &truth) >= 0.8;
             costs.push((plan, cost, feasible, got));
@@ -663,8 +840,20 @@ fn part_filtered() {
             continue;
         }
         // reference = cheapest plan the planner was ALLOWED to pick (eligible in this bucket) AND that worked for this query
-        let best = costs.iter().filter(|c| c.2 && planner.eligible(c.0, slot(&f, sel))).map(|c| c.1).min().unwrap().max(1) as f64;
-        let hindsight = costs.iter().filter(|c| c.2).map(|c| c.1).min().unwrap().max(1) as f64;
+        let best = costs
+            .iter()
+            .filter(|c| c.2 && planner.eligible(c.0, slot(&f, sel)))
+            .map(|c| c.1)
+            .min()
+            .unwrap()
+            .max(1) as f64;
+        let hindsight = costs
+            .iter()
+            .filter(|c| c.2)
+            .map(|c| c.1)
+            .min()
+            .unwrap()
+            .max(1) as f64;
         let pick = planner.choose(slot(&f, sel), matches);
         *chosen_count.entry(format!("{pick:?}")).or_default() += 1;
         let (_, mut cost, feasible, got) = costs.iter().find(|c| c.0 == pick).cloned().unwrap();
@@ -679,9 +868,20 @@ fn part_filtered() {
         recall_sum += recall(&got, &truth);
         cnt += 1;
     }
-    println!("\nplanner on 300 held-out queries: picks {chosen_count:?}; worst cost ratio vs best eligible plan = {worst_ratio:.2}x (vs hindsight oracle {worst_hind:.1}x, printed only); mean cost {:.0} vs always-pre {:.0}; mean recall of chosen {:.3}", total_chosen / cnt as f64, total_pre / cnt as f64, recall_sum / cnt as f64);
-    assert!(worst_ratio <= 3.0, "planner picked a plan {worst_ratio:.2}x worse than the best feasible one");
-    assert!(total_chosen < total_pre, "planning should beat always-pre-filter on average");
+    println!(
+        "\nplanner on 300 held-out queries: picks {chosen_count:?}; worst cost ratio vs best eligible plan = {worst_ratio:.2}x (vs hindsight oracle {worst_hind:.1}x, printed only); mean cost {:.0} vs always-pre {:.0}; mean recall of chosen {:.3}",
+        total_chosen / cnt as f64,
+        total_pre / cnt as f64,
+        recall_sum / cnt as f64
+    );
+    assert!(
+        worst_ratio <= 3.0,
+        "planner picked a plan {worst_ratio:.2}x worse than the best feasible one"
+    );
+    assert!(
+        total_chosen < total_pre,
+        "planning should beat always-pre-filter on average"
+    );
     assert!(recall_sum / cnt as f64 >= 0.9);
 }
 
@@ -706,9 +906,21 @@ fn rrf_properties(rng: &mut Rng) {
             ids
         };
         let (a, b) = (mk(rng), mk(rng));
-        assert_eq!(fuse_rrf(&[a.clone(), b.clone()], 50), fuse_rrf(&[b.clone(), a.clone()], 50), "RRF must be symmetric");
-        assert_eq!(fuse_rrf(&[a.clone()], 50), a, "a single list keeps its order");
-        assert_eq!(fuse_rrf(&[a.clone(), a.clone()], 50), a, "duplicating a list changes no ranking");
+        assert_eq!(
+            fuse_rrf(&[a.clone(), b.clone()], 50),
+            fuse_rrf(&[b.clone(), a.clone()], 50),
+            "RRF must be symmetric"
+        );
+        assert_eq!(
+            fuse_rrf(&[a.clone()], 50),
+            a,
+            "a single list keeps its order"
+        );
+        assert_eq!(
+            fuse_rrf(&[a.clone(), a.clone()], 50),
+            a,
+            "duplicating a list changes no ranking"
+        );
         let f = fuse_rrf(&[a.clone(), b.clone()], 100);
         let mut u: Vec<usize> = a.iter().chain(&b).copied().collect();
         u.sort();
@@ -726,18 +938,31 @@ fn part_hybrid() {
     let bm = Bm25::build(&corpus.docs);
     // BM25 against the naive oracle
     for _ in 0..40 {
-        let q: Vec<u32> = (0..3).map(|_| if rng.below(2) == 0 { zipf(&mut rng, 100) as u32 } else { ENT_BASE + rng.below(ENTITIES) as u32 }).collect();
+        let q: Vec<u32> = (0..3)
+            .map(|_| {
+                if rng.below(2) == 0 {
+                    zipf(&mut rng, 100) as u32
+                } else {
+                    ENT_BASE + rng.below(ENTITIES) as u32
+                }
+            })
+            .collect();
         let want = bm25_oracle(&corpus.docs[..300], &q);
         let small = Bm25::build(&corpus.docs[..300]);
         let got = small.search(&q, 300);
         let got_map: HashMap<usize, f64> = got.into_iter().collect();
         for (d, w) in want.iter().enumerate() {
             let g = got_map.get(&d).copied().unwrap_or(0.0);
-            assert!((g - w).abs() <= 1e-9 * (1.0 + w.abs()), "bm25 mismatch doc {d}: {g} vs {w}");
+            assert!(
+                (g - w).abs() <= 1e-9 * (1.0 + w.abs()),
+                "bm25 mismatch doc {d}: {g} vs {w}"
+            );
         }
     }
     rrf_properties(&mut rng);
-    println!("BM25 equals the per-document oracle on 40 queries; RRF properties hold on 200 random list pairs");
+    println!(
+        "BM25 equals the per-document oracle on 40 queries; RRF properties hold on 200 random list pairs"
+    );
 
     let nq = 300;
     let k = 50;
@@ -747,22 +972,42 @@ fn part_hybrid() {
     for _ in 0..nq {
         let e = rng.below(ENTITIES);
         let t = e % TOPICS;
-        let relevant: std::collections::HashSet<usize> = (0..corpus.docs.len()).filter(|&d| corpus.entity_of[d] == e).collect();
+        let relevant: std::collections::HashSet<usize> = (0..corpus.docs.len())
+            .filter(|&d| corpus.entity_of[d] == e)
+            .collect();
         // lexical part: entity word dropped 40% of the time (replaced by a common word)
-        let ent_tok = if rng.unit() < 0.4 { zipf(&mut rng, 100) as u32 } else { ENT_BASE + e as u32 };
-        let qtext = vec![ent_tok, topic_word(t, zipf(&mut rng, 30)), topic_word(t, zipf(&mut rng, 30))];
+        let ent_tok = if rng.unit() < 0.4 {
+            zipf(&mut rng, 100) as u32
+        } else {
+            ENT_BASE + e as u32
+        };
+        let qtext = vec![
+            ent_tok,
+            topic_word(t, zipf(&mut rng, 30)),
+            topic_word(t, zipf(&mut rng, 30)),
+        ];
         // vector part: noisy 30% of the time
         let sigma = 1.5 + 0.8 * rng.unit() as f32; // always somewhat noisy: relevant docs land at mid ranks
-        let qvec: Vec<f32> = (0..DIM).map(|d| topic_c[t * DIM + d] + ent_off[e * DIM + d] + rng.gauss() * sigma).collect();
+        let qvec: Vec<f32> = (0..DIM)
+            .map(|d| topic_c[t * DIM + d] + ent_off[e * DIM + d] + rng.gauss() * sigma)
+            .collect();
         let lex = bm.search(&qtext, 100);
-        let mut dense: Vec<(usize, f64)> = (0..corpus.docs.len()).map(|d| (d, -(l2(&qvec, &corpus.vecs[d]) as f64))).collect();
+        let mut dense: Vec<(usize, f64)> = (0..corpus.docs.len())
+            .map(|d| (d, -(l2(&qvec, &corpus.vecs[d]) as f64)))
+            .collect();
         dense.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         dense.truncate(100);
-        let (lex_ids, dense_ids): (Vec<usize>, Vec<usize>) = (lex.iter().map(|p| p.0).collect(), dense.iter().map(|p| p.0).collect());
+        let (lex_ids, dense_ids): (Vec<usize>, Vec<usize>) = (
+            lex.iter().map(|p| p.0).collect(),
+            dense.iter().map(|p| p.0).collect(),
+        );
         let rrf = fuse_rrf(&[lex_ids.clone(), dense_ids.clone()], k);
         let acc = |m: &mut [f64; 2], ids: &[usize]| {
             m[0] += ndcg_at(ids, &relevant, 10) / nq as f64;
-            m[1] += recall(&ids[..ids.len().min(k)], &relevant.iter().copied().collect::<Vec<_>>()) / nq as f64;
+            m[1] += recall(
+                &ids[..ids.len().min(k)],
+                &relevant.iter().copied().collect::<Vec<_>>(),
+            ) / nq as f64;
         };
         acc(&mut s_bm, &lex_ids);
         acc(&mut s_dn, &dense_ids);
@@ -778,9 +1023,15 @@ fn part_hybrid() {
     for (w, s) in ws.iter().zip(&s_w) {
         println!("{:<28} {:>9.3}", format!("weighted, w_dense={w}"), s);
     }
-    assert!(s_rrf[0] > s_bm[0].max(s_dn[0]), "fusion should beat both single retrievers on nDCG@10");
+    assert!(
+        s_rrf[0] > s_bm[0].max(s_dn[0]),
+        "fusion should beat both single retrievers on nDCG@10"
+    );
     assert!(s_rrf[1] >= s_bm[1].max(s_dn[1]) - 1e-9);
-    assert!((s_w[0] - s_bm[0]).abs() < 0.06 && (s_w[ws.len() - 1] - s_dn[0]).abs() < 0.06, "w=0 and w=1 reduce to a single retriever (up to the padding of lists)");
+    assert!(
+        (s_w[0] - s_bm[0]).abs() < 0.06 && (s_w[ws.len() - 1] - s_dn[0]).abs() < 0.06,
+        "w=0 and w=1 reduce to a single retriever (up to the padding of lists)"
+    );
     let best_w = s_w.iter().cloned().fold(0.0, f64::max);
     assert!(best_w > s_bm[0].max(s_dn[0]));
 }

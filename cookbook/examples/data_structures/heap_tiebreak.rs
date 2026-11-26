@@ -12,7 +12,13 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 fn main() {
-    let jobs = [("report", 2u8), ("invoice", 1), ("photo", 2), ("memo", 1), ("poster", 3)];
+    let jobs = [
+        ("report", 2u8),
+        ("invoice", 1),
+        ("photo", 2),
+        ("memo", 1),
+        ("poster", 3),
+    ];
     let mut heap = BinaryHeap::new();
     for (seq, (name, priority)) in jobs.iter().enumerate() {
         heap.push(Reverse((*priority, seq as u64, name.to_string())));

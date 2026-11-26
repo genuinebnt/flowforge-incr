@@ -74,7 +74,11 @@ struct PNCounter {
 }
 impl PNCounter {
     fn add(&mut self, r: Replica, delta: i64) {
-        if delta >= 0 { self.p.inc(r, delta as u64) } else { self.n.inc(r, delta.unsigned_abs()) }
+        if delta >= 0 {
+            self.p.inc(r, delta as u64)
+        } else {
+            self.n.inc(r, delta.unsigned_abs())
+        }
     }
     fn total(&self) -> i64 {
         self.p.total() as i64 - self.n.total() as i64
@@ -138,7 +142,13 @@ struct OrSet<T: Ord> {
 }
 impl<T: Ord + Clone + Debug> OrSet<T> {
     fn next_tag(&self, r: Replica) -> Tag {
-        let seen = self.adds.iter().chain(&self.removed).filter(|(_, t)| t.0 == r).map(|(_, t)| t.1).max();
+        let seen = self
+            .adds
+            .iter()
+            .chain(&self.removed)
+            .filter(|(_, t)| t.0 == r)
+            .map(|(_, t)| t.1)
+            .max();
         (r, seen.map_or(1, |n| n + 1))
     }
     fn add(&mut self, x: T, r: Replica) {
@@ -157,7 +167,11 @@ impl<T: Ord + Clone + Debug> Crdt for OrSet<T> {
         self.removed.extend(o.removed.iter().cloned());
     }
     fn value(&self) -> BTreeSet<T> {
-        self.adds.iter().filter(|e| !self.removed.contains(*e)).map(|(x, _)| x.clone()).collect()
+        self.adds
+            .iter()
+            .filter(|e| !self.removed.contains(*e))
+            .map(|(x, _)| x.clone())
+            .collect()
     }
 }
 
@@ -186,7 +200,10 @@ impl<K: Ord + Clone + Debug, V: Ord + Clone + Debug> Crdt for LwwMap<K, V> {
         }
     }
     fn value(&self) -> BTreeMap<K, V> {
-        self.entries.iter().filter_map(|(k, (_, v))| v.clone().map(|v| (k.clone(), v))).collect()
+        self.entries
+            .iter()
+            .filter_map(|(k, (_, v))| v.clone().map(|v| (k.clone(), v)))
+            .collect()
     }
 }
 
@@ -230,7 +247,14 @@ impl Rga {
                 while i < self.elems.len() && self.elems[i].id > id {
                     i += 1;
                 }
-                self.elems.insert(i, Elem { id, ch, dead: false });
+                self.elems.insert(
+                    i,
+                    Elem {
+                        id,
+                        ch,
+                        dead: false,
+                    },
+                );
                 self.clock = self.clock.max(id.0);
                 true
             }
@@ -244,21 +268,39 @@ impl Rga {
         }
     }
     fn visible(&self) -> Vec<Id> {
-        self.elems.iter().filter(|e| !e.dead).map(|e| e.id).collect()
+        self.elems
+            .iter()
+            .filter(|e| !e.dead)
+            .map(|e| e.id)
+            .collect()
     }
     fn local_insert(&mut self, r: Replica, index: usize, ch: char) -> Op {
-        let after = if index == 0 { None } else { Some(self.visible()[index - 1]) };
-        let op = Op::Ins { id: (self.clock + 1, r), after, ch };
+        let after = if index == 0 {
+            None
+        } else {
+            Some(self.visible()[index - 1])
+        };
+        let op = Op::Ins {
+            id: (self.clock + 1, r),
+            after,
+            ch,
+        };
         assert!(self.apply(&op));
         op
     }
     fn local_delete(&mut self, index: usize) -> Op {
-        let op = Op::Del { id: self.visible()[index] };
+        let op = Op::Del {
+            id: self.visible()[index],
+        };
         assert!(self.apply(&op));
         op
     }
     fn text(&self) -> String {
-        self.elems.iter().filter(|e| !e.dead).map(|e| e.ch).collect()
+        self.elems
+            .iter()
+            .filter(|e| !e.dead)
+            .map(|e| e.ch)
+            .collect()
     }
 }
 
@@ -302,14 +344,22 @@ fn simulate_rga(seed: u64) -> Vec<String> {
     while let Some((to, op)) = net.pop() {
         deliver(&mut reps[to], &mut pending[to], op);
     }
-    assert!(pending.iter().all(|p| p.is_empty()), "all ops must eventually apply");
+    assert!(
+        pending.iter().all(|p| p.is_empty()),
+        "all ops must eventually apply"
+    );
     reps.iter().map(Rga::text).collect()
 }
 
 // ---- generic verification: laws, then 5 replicas over a lossy/duplicating/reordering network ----
 type OpFn<C> = dyn Fn(&mut C, Replica, u64, &mut Rng);
 
-fn random_state<C: Clone + Default>(rng: &mut Rng, base: Option<&C>, r: Replica, op: &OpFn<C>) -> C {
+fn random_state<C: Clone + Default>(
+    rng: &mut Rng,
+    base: Option<&C>,
+    r: Replica,
+    op: &OpFn<C>,
+) -> C {
     let mut c = base.cloned().unwrap_or_default(); // forking a shared history makes laws test non-trivial overlaps
     for t in 0..1 + rng.below(6) {
         op(&mut c, r, t as u64 / 2, rng);
@@ -331,8 +381,16 @@ fn check_laws<C: Crdt + Clone + Default>(name: &str, op: &OpFn<C>) {
         let b = random_state(&mut rng, fork_a.then_some(&a), 1, op);
         let fork_b = rng.below(2) == 0;
         let c = random_state(&mut rng, fork_b.then_some(&b), 2, op);
-        assert_eq!(joined(&a, &b).value(), joined(&b, &a).value(), "{name}: commutativity");
-        assert_eq!(joined(&joined(&a, &b), &c).value(), joined(&a, &joined(&b, &c)).value(), "{name}: associativity");
+        assert_eq!(
+            joined(&a, &b).value(),
+            joined(&b, &a).value(),
+            "{name}: commutativity"
+        );
+        assert_eq!(
+            joined(&joined(&a, &b), &c).value(),
+            joined(&a, &joined(&b, &c)).value(),
+            "{name}: associativity"
+        );
         assert_eq!(joined(&a, &a).value(), a.value(), "{name}: idempotence");
     }
 }
@@ -379,7 +437,10 @@ fn verify<C: Crdt + Clone + Default>(name: &str, op: &OpFn<C>) {
     check_laws::<C>(name, op);
     for seed in 1..=30 {
         let reps = simulate::<C>(seed, op);
-        assert!(reps.iter().all(|r| r.value() == reps[0].value()), "{name}: diverged at seed {seed}");
+        assert!(
+            reps.iter().all(|r| r.value() == reps[0].value()),
+            "{name}: diverged at seed {seed}"
+        );
     }
     println!("  {name:<12} laws OK (400 triples), 30 seeded 5-replica runs converged");
 }
@@ -399,29 +460,51 @@ fn naive_counter_counterexample() {
     g2.merge(&gb);
     g2.merge(&ga);
     assert_eq!((g1.total(), g2.total()), (3, 3));
-    println!("  naive 'last arrival wins': C={c} D={d} (diverged, and neither is 3); GCounter: both {}", g1.total());
+    println!(
+        "  naive 'last arrival wins': C={c} D={d} (diverged, and neither is 3); GCounter: both {}",
+        g1.total()
+    );
 }
 
 fn main() {
-    println!("state-based CRDTs: laws + convergence under a lossy, duplicating, reordering network");
-    verify::<GCounter>("GCounter", &|c, r, _, rng| c.inc(r, 1 + rng.below(3) as u64));
-    verify::<PNCounter>("PNCounter", &|c, r, _, rng| c.add(r, rng.below(7) as i64 - 3));
-    verify::<LwwRegister<u8>>("LwwRegister", &|c, r, t, rng| c.set(rng.below(5) as u8, t, r));
+    println!(
+        "state-based CRDTs: laws + convergence under a lossy, duplicating, reordering network"
+    );
+    verify::<GCounter>("GCounter", &|c, r, _, rng| {
+        c.inc(r, 1 + rng.below(3) as u64)
+    });
+    verify::<PNCounter>("PNCounter", &|c, r, _, rng| {
+        c.add(r, rng.below(7) as i64 - 3)
+    });
+    verify::<LwwRegister<u8>>("LwwRegister", &|c, r, t, rng| {
+        c.set(rng.below(5) as u8, t, r)
+    });
     verify::<GSet<u8>>("GSet", &|c, _, _, rng| {
         c.0.insert(rng.below(12) as u8);
     });
     verify::<OrSet<u8>>("OrSet", &|c, r, _, rng| {
         let x = rng.below(5) as u8;
-        if rng.below(3) == 0 { c.remove(&x) } else { c.add(x, r) }
+        if rng.below(3) == 0 {
+            c.remove(&x)
+        } else {
+            c.add(x, r)
+        }
     });
     verify::<LwwMap<u8, u8>>("LwwMap", &|c, r, t, rng| {
         let k = rng.below(4) as u8;
-        let v = if rng.below(4) == 0 { None } else { Some(rng.below(6) as u8) };
+        let v = if rng.below(4) == 0 {
+            None
+        } else {
+            Some(rng.below(6) as u8)
+        };
         c.write(k, v, t, r);
     });
 
     // LWW tie-break: same logical time on two replicas; the higher replica id wins everywhere, in either merge order.
-    let (mut x, mut y) = (LwwRegister::<&str>::default(), LwwRegister::<&str>::default());
+    let (mut x, mut y) = (
+        LwwRegister::<&str>::default(),
+        LwwRegister::<&str>::default(),
+    );
     x.stamp = (5, 0);
     x.val = "from r0";
     y.stamp = (5, 1);
@@ -441,16 +524,27 @@ fn main() {
 
     println!("RGA sequence CRDT");
     let mut a = Rga::default();
-    let base = ["h", "i"].iter().enumerate().map(|(i, s)| a.local_insert(0, i, s.chars().next().unwrap())).collect::<Vec<_>>();
+    let base = ["h", "i"]
+        .iter()
+        .enumerate()
+        .map(|(i, s)| a.local_insert(0, i, s.chars().next().unwrap()))
+        .collect::<Vec<_>>();
     let mut b = Rga::default();
     base.iter().for_each(|o| assert!(b.apply(o)));
     let (oa, ob) = (a.local_insert(0, 1, 'X'), b.local_insert(1, 1, 'Y')); // both insert at index 1 concurrently
     assert!(a.apply(&ob) && b.apply(&oa));
     assert_eq!(a.text(), b.text());
-    println!("  concurrent inserts at the same index converge: {:?} == {:?}", a.text(), b.text());
+    println!(
+        "  concurrent inserts at the same index converge: {:?} == {:?}",
+        a.text(),
+        b.text()
+    );
     for seed in 1..=40 {
         let texts = simulate_rga(seed);
-        assert!(texts.iter().all(|t| *t == texts[0]), "RGA diverged at seed {seed}: {texts:?}");
+        assert!(
+            texts.iter().all(|t| *t == texts[0]),
+            "RGA diverged at seed {seed}: {texts:?}"
+        );
     }
     println!("  40 seeded 4-replica runs (shuffled + duplicated ops, buffered deps) converged");
 }

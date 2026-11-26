@@ -50,7 +50,10 @@ trait IterExt: Iterator + Sized {
     where
         Self::Item: PartialEq + Clone,
     {
-        DedupAdjacent { iter: self, last: None }
+        DedupAdjacent {
+            iter: self,
+            last: None,
+        }
     }
     fn chunked(self, n: usize) -> Chunked<Self> {
         assert!(n > 0, "chunk size must be positive");
@@ -74,7 +77,10 @@ trait StrExt {
 }
 impl StrExt for str {
     fn is_slug(&self) -> bool {
-        !self.is_empty() && self.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        !self.is_empty()
+            && self
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
     }
     fn truncate_chars(&self, n: usize) -> &str {
         match self.char_indices().nth(n) {
@@ -93,25 +99,37 @@ struct V2<T> {
 impl<T: Add<Output = T>> Add for V2<T> {
     type Output = V2<T>;
     fn add(self, o: Self) -> Self::Output {
-        V2 { x: self.x + o.x, y: self.y + o.y }
+        V2 {
+            x: self.x + o.x,
+            y: self.y + o.y,
+        }
     }
 }
 impl<T: Sub<Output = T>> Sub for V2<T> {
     type Output = V2<T>;
     fn sub(self, o: Self) -> Self::Output {
-        V2 { x: self.x - o.x, y: self.y - o.y }
+        V2 {
+            x: self.x - o.x,
+            y: self.y - o.y,
+        }
     }
 }
 impl<T: Mul<Output = T> + Copy> Mul<T> for V2<T> {
     type Output = V2<T>; // scalar multiplication: V2<f64> * f64
     fn mul(self, k: T) -> Self::Output {
-        V2 { x: self.x * k, y: self.y * k }
+        V2 {
+            x: self.x * k,
+            y: self.y * k,
+        }
     }
 }
 impl<T: Neg<Output = T>> Neg for V2<T> {
     type Output = V2<T>;
     fn neg(self) -> Self::Output {
-        V2 { x: -self.x, y: -self.y }
+        V2 {
+            x: -self.x,
+            y: -self.y,
+        }
     }
 }
 impl<T: AddAssign> AddAssign for V2<T> {
@@ -142,11 +160,26 @@ impl<T> Index<usize> for V2<T> {
 }
 
 fn main() {
-    println!("{:?}", [1, 1, 2, 2, 2, 3, 1, 1].into_iter().dedup_adjacent().collect::<Vec<_>>());
-    println!("{:?}", "aabbbc".chars().dedup_adjacent().collect::<String>());
+    println!(
+        "{:?}",
+        [1, 1, 2, 2, 2, 3, 1, 1]
+            .into_iter()
+            .dedup_adjacent()
+            .collect::<Vec<_>>()
+    );
+    println!(
+        "{:?}",
+        "aabbbc".chars().dedup_adjacent().collect::<String>()
+    );
     println!("{:?}", (1..=7).chunked(3).collect::<Vec<_>>());
     println!("{:?}", ["pear", "apple", "fig"].into_iter().sorted());
-    println!("{} {} {:?} {:?}", "my-slug-2".is_slug(), "Not A Slug".is_slug(), "héllo wörld".truncate_chars(7), "short".truncate_chars(99));
+    println!(
+        "{} {} {:?} {:?}",
+        "my-slug-2".is_slug(),
+        "Not A Slug".is_slug(),
+        "héllo wörld".truncate_chars(7),
+        "short".truncate_chars(99)
+    );
 
     let a = V2 { x: 1.0, y: 2.0 };
     let b: V2<f64> = (0.5, 0.5).into();

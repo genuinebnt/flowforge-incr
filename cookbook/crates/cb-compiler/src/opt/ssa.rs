@@ -20,12 +20,13 @@
 //! 4. the phis of a block become one *parallel copy* per predecessor, which is
 //!    sequentialised with a temporary only when it contains a cycle (this fixes
 //!    the **swap problem**);
-//! 5. `with_field` becomes `SetField` again and `t = x; d = t` pairs are folded.
+//! 5. `with_field` becomes `SetField` again, `t = x; d = t` pairs are folded and the
+//!    remaining copies whose two locals do not interfere are coalesced.
 
 use super::dom::{self, DomTree};
-use super::live::liveness;
+use super::live::{liveness, step_back_stmt, step_back_term};
 use crate::mir::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 fn distinct_succs(t: &Terminator) -> Vec<BlockId> {
     let mut v = t.successors();
@@ -111,8 +112,14 @@ pub fn to_ssa(f: &mut Func) -> bool {
                     continue;
                 }
                 placed[y as usize] = true;
-                let args = dt.preds[y as usize].iter().map(|&p| (p, Operand::Local(l as LocalId))).collect();
-                f.blocks[y as usize].phis.push(Phi { dest: l as LocalId, args });
+                let args = dt.preds[y as usize]
+                    .iter()
+                    .map(|&p| (p, Operand::Local(l as LocalId)))
+                    .collect();
+                f.blocks[y as usize].phis.push(Phi {
+                    dest: l as LocalId,
+                    args,
+                });
                 phi_orig[y as usize].push(l as LocalId);
                 if !def_blocks[l].contains(&y) {
                     work.push(y);
@@ -144,7 +151,11 @@ pub fn to_ssa(f: &mut Func) -> bool {
             Ev::Enter(b) => b as usize,
         };
         let mut pushed: Vec<LocalId> = Vec::new();
-        let mut fresh = |f: &mut Func, orig: LocalId, stacks: &mut Vec<Vec<LocalId>>, pushed: &mut Vec<LocalId>| -> LocalId {
+        let mut fresh = |f: &mut Func,
+                         orig: LocalId,
+                         stacks: &mut Vec<Vec<LocalId>>,
+                         pushed: &mut Vec<LocalId>|
+         -> LocalId {
             let new = if !id_taken[orig as usize] {
                 id_taken[orig as usize] = true;
                 orig
@@ -171,7 +182,13 @@ pub fn to_ssa(f: &mut Func) -> bool {
             }
         };
         for i in 0..f.blocks[b].stmts.len() {
-            let mut st = std::mem::replace(&mut f.blocks[b].stmts[i], Stmt::new(StmtKind::SetIndex(Operand::UNIT, Operand::UNIT, Operand::UNIT, true), 0));
+            let mut st = std::mem::replace(
+                &mut f.blocks[b].stmts[i],
+                Stmt::new(
+                    StmtKind::SetIndex(Operand::UNIT, Operand::UNIT, Operand::UNIT, true),
+                    0,
+                ),
+            );
             st.for_each_use_mut(&mut |o| top(&stacks, o));
             if let StmtKind::Assign(d, _) = &mut st.kind {
                 *d = fresh(f, *d, &mut stacks, &mut pushed);
@@ -319,7 +336,9 @@ pub fn remove_unreachable_blocks(f: &mut Func) {
             b.term.for_each_succ_mut(&mut |t| *t = new_id[*t as usize]);
             for p in &mut b.phis {
                 p.args.retain(|(pr, _)| keep[*pr as usize]);
-                p.args.iter_mut().for_each(|(pr, _)| *pr = new_id[*pr as usize]);
+                p.args
+                    .iter_mut()
+                    .for_each(|(pr, _)| *pr = new_id[*pr as usize]);
             }
             b
         })
@@ -344,12 +363,14 @@ pub fn split_critical_edges(f: &mut Func) -> usize {
             continue;
         }
         for &p in &preds[s] {
-            let needs = distinct_succs(&f.blocks[p as usize].term).len() > 1 || matches!(f.blocks[p as usize].term, Terminator::Call { .. });
+            let needs = distinct_succs(&f.blocks[p as usize].term).len() > 1
+                || matches!(f.blocks[p as usize].term, Terminator::Call { .. });
             if !needs {
                 continue;
             }
             let e = f.blocks.len() as BlockId;
-            f.blocks.push(Block::new(vec![], Terminator::Goto(s as BlockId)));
+            f.blocks
+                .push(Block::new(vec![], Terminator::Goto(s as BlockId)));
             f.blocks[p as usize].term.for_each_succ_mut(&mut |t| {
                 if *t as usize == s {
                     *t = e
@@ -373,12 +394,18 @@ pub fn split_critical_edges(f: &mut Func) -> usize {
 /// wait; if every pending destination is needed (a cycle, like the swap
 /// `a, b = b, a`) one value is saved in a fresh temporary first.
 pub fn sequentialize(f: &mut Func, copies: Vec<(LocalId, Operand)>) -> Vec<(LocalId, Operand)> {
-    let mut pending: Vec<(LocalId, Operand)> = copies.into_iter().filter(|(d, s)| *s != Operand::Local(*d)).collect();
+    let mut pending: Vec<(LocalId, Operand)> = copies
+        .into_iter()
+        .filter(|(d, s)| *s != Operand::Local(*d))
+        .collect();
     let mut out = Vec::new();
     while !pending.is_empty() {
         let free = (0..pending.len()).find(|&i| {
             let d = pending[i].0;
-            !pending.iter().enumerate().any(|(j, (_, s))| j != i && *s == Operand::Local(d))
+            !pending
+                .iter()
+                .enumerate()
+                .any(|(j, (_, s))| j != i && *s == Operand::Local(d))
         });
         match free {
             Some(i) => out.push(pending.remove(i)),
@@ -398,7 +425,7 @@ pub fn sequentialize(f: &mut Func, copies: Vec<(LocalId, Operand)>) -> Vec<(Loca
     out
 }
 
-fn find(alias: &mut Vec<LocalId>, mut x: LocalId) -> LocalId {
+fn find(alias: &mut [LocalId], mut x: LocalId) -> LocalId {
     while alias[x as usize] != x {
         alias[x as usize] = alias[alias[x as usize] as usize];
         x = alias[x as usize];
@@ -430,7 +457,9 @@ fn alias_with_field(f: &mut Func) {
     let mut alias: Vec<LocalId> = (0..f.locals.len() as LocalId).collect();
     for b in dt.preorder() {
         for s in &f.blocks[b as usize].stmts {
-            let StmtKind::Assign(d, Rvalue::WithField(Operand::Local(a), _, v)) = &s.kind else { continue };
+            let StmtKind::Assign(d, Rvalue::WithField(Operand::Local(a), _, v)) = &s.kind else {
+                continue;
+            };
             let ra = find(&mut alias, *a);
             if ra == *d || uses[ra as usize] != 1 || *v == Operand::Local(ra) {
                 continue;
@@ -443,35 +472,7 @@ fn alias_with_field(f: &mut Func) {
             uses[ra as usize] = uses[*d as usize];
         }
     }
-    let rename = |alias: &mut Vec<LocalId>, l: &mut LocalId| *l = find(alias, *l);
-    for blk in &mut f.blocks {
-        for p in &mut blk.phis {
-            rename(&mut alias, &mut p.dest);
-            for (_, o) in &mut p.args {
-                if let Operand::Local(l) = o {
-                    rename(&mut alias, l)
-                }
-            }
-        }
-        for s in &mut blk.stmts {
-            if let StmtKind::Assign(d, _) = &mut s.kind {
-                rename(&mut alias, d);
-            }
-            s.for_each_use_mut(&mut |o| {
-                if let Operand::Local(l) = o {
-                    rename(&mut alias, l)
-                }
-            });
-        }
-        blk.term.for_each_use_mut(&mut |o| {
-            if let Operand::Local(l) = o {
-                rename(&mut alias, l)
-            }
-        });
-        if let Terminator::Call { dest, .. } = &mut blk.term {
-            rename(&mut alias, dest);
-        }
-    }
+    rename_locals(f, &mut alias);
 }
 
 /// Convert back to the register form. Returns false if the function was not in SSA form.
@@ -496,9 +497,16 @@ pub fn from_ssa(f: &mut Func) -> bool {
     for p in preds {
         let copies = edge_copies.remove(&p).unwrap_or_default();
         let seq = sequentialize(f, copies);
-        let (scope, span) = f.blocks[p as usize].stmts.last().map_or((0, Default::default()), |s| (s.scope, s.span));
+        let (scope, span) = f.blocks[p as usize]
+            .stmts
+            .last()
+            .map_or((0, Default::default()), |s| (s.scope, s.span));
         for (d, o) in seq {
-            f.blocks[p as usize].stmts.push(Stmt::at(StmtKind::Assign(d, Rvalue::Use(o)), scope, span));
+            f.blocks[p as usize].stmts.push(Stmt::at(
+                StmtKind::Assign(d, Rvalue::Use(o)),
+                scope,
+                span,
+            ));
         }
     }
     // with_field -> SetField.
@@ -509,7 +517,11 @@ pub fn from_ssa(f: &mut Func) -> bool {
             match s.kind {
                 StmtKind::Assign(d, Rvalue::WithField(a, i, v)) => {
                     if a != Operand::Local(d) {
-                        out.push(Stmt::at(StmtKind::Assign(d, Rvalue::Use(a)), s.scope, s.span));
+                        out.push(Stmt::at(
+                            StmtKind::Assign(d, Rvalue::Use(a)),
+                            s.scope,
+                            s.span,
+                        ));
                     }
                     out.push(Stmt::at(StmtKind::SetField(d, i, v), s.scope, s.span));
                 }
@@ -520,8 +532,129 @@ pub fn from_ssa(f: &mut Func) -> bool {
     }
     f.ssa = false;
     fold_copies(f);
+    coalesce_copies(f);
     super::dce::compact_locals(f);
     true
+}
+
+/// Chaitin-style copy coalescing. Phi elimination leaves one copy per phi argument;
+/// when the two locals of a copy `d = s` never *interfere* (neither is assigned
+/// while the other is live, the copy itself excepted) they can share one local and
+/// the copy disappears. Copies that implement a swap or save a lost copy are
+/// exactly the ones whose locals do interfere, so they stay.
+fn coalesce_copies(f: &mut Func) {
+    let live = liveness(f);
+    let reach = f.reachable();
+    let mut adj: Vec<HashSet<LocalId>> = vec![HashSet::new(); f.locals.len()];
+    let interfere = |adj: &mut Vec<HashSet<LocalId>>, a: LocalId, b: LocalId| {
+        if a != b {
+            adj[a as usize].insert(b);
+            adj[b as usize].insert(a);
+        }
+    };
+    // Parameters are all assigned together on entry.
+    for p in 0..f.params as LocalId {
+        for q in 0..p {
+            interfere(&mut adj, p, q);
+        }
+        for l in live.live_in[0].iter() {
+            interfere(&mut adj, p, l);
+        }
+    }
+    let mut copies: Vec<(LocalId, LocalId)> = Vec::new();
+    for &b in &reach {
+        let blk = &f.blocks[b as usize];
+        let mut now = live.live_out[b as usize].clone();
+        if let Some(d) = blk.term.def() {
+            for l in now.iter() {
+                interfere(&mut adj, d, l);
+            }
+        }
+        step_back_term(&blk.term, &mut now);
+        for s in blk.stmts.iter().rev() {
+            if let Some(d) = s.def() {
+                let source = match &s.kind {
+                    StmtKind::Assign(_, Rvalue::Use(Operand::Local(x))) => Some(*x),
+                    _ => None,
+                };
+                if let Some(x) = source {
+                    copies.push((d, x));
+                }
+                for l in now.iter() {
+                    if Some(l) != source {
+                        interfere(&mut adj, d, l);
+                    }
+                }
+            }
+            step_back_stmt(s, &mut now);
+        }
+    }
+    let mut alias: Vec<LocalId> = (0..f.locals.len() as LocalId).collect();
+    let params = f.params as LocalId;
+    // `copies` was collected backwards; coalesce in program order.
+    for &(d, s) in copies.iter().rev() {
+        let (mut keep, mut gone) = (find(&mut alias, d), find(&mut alias, s));
+        if keep == gone
+            || adj[keep as usize].contains(&gone)
+            || f.locals[keep as usize].ty != f.locals[gone as usize].ty
+        {
+            continue;
+        }
+        // A parameter must keep its index.
+        if gone < params {
+            std::mem::swap(&mut keep, &mut gone);
+        }
+        if gone < params {
+            continue;
+        }
+        alias[gone as usize] = keep;
+        for n in std::mem::take(&mut adj[gone as usize]) {
+            adj[n as usize].remove(&gone);
+            interfere(&mut adj, keep, n);
+        }
+        if f.locals[keep as usize].name.is_none() {
+            f.locals[keep as usize].name = f.locals[gone as usize].name.clone();
+        }
+    }
+    rename_locals(f, &mut alias);
+    for blk in &mut f.blocks {
+        blk.stmts.retain(
+            |s| !matches!(&s.kind, StmtKind::Assign(d, Rvalue::Use(Operand::Local(x))) if d == x),
+        );
+    }
+}
+
+/// Replace every definition and use of a local by its representative in `alias`.
+fn rename_locals(f: &mut Func, alias: &mut [LocalId]) {
+    let rename = |alias: &mut [LocalId], l: &mut LocalId| *l = find(alias, *l);
+    for blk in &mut f.blocks {
+        for p in &mut blk.phis {
+            rename(alias, &mut p.dest);
+            for (_, o) in &mut p.args {
+                if let Operand::Local(l) = o {
+                    rename(alias, l)
+                }
+            }
+        }
+        for s in &mut blk.stmts {
+            if let StmtKind::Assign(d, _) | StmtKind::SetField(d, _, _) = &mut s.kind {
+                rename(alias, d);
+            }
+            s.for_each_use_mut(&mut |o| {
+                if let Operand::Local(l) = o {
+                    rename(alias, l)
+                }
+            });
+        }
+        blk.term.for_each_use_mut(&mut |o| {
+            if let Operand::Local(l) = o {
+                rename(alias, l)
+            }
+        });
+        if let Terminator::Call { dest, .. } = &mut blk.term {
+            rename(alias, dest);
+        }
+    }
 }
 
 /// `s = rv; ...; d = s` becomes `d = rv; ...` when `s` has no other use and `d`
@@ -532,7 +665,10 @@ fn fold_copies(f: &mut Func) {
     let mut defs = vec![0u32; f.locals.len()];
     for b in f.reachable() {
         let blk = &f.blocks[b as usize];
-        blk.stmts.iter().filter_map(|s| s.def()).for_each(|d| defs[d as usize] += 1);
+        blk.stmts
+            .iter()
+            .filter_map(|s| s.def())
+            .for_each(|d| defs[d as usize] += 1);
         if let Some(d) = blk.term.def() {
             defs[d as usize] += 1;
         }

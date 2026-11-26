@@ -112,7 +112,11 @@ impl Alloc {
             let h = self.all.load(Relaxed);
             // SAFETY: `p` was just created and is not yet shared.
             unsafe { node(p) }.all_next.store(h, Relaxed);
-            if self.all.compare_exchange_weak(h, p, Release, Relaxed).is_ok() {
+            if self
+                .all
+                .compare_exchange_weak(h, p, Release, Relaxed)
+                .is_ok()
+            {
                 return p;
             }
         }
@@ -237,7 +241,9 @@ impl HazardDomain {
     fn new(alloc: Arc<Alloc>) -> Self {
         HazardDomain {
             alloc,
-            slots: (0..MAX_THREADS).map(|_| CachePadded::new(Slots::default())).collect(),
+            slots: (0..MAX_THREADS)
+                .map(|_| CachePadded::new(Slots::default()))
+                .collect(),
             next_id: AtomicUsize::new(0),
             orphans: Mutex::new(Vec::new()),
             peak: AtomicUsize::new(0),
@@ -247,11 +253,18 @@ impl HazardDomain {
     /// Free every retired node of this thread that no hazard slot currently names.
     fn scan(&self, l: &mut HpLocal) {
         fence(SeqCst); // pairs with the fence in `protect`: either the reader sees the unlink or we see its hazard
-        let mut hazards: Vec<usize> =
-            self.slots.iter().flat_map(|s| s.0.iter()).map(|h| h.load(SeqCst) as usize).filter(|&p| p != 0).collect();
+        let mut hazards: Vec<usize> = self
+            .slots
+            .iter()
+            .flat_map(|s| s.0.iter())
+            .map(|h| h.load(SeqCst) as usize)
+            .filter(|&p| p != 0)
+            .collect();
         hazards.sort_unstable();
-        let (keep, free): (Vec<_>, Vec<_>) =
-            l.retired.drain(..).partition(|&p| hazards.binary_search(&(p as usize)).is_ok());
+        let (keep, free): (Vec<_>, Vec<_>) = l
+            .retired
+            .drain(..)
+            .partition(|&p| hazards.binary_search(&(p as usize)).is_ok());
         l.retired = keep;
         for p in free {
             // SAFETY: retired nodes are unlinked, retired once, and no hazard slot protects `p`.
@@ -266,12 +279,18 @@ impl Reclaim for HazardDomain {
     fn register(&self) -> HpLocal {
         let id = self.next_id.fetch_add(1, Relaxed);
         assert!(id < MAX_THREADS, "too many threads for this demo");
-        HpLocal { id, retired: Vec::new() }
+        HpLocal {
+            id,
+            retired: Vec::new(),
+        }
     }
     fn unregister(&self, mut l: HpLocal) {
         self.leave(&mut l);
         self.scan(&mut l);
-        self.orphans.lock().unwrap().extend(l.retired.drain(..).map(NodePtr));
+        self.orphans
+            .lock()
+            .unwrap()
+            .extend(l.retired.drain(..).map(NodePtr));
     }
     fn leave(&self, l: &mut HpLocal) {
         for h in &self.slots[l.id].0 {
@@ -339,7 +358,9 @@ impl EpochDomain {
         EpochDomain {
             alloc,
             global: AtomicUsize::new(0),
-            slots: (0..MAX_THREADS).map(|_| CachePadded::new(AtomicUsize::new(0))).collect(),
+            slots: (0..MAX_THREADS)
+                .map(|_| CachePadded::new(AtomicUsize::new(0)))
+                .collect(),
             next_id: AtomicUsize::new(0),
             orphans: Mutex::new(Vec::new()),
             peak: AtomicUsize::new(0),
@@ -379,7 +400,12 @@ impl Reclaim for EpochDomain {
     fn register(&self) -> EbrLocal {
         let id = self.next_id.fetch_add(1, Relaxed);
         assert!(id < MAX_THREADS, "too many threads for this demo");
-        EbrLocal { id, limbo: Default::default(), tags: [0; 3], ops: 0 }
+        EbrLocal {
+            id,
+            limbo: Default::default(),
+            tags: [0; 3],
+            ops: 0,
+        }
     }
     fn unregister(&self, mut l: EbrLocal) {
         self.slots[l.id].store(0, Release);
@@ -414,7 +440,8 @@ impl Reclaim for EpochDomain {
             l.tags[i] = g;
         }
         l.limbo[i].push(p);
-        self.peak.fetch_max(l.limbo.iter().map(Vec::len).sum(), Relaxed);
+        self.peak
+            .fetch_max(l.limbo.iter().map(Vec::len).sum(), Relaxed);
     }
     fn flush(&self, l: &mut EbrLocal) {
         for _ in 0..4 {
@@ -457,7 +484,11 @@ impl<R: Reclaim> Container<R> for TreiberStack<R> {
     const NAME: &'static str = "treiber-stack";
     const FIFO: bool = false;
     fn new(alloc: Arc<Alloc>, r: R) -> Self {
-        Self { head: AtomicPtr::new(null_mut()), alloc, r }
+        Self {
+            head: AtomicPtr::new(null_mut()),
+            alloc,
+            r,
+        }
     }
     fn domain(&self) -> &R {
         &self.r
@@ -468,7 +499,11 @@ impl<R: Reclaim> Container<R> for TreiberStack<R> {
             let h = self.head.load(Relaxed);
             // SAFETY: `n` is ours until the CAS below publishes it.
             unsafe { node(n) }.next.store(h, Relaxed);
-            if self.head.compare_exchange_weak(h, n, Release, Relaxed).is_ok() {
+            if self
+                .head
+                .compare_exchange_weak(h, n, Release, Relaxed)
+                .is_ok()
+            {
                 return;
             }
         }
@@ -521,7 +556,12 @@ impl<R: Reclaim> Container<R> for MsQueue<R> {
     const FIFO: bool = true;
     fn new(alloc: Arc<Alloc>, r: R) -> Self {
         let dummy = alloc.new_node(0);
-        Self { head: AtomicPtr::new(dummy), tail: AtomicPtr::new(dummy), alloc, r }
+        Self {
+            head: AtomicPtr::new(dummy),
+            tail: AtomicPtr::new(dummy),
+            alloc,
+            r,
+        }
     }
     fn domain(&self) -> &R {
         &self.r
@@ -540,7 +580,11 @@ impl<R: Reclaim> Container<R> for MsQueue<R> {
             }
             if !next.is_null() {
                 let _ = self.tail.compare_exchange(t, next, Release, Relaxed); // help a lagging enqueuer
-            } else if tn.next.compare_exchange(null_mut(), n, AcqRel, Relaxed).is_ok() {
+            } else if tn
+                .next
+                .compare_exchange(null_mut(), n, AcqRel, Relaxed)
+                .is_ok()
+            {
                 let _ = self.tail.compare_exchange(t, n, Release, Relaxed);
                 break;
             }
@@ -648,15 +692,33 @@ fn scripted_interleaving<R: Reclaim>(mk: fn(Arc<Alloc>) -> R) -> Script {
 fn demo_scripted() {
     let naive = scripted_interleaving(|a| Naive(a));
     println!("1. scripted interleaving, naive free:   {naive:?}");
-    assert!(naive.cas_ok, "ABA: the stale CAS succeeded on the recycled node");
-    assert!(naive.rest.contains(&POISON) && !naive.rest.contains(&100), "garbage popped and the push of 100 was lost");
-    assert!(naive.bad_reads >= 1 && naive.double_free >= 1, "use-after-free and double free were detected");
-    for (name, o) in [("hazard-ptr", scripted_interleaving(HazardDomain::new)), ("epoch", scripted_interleaving(EpochDomain::new))] {
+    assert!(
+        naive.cas_ok,
+        "ABA: the stale CAS succeeded on the recycled node"
+    );
+    assert!(
+        naive.rest.contains(&POISON) && !naive.rest.contains(&100),
+        "garbage popped and the push of 100 was lost"
+    );
+    assert!(
+        naive.bad_reads >= 1 && naive.double_free >= 1,
+        "use-after-free and double free were detected"
+    );
+    for (name, o) in [
+        ("hazard-ptr", scripted_interleaving(HazardDomain::new)),
+        ("epoch", scripted_interleaving(EpochDomain::new)),
+    ] {
         println!("   scripted interleaving, {name:10}: {o:?}");
-        assert!(!o.cas_ok, "{name}: the protected node was not recycled, so the stale CAS fails");
+        assert!(
+            !o.cas_ok,
+            "{name}: the protected node was not recycled, so the stale CAS fails"
+        );
         assert_eq!(o.rest, [100, 3], "{name}: nothing lost, nothing corrupted");
         assert_eq!((o.bad_reads, o.double_free), (0, 0), "{name}");
-        assert_eq!(o.freed_at_end, o.allocs, "{name}: every node freed exactly once");
+        assert_eq!(
+            o.freed_at_end, o.allocs,
+            "{name}: every node freed exactly once"
+        );
     }
 }
 
@@ -677,7 +739,11 @@ fn stalled_reader<R: Reclaim>(mk: fn(Arc<Alloc>) -> R) -> (usize, usize) {
     let (peak, freed_during) = (s.r.peak_pending(), alloc.freed.load(Relaxed));
     s.r.leave(&mut stalled); // the reader finally wakes up
     s.r.flush(&mut worker);
-    assert_eq!(alloc.freed.load(Relaxed), OPS, "once the stall ends, all garbage is reclaimed");
+    assert_eq!(
+        alloc.freed.load(Relaxed),
+        OPS,
+        "once the stall ends, all garbage is reclaimed"
+    );
     while s.take(&mut worker).is_some() {}
     s.r.unregister(stalled);
     s.r.unregister(worker);
@@ -687,9 +753,17 @@ fn stalled_reader<R: Reclaim>(mk: fn(Arc<Alloc>) -> R) -> (usize, usize) {
 fn demo_stalled() {
     let (hp, hp_freed) = stalled_reader(HazardDomain::new);
     let (ebr, ebr_freed) = stalled_reader(EpochDomain::new);
-    println!("2. stalled reader, 50k retirements: hazard peak pending {hp} (freed {hp_freed}); epoch peak pending {ebr} (freed {ebr_freed})");
-    assert!(hp <= HP_THRESHOLD, "hazard pointers: garbage bounded by the scan threshold");
-    assert!(ebr >= 49_000 && ebr_freed < 1000, "epochs: one stalled thread blocks reclamation");
+    println!(
+        "2. stalled reader, 50k retirements: hazard peak pending {hp} (freed {hp_freed}); epoch peak pending {ebr} (freed {ebr_freed})"
+    );
+    assert!(
+        hp <= HP_THRESHOLD,
+        "hazard pointers: garbage bounded by the scan threshold"
+    );
+    assert!(
+        ebr >= 49_000 && ebr_freed < 1000,
+        "epochs: one stalled thread blocks reclamation"
+    );
 }
 
 // ================================================================ 3. stress and throughput
@@ -704,16 +778,30 @@ struct Metrics {
 
 /// THREADS threads, each: `iters` x (put unique value, take one). Asserts no loss/duplication, per-producer FIFO for
 /// queues, zero poisoned reads, zero double frees, and exact free accounting.
-fn stress<R: Reclaim, C: Container<R>>(mk: fn(Arc<Alloc>) -> R, recycle: bool, iters: usize) -> Metrics {
+fn stress<R: Reclaim, C: Container<R>>(
+    mk: fn(Arc<Alloc>) -> R,
+    recycle: bool,
+    iters: usize,
+) -> Metrics {
     let alloc = Alloc::new(recycle);
     let c = C::new(alloc.clone(), mk(alloc.clone()));
     let seen: Vec<AtomicU8> = (0..THREADS * iters).map(|_| AtomicU8::new(0)).collect();
     let record = |v: u64, last: &mut [i64; THREADS]| {
         let (producer, seq) = ((v >> 32) as usize, (v & 0xFFFF_FFFF) as usize);
-        assert!(producer < THREADS && seq < iters, "garbage value {v:#x} (use-after-free?)");
-        assert_eq!(seen[producer * iters + seq].fetch_add(1, Relaxed), 0, "value {v:#x} delivered twice");
+        assert!(
+            producer < THREADS && seq < iters,
+            "garbage value {v:#x} (use-after-free?)"
+        );
+        assert_eq!(
+            seen[producer * iters + seq].fetch_add(1, Relaxed),
+            0,
+            "value {v:#x} delivered twice"
+        );
         if C::FIFO {
-            assert!(seq as i64 > last[producer], "FIFO order from producer {producer} violated");
+            assert!(
+                seq as i64 > last[producer],
+                "FIFO order from producer {producer} violated"
+            );
             last[producer] = seq as i64;
         }
     };
@@ -741,23 +829,54 @@ fn stress<R: Reclaim, C: Container<R>>(mk: fn(Arc<Alloc>) -> R, recycle: bool, i
         record(v, &mut last);
     }
     c.domain().unregister(l);
-    assert!(seen.iter().all(|s| s.load(Relaxed) == 1), "an item was lost");
+    assert!(
+        seen.iter().all(|s| s.load(Relaxed) == 1),
+        "an item was lost"
+    );
     let peak_pending = c.domain().peak_pending();
     drop(c); // structure + reclaimer teardown: frees what is still linked and the orphans
-    let m = Metrics { ops: THREADS * iters * 2, secs, peak_pending, allocs: alloc.allocs.load(Relaxed), freed: alloc.freed.load(Relaxed) };
-    assert_eq!(alloc.bad_reads.load(Relaxed), 0, "{}: a node was read after being freed", R::NAME);
-    assert_eq!(alloc.double_free.load(Relaxed), 0, "{}: double free", R::NAME);
+    let m = Metrics {
+        ops: THREADS * iters * 2,
+        secs,
+        peak_pending,
+        allocs: alloc.allocs.load(Relaxed),
+        freed: alloc.freed.load(Relaxed),
+    };
+    assert_eq!(
+        alloc.bad_reads.load(Relaxed),
+        0,
+        "{}: a node was read after being freed",
+        R::NAME
+    );
+    assert_eq!(
+        alloc.double_free.load(Relaxed),
+        0,
+        "{}: double free",
+        R::NAME
+    );
     if R::LEAKS {
-        assert_eq!(m.freed, usize::from(C::FIFO), "leak frees only what the structure's own Drop frees (the queue's dummy)");
+        assert_eq!(
+            m.freed,
+            usize::from(C::FIFO),
+            "leak frees only what the structure's own Drop frees (the queue's dummy)"
+        );
     } else {
-        assert_eq!(m.freed, m.allocs, "{}: every node freed exactly once", R::NAME);
+        assert_eq!(
+            m.freed,
+            m.allocs,
+            "{}: every node freed exactly once",
+            R::NAME
+        );
     }
     m
 }
 
 fn run_all(title: &str, recycle: bool, iters: usize, bound_check: bool) {
     println!("{title}");
-    println!("   {:14} {:10} {:>9} {:>12} {:>10} {:>10}", "structure", "scheme", "Mops/s", "peak pending", "allocs", "freed");
+    println!(
+        "   {:14} {:10} {:>9} {:>12} {:>10} {:>10}",
+        "structure", "scheme", "Mops/s", "peak pending", "allocs", "freed"
+    );
     macro_rules! row {
         ($c:ident, $r:ty, $mk:expr) => {{
             let m = stress::<$r, $c<$r>>($mk, recycle, iters);
@@ -771,23 +890,43 @@ fn run_all(title: &str, recycle: bool, iters: usize, bound_check: bool) {
                 m.freed
             );
             if bound_check && !<$r as Reclaim>::LEAKS && <$r as Reclaim>::NAME == "hazard-ptr" {
-                assert!(m.peak_pending <= HP_THRESHOLD, "hazard pointer garbage exceeded the per-thread bound");
+                assert!(
+                    m.peak_pending <= HP_THRESHOLD,
+                    "hazard pointer garbage exceeded the per-thread bound"
+                );
             }
         }};
     }
-    row!(TreiberStack, Leak, |_| Leak { retired: AtomicUsize::new(0) });
+    row!(TreiberStack, Leak, |_| Leak {
+        retired: AtomicUsize::new(0)
+    });
     row!(TreiberStack, HazardDomain, HazardDomain::new);
     row!(TreiberStack, EpochDomain, EpochDomain::new);
-    row!(MsQueue, Leak, |_| Leak { retired: AtomicUsize::new(0) });
+    row!(MsQueue, Leak, |_| Leak {
+        retired: AtomicUsize::new(0)
+    });
     row!(MsQueue, HazardDomain, HazardDomain::new);
     row!(MsQueue, EpochDomain, EpochDomain::new);
 }
 
 fn main() {
-    println!("node = {} bytes, hazard threshold {HP_THRESHOLD}, {THREADS} threads", std::mem::size_of::<Node>());
+    println!(
+        "node = {} bytes, hazard threshold {HP_THRESHOLD}, {THREADS} threads",
+        std::mem::size_of::<Node>()
+    );
     demo_scripted();
     demo_stalled();
     // 8 threads x 18_750 iterations x (put + take) = 300_000 operations, nodes recycled FIFO to provoke ABA.
-    run_all("3. stress, 300k operations per row, recycling allocator (0 poisoned reads, 0 double frees, no loss):", true, 18_750, true);
-    run_all("4. throughput, 1.6M operations per row, no recycling (peak pending = overhead in nodes):", false, 100_000, true);
+    run_all(
+        "3. stress, 300k operations per row, recycling allocator (0 poisoned reads, 0 double frees, no loss):",
+        true,
+        18_750,
+        true,
+    );
+    run_all(
+        "4. throughput, 1.6M operations per row, no recycling (peak pending = overhead in nodes):",
+        false,
+        100_000,
+        true,
+    );
 }

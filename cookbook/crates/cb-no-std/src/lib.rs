@@ -21,7 +21,9 @@ pub mod stack;
 pub struct CapacityError;
 
 impl core::fmt::Display for CapacityError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result { f.write_str("capacity exceeded") }
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("capacity exceeded")
+    }
 }
 // `core::error::Error` is stable in core, but we keep the std flavour to show the feature.
 #[cfg(feature = "std")]

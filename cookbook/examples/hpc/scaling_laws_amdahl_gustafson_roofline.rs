@@ -130,7 +130,10 @@ fn amdahl_properties() {
             if f > 0.0 && f < 1.0 {
                 // Karp-Flatt inverts Amdahl exactly
                 let e = karp_flatt(amdahl(f, p), p);
-                assert!((e - f).abs() < 1e-9, "karp_flatt must invert amdahl: {e} vs {f}");
+                assert!(
+                    (e - f).abs() < 1e-9,
+                    "karp_flatt must invert amdahl: {e} vs {f}"
+                );
             }
         }
     }
@@ -150,16 +153,27 @@ fn amdahl_fit_trials() {
     // Bound: relative noise 1% on T gives |1/S error| <= 0.01 * T(p) <= 0.01 * (f + (1-f)/p) <= 0.01 * (0.4 + 0.3) < 0.007;
     // each a_i >= 1/2, so the OLS slope error is below 0.007 / 0.5 = 0.014. We assert 0.02.
     assert!(worst < 0.02, "fit error {worst} exceeds the provable bound");
-    println!("amdahl fit: planted f recovered within {worst:.4} over 2000 noisy trials (bound 0.02)");
+    println!(
+        "amdahl fit: planted f recovered within {worst:.4} over 2000 noisy trials (bound 0.02)"
+    );
 
     // Overhead detection: add a per-worker overhead term c*p to the time. Karp-Flatt's e must then GROW with p,
     // whereas a pure Amdahl workload keeps e flat.
     let f = 0.05;
     let c = 0.002;
     let t = |p: f64| f + (1.0 - f) / p + c * (p - 1.0);
-    let e: Vec<f64> = [2.0, 4.0, 8.0, 16.0].iter().map(|&p| karp_flatt(1.0 / t(p), p)).collect();
-    assert!(e.windows(2).all(|w| w[1] > w[0]), "overhead should make e grow: {e:?}");
-    let flat: Vec<f64> = [2.0, 4.0, 8.0, 16.0].iter().map(|&p| karp_flatt(amdahl(f, p), p)).collect();
+    let e: Vec<f64> = [2.0, 4.0, 8.0, 16.0]
+        .iter()
+        .map(|&p| karp_flatt(1.0 / t(p), p))
+        .collect();
+    assert!(
+        e.windows(2).all(|w| w[1] > w[0]),
+        "overhead should make e grow: {e:?}"
+    );
+    let flat: Vec<f64> = [2.0, 4.0, 8.0, 16.0]
+        .iter()
+        .map(|&p| karp_flatt(amdahl(f, p), p))
+        .collect();
     assert!(flat.iter().all(|x| (x - f).abs() < 1e-9));
     println!("karp-flatt e with overhead: {e:.4?} (grows) vs pure serial: {flat:.4?} (flat)");
 }
@@ -173,7 +187,9 @@ fn work_chunk(lo: usize, hi: usize, iters: u32) -> u64 {
     for i in lo..hi {
         let mut x = i as u64 + 1;
         for _ in 0..iters {
-            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            x = x
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             x ^= x >> 29;
         }
         acc = acc.wrapping_add(x);
@@ -191,14 +207,18 @@ fn parallel_work(n: usize, iters: u32, threads: usize) -> u64 {
                 s.spawn(move || work_chunk(lo, hi, iters))
             })
             .collect();
-        hs.into_iter().fold(0u64, |a, h| a.wrapping_add(h.join().unwrap()))
+        hs.into_iter()
+            .fold(0u64, |a, h| a.wrapping_add(h.join().unwrap()))
     })
 }
 
 fn measure_real_scaling() {
     let n = 400_000;
     let iters = 60;
-    let max_t = thread::available_parallelism().map(|v| v.get()).unwrap_or(2).min(8);
+    let max_t = thread::available_parallelism()
+        .map(|v| v.get())
+        .unwrap_or(2)
+        .min(8);
     let expected = work_chunk(0, n, iters);
     let t0 = Instant::now();
     let _ = parallel_work(n, iters, 1);
@@ -209,17 +229,26 @@ fn measure_real_scaling() {
         let t = Instant::now();
         let r = parallel_work(n, iters, th);
         let dt = t.elapsed().as_secs_f64();
-        assert_eq!(r, expected, "wrapping sum must not depend on the thread count");
+        assert_eq!(
+            r, expected,
+            "wrapping sum must not depend on the thread count"
+        );
         let s = t1 / dt;
         if th > 1 {
             pts.push((th as f64, s));
-            println!("   {th:>2} threads   {s:>5.2}x   e = {:>6.3}", karp_flatt(s, th as f64));
+            println!(
+                "   {th:>2} threads   {s:>5.2}x   e = {:>6.3}",
+                karp_flatt(s, th as f64)
+            );
         } else {
             println!("   {th:>2} threads   {s:>5.2}x");
         }
     }
     if pts.len() >= 2 {
-        println!("   fitted serial fraction on this machine: {:.3}", fit_amdahl(&pts).max(0.0));
+        println!(
+            "   fitted serial fraction on this machine: {:.3}",
+            fit_amdahl(&pts).max(0.0)
+        );
     }
 }
 
@@ -253,13 +282,25 @@ fn fit_usl(points: &[(f64, f64)]) -> (f64, f64) {
 }
 
 fn usl_planted_recovery() {
-    let ns: Vec<f64> = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64].iter().map(|&n| n as f64).collect();
+    let ns: Vec<f64> = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64]
+        .iter()
+        .map(|&n| n as f64)
+        .collect();
     // Noise-free: exact recovery.
     let (sigma, kappa) = (0.05, 0.0008);
-    let clean: Vec<(f64, f64)> = ns.iter().map(|&n| (n, usl_capacity(sigma, kappa, n))).collect();
+    let clean: Vec<(f64, f64)> = ns
+        .iter()
+        .map(|&n| (n, usl_capacity(sigma, kappa, n)))
+        .collect();
     let (s, k) = fit_usl(&clean);
-    assert!((s - sigma).abs() < 1e-9 && (k - kappa).abs() < 1e-9, "exact data must recover exactly: {s} {k}");
-    println!("usl exact recovery: sigma={s:.6} kappa={k:.6}; peak N* = {:.1}", usl_peak(sigma, kappa));
+    assert!(
+        (s - sigma).abs() < 1e-9 && (k - kappa).abs() < 1e-9,
+        "exact data must recover exactly: {s} {k}"
+    );
+    println!(
+        "usl exact recovery: sigma={s:.6} kappa={k:.6}; peak N* = {:.1}",
+        usl_peak(sigma, kappa)
+    );
 
     // Noisy: 0.5% multiplicative noise on throughput, many planted pairs.
     let mut rng = Rng::new(8820);
@@ -269,7 +310,12 @@ fn usl_planted_recovery() {
         let kappa = rng.range(0.0002, 0.003);
         let pts: Vec<(f64, f64)> = ns
             .iter()
-            .map(|&n| (n, usl_capacity(sigma, kappa, n) * (1.0 + rng.range(-0.005, 0.005))))
+            .map(|&n| {
+                (
+                    n,
+                    usl_capacity(sigma, kappa, n) * (1.0 + rng.range(-0.005, 0.005)),
+                )
+            })
             .collect();
         let (s, k) = fit_usl(&pts);
         worst_s = worst_s.max((s - sigma).abs());
@@ -278,19 +324,26 @@ fn usl_planted_recovery() {
     // Empirical bounds (loose multiples of what the seeded run produces, stable because the seed is fixed).
     assert!(worst_s < 0.02, "sigma error {worst_s}");
     assert!(worst_k < 0.0004, "kappa error {worst_k}");
-    println!("usl noisy recovery over 2000 trials: max |d sigma| = {worst_s:.4}, max |d kappa| = {worst_k:.5}");
+    println!(
+        "usl noisy recovery over 2000 trials: max |d sigma| = {worst_s:.4}, max |d kappa| = {worst_k:.5}"
+    );
 
     // Retrograde behaviour: capacity must fall after N*, rise before it.
     let nstar = usl_peak(sigma, kappa);
     let below = usl_capacity(sigma, kappa, (nstar * 0.5).floor());
     let at = usl_capacity(sigma, kappa, nstar.round());
     let above = usl_capacity(sigma, kappa, nstar * 2.0);
-    assert!(at > below && at > above, "peak must beat both sides: {below} {at} {above}");
+    assert!(
+        at > below && at > above,
+        "peak must beat both sides: {below} {at} {above}"
+    );
     // kappa = 0 degenerates to Amdahl with f = sigma.
     for n in [2.0, 7.0, 40.0] {
         assert!((usl_capacity(sigma, 0.0, n) - amdahl(sigma, n)).abs() < 1e-9);
     }
-    println!("usl: capacity {below:.2} at N*/2, {at:.2} at N*, {above:.2} at 2N* (retrograde); kappa=0 equals Amdahl");
+    println!(
+        "usl: capacity {below:.2} at N*/2, {at:.2} at N*, {above:.2} at 2N* (retrograde); kappa=0 equals Amdahl"
+    );
 }
 
 // ---------- 5. STREAM kernels and the roofline ----------
@@ -304,7 +357,11 @@ struct Stream {
 
 impl Stream {
     fn new(n: usize) -> Self {
-        Stream { a: vec![1.0; n], b: vec![2.0; n], c: vec![0.0; n] }
+        Stream {
+            a: vec![1.0; n],
+            b: vec![2.0; n],
+            c: vec![0.0; n],
+        }
     }
     fn copy(&mut self) {
         for i in 0..self.a.len() {
@@ -363,16 +420,32 @@ fn stream_bench() {
     }
     // Verification (assert): replay on scalars; all elements of each array must match.
     let (ea, eb, ec) = stream_expected(reps, q);
-    assert!(s.a.iter().all(|&x| (x - ea).abs() <= 1e-9 * ea.abs().max(1.0)), "a mismatch");
-    assert!(s.b.iter().all(|&x| (x - eb).abs() <= 1e-9 * eb.abs().max(1.0)), "b mismatch");
-    assert!(s.c.iter().all(|&x| (x - ec).abs() <= 1e-9 * ec.abs().max(1.0)), "c mismatch");
+    assert!(
+        s.a.iter()
+            .all(|&x| (x - ea).abs() <= 1e-9 * ea.abs().max(1.0)),
+        "a mismatch"
+    );
+    assert!(
+        s.b.iter()
+            .all(|&x| (x - eb).abs() <= 1e-9 * eb.abs().max(1.0)),
+        "b mismatch"
+    );
+    assert!(
+        s.c.iter()
+            .all(|&x| (x - ec).abs() <= 1e-9 * ec.abs().max(1.0)),
+        "c mismatch"
+    );
     // Bytes moved per element: copy/scale read 1 + write 1 = 16; add/triad read 2 + write 1 = 24 (STREAM's convention,
     // ignoring write-allocate traffic).
     let bytes = [16.0, 16.0, 24.0, 24.0];
     let names = ["copy", "scale", "add", "triad"];
     println!("STREAM (n = {n}, best of {reps}; printed, never asserted):");
     for k in 0..4 {
-        println!("   {:<6} {:>7.2} GB/s", names[k], bytes[k] * n as f64 / best[k] / 1e9);
+        println!(
+            "   {:<6} {:>7.2} GB/s",
+            names[k],
+            bytes[k] * n as f64 / best[k] / 1e9
+        );
     }
 }
 
@@ -386,7 +459,10 @@ impl Machine {
     /// A made-up but typical laptop core cluster: 200 GFLOP/s peak, 50 GB/s DRAM. Fixed so classification asserts are
     /// machine independent.
     fn laptop() -> Self {
-        Machine { peak_gflops: 200.0, bw_gbs: 50.0 }
+        Machine {
+            peak_gflops: 200.0,
+            bw_gbs: 50.0,
+        }
     }
     /// Ridge point in flops/byte: where the memory roof meets the compute roof.
     fn ridge(&self) -> f64 {
@@ -416,7 +492,11 @@ impl Kernel {
 }
 
 fn classify(m: &Machine, k: &Kernel) -> Bound {
-    if k.ai() < m.ridge() { Bound::Memory } else { Bound::Compute }
+    if k.ai() < m.ridge() {
+        Bound::Memory
+    } else {
+        Bound::Compute
+    }
 }
 
 /// Flops and compulsory bytes for the kernels that appear elsewhere in this cookbook. "Compulsory" means each operand
@@ -424,30 +504,113 @@ fn classify(m: &Machine, k: &Kernel) -> Bound {
 fn kernels() -> Vec<(Kernel, Bound)> {
     let n = 1024.0f64; // matrix side, FFT size, etc.
     vec![
-        (Kernel { name: "stream copy", flops: 0.0, bytes: 16.0 }, Bound::Memory),
-        (Kernel { name: "stream scale", flops: 1.0, bytes: 16.0 }, Bound::Memory),
-        (Kernel { name: "stream add", flops: 1.0, bytes: 24.0 }, Bound::Memory),
-        (Kernel { name: "stream triad", flops: 2.0, bytes: 24.0 }, Bound::Memory),
-        (Kernel { name: "dot product", flops: 2.0, bytes: 16.0 }, Bound::Memory),
+        (
+            Kernel {
+                name: "stream copy",
+                flops: 0.0,
+                bytes: 16.0,
+            },
+            Bound::Memory,
+        ),
+        (
+            Kernel {
+                name: "stream scale",
+                flops: 1.0,
+                bytes: 16.0,
+            },
+            Bound::Memory,
+        ),
+        (
+            Kernel {
+                name: "stream add",
+                flops: 1.0,
+                bytes: 24.0,
+            },
+            Bound::Memory,
+        ),
+        (
+            Kernel {
+                name: "stream triad",
+                flops: 2.0,
+                bytes: 24.0,
+            },
+            Bound::Memory,
+        ),
+        (
+            Kernel {
+                name: "dot product",
+                flops: 2.0,
+                bytes: 16.0,
+            },
+            Bound::Memory,
+        ),
         // 5-point Jacobi: 4 adds + 1 mul (5 flops); with a good cache each grid point is read once and written once.
-        (Kernel { name: "jacobi 5-pt (jacobi_stencil_tiling)", flops: 5.0, bytes: 16.0 }, Bound::Memory),
+        (
+            Kernel {
+                name: "jacobi 5-pt (jacobi_stencil_tiling)",
+                flops: 5.0,
+                bytes: 16.0,
+            },
+            Bound::Memory,
+        ),
         // CSR SpMV: 2 flops per nonzero; moves 8B value + 4B column index (+ amortised x and y traffic).
-        (Kernel { name: "SpMV CSR (sparse_kernels_spmv_csr)", flops: 2.0, bytes: 12.0 }, Bound::Memory),
+        (
+            Kernel {
+                name: "SpMV CSR (sparse_kernels_spmv_csr)",
+                flops: 2.0,
+                bytes: 12.0,
+            },
+            Bound::Memory,
+        ),
         // naive matmul with no reuse: 2 flops per 16B loaded (a[i][k], b[k][j]) -> memory-bound
-        (Kernel { name: "matmul naive (no reuse)", flops: 2.0, bytes: 16.0 }, Bound::Memory),
+        (
+            Kernel {
+                name: "matmul naive (no reuse)",
+                flops: 2.0,
+                bytes: 16.0,
+            },
+            Bound::Memory,
+        ),
         // blocked matmul compulsory: 2 n^3 flops, 3 n^2 doubles moved once: AI = 2n/24
-        (Kernel { name: "matmul ideal reuse n=1024", flops: 2.0 * n * n * n, bytes: 24.0 * n * n }, Bound::Compute),
+        (
+            Kernel {
+                name: "matmul ideal reuse n=1024",
+                flops: 2.0 * n * n * n,
+                bytes: 24.0 * n * n,
+            },
+            Bound::Compute,
+        ),
         // FFT: 5 n log2 n flops, 16n bytes in + 16n out compulsory (complex f64)
-        (Kernel { name: "FFT n=2^20 compulsory", flops: 5.0 * 1_048_576.0 * 20.0, bytes: 32.0 * 1_048_576.0 }, Bound::Memory), // AI 3.1 < ridge 4: even an FFT is memory-bound here
+        (
+            Kernel {
+                name: "FFT n=2^20 compulsory",
+                flops: 5.0 * 1_048_576.0 * 20.0,
+                bytes: 32.0 * 1_048_576.0,
+            },
+            Bound::Memory,
+        ), // AI 3.1 < ridge 4: even an FFT is memory-bound here
     ]
 }
 
 fn roofline_report() {
     let m = Machine::laptop();
-    println!("roofline for peak {} GFLOP/s, {} GB/s: ridge = {:.1} flop/byte", m.peak_gflops, m.bw_gbs, m.ridge());
+    println!(
+        "roofline for peak {} GFLOP/s, {} GB/s: ridge = {:.1} flop/byte",
+        m.peak_gflops,
+        m.bw_gbs,
+        m.ridge()
+    );
     for (k, expect) in kernels() {
         let got = classify(&m, &k);
-        assert_eq!(got, expect, "{} classified {:?}, expected {:?} (AI {:.3})", k.name, got, expect, k.ai());
+        assert_eq!(
+            got,
+            expect,
+            "{} classified {:?}, expected {:?} (AI {:.3})",
+            k.name,
+            got,
+            expect,
+            k.ai()
+        );
         println!(
             "   {:<40} AI {:>8.3}  attainable {:>7.1} GFLOP/s  {:?}-bound",
             k.name,
@@ -461,8 +624,15 @@ fn roofline_report() {
 fn roofline_properties() {
     let mut rng = Rng::new(88200);
     for _ in 0..2000 {
-        let m = Machine { peak_gflops: rng.range(10.0, 2000.0), bw_gbs: rng.range(5.0, 500.0) };
-        let k = Kernel { name: "r", flops: rng.range(0.0, 100.0), bytes: rng.range(1.0, 64.0) };
+        let m = Machine {
+            peak_gflops: rng.range(10.0, 2000.0),
+            bw_gbs: rng.range(5.0, 500.0),
+        };
+        let k = Kernel {
+            name: "r",
+            flops: rng.range(0.0, 100.0),
+            bytes: rng.range(1.0, 64.0),
+        };
         let att = m.attainable(k.ai());
         assert!(att <= m.peak_gflops + 1e-9 && att <= k.ai() * m.bw_gbs + 1e-9);
         // exactly one roof is active
@@ -471,7 +641,10 @@ fn roofline_properties() {
             Bound::Compute => assert!((att - m.peak_gflops).abs() < 1e-9),
         }
         // doubling bandwidth never hurts, and helps only memory-bound kernels
-        let m2 = Machine { bw_gbs: m.bw_gbs * 2.0, ..m };
+        let m2 = Machine {
+            bw_gbs: m.bw_gbs * 2.0,
+            ..m
+        };
         assert!(m2.attainable(k.ai()) + 1e-9 >= att);
         if classify(&m, &k) == Bound::Compute {
             assert!((m2.attainable(k.ai()) - att).abs() < 1e-9);

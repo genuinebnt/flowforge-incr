@@ -154,8 +154,13 @@ impl Index for StaticBTree {
 /// Least-squares line through (x, y) points, computed on centred values for numerical stability.
 fn fit<I: Iterator<Item = (f64, f64)> + Clone>(pts: I) -> (f64, f64) {
     let n = pts.clone().count() as f64;
-    let (mx, my) = (pts.clone().map(|p| p.0).sum::<f64>() / n, pts.clone().map(|p| p.1).sum::<f64>() / n);
-    let (sxx, sxy) = pts.fold((0.0, 0.0), |a, p| (a.0 + (p.0 - mx) * (p.0 - mx), a.1 + (p.0 - mx) * (p.1 - my)));
+    let (mx, my) = (
+        pts.clone().map(|p| p.0).sum::<f64>() / n,
+        pts.clone().map(|p| p.1).sum::<f64>() / n,
+    );
+    let (sxx, sxy) = pts.fold((0.0, 0.0), |a, p| {
+        (a.0 + (p.0 - mx) * (p.0 - mx), a.1 + (p.0 - mx) * (p.1 - my))
+    });
     let slope = if sxx > 0.0 { sxy / sxx } else { 0.0 };
     (slope, my - slope * mx)
 }
@@ -178,10 +183,14 @@ struct Rmi {
 impl Rmi {
     fn route(&self, key: u64) -> usize {
         let pos = self.root.0 * (key as f64 - self.k0 as f64) + self.root.1;
-        ((pos / self.n as f64) * self.leaves.len() as f64).floor().clamp(0.0, (self.leaves.len() - 1) as f64) as usize
+        ((pos / self.n as f64) * self.leaves.len() as f64)
+            .floor()
+            .clamp(0.0, (self.leaves.len() - 1) as f64) as usize
     }
     fn predict(&self, leaf: &Leaf, key: u64) -> i64 {
-        (leaf.slope * (key as f64 - self.k0 as f64) + leaf.icpt).floor().clamp(0.0, (self.n - 1) as f64) as i64
+        (leaf.slope * (key as f64 - self.k0 as f64) + leaf.icpt)
+            .floor()
+            .clamp(0.0, (self.n - 1) as f64) as i64
     }
 
     fn build(keys: &[u64], m: usize) -> Rmi {
@@ -189,7 +198,12 @@ impl Rmi {
         let k0 = keys[0];
         let x = |i: usize| keys[i] as f64 - k0 as f64;
         let root = fit((0..n).map(|i| (x(i), i as f64)));
-        let mut r = Rmi { k0, n, root, leaves: vec![Leaf::default(); m.max(1)] };
+        let mut r = Rmi {
+            k0,
+            n,
+            root,
+            leaves: vec![Leaf::default(); m.max(1)],
+        };
         // Group keys by routed leaf. Root slope >= 0 and floor is monotone, so groups are contiguous runs in key order.
         let mut groups: Vec<Vec<usize>> = vec![vec![]; r.leaves.len()];
         for i in 0..n {
@@ -198,11 +212,21 @@ impl Rmi {
         let mut start = 0usize; // global position where an empty leaf's keys would begin
         for (li, g) in groups.iter().enumerate() {
             if g.is_empty() {
-                r.leaves[li] = Leaf { slope: 0.0, icpt: start as f64, emin: 0, emax: 0 };
+                r.leaves[li] = Leaf {
+                    slope: 0.0,
+                    icpt: start as f64,
+                    emin: 0,
+                    emax: 0,
+                };
                 continue;
             }
             let (slope, icpt) = fit(g.iter().map(|&i| (x(i), i as f64)));
-            let mut leaf = Leaf { slope, icpt, emin: i64::MAX, emax: i64::MIN };
+            let mut leaf = Leaf {
+                slope,
+                icpt,
+                emin: i64::MAX,
+                emax: i64::MIN,
+            };
             for &i in g {
                 let e = i as i64 - r.predict(&leaf, keys[i]);
                 leaf.emin = leaf.emin.min(e);
@@ -259,10 +283,21 @@ fn segment(xs: &[u64], eps: f64) -> Vec<Seg> {
             (lo, hi) = (nlo, nhi);
             j += 1;
         }
-        let slope = if hi.is_infinite() { 0.0 } else { (lo + hi) / 2.0 };
-        let seg = Seg { x0: xs[i], y0: i as f64, slope };
+        let slope = if hi.is_infinite() {
+            0.0
+        } else {
+            (lo + hi) / 2.0
+        };
+        let seg = Seg {
+            x0: xs[i],
+            y0: i as f64,
+            slope,
+        };
         for k in i..j {
-            assert!((seg.predict(xs[k]) - k as f64).abs() <= eps + 1e-6, "segmentation violated its epsilon");
+            assert!(
+                (seg.predict(xs[k]) - k as f64).abs() <= eps + 1e-6,
+                "segmentation violated its epsilon"
+            );
         }
         segs.push(seg);
         i = j;
@@ -300,7 +335,12 @@ impl Index for Pgm {
             // Find the last segment at level l whose start key is <= key. A key BETWEEN two start keys predicts between
             // their two positions, hence the one-slot slack on each side.
             let arr = &self.levels[l];
-            let (lo, hi) = window(seg.predict(key), -EPS_INNER - 1.0, EPS_INNER + 2.0, arr.len());
+            let (lo, hi) = window(
+                seg.predict(key),
+                -EPS_INNER - 1.0,
+                EPS_INNER + 2.0,
+                arr.len(),
+            );
             let (mut a, mut b) = (lo, hi);
             while a < b {
                 let m = (a + b) / 2;
@@ -320,7 +360,12 @@ impl Index for Pgm {
             }
             seg = arr[j];
         }
-        let (lo, hi) = window(seg.predict(key), -self.eps - 1.0, self.eps + 1.0, keys.len());
+        let (lo, hi) = window(
+            seg.predict(key),
+            -self.eps - 1.0,
+            self.eps + 1.0,
+            keys.len(),
+        );
         let r = lb(keys, lo, hi, key, st);
         fixup(keys, r, key, st)
     }
@@ -341,7 +386,13 @@ struct DeltaPgm {
 impl DeltaPgm {
     fn new(base: Vec<u64>) -> Self {
         let pgm = Pgm::build(&base, 32.0);
-        DeltaPgm { base, pgm, delta: BTreeSet::new(), dead: BTreeSet::new(), merges: 0 }
+        DeltaPgm {
+            base,
+            pgm,
+            delta: BTreeSet::new(),
+            dead: BTreeSet::new(),
+            merges: 0,
+        }
     }
     fn base_pos(&self, key: u64) -> Option<usize> {
         let p = self.pgm.lower_bound(&self.base, key, &mut Stat::default());
@@ -383,7 +434,12 @@ impl DeltaPgm {
             return;
         }
         // Linear merge of base (minus tombstones) with delta, then retrain: the only place models are rebuilt.
-        let mut merged: Vec<u64> = self.base.iter().filter(|k| !self.dead.contains(k)).cloned().collect();
+        let mut merged: Vec<u64> = self
+            .base
+            .iter()
+            .filter(|k| !self.dead.contains(k))
+            .cloned()
+            .collect();
         merged.extend(self.delta.iter());
         merged.sort_unstable();
         self.pgm = Pgm::build(&merged, 32.0);
@@ -398,21 +454,27 @@ impl DeltaPgm {
 fn dataset(kind: u64, n: usize, rng: &mut Rng) -> Vec<u64> {
     let mut v: Vec<u64> = match kind {
         0 => (0..n).map(|_| rng.below(1 << 40)).collect(),
-        1 => (0..n) // lognormal: exp of an approximately normal variable (sum of 12 uniforms - 6), heavy right tail
-            .map(|_| {
-                let z: f64 = (0..12).map(|_| rng.unit()).sum::<f64>() - 6.0;
-                ((z * 2.0).exp() * 1e6).min((1u64 << 45) as f64) as u64
-            })
-            .collect(),
+        1 => {
+            (0..n) // lognormal: exp of an approximately normal variable (sum of 12 uniforms - 6), heavy right tail
+                .map(|_| {
+                    let z: f64 = (0..12).map(|_| rng.unit()).sum::<f64>() - 6.0;
+                    ((z * 2.0).exp() * 1e6).min((1u64 << 45) as f64) as u64
+                })
+                .collect()
+        }
         2 => {
             // Clustered: a handful of dense clusters separated by huge gaps. Adversarial for ONE line per big region.
             let centers: Vec<u64> = (0..1 + rng.below(8)).map(|_| rng.below(1 << 40)).collect();
-            (0..n).map(|_| centers[rng.below(centers.len() as u64) as usize] + rng.below(5000)).collect()
+            (0..n)
+                .map(|_| centers[rng.below(centers.len() as u64) as usize] + rng.below(5000))
+                .collect()
         }
         3 => {
             // Step: dense runs of consecutive keys, then a jump. The CDF is a staircase.
             let s = 1 + rng.below(200) as usize;
-            (0..n).map(|i| (i / s) as u64 * 1_000_000_007 + (i % s) as u64).collect()
+            (0..n)
+                .map(|i| (i / s) as u64 * 1_000_000_007 + (i % s) as u64)
+                .collect()
         }
         _ => {
             // Quadratic gaps: smooth but strongly curved; fine for a few segments, bad for one line.
@@ -438,7 +500,12 @@ fn verify(idx: &dyn Index, keys: &[u64], rng: &mut Rng, probes: usize) {
         let mut st = Stat::default();
         let p = idx.lower_bound(keys, k, &mut st);
         assert_eq!(p, i, "{}: wrong position for a present key", idx.name());
-        assert_eq!(st.fix, 0, "{}: error bound violated: key {k} lay outside its window", idx.name());
+        assert_eq!(
+            st.fix,
+            0,
+            "{}: error bound violated: key {k} lay outside its window",
+            idx.name()
+        );
     }
     let maxk = *keys.last().unwrap();
     for _ in 0..probes {
@@ -448,7 +515,12 @@ fn verify(idx: &dyn Index, keys: &[u64], rng: &mut Rng, probes: usize) {
             _ => keys[rng.below(keys.len() as u64) as usize].saturating_sub(1),
         };
         let p = idx.lower_bound(keys, q, &mut Stat::default());
-        assert_eq!(p, keys.partition_point(|&x| x < q), "{}: wrong insertion point for {q}", idx.name());
+        assert_eq!(
+            p,
+            keys.partition_point(|&x| x < q),
+            "{}: wrong insertion point for {q}",
+            idx.name()
+        );
         let hi = q + rng.below(maxk / 4 + 10);
         let mut got = vec![];
         let mut j = p;
@@ -456,13 +528,20 @@ fn verify(idx: &dyn Index, keys: &[u64], rng: &mut Rng, probes: usize) {
             got.push(keys[j]);
             j += 1;
         }
-        let want: Vec<u64> = keys.iter().cloned().filter(|&x| x >= q && x <= hi).collect();
+        let want: Vec<u64> = keys
+            .iter()
+            .cloned()
+            .filter(|&x| x >= q && x <= hi)
+            .collect();
         assert_eq!(got, want, "{}: range [{q},{hi}] wrong", idx.name());
     }
     // A key beyond the largest, and zero: edge clamps.
     let mut st = Stat::default();
     assert_eq!(idx.lower_bound(keys, u64::MAX >> 4, &mut st), keys.len());
-    assert_eq!(idx.lower_bound(keys, 0, &mut st), keys.partition_point(|&x| x < 0 + 0));
+    assert_eq!(
+        idx.lower_bound(keys, 0, &mut st),
+        keys.partition_point(|&x| x < 0 + 0)
+    );
 }
 
 fn avg_cmps(idx: &dyn Index, keys: &[u64], rng: &mut Rng, samples: usize) -> f64 {
@@ -497,14 +576,25 @@ fn main() {
         max_pgm_seg_ratio = max_pgm_seg_ratio.max(pgm.levels[0].len() as f64 / keys.len() as f64);
         let _ = round;
     }
-    println!("exactness: {checked} keys x 4 indexes over 2000 datasets, zero window violations; worst PGM segments/keys = {max_pgm_seg_ratio:.3}");
+    println!(
+        "exactness: {checked} keys x 4 indexes over 2000 datasets, zero window violations; worst PGM segments/keys = {max_pgm_seg_ratio:.3}"
+    );
 
     // 2. comparison table at scale
     let n = 200_000;
     println!("\n-- n = {n} keys: avg comparisons per present-key lookup, and index memory --");
     println!(
         "{:<10} {:>8} | {:>9} | {:>9} {:>8} | {:>9} {:>8} | {:>9} {:>6} {:>8}",
-        "dist", "bin cmps", "btree cmp", "btree B", "", "RMI cmp", "RMI B", "PGM cmp", "segs", "PGM B"
+        "dist",
+        "bin cmps",
+        "btree cmp",
+        "btree B",
+        "",
+        "RMI cmp",
+        "RMI B",
+        "PGM cmp",
+        "segs",
+        "PGM B"
     );
     let mut uniform_ok = false;
     let mut spread = vec![];
@@ -514,8 +604,12 @@ fn main() {
         let pgm = Pgm::build(&keys, 32.0);
         let bt = StaticBTree::build(&keys);
         let mut r = Rng(5);
-        let (cb, cbt, cr, cp) =
-            (avg_cmps(&BinSearch, &keys, &mut r, 20_000), avg_cmps(&bt, &keys, &mut r, 20_000), avg_cmps(&rmi, &keys, &mut r, 20_000), avg_cmps(&pgm, &keys, &mut r, 20_000));
+        let (cb, cbt, cr, cp) = (
+            avg_cmps(&BinSearch, &keys, &mut r, 20_000),
+            avg_cmps(&bt, &keys, &mut r, 20_000),
+            avg_cmps(&rmi, &keys, &mut r, 20_000),
+            avg_cmps(&pgm, &keys, &mut r, 20_000),
+        );
         println!(
             "{:<10} {:>8.1} | {:>9.1} | {:>9} {:>8} | {:>9.1} {:>8} | {:>9.1} {:>6} {:>8}",
             name,
@@ -529,11 +623,22 @@ fn main() {
             pgm.segments(),
             pgm.mem_bytes()
         );
-        let max_win = rmi.leaves.iter().map(|l| l.emax - l.emin + 1).max().unwrap();
+        let max_win = rmi
+            .leaves
+            .iter()
+            .map(|l| l.emax - l.emin + 1)
+            .max()
+            .unwrap();
         spread.push((*name, max_win, pgm.segments()));
         if kind == 0 {
-            assert!(cr < cb, "on uniform keys the RMI window should beat a full binary search");
-            assert!(pgm.mem_bytes() < bt.mem_bytes(), "on uniform keys the PGM should be smaller than the B+tree index");
+            assert!(
+                cr < cb,
+                "on uniform keys the RMI window should beat a full binary search"
+            );
+            assert!(
+                pgm.mem_bytes() < bt.mem_bytes(),
+                "on uniform keys the PGM should be smaller than the B+tree index"
+            );
             uniform_ok = true;
         }
     }
@@ -543,8 +648,14 @@ fn main() {
         println!("  {name:<10} worst window = {win:>7} slots, PGM(eps=32) segments = {segs}");
     }
     let uniform_win = spread[0].1;
-    assert!(spread[1..].iter().any(|s| s.1 > uniform_win * 4), "some skewed distribution should produce a much wider worst-case window");
-    assert!(spread[0].2 * 5 < spread[3].2, "staircase data needs far more PGM segments than uniform");
+    assert!(
+        spread[1..].iter().any(|s| s.1 > uniform_win * 4),
+        "some skewed distribution should produce a much wider worst-case window"
+    );
+    assert!(
+        spread[0].2 * 5 < spread[3].2,
+        "staircase data needs far more PGM segments than uniform"
+    );
 
     // 3. updatable PGM vs BTreeSet
     for seed in 0..3u64 {
@@ -560,7 +671,11 @@ fn main() {
                     oracle.insert(k);
                 }
                 40..=64 => {
-                    let victim = oracle.iter().nth(rng.below(oracle.len() as u64) as usize).cloned().unwrap();
+                    let victim = oracle
+                        .iter()
+                        .nth(rng.below(oracle.len() as u64) as usize)
+                        .cloned()
+                        .unwrap();
                     idx.delete(victim);
                     oracle.remove(&victim);
                     if rng.below(4) == 0 {
@@ -569,8 +684,19 @@ fn main() {
                     }
                 }
                 65..=89 => {
-                    let probe = if rng.below(2) == 0 { k } else { *oracle.iter().nth(rng.below(oracle.len() as u64) as usize).unwrap() };
-                    assert_eq!(idx.contains(probe), oracle.contains(&probe), "contains mismatch at step {step}");
+                    let probe = if rng.below(2) == 0 {
+                        k
+                    } else {
+                        *oracle
+                            .iter()
+                            .nth(rng.below(oracle.len() as u64) as usize)
+                            .unwrap()
+                    };
+                    assert_eq!(
+                        idx.contains(probe),
+                        oracle.contains(&probe),
+                        "contains mismatch at step {step}"
+                    );
                 }
                 _ => {
                     let lo = rng.below(1 << 40);
@@ -581,14 +707,31 @@ fn main() {
             }
             assert_eq!(idx.len(), oracle.len());
         }
-        assert!(idx.merges > 0, "the delta buffer should have triggered rebuilds");
-        println!("updatable PGM seed {seed}: 20k ops OK, {} merges/rebuilds, final len {}", idx.merges, idx.len());
+        assert!(
+            idx.merges > 0,
+            "the delta buffer should have triggered rebuilds"
+        );
+        println!(
+            "updatable PGM seed {seed}: 20k ops OK, {} merges/rebuilds, final len {}",
+            idx.merges,
+            idx.len()
+        );
     }
 
-    println!("\nWHERE LEARNED INDEXES WIN: smooth CDFs (uniform, mildly curved): a handful of segments replace whole tree levels, memory is");
-    println!("  far below a B+tree's upper levels (PGM: ~2 KB vs ~25 KB here; the RMI with n/100 leaves is NOT smaller, it buys fewer comparisons),");
-    println!("  and the last-mile search covers ~2*eps slots instead of log2(n). Step data is easy for an RMI (its leaves fit each run) yet costs the PGM 1000+ segments.");
-    println!("WHERE THEY LOSE: staircases for the PGM (many segments), heavy tails and curvature for a 2-stage RMI (windows of thousands of slots), frequent updates (retrain/merge cost, a delta");
-    println!("  buffer to search too), and absent-key / range-start correctness which needs fix-ups; trees give worst-case bounds for free.");
+    println!(
+        "\nWHERE LEARNED INDEXES WIN: smooth CDFs (uniform, mildly curved): a handful of segments replace whole tree levels, memory is"
+    );
+    println!(
+        "  far below a B+tree's upper levels (PGM: ~2 KB vs ~25 KB here; the RMI with n/100 leaves is NOT smaller, it buys fewer comparisons),"
+    );
+    println!(
+        "  and the last-mile search covers ~2*eps slots instead of log2(n). Step data is easy for an RMI (its leaves fit each run) yet costs the PGM 1000+ segments."
+    );
+    println!(
+        "WHERE THEY LOSE: staircases for the PGM (many segments), heavy tails and curvature for a 2-stage RMI (windows of thousands of slots), frequent updates (retrain/merge cost, a delta"
+    );
+    println!(
+        "  buffer to search too), and absent-key / range-start correctness which needs fix-ups; trees give worst-case bounds for free."
+    );
     println!("all learned-index checks passed");
 }

@@ -7,10 +7,10 @@
 
 use super::features::{builtin_info, builtin_names, signature, walk};
 use super::snapshot::Snapshot;
-use crate::docs;
 use crate::analysis::sema::index::CompletionKind;
 use crate::analysis::sema::{DefKind, Ty};
 use crate::analysis::syntax::ast::Node;
+use crate::docs;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -62,14 +62,28 @@ fn context(text: &str, offset: usize) -> Context {
         o -= 1;
     }
     let before = &text[..o];
-    let prefix_len = before.chars().rev().take_while(|c| *c == '_' || c.is_alphanumeric()).map(char::len_utf8).sum::<usize>();
+    let prefix_len = before
+        .chars()
+        .rev()
+        .take_while(|c| *c == '_' || c.is_alphanumeric())
+        .map(char::len_utf8)
+        .sum::<usize>();
     let rest = &before[..before.len() - prefix_len];
     if let Some(q) = rest.strip_suffix("::") {
-        let name: String = q.chars().rev().take_while(|c| *c == '_' || c.is_alphanumeric()).collect::<Vec<_>>().into_iter().rev().collect();
+        let name: String = q
+            .chars()
+            .rev()
+            .take_while(|c| *c == '_' || c.is_alphanumeric())
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
         return Context::Path { qualifier: name };
     }
     if rest.ends_with('.') && !rest.ends_with("..") {
-        return Context::Member { receiver_end: rest[..rest.len() - 1].trim_end().len() };
+        return Context::Member {
+            receiver_end: rest[..rest.len() - 1].trim_end().len(),
+        };
     }
     Context::Plain
 }
@@ -81,8 +95,16 @@ fn item(label: &str, kind: u32, detail: &str, sort: &str, uri: &str) -> Value {
 /// Built-in method sugar available on a receiver of type `ty`.
 fn methods_of(ty: &Ty) -> Vec<(&'static str, &'static str)> {
     match ty {
-        Ty::Array(_) => vec![("len", "fn() -> int"), ("push", "fn(T) -> ()"), ("pop", "fn() -> T")],
-        Ty::Str => vec![("len", "fn() -> int"), ("chars", "fn() -> [str]"), ("to_str", "fn() -> str")],
+        Ty::Array(_) => vec![
+            ("len", "fn() -> int"),
+            ("push", "fn(T) -> ()"),
+            ("pop", "fn() -> T"),
+        ],
+        Ty::Str => vec![
+            ("len", "fn() -> int"),
+            ("chars", "fn() -> [str]"),
+            ("to_str", "fn() -> str"),
+        ],
         Ty::Int | Ty::Bool => vec![("to_str", "fn() -> str")],
         _ => vec![],
     }
@@ -103,9 +125,18 @@ fn member_items(s: &Snapshot, receiver_end: usize) -> Vec<Value> {
     let Some(recv) = best else { return vec![] };
     // The checker skips typing a field access whose name is missing (`p.`), so fall back to
     // the declared type of a plain variable receiver.
-    let ty = s.an.index.type_of(recv.id).cloned().or_else(|| s.names.lookup(recv.span.start as usize).and_then(|(_, d)| s.an.index.def(d).ty.clone()));
+    let ty = s.an.index.type_of(recv.id).cloned().or_else(|| {
+        s.names
+            .lookup(recv.span.start as usize)
+            .and_then(|(_, d)| s.an.index.def(d).ty.clone())
+    });
     let Some(ty) = ty.as_ref() else { return vec![] };
-    let mut out: Vec<Value> = s.an.index.fields_of(ty).iter().map(|c| item(&c.label, 5, &c.detail, "0", &s.uri)).collect();
+    let mut out: Vec<Value> =
+        s.an.index
+            .fields_of(ty)
+            .iter()
+            .map(|c| item(&c.label, 5, &c.detail, "0", &s.uri))
+            .collect();
     for (name, detail) in methods_of(ty) {
         let mut it = item(name, 2, detail, "1", &s.uri);
         it["insertText"] = json!(format!("{name}($0)"));
@@ -119,11 +150,14 @@ fn member_items(s: &Snapshot, receiver_end: usize) -> Vec<Value> {
 }
 
 fn variant_items(s: &Snapshot, qualifier: &str) -> Vec<Value> {
-    s.an
-        .index
+    s.an.index
         .defs
         .iter()
-        .filter(|d| d.kind == DefKind::Variant && d.parent.is_some_and(|p| s.an.index.def(p).name == qualifier))
+        .filter(|d| {
+            d.kind == DefKind::Variant
+                && d.parent
+                    .is_some_and(|p| s.an.index.def(p).name == qualifier)
+        })
         .map(|d| item(&d.name, 20, &signature(s, d), "0", &s.uri))
         .collect()
 }
@@ -144,7 +178,13 @@ fn scope_items(s: &Snapshot, offset: usize) -> Vec<Value> {
             out.push(it);
             continue;
         }
-        out.push(item(&c.label, lsp_kind(c.kind), &c.detail, sort_group(c.kind), &s.uri));
+        out.push(item(
+            &c.label,
+            lsp_kind(c.kind),
+            &c.detail,
+            sort_group(c.kind),
+            &s.uri,
+        ));
     }
     out
 }
@@ -163,16 +203,27 @@ pub fn complete(s: &Snapshot, p: &Value) -> Value {
 pub fn resolve(p: &Value, snapshot_of: &mut dyn FnMut(&str) -> Option<Rc<Snapshot>>) -> Value {
     let mut it = p.clone();
     let label = p.get("label").and_then(Value::as_str).unwrap_or("");
-    let uri = p.get("data").and_then(|d| d.get("uri")).and_then(Value::as_str).unwrap_or("");
+    let uri = p
+        .get("data")
+        .and_then(|d| d.get("uri"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let bare = label.rsplit("::").next().unwrap_or(label);
     if let Some(s) = snapshot_of(uri)
-        && let Some(d) = s.an.index.defs.iter().find(|d| d.name == bare && d.kind != DefKind::TypeParam && !d.name.is_empty())
+        && let Some(d) =
+            s.an.index
+                .defs
+                .iter()
+                .find(|d| d.name == bare && d.kind != DefKind::TypeParam && !d.name.is_empty())
     {
         let sig = signature(&s, d);
-        let doc = docs::doc_comment(&s.src, &s.an.comments, d.full_span.start as usize).unwrap_or_default();
-        it["documentation"] = json!({"kind": "markdown", "value": format!("```pebble\n{sig}\n```\n\n{doc}")});
+        let doc = docs::doc_comment(&s.src, &s.an.comments, d.full_span.start as usize)
+            .unwrap_or_default();
+        it["documentation"] =
+            json!({"kind": "markdown", "value": format!("```pebble\n{sig}\n```\n\n{doc}")});
     } else if let Some((sig, _, doc)) = builtin_info(bare) {
-        it["documentation"] = json!({"kind": "markdown", "value": format!("```pebble\nfn {sig}\n```\n\n{doc}")});
+        it["documentation"] =
+            json!({"kind": "markdown", "value": format!("```pebble\nfn {sig}\n```\n\n{doc}")});
     } else if builtin_names().contains(&bare) {
         it["documentation"] = json!({"kind": "markdown", "value": "built-in"});
     }

@@ -57,7 +57,11 @@ impl Vec3 {
         self.x * o.x + self.y * o.y + self.z * o.z
     }
     fn cross(self, o: Vec3) -> Vec3 {
-        v3(self.y * o.z - self.z * o.y, self.z * o.x - self.x * o.z, self.x * o.y - self.y * o.x)
+        v3(
+            self.y * o.z - self.z * o.y,
+            self.z * o.x - self.x * o.z,
+            self.x * o.y - self.y * o.x,
+        )
     }
     fn length(self) -> f64 {
         self.dot(self).sqrt()
@@ -138,7 +142,9 @@ struct Rng(u64);
 impl Rng {
     /// Independent stream for pixel (x, y): depends on nothing but (seed, x, y).
     fn for_pixel(seed: u64, x: usize, y: usize) -> Rng {
-        let mut r = Rng(seed ^ (x as u64).wrapping_mul(0xD6E8FEB86659FD93) ^ (y as u64).wrapping_mul(0xA5A5_5A5A_1234_5679));
+        let mut r = Rng(seed
+            ^ (x as u64).wrapping_mul(0xD6E8FEB86659FD93)
+            ^ (y as u64).wrapping_mul(0xA5A5_5A5A_1234_5679));
         r.next();
         r
     }
@@ -156,7 +162,11 @@ impl Rng {
 
 /// Orthonormal basis (t, b) around unit n.
 fn basis(n: Vec3) -> (Vec3, Vec3) {
-    let a = if n.x.abs() > 0.9 { v3(0.0, 1.0, 0.0) } else { v3(1.0, 0.0, 0.0) };
+    let a = if n.x.abs() > 0.9 {
+        v3(0.0, 1.0, 0.0)
+    } else {
+        v3(1.0, 0.0, 0.0)
+    };
     let t = n.cross(a).norm();
     (t, n.cross(t))
 }
@@ -183,7 +193,11 @@ fn schlick(cos: f64, n1: f64, n2: f64) -> f64 {
 fn refract(d: Vec3, n: Vec3, eta: f64) -> Option<Vec3> {
     let c = -d.dot(n);
     let k = 1.0 - eta * eta * (1.0 - c * c);
-    if k < 0.0 { None } else { Some((d * eta + n * (eta * c - k.sqrt())).norm()) }
+    if k < 0.0 {
+        None
+    } else {
+        Some((d * eta + n * (eta * c - k.sqrt())).norm())
+    }
 }
 
 // =====================================================================================
@@ -229,9 +243,17 @@ struct Plane {
     mat: usize,
 }
 enum Light {
-    Point { pos: Vec3, color: Vec3 },
+    Point {
+        pos: Vec3,
+        color: Vec3,
+    },
     /// parallelogram corner + u + v, emitting `color` (radiant intensity folded in), sampled uniformly
-    Area { corner: Vec3, u: Vec3, v: Vec3, color: Vec3 },
+    Area {
+        corner: Vec3,
+        u: Vec3,
+        v: Vec3,
+        color: Vec3,
+    },
 }
 #[derive(Clone, Copy)]
 enum Env {
@@ -260,7 +282,9 @@ fn hit_sphere(r: &Ray, c: Vec3, rad: f64, tmin: f64, tmax: f64) -> Option<f64> {
         return None;
     }
     let sq = disc.sqrt();
-    [-hb - sq, -hb + sq].into_iter().find(|&t| t > tmin && t < tmax)
+    [-hb - sq, -hb + sq]
+        .into_iter()
+        .find(|&t| t > tmin && t < tmax)
 }
 fn hit_tri(r: &Ray, a: Vec3, b: Vec3, c: Vec3, tmin: f64, tmax: f64) -> Option<f64> {
     let (e1, e2) = (b - a, c - a);
@@ -328,14 +352,20 @@ impl Bvh {
         let bounds: Vec<(Vec3, Vec3)> = prims.iter().map(|p| p.bounds()).collect();
         let cent: Vec<Vec3> = bounds.iter().map(|(l, h)| (*l + *h) * 0.5).collect();
         let mut ids: Vec<u32> = (0..prims.len() as u32).collect();
-        let mut bvh = Bvh { nodes: vec![], order: vec![] };
+        let mut bvh = Bvh {
+            nodes: vec![],
+            order: vec![],
+        };
         if !prims.is_empty() {
             bvh.rec(&mut ids, &bounds, &cent);
         }
         bvh
     }
     fn rec(&mut self, ids: &mut [u32], bounds: &[(Vec3, Vec3)], cent: &[Vec3]) -> usize {
-        let (mut lo, mut hi) = (v3(f64::MAX, f64::MAX, f64::MAX), v3(f64::MIN, f64::MIN, f64::MIN));
+        let (mut lo, mut hi) = (
+            v3(f64::MAX, f64::MAX, f64::MAX),
+            v3(f64::MIN, f64::MIN, f64::MIN),
+        );
         let (mut clo, mut chi) = (lo, hi);
         for &i in ids.iter() {
             lo = lo.min(bounds[i as usize].0);
@@ -345,17 +375,39 @@ impl Bvh {
         }
         let me = self.nodes.len();
         if ids.len() <= Self::LEAF {
-            self.nodes.push(Node { lo, hi, a: self.order.len() as u32, n: ids.len() as u32, axis: 0 });
+            self.nodes.push(Node {
+                lo,
+                hi,
+                a: self.order.len() as u32,
+                n: ids.len() as u32,
+                axis: 0,
+            });
             self.order.extend_from_slice(ids);
             return me;
         }
         let ext = chi - clo;
-        let axis = if ext.x >= ext.y && ext.x >= ext.z { 0 } else if ext.y >= ext.z { 1 } else { 2 };
+        let axis = if ext.x >= ext.y && ext.x >= ext.z {
+            0
+        } else if ext.y >= ext.z {
+            1
+        } else {
+            2
+        };
         // median split: sort by centroid along the axis (index breaks ties so the build is deterministic)
         ids.sort_by(|&p, &q| {
-            cent[p as usize].get(axis).partial_cmp(&cent[q as usize].get(axis)).unwrap().then(p.cmp(&q))
+            cent[p as usize]
+                .get(axis)
+                .partial_cmp(&cent[q as usize].get(axis))
+                .unwrap()
+                .then(p.cmp(&q))
         });
-        self.nodes.push(Node { lo, hi, a: 0, n: 0, axis: axis as u8 });
+        self.nodes.push(Node {
+            lo,
+            hi,
+            a: 0,
+            n: 0,
+            axis: axis as u8,
+        });
         let mid = ids.len() / 2;
         let (l, r) = ids.split_at_mut(mid);
         self.rec(l, bounds, cent);
@@ -366,16 +418,27 @@ impl Bvh {
     fn max_depth(&self) -> usize {
         fn go(b: &Bvh, i: usize) -> usize {
             let n = &b.nodes[i];
-            if n.n > 0 { 1 } else { 1 + go(b, i + 1).max(go(b, n.a as usize)) }
+            if n.n > 0 {
+                1
+            } else {
+                1 + go(b, i + 1).max(go(b, n.a as usize))
+            }
         }
-        if self.nodes.is_empty() { 0 } else { go(self, 0) }
+        if self.nodes.is_empty() {
+            0
+        } else {
+            go(self, 0)
+        }
     }
 }
 /// Slab test against a node box limited to [0, tmax].
 fn box_hit(lo: Vec3, hi: Vec3, o: Vec3, inv: Vec3, tmax: f64) -> bool {
     let (mut t0, mut t1) = (0.0f64, tmax);
     for ax in 0..3 {
-        let (mut a, mut b) = ((lo.get(ax) - o.get(ax)) * inv.get(ax), (hi.get(ax) - o.get(ax)) * inv.get(ax));
+        let (mut a, mut b) = (
+            (lo.get(ax) - o.get(ax)) * inv.get(ax),
+            (hi.get(ax) - o.get(ax)) * inv.get(ax),
+        );
         if a > b {
             std::mem::swap(&mut a, &mut b);
         }
@@ -405,13 +468,30 @@ struct Hit {
 }
 impl Scene {
     fn new(mats: Vec<Material>, env: Env) -> Scene {
-        Scene { prims: vec![], planes: vec![], mats, lights: vec![], env, bvh: Bvh { nodes: vec![], order: vec![] } }
+        Scene {
+            prims: vec![],
+            planes: vec![],
+            mats,
+            lights: vec![],
+            env,
+            bvh: Bvh {
+                nodes: vec![],
+                order: vec![],
+            },
+        }
     }
     fn finish(&mut self) {
         self.bvh = Bvh::build(&self.prims);
     }
     /// Closest primitive: smaller t wins, equal t -> smaller index (same answer with or without the BVH).
-    fn closest(&self, r: &Ray, tmin: f64, tmax: f64, use_bvh: bool, any: bool) -> Option<(f64, usize, bool)> {
+    fn closest(
+        &self,
+        r: &Ray,
+        tmin: f64,
+        tmax: f64,
+        use_bvh: bool,
+        any: bool,
+    ) -> Option<(f64, usize, bool)> {
         let mut best: Option<(f64, usize)> = None;
         let mut limit = tmax;
         let consider = |t: f64, i: usize, best: &mut Option<(f64, usize)>, limit: &mut f64| {
@@ -445,7 +525,11 @@ impl Scene {
                         // visit the child on the ray's side first so `limit` shrinks early
                         let me = stack[sp] as usize;
                         let (l, rr) = (me as u32 + 1, node.a);
-                        let (first, second) = if r.d.get(node.axis as usize) >= 0.0 { (l, rr) } else { (rr, l) };
+                        let (first, second) = if r.d.get(node.axis as usize) >= 0.0 {
+                            (l, rr)
+                        } else {
+                            (rr, l)
+                        };
                         stack[sp] = second;
                         stack[sp + 1] = first;
                         sp += 2;
@@ -478,9 +562,19 @@ impl Scene {
         let (t, i, is_plane) = self.closest(r, tmin, tmax, use_bvh, false)?;
         let p = r.at(t);
         Some(if is_plane {
-            Hit { t, p, n: self.planes[i].n, mat: self.planes[i].mat }
+            Hit {
+                t,
+                p,
+                n: self.planes[i].n,
+                mat: self.planes[i].mat,
+            }
         } else {
-            Hit { t, p, n: self.prims[i].normal_at(p), mat: self.prims[i].mat }
+            Hit {
+                t,
+                p,
+                n: self.prims[i].normal_at(p),
+                mat: self.prims[i].mat,
+            }
         })
     }
     fn occluded(&self, r: &Ray, tmax: f64, use_bvh: bool) -> bool {
@@ -489,8 +583,14 @@ impl Scene {
 }
 // ---------- mesh helpers ----------
 fn add_quad(s: &mut Scene, a: Vec3, b: Vec3, c: Vec3, d: Vec3, mat: usize) {
-    s.prims.push(Prim { shape: Shape::Tri { a, b, c }, mat });
-    s.prims.push(Prim { shape: Shape::Tri { a, b: c, c: d }, mat });
+    s.prims.push(Prim {
+        shape: Shape::Tri { a, b, c },
+        mat,
+    });
+    s.prims.push(Prim {
+        shape: Shape::Tri { a, b: c, c: d },
+        mat,
+    });
 }
 /// Axis-aligned box rotated about the y axis by `yaw` around its base centre.
 fn add_box(s: &mut Scene, base: Vec3, size: Vec3, yaw: f64, mat: usize) {
@@ -500,7 +600,14 @@ fn add_box(s: &mut Scene, base: Vec3, size: Vec3, yaw: f64, mat: usize) {
         base + v3(lx * cs + lz * sn, y * size.y, -lx * sn + lz * cs)
     };
     let c = |i: usize| p((i & 1) as f64, ((i >> 1) & 1) as f64, ((i >> 2) & 1) as f64);
-    for q in [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]] {
+    for q in [
+        [0, 1, 3, 2],
+        [4, 6, 7, 5],
+        [0, 4, 5, 1],
+        [2, 3, 7, 6],
+        [0, 2, 6, 4],
+        [1, 5, 7, 3],
+    ] {
         add_quad(s, c(q[0]), c(q[1]), c(q[2]), c(q[3]), mat);
     }
 }
@@ -508,15 +615,43 @@ fn add_box(s: &mut Scene, base: Vec3, size: Vec3, yaw: f64, mat: usize) {
 fn add_icosphere(s: &mut Scene, centre: Vec3, radius: f64, levels: u32, mat: usize) {
     let t = (1.0 + 5f64.sqrt()) / 2.0;
     let mut verts: Vec<Vec3> = [
-        (-1.0, t, 0.0), (1.0, t, 0.0), (-1.0, -t, 0.0), (1.0, -t, 0.0), (0.0, -1.0, t), (0.0, 1.0, t),
-        (0.0, -1.0, -t), (0.0, 1.0, -t), (t, 0.0, -1.0), (t, 0.0, 1.0), (-t, 0.0, -1.0), (-t, 0.0, 1.0),
+        (-1.0, t, 0.0),
+        (1.0, t, 0.0),
+        (-1.0, -t, 0.0),
+        (1.0, -t, 0.0),
+        (0.0, -1.0, t),
+        (0.0, 1.0, t),
+        (0.0, -1.0, -t),
+        (0.0, 1.0, -t),
+        (t, 0.0, -1.0),
+        (t, 0.0, 1.0),
+        (-t, 0.0, -1.0),
+        (-t, 0.0, 1.0),
     ]
     .iter()
     .map(|&(x, y, z)| v3(x, y, z).norm())
     .collect();
     let mut faces: Vec<[usize; 3]> = vec![
-        [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
-        [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+        [0, 11, 5],
+        [0, 5, 1],
+        [0, 1, 7],
+        [0, 7, 10],
+        [0, 10, 11],
+        [1, 5, 9],
+        [5, 11, 4],
+        [11, 10, 2],
+        [10, 7, 6],
+        [7, 1, 8],
+        [3, 9, 4],
+        [3, 4, 2],
+        [3, 2, 6],
+        [3, 6, 8],
+        [3, 8, 9],
+        [4, 9, 5],
+        [2, 4, 11],
+        [6, 2, 10],
+        [8, 6, 7],
+        [9, 8, 1],
     ];
     for _ in 0..levels {
         let mut cache: HashMap<(usize, usize), usize> = HashMap::new();
@@ -528,7 +663,11 @@ fn add_icosphere(s: &mut Scene, centre: Vec3, radius: f64, levels: u32, mat: usi
         };
         let mut next = Vec::with_capacity(faces.len() * 4);
         for [a, b, c] in faces {
-            let (ab, bc, ca) = (mid(&mut verts, a, b), mid(&mut verts, b, c), mid(&mut verts, c, a));
+            let (ab, bc, ca) = (
+                mid(&mut verts, a, b),
+                mid(&mut verts, b, c),
+                mid(&mut verts, c, a),
+            );
             next.extend([[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]);
         }
         faces = next;
@@ -539,7 +678,14 @@ fn add_icosphere(s: &mut Scene, centre: Vec3, radius: f64, levels: u32, mat: usi
             std::mem::swap(&mut pb, &mut pc); // make the winding outward-facing
         }
         let f = |p: Vec3| centre + p * radius;
-        s.prims.push(Prim { shape: Shape::Tri { a: f(pa), b: f(pb), c: f(pc) }, mat });
+        s.prims.push(Prim {
+            shape: Shape::Tri {
+                a: f(pa),
+                b: f(pb),
+                c: f(pc),
+            },
+            mat,
+        });
     }
 }
 
@@ -557,21 +703,47 @@ struct Camera {
     focus: f64,
 }
 impl Camera {
-    fn new(pos: Vec3, target: Vec3, fov_deg: f64, aspect: f64, aperture: f64, focus: f64) -> Camera {
+    fn new(
+        pos: Vec3,
+        target: Vec3,
+        fov_deg: f64,
+        aspect: f64,
+        aperture: f64,
+        focus: f64,
+    ) -> Camera {
         let fwd = (target - pos).norm();
         let right = fwd.cross(v3(0.0, 1.0, 0.0)).norm();
-        Camera { pos, fwd, right, up: right.cross(fwd), half_h: (fov_deg.to_radians() / 2.0).tan(), aspect, aperture, focus }
+        Camera {
+            pos,
+            fwd,
+            right,
+            up: right.cross(fwd),
+            half_h: (fov_deg.to_radians() / 2.0).tan(),
+            aspect,
+            aperture,
+            focus,
+        }
     }
     /// (s, t) in [0,1]^2, t = 0 at the top.
     fn ray(&self, s: f64, t: f64, rng: &mut Rng) -> Ray {
-        let dir = self.fwd + self.right * ((2.0 * s - 1.0) * self.half_h * self.aspect) + self.up * ((1.0 - 2.0 * t) * self.half_h);
+        let dir = self.fwd
+            + self.right * ((2.0 * s - 1.0) * self.half_h * self.aspect)
+            + self.up * ((1.0 - 2.0 * t) * self.half_h);
         if self.aperture <= 0.0 {
-            return Ray { o: self.pos, d: dir.norm() };
+            return Ray {
+                o: self.pos,
+                d: dir.norm(),
+            };
         }
         let target = self.pos + dir * self.focus; // where the pinhole ray crosses the focus plane
         let (lx, ly) = random_in_disk(rng);
-        let o = self.pos + self.right * (lx * self.aperture / 2.0) + self.up * (ly * self.aperture / 2.0);
-        Ray { o, d: (target - o).norm() }
+        let o = self.pos
+            + self.right * (lx * self.aperture / 2.0)
+            + self.up * (ly * self.aperture / 2.0);
+        Ray {
+            o,
+            d: (target - o).norm(),
+        }
     }
 }
 
@@ -611,7 +783,9 @@ fn diffuse_albedo(m: &Material, p: Vec3) -> Option<Vec3> {
 
 /// Whitted-style recursive shading.
 fn whitted(sc: &Scene, r: &Ray, depth: u32, rng: &mut Rng, cfg: &Cfg) -> Vec3 {
-    let Some(h) = sc.intersect(r, 1e-4, f64::INFINITY, cfg.use_bvh) else { return sc.env.radiance(r.d) };
+    let Some(h) = sc.intersect(r, 1e-4, f64::INFINITY, cfg.use_bvh) else {
+        return sc.env.radiance(r.d);
+    };
     let front = r.d.dot(h.n) < 0.0;
     let n = if front { h.n } else { -h.n };
     let mat = sc.mats[h.mat];
@@ -621,7 +795,16 @@ fn whitted(sc: &Scene, r: &Ray, depth: u32, rng: &mut Rng, cfg: &Cfg) -> Vec3 {
             if depth == 0 {
                 return Vec3::ZERO;
             }
-            tint.mulv(whitted(sc, &Ray { o: h.p + n * 1e-6, d: r.d.reflect(n) }, depth - 1, rng, cfg))
+            tint.mulv(whitted(
+                sc,
+                &Ray {
+                    o: h.p + n * 1e-6,
+                    d: r.d.reflect(n),
+                },
+                depth - 1,
+                rng,
+                cfg,
+            ))
         }
         Material::Glass(ior, absorb) => {
             if depth == 0 {
@@ -629,21 +812,47 @@ fn whitted(sc: &Scene, r: &Ray, depth: u32, rng: &mut Rng, cfg: &Cfg) -> Vec3 {
             }
             let (n1, n2) = if front { (1.0, ior) } else { (ior, 1.0) };
             let cos_i = -r.d.dot(n);
-            let refl = whitted(sc, &Ray { o: h.p + n * 1e-6, d: r.d.reflect(n) }, depth - 1, rng, cfg);
+            let refl = whitted(
+                sc,
+                &Ray {
+                    o: h.p + n * 1e-6,
+                    d: r.d.reflect(n),
+                },
+                depth - 1,
+                rng,
+                cfg,
+            );
             let col = match refract(r.d, n, n1 / n2) {
                 None => refl, // total internal reflection
                 Some(td) => {
                     let f = schlick(cos_i, n1, n2);
-                    let tr = whitted(sc, &Ray { o: h.p - n * 1e-6, d: td }, depth - 1, rng, cfg);
+                    let tr = whitted(
+                        sc,
+                        &Ray {
+                            o: h.p - n * 1e-6,
+                            d: td,
+                        },
+                        depth - 1,
+                        rng,
+                        cfg,
+                    );
                     refl * f + tr * (1.0 - f)
                 }
             };
             // light that arrived along this segment travelled through glass if we are inside
-            if front { col } else { col.mulv((-absorb * h.t).exp()) }
+            if front {
+                col
+            } else {
+                col.mulv((-absorb * h.t).exp())
+            }
         }
         _ => {
             let albedo = diffuse_albedo(&mat, h.p).unwrap();
-            let (ks, shin) = if let Material::Blinn(_, ks, s) = mat { (ks, s) } else { (0.0, 1.0) };
+            let (ks, shin) = if let Material::Blinn(_, ks, s) = mat {
+                (ks, s)
+            } else {
+                (0.0, 1.0)
+            };
             let view = -r.d;
             let mut col = albedo * 0.04; // tiny ambient so shadows are not pure black
             for light in &sc.lights {
@@ -655,7 +864,12 @@ fn whitted(sc: &Scene, r: &Ray, depth: u32, rng: &mut Rng, cfg: &Cfg) -> Vec3 {
                 for _ in 0..samples {
                     let (lp, lc) = match *light {
                         Light::Point { pos, color } => (pos, color),
-                        Light::Area { corner, u, v, color } => (corner + u * rng.f() + v * rng.f(), color),
+                        Light::Area {
+                            corner,
+                            u,
+                            v,
+                            color,
+                        } => (corner + u * rng.f() + v * rng.f(), color),
                     };
                     let to = lp - h.p;
                     let dist = to.length();
@@ -670,7 +884,11 @@ fn whitted(sc: &Scene, r: &Ray, depth: u32, rng: &mut Rng, cfg: &Cfg) -> Vec3 {
                     }
                     let atten = 1.0 / (dist * dist);
                     let hv = (l + view).norm();
-                    let spec = if ks > 0.0 { ks * n.dot(hv).max(0.0).powf(shin) } else { 0.0 };
+                    let spec = if ks > 0.0 {
+                        ks * n.dot(hv).max(0.0).powf(shin)
+                    } else {
+                        0.0
+                    };
                     acc += lc.mulv(albedo * ndl + Vec3::ONE * spec) * atten;
                 }
                 col += acc / samples as f64;
@@ -698,7 +916,10 @@ fn path(sc: &Scene, mut r: Ray, rng: &mut Rng, cfg: &Cfg) -> Vec3 {
             }
             Material::Mirror(tint) => {
                 thr = thr.mulv(tint);
-                r = Ray { o: h.p + n * 1e-6, d: r.d.reflect(n) };
+                r = Ray {
+                    o: h.p + n * 1e-6,
+                    d: r.d.reflect(n),
+                };
             }
             Material::Glass(ior, absorb) => {
                 if !front {
@@ -707,14 +928,27 @@ fn path(sc: &Scene, mut r: Ray, rng: &mut Rng, cfg: &Cfg) -> Vec3 {
                 let (n1, n2) = if front { (1.0, ior) } else { (ior, 1.0) };
                 let cos_i = -r.d.dot(n);
                 match refract(r.d, n, n1 / n2) {
-                    Some(td) if rng.f() >= schlick(cos_i, n1, n2) => r = Ray { o: h.p - n * 1e-6, d: td },
-                    _ => r = Ray { o: h.p + n * 1e-6, d: r.d.reflect(n) }, // reflect w.p. R (or TIR); the weight is 1
+                    Some(td) if rng.f() >= schlick(cos_i, n1, n2) => {
+                        r = Ray {
+                            o: h.p - n * 1e-6,
+                            d: td,
+                        }
+                    }
+                    _ => {
+                        r = Ray {
+                            o: h.p + n * 1e-6,
+                            d: r.d.reflect(n),
+                        }
+                    } // reflect w.p. R (or TIR); the weight is 1
                 }
             }
             _ => {
                 // Lambert (also used for checker and the diffuse part of Blinn): pdf cancels cos/pi, weight = albedo
                 thr = thr.mulv(diffuse_albedo(&mat, h.p).unwrap());
-                r = Ray { o: h.p + n * 1e-6, d: cosine_dir(n, rng) };
+                r = Ray {
+                    o: h.p + n * 1e-6,
+                    d: cosine_dir(n, rng),
+                };
             }
         }
         if depth >= 3 {
@@ -738,11 +972,18 @@ fn render_pixel(sc: &Scene, cam: &Camera, cfg: &Cfg, x: usize, y: usize) -> Vec3
         let (jx, jy) = if !cfg.jitter {
             (0.5, 0.5)
         } else if strat {
-            (((s % n) as f64 + rng.f()) / n as f64, ((s / n) as f64 + rng.f()) / n as f64)
+            (
+                ((s % n) as f64 + rng.f()) / n as f64,
+                ((s / n) as f64 + rng.f()) / n as f64,
+            )
         } else {
             (rng.f(), rng.f())
         };
-        let ray = cam.ray((x as f64 + jx) / cfg.w as f64, (y as f64 + jy) / cfg.h as f64, &mut rng);
+        let ray = cam.ray(
+            (x as f64 + jx) / cfg.w as f64,
+            (y as f64 + jy) / cfg.h as f64,
+            &mut rng,
+        );
         sum += match cfg.mode {
             Mode::Whitted => whitted(sc, &ray, cfg.max_depth, &mut rng, cfg),
             Mode::Path => path(sc, ray, &mut rng, cfg),
@@ -782,7 +1023,11 @@ fn crc32(data: &[u8]) -> u32 {
     for &b in data {
         c ^= b as u32;
         for _ in 0..8 {
-            c = if c & 1 != 0 { 0xEDB88320 ^ (c >> 1) } else { c >> 1 };
+            c = if c & 1 != 0 {
+                0xEDB88320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
         }
     }
     !c
@@ -827,14 +1072,22 @@ fn encode_png(w: usize, h: usize, rgb: &[u8]) -> Vec<u8> {
 }
 fn srgb8(c: f64) -> u8 {
     let c = if c.is_nan() { 0.0 } else { c.clamp(0.0, 1.0) };
-    let e = if c <= 0.0031308 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    let e = if c <= 0.0031308 {
+        12.92 * c
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
     (e * 255.0 + 0.5) as u8
 }
 fn to_rgb8(fb: &[Vec3]) -> Vec<u8> {
-    fb.iter().flat_map(|c| [srgb8(c.x), srgb8(c.y), srgb8(c.z)]).collect()
+    fb.iter()
+        .flat_map(|c| [srgb8(c.x), srgb8(c.y), srgb8(c.z)])
+        .collect()
 }
 fn gallery_dir() -> PathBuf {
-    let d = std::env::var_os("COOKBOOK_GALLERY").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("flowforge_gallery"));
+    let d = std::env::var_os("COOKBOOK_GALLERY")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("flowforge_gallery"));
     std::fs::create_dir_all(&d).expect("create gallery dir");
     d
 }
@@ -850,7 +1103,10 @@ fn ascii_preview(fb: &[Vec3], w: usize, h: usize, cols: usize, rows: usize) -> S
     for ry in 0..rows {
         for rx in 0..cols {
             let (x0, y0) = (rx * w / cols, ry * h / rows);
-            let (x1, y1) = (((rx + 1) * w / cols).max(x0 + 1), ((ry + 1) * h / rows).max(y0 + 1));
+            let (x1, y1) = (
+                ((rx + 1) * w / cols).max(x0 + 1),
+                ((ry + 1) * h / rows).max(y0 + 1),
+            );
             let (mut sum, mut cnt) = (0.0, 0.0);
             for y in y0..y1 {
                 for x in x0..x1 {
@@ -889,15 +1145,52 @@ fn whitted_scene(ico_levels: u32) -> (Scene, Camera) {
         Material::Lambert(v3(0.1, 0.7, 0.2)),
     ];
     let mut s = Scene::new(mats, Env::Sky);
-    s.planes.push(Plane { n: v3(0.0, 1.0, 0.0), k: 0.0, mat: FLOOR });
-    s.prims.push(Prim { shape: Shape::Sphere { c: v3(0.0, 1.0, 0.0), r: 1.0 }, mat: RED });
-    s.prims.push(Prim { shape: Shape::Sphere { c: v3(-2.3, 0.7, -0.8), r: 0.7 }, mat: BLUE_BLINN });
-    s.prims.push(Prim { shape: Shape::Sphere { c: v3(1.0, 0.6, -2.4), r: 0.9 }, mat: MIRROR });
+    s.planes.push(Plane {
+        n: v3(0.0, 1.0, 0.0),
+        k: 0.0,
+        mat: FLOOR,
+    });
+    s.prims.push(Prim {
+        shape: Shape::Sphere {
+            c: v3(0.0, 1.0, 0.0),
+            r: 1.0,
+        },
+        mat: RED,
+    });
+    s.prims.push(Prim {
+        shape: Shape::Sphere {
+            c: v3(-2.3, 0.7, -0.8),
+            r: 0.7,
+        },
+        mat: BLUE_BLINN,
+    });
+    s.prims.push(Prim {
+        shape: Shape::Sphere {
+            c: v3(1.0, 0.6, -2.4),
+            r: 0.9,
+        },
+        mat: MIRROR,
+    });
     add_icosphere(&mut s, v3(2.1, 0.8, 0.4), 0.8, ico_levels, COPPER);
-    s.lights.push(Light::Point { pos: v3(-4.0, 6.0, 4.0), color: v3(40.0, 40.0, 36.0) });
-    s.lights.push(Light::Area { corner: v3(2.0, 5.0, 2.0), u: v3(1.5, 0.0, 0.0), v: v3(0.0, 0.0, 1.5), color: v3(35.0, 35.0, 40.0) });
+    s.lights.push(Light::Point {
+        pos: v3(-4.0, 6.0, 4.0),
+        color: v3(40.0, 40.0, 36.0),
+    });
+    s.lights.push(Light::Area {
+        corner: v3(2.0, 5.0, 2.0),
+        u: v3(1.5, 0.0, 0.0),
+        v: v3(0.0, 0.0, 1.5),
+        color: v3(35.0, 35.0, 40.0),
+    });
     s.finish();
-    let cam = Camera::new(v3(0.0, 1.8, 6.5), v3(0.0, 1.0, 0.0), 40.0, 4.0 / 3.0, 0.0, 6.0);
+    let cam = Camera::new(
+        v3(0.0, 1.8, 6.5),
+        v3(0.0, 1.0, 0.0),
+        40.0,
+        4.0 / 3.0,
+        0.0,
+        6.0,
+    );
     (s, cam)
 }
 
@@ -913,16 +1206,68 @@ fn glass_scene() -> (Scene, Camera) {
         Material::Lambert(v3(0.1, 0.7, 0.2)),
     ];
     let mut s = Scene::new(mats, Env::Sky);
-    s.planes.push(Plane { n: v3(0.0, 1.0, 0.0), k: 0.0, mat: FLOOR });
-    s.prims.push(Prim { shape: Shape::Sphere { c: v3(0.0, 1.0, 0.0), r: 1.0 }, mat: GLASS });
-    s.prims.push(Prim { shape: Shape::Sphere { c: v3(2.4, 1.0, -1.5), r: 1.0 }, mat: MIRROR });
-    s.prims.push(Prim { shape: Shape::Sphere { c: v3(-2.4, 0.8, -1.0), r: 0.8 }, mat: RED });
-    s.prims.push(Prim { shape: Shape::Sphere { c: v3(-1.0, 0.45, 2.2), r: 0.45 }, mat: 5 });
-    s.prims.push(Prim { shape: Shape::Sphere { c: v3(1.3, 0.45, 2.0), r: 0.45 }, mat: 6 });
-    add_box(&mut s, v3(0.3, 0.0, -3.5), v3(1.2, 1.6, 1.2), 0.6, BLUE_BLINN);
-    s.lights.push(Light::Area { corner: v3(-2.5, 6.0, 3.0), u: v3(2.5, 0.0, 0.0), v: v3(0.0, 0.0, 2.5), color: v3(110.0, 110.0, 100.0) });
+    s.planes.push(Plane {
+        n: v3(0.0, 1.0, 0.0),
+        k: 0.0,
+        mat: FLOOR,
+    });
+    s.prims.push(Prim {
+        shape: Shape::Sphere {
+            c: v3(0.0, 1.0, 0.0),
+            r: 1.0,
+        },
+        mat: GLASS,
+    });
+    s.prims.push(Prim {
+        shape: Shape::Sphere {
+            c: v3(2.4, 1.0, -1.5),
+            r: 1.0,
+        },
+        mat: MIRROR,
+    });
+    s.prims.push(Prim {
+        shape: Shape::Sphere {
+            c: v3(-2.4, 0.8, -1.0),
+            r: 0.8,
+        },
+        mat: RED,
+    });
+    s.prims.push(Prim {
+        shape: Shape::Sphere {
+            c: v3(-1.0, 0.45, 2.2),
+            r: 0.45,
+        },
+        mat: 5,
+    });
+    s.prims.push(Prim {
+        shape: Shape::Sphere {
+            c: v3(1.3, 0.45, 2.0),
+            r: 0.45,
+        },
+        mat: 6,
+    });
+    add_box(
+        &mut s,
+        v3(0.3, 0.0, -3.5),
+        v3(1.2, 1.6, 1.2),
+        0.6,
+        BLUE_BLINN,
+    );
+    s.lights.push(Light::Area {
+        corner: v3(-2.5, 6.0, 3.0),
+        u: v3(2.5, 0.0, 0.0),
+        v: v3(0.0, 0.0, 2.5),
+        color: v3(110.0, 110.0, 100.0),
+    });
     s.finish();
-    let cam = Camera::new(v3(0.0, 2.0, 7.0), v3(0.0, 1.0, 0.0), 38.0, 4.0 / 3.0, 0.12, 7.0);
+    let cam = Camera::new(
+        v3(0.0, 2.0, 7.0),
+        v3(0.0, 1.0, 0.0),
+        38.0,
+        4.0 / 3.0,
+        0.12,
+        7.0,
+    );
     (s, cam)
 }
 
@@ -938,30 +1283,105 @@ fn cornell_scene(light: Vec3) -> (Scene, Camera) {
     ];
     let mut s = Scene::new(mats, Env::Black);
     let (x0, x1, y0, y1, z0, z1) = (-1.0, 1.0, 0.0, 2.0, -1.0, 1.0);
-    add_quad(&mut s, v3(x0, y0, z1), v3(x1, y0, z1), v3(x1, y0, z0), v3(x0, y0, z0), 0); // floor
-    add_quad(&mut s, v3(x0, y1, z0), v3(x1, y1, z0), v3(x1, y1, z1), v3(x0, y1, z1), 0); // ceiling
-    add_quad(&mut s, v3(x0, y0, z0), v3(x1, y0, z0), v3(x1, y1, z0), v3(x0, y1, z0), 0); // back
-    add_quad(&mut s, v3(x0, y0, z1), v3(x0, y0, z0), v3(x0, y1, z0), v3(x0, y1, z1), 1); // left red
-    add_quad(&mut s, v3(x1, y0, z0), v3(x1, y0, z1), v3(x1, y1, z1), v3(x1, y1, z0), 2); // right green
+    add_quad(
+        &mut s,
+        v3(x0, y0, z1),
+        v3(x1, y0, z1),
+        v3(x1, y0, z0),
+        v3(x0, y0, z0),
+        0,
+    ); // floor
+    add_quad(
+        &mut s,
+        v3(x0, y1, z0),
+        v3(x1, y1, z0),
+        v3(x1, y1, z1),
+        v3(x0, y1, z1),
+        0,
+    ); // ceiling
+    add_quad(
+        &mut s,
+        v3(x0, y0, z0),
+        v3(x1, y0, z0),
+        v3(x1, y1, z0),
+        v3(x0, y1, z0),
+        0,
+    ); // back
+    add_quad(
+        &mut s,
+        v3(x0, y0, z1),
+        v3(x0, y0, z0),
+        v3(x0, y1, z0),
+        v3(x0, y1, z1),
+        1,
+    ); // left red
+    add_quad(
+        &mut s,
+        v3(x1, y0, z0),
+        v3(x1, y0, z1),
+        v3(x1, y1, z1),
+        v3(x1, y1, z0),
+        2,
+    ); // right green
     let (l, yl) = (0.35, y1 - 0.002);
-    add_quad(&mut s, v3(-l, yl, -l), v3(l, yl, -l), v3(l, yl, l), v3(-l, yl, l), 3); // light panel
+    add_quad(
+        &mut s,
+        v3(-l, yl, -l),
+        v3(l, yl, -l),
+        v3(l, yl, l),
+        v3(-l, yl, l),
+        3,
+    ); // light panel
     add_box(&mut s, v3(-0.35, 0.0, -0.35), v3(0.6, 1.2, 0.6), 0.35, 0);
-    s.prims.push(Prim { shape: Shape::Sphere { c: v3(0.4, 0.38, 0.3), r: 0.38 }, mat: 4 });
-    s.prims.push(Prim { shape: Shape::Sphere { c: v3(0.55, 0.2, -0.45), r: 0.2 }, mat: 5 });
+    s.prims.push(Prim {
+        shape: Shape::Sphere {
+            c: v3(0.4, 0.38, 0.3),
+            r: 0.38,
+        },
+        mat: 4,
+    });
+    s.prims.push(Prim {
+        shape: Shape::Sphere {
+            c: v3(0.55, 0.2, -0.45),
+            r: 0.2,
+        },
+        mat: 5,
+    });
     s.finish();
     let cam = Camera::new(v3(0.0, 1.0, 3.5), v3(0.0, 1.0, 0.0), 44.0, 1.0, 0.0, 3.5);
     (s, cam)
 }
 
 fn base_cfg(w: usize, h: usize, mode: Mode, spp: usize) -> Cfg {
-    Cfg { w, h, spp, mode, use_bvh: true, threads: std::thread::available_parallelism().map_or(4, |n| n.get()).min(16), seed: 12345, jitter: true, max_depth: if mode == Mode::Path { 16 } else { 5 }, area_samples: 8 }
+    Cfg {
+        w,
+        h,
+        spp,
+        mode,
+        use_bvh: true,
+        threads: std::thread::available_parallelism()
+            .map_or(4, |n| n.get())
+            .min(16),
+        seed: 12345,
+        jitter: true,
+        max_depth: if mode == Mode::Path { 16 } else { 5 },
+        area_samples: 8,
+    }
 }
 fn all_finite(fb: &[Vec3]) -> bool {
-    fb.iter().all(|c| c.is_finite() && c.x >= 0.0 && c.y >= 0.0 && c.z >= 0.0)
+    fb.iter()
+        .all(|c| c.is_finite() && c.x >= 0.0 && c.y >= 0.0 && c.z >= 0.0)
 }
 fn rmse(a: &[Vec3], b: &[Vec3]) -> f64 {
     // plain linear radiance: clamping first would bias the estimate and hide the 1/sqrt(N) trend
-    let s: f64 = a.iter().zip(b).map(|(x, y)| { let d = *x - *y; d.dot(d) }).sum();
+    let s: f64 = a
+        .iter()
+        .zip(b)
+        .map(|(x, y)| {
+            let d = *x - *y;
+            d.dot(d)
+        })
+        .sum();
     (s / (3.0 * a.len() as f64)).sqrt()
 }
 
@@ -973,15 +1393,26 @@ fn main() {
     assert_eq!(sc3.bvh.order.len(), sc3.prims.len());
     let mut seen = vec![false; sc3.prims.len()];
     for &i in &sc3.bvh.order {
-        assert!(!std::mem::replace(&mut seen[i as usize], true), "each primitive in exactly one leaf");
+        assert!(
+            !std::mem::replace(&mut seen[i as usize], true),
+            "each primitive in exactly one leaf"
+        );
     }
-    println!("BVH: {} prims, {} nodes, depth {}", sc3.prims.len(), sc3.bvh.nodes.len(), sc3.bvh.max_depth());
+    println!(
+        "BVH: {} prims, {} nodes, depth {}",
+        sc3.prims.len(),
+        sc3.bvh.nodes.len(),
+        sc3.bvh.max_depth()
+    );
     let mut c96 = base_cfg(96, 64, Mode::Whitted, 2);
     c96.threads = 4;
     let img_bvh = render(&sc3, &cam3, &c96);
     c96.use_bvh = false;
     let img_brute = render(&sc3, &cam3, &c96);
-    assert!(img_bvh == img_brute, "BVH image must be pixel-identical to brute force (Whitted 96x64)");
+    assert!(
+        img_bvh == img_brute,
+        "BVH image must be pixel-identical to brute force (Whitted 96x64)"
+    );
     assert!(all_finite(&img_bvh));
     let (cb, camb) = cornell_scene(v3(12.0, 11.0, 9.0));
     let mut cpath = base_cfg(48, 48, Mode::Path, 4);
@@ -997,7 +1428,10 @@ fn main() {
     let one = render(&sc3, &cam3, &ct);
     ct.threads = 4;
     let four = render(&sc3, &cam3, &ct);
-    assert!(one == four, "1 thread and 4 threads must give identical pixels");
+    assert!(
+        one == four,
+        "1 thread and 4 threads must give identical pixels"
+    );
     let mut ctp = base_cfg(32, 32, Mode::Path, 8);
     ctp.threads = 1;
     let p1 = render(&cb, &camb, &ctp);
@@ -1011,39 +1445,106 @@ fn main() {
     cc.threads = 1;
     let img = render(&sc3, &cam3, &cc);
     let centre = img[12 * 33 + 16];
-    println!("centre pixel (red diffuse sphere): rgb = ({:.3}, {:.3}, {:.3})", centre.x, centre.y, centre.z);
-    assert!(centre.x > 2.0 * centre.y && centre.x > 2.0 * centre.z && centre.x > 0.1, "centre must be predominantly red");
+    println!(
+        "centre pixel (red diffuse sphere): rgb = ({:.3}, {:.3}, {:.3})",
+        centre.x, centre.y, centre.z
+    );
+    assert!(
+        centre.x > 2.0 * centre.y && centre.x > 2.0 * centre.z && centre.x > 0.1,
+        "centre must be predominantly red"
+    );
 
     // mirror: camera at the origin looks down -z at a mirror sphere; the reflection goes straight back to a green emitter
-    let mut ms = Scene::new(vec![Material::Mirror(v3(0.9, 0.9, 0.9)), Material::Emissive(v3(0.0, 1.0, 0.0))], Env::Sky);
-    ms.prims.push(Prim { shape: Shape::Sphere { c: v3(0.0, 0.0, -5.0), r: 1.0 }, mat: 0 });
-    ms.prims.push(Prim { shape: Shape::Sphere { c: v3(0.0, 0.0, 5.0), r: 1.0 }, mat: 1 });
+    let mut ms = Scene::new(
+        vec![
+            Material::Mirror(v3(0.9, 0.9, 0.9)),
+            Material::Emissive(v3(0.0, 1.0, 0.0)),
+        ],
+        Env::Sky,
+    );
+    ms.prims.push(Prim {
+        shape: Shape::Sphere {
+            c: v3(0.0, 0.0, -5.0),
+            r: 1.0,
+        },
+        mat: 0,
+    });
+    ms.prims.push(Prim {
+        shape: Shape::Sphere {
+            c: v3(0.0, 0.0, 5.0),
+            r: 1.0,
+        },
+        mat: 1,
+    });
     ms.finish();
     let mcam = Camera::new(Vec3::ZERO, v3(0.0, 0.0, -1.0), 30.0, 1.0, 0.0, 5.0);
     let mimg = render(&ms, &mcam, &Cfg { w: 21, h: 21, ..cc });
     let mp = mimg[10 * 21 + 10];
-    assert!(mp.near(v3(0.0, 0.9, 0.0), 1e-9), "mirror centre pixel must be 0.9 * emitter green, got {mp:?}");
+    assert!(
+        mp.near(v3(0.0, 0.9, 0.0), 1e-9),
+        "mirror centre pixel must be 0.9 * emitter green, got {mp:?}"
+    );
     let corner = mimg[0];
-    assert!(corner.z > 0.5 && corner.y > 0.5, "off the mirror we see the sky, got {corner:?}");
-    println!("mirror pixel shows the reflected emitter: ({:.2}, {:.2}, {:.2})", mp.x, mp.y, mp.z);
+    assert!(
+        corner.z > 0.5 && corner.y > 0.5,
+        "off the mirror we see the sky, got {corner:?}"
+    );
+    println!(
+        "mirror pixel shows the reflected emitter: ({:.2}, {:.2}, {:.2})",
+        mp.x, mp.y, mp.z
+    );
 
     // hard shadow: a point on the floor behind the sphere (as seen from the light) vs an unshadowed floor point
     let mut ss = Scene::new(vec![Material::Lambert(v3(0.8, 0.8, 0.8))], Env::Sky);
-    ss.planes.push(Plane { n: v3(0.0, 1.0, 0.0), k: 0.0, mat: 0 });
-    ss.prims.push(Prim { shape: Shape::Sphere { c: v3(0.0, 1.0, 0.0), r: 1.0 }, mat: 0 });
-    ss.lights.push(Light::Point { pos: v3(3.0, 4.0, 0.0), color: v3(40.0, 40.0, 40.0) });
+    ss.planes.push(Plane {
+        n: v3(0.0, 1.0, 0.0),
+        k: 0.0,
+        mat: 0,
+    });
+    ss.prims.push(Prim {
+        shape: Shape::Sphere {
+            c: v3(0.0, 1.0, 0.0),
+            r: 1.0,
+        },
+        mat: 0,
+    });
+    ss.lights.push(Light::Point {
+        pos: v3(3.0, 4.0, 0.0),
+        color: v3(40.0, 40.0, 40.0),
+    });
     ss.finish();
     let sh_cfg = Cfg { threads: 1, ..cc };
     let mut rng = Rng(1);
-    let look = |from: Vec3, to: Vec3, rng: &mut Rng| whitted(&ss, &Ray { o: from, d: (to - from).norm() }, 3, rng, &sh_cfg);
+    let look = |from: Vec3, to: Vec3, rng: &mut Rng| {
+        whitted(
+            &ss,
+            &Ray {
+                o: from,
+                d: (to - from).norm(),
+            },
+            3,
+            rng,
+            &sh_cfg,
+        )
+    };
     let in_shadow = look(v3(-1.0, 6.0, 6.0), v3(-1.0, 0.0, 0.0), &mut rng);
     let lit = look(v3(-1.0, 6.0, 6.0), v3(1.5, 0.0, 0.0), &mut rng);
-    println!("floor luminance: shadow {:.4} vs lit {:.4}", in_shadow.lum(), lit.lum());
-    assert!(in_shadow.lum() < 0.2 * lit.lum() && in_shadow.lum() > 0.0, "ambient only in shadow");
+    println!(
+        "floor luminance: shadow {:.4} vs lit {:.4}",
+        in_shadow.lum(),
+        lit.lum()
+    );
+    assert!(
+        in_shadow.lum() < 0.2 * lit.lum() && in_shadow.lum() > 0.0,
+        "ambient only in shadow"
+    );
 
     // thin lens: every lens sample passes through the same point on the focus plane
     let dof = Camera::new(v3(0.0, 1.0, 5.0), Vec3::ZERO, 40.0, 1.5, 0.5, 4.0);
-    let pin = Camera { aperture: 0.0, ..Camera::new(v3(0.0, 1.0, 5.0), Vec3::ZERO, 40.0, 1.5, 0.0, 4.0) };
+    let pin = Camera {
+        aperture: 0.0,
+        ..Camera::new(v3(0.0, 1.0, 5.0), Vec3::ZERO, 40.0, 1.5, 0.0, 4.0)
+    };
     let mut rr = Rng(9);
     let (s_, t_) = (0.3, 0.6);
     let r0 = pin.ray(s_, t_, &mut rr);
@@ -1051,17 +1552,30 @@ fn main() {
     for _ in 0..50 {
         let r = dof.ray(s_, t_, &mut rr);
         let p = r.o + r.d * (4.0 / r.d.dot(dof.fwd));
-        assert!(p.near(focus_pt, 1e-9), "lens rays converge on the focus plane");
+        assert!(
+            p.near(focus_pt, 1e-9),
+            "lens rays converge on the focus plane"
+        );
     }
     println!("thin-lens rays converge at the focus point");
 
     // ---------- 4. white furnace ----------
     let furnace = |mat: Material| -> (f64, f64) {
         let mut s = Scene::new(vec![mat], Env::Uniform(Vec3::ONE));
-        s.prims.push(Prim { shape: Shape::Sphere { c: v3(0.0, 0.0, -4.0), r: 1.0 }, mat: 0 });
+        s.prims.push(Prim {
+            shape: Shape::Sphere {
+                c: v3(0.0, 0.0, -4.0),
+                r: 1.0,
+            },
+            mat: 0,
+        });
         s.finish();
         let cam = Camera::new(Vec3::ZERO, v3(0.0, 0.0, -1.0), 20.0, 1.0, 0.0, 4.0);
-        let cfg = Cfg { max_depth: 64, seed: 7, ..base_cfg(24, 24, Mode::Path, 64) };
+        let cfg = Cfg {
+            max_depth: 64,
+            seed: 7,
+            ..base_cfg(24, 24, Mode::Path, 64)
+        };
         let fb = render(&s, &cam, &cfg);
         assert!(all_finite(&fb));
         let m = fb.iter().map(|c| c.x).sum::<f64>() / fb.len() as f64;
@@ -1069,35 +1583,73 @@ fn main() {
         (m, worst)
     };
     let (m1, dev1) = furnace(Material::Lambert(Vec3::ONE));
-    assert!((m1 - 1.0).abs() < 1e-9, "albedo-1 diffuse sphere is invisible in a white furnace: {m1}");
+    assert!(
+        (m1 - 1.0).abs() < 1e-9,
+        "albedo-1 diffuse sphere is invisible in a white furnace: {m1}"
+    );
     let (m2, dev2) = furnace(Material::Glass(1.5, Vec3::ZERO));
-    assert!((m2 - 1.0).abs() < 0.01, "lossless glass conserves energy: {m2}");
+    assert!(
+        (m2 - 1.0).abs() < 0.01,
+        "lossless glass conserves energy: {m2}"
+    );
     let (m3, _) = furnace(Material::Lambert(v3(0.5, 0.5, 0.5)));
-    assert!((m3 - 0.5).abs() < 0.02, "albedo-0.5 sphere fills the frame and returns exactly its albedo: {m3}");
+    assert!(
+        (m3 - 0.5).abs() < 0.02,
+        "albedo-0.5 sphere fills the frame and returns exactly its albedo: {m3}"
+    );
     let (m4, _) = furnace(Material::Mirror(Vec3::ONE));
     assert!((m4 - 1.0).abs() < 1e-9);
-    println!("white furnace: diffuse(1) mean {m1:.6} (max dev {dev1:.1e}), glass mean {m2:.4} (max dev {dev2:.3}), mirror {m4:.6}");
+    println!(
+        "white furnace: diffuse(1) mean {m1:.6} (max dev {dev1:.1e}), glass mean {m2:.4} (max dev {dev2:.3}), mirror {m4:.6}"
+    );
 
     // ---------- 5. path-tracer convergence ----------
     let (cs, ccam) = cornell_scene(v3(12.0, 11.0, 9.0));
     let (rw, rh) = (40, 40);
-    let reference = render(&cs, &ccam, &Cfg { seed: 999, ..base_cfg(rw, rh, Mode::Path, 1024) });
+    let reference = render(
+        &cs,
+        &ccam,
+        &Cfg {
+            seed: 999,
+            ..base_cfg(rw, rh, Mode::Path, 1024)
+        },
+    );
     assert!(all_finite(&reference));
     let mut errs = vec![];
     for spp in [1usize, 4, 16, 64] {
-        let fb = render(&cs, &ccam, &Cfg { seed: 31337, ..base_cfg(rw, rh, Mode::Path, spp) });
+        let fb = render(
+            &cs,
+            &ccam,
+            &Cfg {
+                seed: 31337,
+                ..base_cfg(rw, rh, Mode::Path, spp)
+            },
+        );
         assert!(all_finite(&fb));
         errs.push((spp, rmse(&fb, &reference)));
     }
     for (spp, e) in &errs {
-        println!("path tracer {spp:>3} spp: RMSE vs 1024 spp = {e:.4}   (RMSE * sqrt(spp) = {:.3})", e * (*spp as f64).sqrt());
+        println!(
+            "path tracer {spp:>3} spp: RMSE vs 1024 spp = {e:.4}   (RMSE * sqrt(spp) = {:.3})",
+            e * (*spp as f64).sqrt()
+        );
     }
-    assert!(errs.windows(2).all(|w| w[1].1 < w[0].1), "RMSE must fall as samples grow: {errs:?}");
-    assert!(errs[0].1 / errs[3].1 > 2.5, "1 -> 64 spp should cut the error well beyond 2.5x (ideal 8x)");
+    assert!(
+        errs.windows(2).all(|w| w[1].1 < w[0].1),
+        "RMSE must fall as samples grow: {errs:?}"
+    );
+    assert!(
+        errs[0].1 / errs[3].1 > 2.5,
+        "1 -> 64 spp should cut the error well beyond 2.5x (ideal 8x)"
+    );
 
     // ---------- 6. BVH speed-up on a few thousand triangles ----------
     let (big, bigcam) = whitted_scene(4);
-    let tris = big.prims.iter().filter(|p| matches!(p.shape, Shape::Tri { .. })).count();
+    let tris = big
+        .prims
+        .iter()
+        .filter(|p| matches!(p.shape, Shape::Tri { .. }))
+        .count();
     let mut sp = base_cfg(64, 48, Mode::Whitted, 1);
     sp.threads = 1;
     let t0 = Instant::now();
@@ -1109,24 +1661,56 @@ fn main() {
     let t_brute = t0.elapsed().as_secs_f64();
     assert!(fast == slow);
     let speedup = t_brute / t_bvh.max(1e-9);
-    println!("BVH speed-up on {tris} triangles (64x48, 1 thread): brute {t_brute:.3}s, BVH {t_bvh:.3}s => {speedup:.1}x");
-    assert!(speedup > 3.0, "BVH should be several times faster than brute force");
+    println!(
+        "BVH speed-up on {tris} triangles (64x48, 1 thread): brute {t_brute:.3}s, BVH {t_bvh:.3}s => {speedup:.1}x"
+    );
+    assert!(
+        speedup > 3.0,
+        "BVH should be several times faster than brute force"
+    );
 
     // ---------- 7. final images ----------
     let (w, h) = (320, 240);
     let t0 = Instant::now();
-    let fb = render(&sc3, &cam3, &Cfg { seed: 1, area_samples: 12, ..base_cfg(w, h, Mode::Whitted, 9) });
+    let fb = render(
+        &sc3,
+        &cam3,
+        &Cfg {
+            seed: 1,
+            area_samples: 12,
+            ..base_cfg(w, h, Mode::Whitted, 9)
+        },
+    );
     assert!(all_finite(&fb));
     save_png("c12_whitted.png", w, h, &fb);
     let (gs, gcam) = glass_scene();
-    let fb2 = render(&gs, &gcam, &Cfg { seed: 2, area_samples: 12, max_depth: 8, ..base_cfg(w, h, Mode::Whitted, 16) });
+    let fb2 = render(
+        &gs,
+        &gcam,
+        &Cfg {
+            seed: 2,
+            area_samples: 12,
+            max_depth: 8,
+            ..base_cfg(w, h, Mode::Whitted, 16)
+        },
+    );
     assert!(all_finite(&fb2));
     save_png("c12_glass_mirror.png", w, h, &fb2);
     let (cw, ch) = (160, 160);
-    let fb3 = render(&cs, &ccam, &Cfg { seed: 3, ..base_cfg(cw, ch, Mode::Path, 256) });
+    let fb3 = render(
+        &cs,
+        &ccam,
+        &Cfg {
+            seed: 3,
+            ..base_cfg(cw, ch, Mode::Path, 256)
+        },
+    );
     assert!(all_finite(&fb3));
     save_png("c12_cornell_path.png", cw, ch, &fb3);
-    println!("final images rendered in {:.2}s", t0.elapsed().as_secs_f64());
+    println!(
+        "final images rendered in {:.2}s",
+        t0.elapsed().as_secs_f64()
+    );
     print!("{}", ascii_preview(&fb3, cw, ch, 56, 24));
     println!("all checks passed in {:.2}s", t_all.elapsed().as_secs_f64());
 }

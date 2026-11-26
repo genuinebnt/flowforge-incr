@@ -111,7 +111,9 @@ fn place_dim(rows: &[D], s: Scheme, n: usize) -> Vec<Vec<D>> {
 fn prune(s: Scheme, n: usize, lo: u64, hi: u64) -> Vec<usize> {
     match s {
         Scheme::HashKey if lo == hi => vec![owner(lo, n)],
-        Scheme::RangeKey { domain } => ((lo * n as u64 / domain) as usize..=(hi.min(domain - 1) * n as u64 / domain) as usize).collect(),
+        Scheme::RangeKey { domain } => ((lo * n as u64 / domain) as usize
+            ..=(hi.min(domain - 1) * n as u64 / domain) as usize)
+            .collect(),
         _ => (0..n).collect(),
     }
 }
@@ -124,7 +126,12 @@ struct Net {
 }
 
 /// Repartition: every row goes to the node `dest` names; rows already on the right node cost nothing.
-fn shuffle<T: Clone>(parts: &[Vec<T>], dest: impl Fn(&T) -> usize, size: usize, net: &mut Net) -> Vec<Vec<T>> {
+fn shuffle<T: Clone>(
+    parts: &[Vec<T>],
+    dest: impl Fn(&T) -> usize,
+    size: usize,
+    net: &mut Net,
+) -> Vec<Vec<T>> {
     let mut out = vec![vec![]; parts.len()];
     for (i, p) in parts.iter().enumerate() {
         for r in p {
@@ -150,7 +157,10 @@ fn local_join(facts: &[F], dims: &[D]) -> Vec<O> {
     for &(k, a) in dims {
         ht.entry(k).or_default().push(a);
     }
-    facts.iter().flat_map(|&(k, g, v)| ht.get(&k).into_iter().flatten().map(move |&a| (k, g, v, a))).collect()
+    facts
+        .iter()
+        .flat_map(|&(k, g, v)| ht.get(&k).into_iter().flatten().map(move |&a| (k, g, v, a)))
+        .collect()
 }
 
 // ---------------------------------------------------------------- Bloom filter
@@ -163,7 +173,9 @@ impl Bloom {
     fn build(keys: impl Iterator<Item = u64> + Clone) -> Bloom {
         let n = keys.clone().count().max(1);
         let words = (n * 10).div_ceil(64).max(1); // about 10 bits per key, 3 hashes: ~2% false positives
-        let mut b = Bloom { bits: vec![0; words] };
+        let mut b = Bloom {
+            bits: vec![0; words],
+        };
         for k in keys {
             for i in 0..3 {
                 let h = (mix(k ^ (i * 0x1234_5678_9ABC)) % (words as u64 * 64)) as usize;
@@ -205,7 +217,12 @@ struct Data {
 }
 
 fn applicable(d: &Data) -> Vec<Strategy> {
-    let mut v = vec![Strategy::BroadcastDim, Strategy::BroadcastFact, Strategy::ShuffleBoth, Strategy::BloomShuffle];
+    let mut v = vec![
+        Strategy::BroadcastDim,
+        Strategy::BroadcastFact,
+        Strategy::ShuffleBoth,
+        Strategy::BloomShuffle,
+    ];
     if d.fs == Scheme::HashKey && d.ds == Scheme::HashKey {
         v.push(Strategy::Colocated);
     }
@@ -235,7 +252,10 @@ fn execute(d: &Data, s: Strategy) -> (Vec<Vec<O>>, usize) {
             (0..n).map(|i| local_join(&all, &d.dim[i])).collect()
         }
         Strategy::ShuffleBoth => {
-            let (f, dm) = (shuffle(&d.fact, key_f, FSZ, &mut net), shuffle(&d.dim, key_d, DSZ, &mut net));
+            let (f, dm) = (
+                shuffle(&d.fact, key_f, FSZ, &mut net),
+                shuffle(&d.dim, key_d, DSZ, &mut net),
+            );
             (0..n).map(|i| local_join(&f[i], &dm[i])).collect()
         }
         Strategy::ShuffleDim => {
@@ -249,8 +269,15 @@ fn execute(d: &Data, s: Strategy) -> (Vec<Vec<O>>, usize) {
         Strategy::BloomShuffle => {
             let bloom = Bloom::build(d.dim.iter().flatten().map(|r| r.0));
             net.bytes += 2 * (n - 1) * bloom.bytes(); // gather local filters, broadcast the union
-            let kept: Vec<Vec<F>> = d.fact.iter().map(|p| p.iter().filter(|r| bloom.contains(r.0)).copied().collect()).collect();
-            let (f, dm) = (shuffle(&kept, key_f, FSZ, &mut net), shuffle(&d.dim, key_d, DSZ, &mut net));
+            let kept: Vec<Vec<F>> = d
+                .fact
+                .iter()
+                .map(|p| p.iter().filter(|r| bloom.contains(r.0)).copied().collect())
+                .collect();
+            let (f, dm) = (
+                shuffle(&kept, key_f, FSZ, &mut net),
+                shuffle(&d.dim, key_d, DSZ, &mut net),
+            );
             (0..n).map(|i| local_join(&f[i], &dm[i])).collect()
         }
     };
@@ -260,7 +287,11 @@ fn execute(d: &Data, s: Strategy) -> (Vec<Vec<O>>, usize) {
 /// Rows whose current node differs from their key's owner (exact, from statistics).
 fn off_diagonal<T>(parts: &[Vec<T>], key: impl Fn(&T) -> u64) -> usize {
     let n = parts.len();
-    parts.iter().enumerate().map(|(i, p)| p.iter().filter(|r| owner(key(r), n) != i).count()).sum()
+    parts
+        .iter()
+        .enumerate()
+        .map(|(i, p)| p.iter().filter(|r| owner(key(r), n) != i).count())
+        .sum()
 }
 
 /// Predicted bytes from table statistics only (no data movement).
@@ -279,14 +310,19 @@ fn cost(d: &Data, s: Strategy) -> usize {
         Strategy::ShuffleFact => f_off,
         Strategy::BloomShuffle => {
             let bloom = Bloom::build(d.dim.iter().flatten().map(|r| r.0));
-            let surv: Vec<Vec<F>> = d.fact.iter().map(|p| p.iter().filter(|r| bloom.contains(r.0)).copied().collect()).collect();
+            let surv: Vec<Vec<F>> = d
+                .fact
+                .iter()
+                .map(|p| p.iter().filter(|r| bloom.contains(r.0)).copied().collect())
+                .collect();
             2 * (n - 1) * bloom.bytes() + off_diagonal(&surv, |r| r.0) * FSZ + d_off
         }
     }
 }
 
 fn plan(d: &Data) -> (Strategy, Vec<(Strategy, usize)>) {
-    let mut c: Vec<(Strategy, usize)> = applicable(d).into_iter().map(|s| (s, cost(d, s))).collect();
+    let mut c: Vec<(Strategy, usize)> =
+        applicable(d).into_iter().map(|s| (s, cost(d, s))).collect();
     c.sort_by_key(|&(s, b)| (b, s));
     (c[0].0, c)
 }
@@ -317,7 +353,12 @@ struct Agg {
 
 impl Agg {
     fn one(v: i64) -> Agg {
-        Agg { count: 1, sum: v, min: v, max: v }
+        Agg {
+            count: 1,
+            sum: v,
+            min: v,
+            max: v,
+        }
     }
     /// Mergeable partial state: this is what makes two-phase aggregation legal (AVG would carry sum and count).
     fn merge(&mut self, o: &Agg) {
@@ -331,13 +372,20 @@ impl Agg {
 fn local_agg(rows: &[F]) -> BTreeMap<u64, Agg> {
     let mut m: BTreeMap<u64, Agg> = BTreeMap::new();
     for r in rows {
-        m.entry(r.1).and_modify(|a| a.merge(&Agg::one(r.2))).or_insert(Agg::one(r.2));
+        m.entry(r.1)
+            .and_modify(|a| a.merge(&Agg::one(r.2)))
+            .or_insert(Agg::one(r.2));
     }
     m
 }
 
 fn agg_central(parts: &[Vec<F>]) -> (BTreeMap<u64, Agg>, usize) {
-    let bytes = parts.iter().enumerate().filter(|(i, _)| *i != 0).map(|(_, p)| p.len() * FSZ).sum();
+    let bytes = parts
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != 0)
+        .map(|(_, p)| p.len() * FSZ)
+        .sum();
     let all: Vec<F> = parts.iter().flatten().copied().collect();
     (local_agg(&all), bytes)
 }
@@ -353,7 +401,10 @@ fn agg_two_phase(parts: &[Vec<F>]) -> (BTreeMap<u64, Agg>, usize) {
             if i != j {
                 bytes += PSZ;
             }
-            at_owner[j].entry(g).and_modify(|x| x.merge(&a)).or_insert(a);
+            at_owner[j]
+                .entry(g)
+                .and_modify(|x| x.merge(&a))
+                .or_insert(a);
         }
     }
     let mut result = BTreeMap::new();
@@ -378,7 +429,11 @@ fn heavy_hitters(fact: &[Vec<F>], rng: &mut Rng) -> HashSet<u64> {
         }
     }
     let n = fact.len();
-    counts.into_iter().filter(|&(_, c)| c * 10 > total / (2 * n)).map(|(k, _)| k).collect()
+    counts
+        .into_iter()
+        .filter(|&(_, c)| c * 10 > total / (2 * n))
+        .map(|(k, _)| k)
+        .collect()
 }
 
 /// Returns (output, bytes, max rows landed on one node) for plain shuffle vs salted shuffle.
@@ -389,7 +444,11 @@ fn skew_join(d: &Data, hot: &HashSet<u64>, salted: bool, rng: &mut Rng) -> (Vec<
     for (i, p) in d.fact.iter().enumerate() {
         for &r in p {
             let base = owner(r.0, n);
-            let j = if salted && hot.contains(&r.0) { (base + rng.below(n as u64) as usize) % n } else { base };
+            let j = if salted && hot.contains(&r.0) {
+                (base + rng.below(n as u64) as usize) % n
+            } else {
+                base
+            };
             f_dest[i].push((j, r));
         }
     }
@@ -415,7 +474,9 @@ fn skew_join(d: &Data, hot: &HashSet<u64>, salted: bool, rng: &mut Rng) -> (Vec<
         }
     }
     let max_load = f.iter().map(|p| p.len()).max().unwrap();
-    let mut out: Vec<O> = (0..n).flat_map(|i| local_join(&f[i].iter().map(|x| x.1).collect::<Vec<_>>(), &dm[i])).collect();
+    let mut out: Vec<O> = (0..n)
+        .flat_map(|i| local_join(&f[i].iter().map(|x| x.1).collect::<Vec<_>>(), &dm[i]))
+        .collect();
     out.sort();
     (out, net.bytes, max_load)
 }
@@ -438,7 +499,9 @@ fn sample_sort(parts: &[Vec<F>], rng: &mut Rng) -> (Vec<Vec<F>>, usize, usize) {
     }
     sample.sort_by_key(|r| (r.2, r.0, r.1));
     // 2. n-1 splitters at equal quantiles of the sample, broadcast to all nodes.
-    let splitters: Vec<F> = (1..n).map(|i| sample[(i * sample.len() / n).min(sample.len() - 1)]).collect();
+    let splitters: Vec<F> = (1..n)
+        .map(|i| sample[(i * sample.len() / n).min(sample.len() - 1)])
+        .collect();
     net.bytes += splitters.len() * FSZ * (n - 1);
     // 3. range-shuffle, 4. local sort. Node i holds everything between splitter i-1 and i.
     let dest = |r: &F| splitters.partition_point(|s| (s.2, s.0, s.1) <= (r.2, r.0, r.1));
@@ -461,7 +524,15 @@ impl Zipf {
         let w: Vec<f64> = (1..=domain).map(|i| 1.0 / (i as f64).powf(s)).collect();
         let tot: f64 = w.iter().sum();
         let mut acc = 0.0;
-        Zipf { cdf: w.iter().map(|x| { acc += x / tot; acc }).collect() }
+        Zipf {
+            cdf: w
+                .iter()
+                .map(|x| {
+                    acc += x / tot;
+                    acc
+                })
+                .collect(),
+        }
     }
     fn sample(&self, rng: &mut Rng) -> u64 {
         let u = rng.unit();
@@ -509,21 +580,39 @@ fn build(c: &Config, rng: &mut Rng) -> (Data, Vec<F>, Vec<D>) {
     let z = Zipf::new(c.domain as usize, c.skew);
     // Spread hot ranks over the key space so skew is about frequency, not about key adjacency.
     let perm = |r: u64| mix(r) % c.domain;
-    let fact_all: Vec<F> = (0..c.nfact).map(|_| (perm(z.sample(rng)), rng.below(20), rng.below(1000) as i64)).collect();
+    let fact_all: Vec<F> = (0..c.nfact)
+        .map(|_| (perm(z.sample(rng)), rng.below(20), rng.below(1000) as i64))
+        .collect();
     let mut keys: Vec<u64> = (0..c.domain).collect();
     for i in (1..keys.len()).rev() {
         keys.swap(i, rng.below(i as u64 + 1) as usize);
     }
-    let dim_all: Vec<D> = keys.iter().take(c.ndim).map(|&k| (k, rng.below(100) as i64)).collect();
-    let filtered: Vec<F> = fact_all.iter().filter(|r| r.2 >= c.min_val).copied().collect(); // predicate pushdown
-    let data = Data { n: c.n, fact: place_fact(&filtered, c.fs, c.n), dim: place_dim(&dim_all, c.ds, c.n), fs: c.fs, ds: c.ds };
+    let dim_all: Vec<D> = keys
+        .iter()
+        .take(c.ndim)
+        .map(|&k| (k, rng.below(100) as i64))
+        .collect();
+    let filtered: Vec<F> = fact_all
+        .iter()
+        .filter(|r| r.2 >= c.min_val)
+        .copied()
+        .collect(); // predicate pushdown
+    let data = Data {
+        n: c.n,
+        fact: place_fact(&filtered, c.fs, c.n),
+        dim: place_dim(&dim_all, c.ds, c.n),
+        fs: c.fs,
+        ds: c.ds,
+    };
     (data, fact_all, dim_all)
 }
 
 fn main() {
     let mut rng = Rng(0xD157_0FFE_2024_0001);
 
-    println!("== 300 random queries: strategies vs single-node oracle, cost model vs measured bytes");
+    println!(
+        "== 300 random queries: strategies vs single-node oracle, cost model vs measured bytes"
+    );
     let mut chosen: BTreeMap<Strategy, usize> = BTreeMap::new();
     let (mut sum_best, mut sum_naive, mut worst_ratio) = (0usize, 0usize, 0f64);
     let (mut agg_c, mut agg_t) = (0usize, 0usize);
@@ -535,22 +624,40 @@ fn main() {
         let mut measured: Vec<(Strategy, usize)> = vec![];
         for s in applicable(&d) {
             let (out, bytes) = execute(&d, s);
-            assert_eq!(flat_sorted(out), want, "query {q}: {s:?} differs from the single-node join");
+            assert_eq!(
+                flat_sorted(out),
+                want,
+                "query {q}: {s:?} differs from the single-node join"
+            );
             let predicted = costs.iter().find(|c| c.0 == s).unwrap().1;
-            assert_eq!(predicted, bytes, "query {q}: cost model for {s:?} disagrees with measured traffic");
+            assert_eq!(
+                predicted, bytes,
+                "query {q}: cost model for {s:?} disagrees with measured traffic"
+            );
             measured.push((s, bytes));
         }
         let min = measured.iter().map(|m| m.1).min().unwrap();
         let chosen_bytes = measured.iter().find(|m| m.0 == best).unwrap().1;
-        assert_eq!(chosen_bytes, min, "query {q}: planner picked {best:?} which is not the cheapest");
+        assert_eq!(
+            chosen_bytes, min,
+            "query {q}: planner picked {best:?} which is not the cheapest"
+        );
         *chosen.entry(best).or_default() += 1;
-        let shuffle_both = measured.iter().find(|m| m.0 == Strategy::ShuffleBoth).unwrap().1;
+        let shuffle_both = measured
+            .iter()
+            .find(|m| m.0 == Strategy::ShuffleBoth)
+            .unwrap()
+            .1;
         sum_best += chosen_bytes;
         sum_naive += shuffle_both;
         worst_ratio = worst_ratio.max(shuffle_both as f64 / chosen_bytes.max(1) as f64);
 
         // Aggregation: central vs two-phase must equal the oracle.
-        let filtered: Vec<F> = fact_all.iter().filter(|r| r.2 >= cfg.min_val).copied().collect();
+        let filtered: Vec<F> = fact_all
+            .iter()
+            .filter(|r| r.2 >= cfg.min_val)
+            .copied()
+            .collect();
         let truth = local_agg(&filtered);
         let (c1, b1) = agg_central(&d.fact);
         let (c2, b2) = agg_two_phase(&d.fact);
@@ -559,27 +666,88 @@ fn main() {
         agg_c += b1;
         agg_t += b2;
     }
-    println!("  planner choices: {}", chosen.iter().map(|(s, c)| format!("{s:?} x{c}")).collect::<Vec<_>>().join(", "));
-    println!("  total bytes: chosen plans {sum_best}, always-shuffle-both {sum_naive} ({:.1}x more); worst single query {worst_ratio:.1}x", sum_naive as f64 / sum_best.max(1) as f64);
-    println!("  aggregation bytes over all queries: central {agg_c}, two-phase {agg_t} ({:.1}x less)", agg_c as f64 / agg_t as f64);
-    assert!(chosen.len() >= 3, "the cost model should pick different strategies for different shapes");
+    println!(
+        "  planner choices: {}",
+        chosen
+            .iter()
+            .map(|(s, c)| format!("{s:?} x{c}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    println!(
+        "  total bytes: chosen plans {sum_best}, always-shuffle-both {sum_naive} ({:.1}x more); worst single query {worst_ratio:.1}x",
+        sum_naive as f64 / sum_best.max(1) as f64
+    );
+    println!(
+        "  aggregation bytes over all queries: central {agg_c}, two-phase {agg_t} ({:.1}x less)",
+        agg_c as f64 / agg_t as f64
+    );
+    assert!(
+        chosen.len() >= 3,
+        "the cost model should pick different strategies for different shapes"
+    );
     assert!(agg_t < agg_c);
 
     println!("== network bytes by strategy for four hand-picked shapes (8 nodes)");
     let shapes: [(&str, usize, usize, u64, Scheme, Scheme); 4] = [
-        ("big fact, tiny dim (round robin)", 4000, 20, 2000, Scheme::RoundRobin, Scheme::RoundRobin),
-        ("both large, hashed on other cols", 4000, 1500, 2000, Scheme::HashGrp, Scheme::RoundRobin),
-        ("both hashed on the join key", 4000, 1500, 2000, Scheme::HashKey, Scheme::HashKey),
-        ("big fact, selective mid-size dim", 4000, 120, 6000, Scheme::RoundRobin, Scheme::RoundRobin),
+        (
+            "big fact, tiny dim (round robin)",
+            4000,
+            20,
+            2000,
+            Scheme::RoundRobin,
+            Scheme::RoundRobin,
+        ),
+        (
+            "both large, hashed on other cols",
+            4000,
+            1500,
+            2000,
+            Scheme::HashGrp,
+            Scheme::RoundRobin,
+        ),
+        (
+            "both hashed on the join key",
+            4000,
+            1500,
+            2000,
+            Scheme::HashKey,
+            Scheme::HashKey,
+        ),
+        (
+            "big fact, selective mid-size dim",
+            4000,
+            120,
+            6000,
+            Scheme::RoundRobin,
+            Scheme::RoundRobin,
+        ),
     ];
-    let order = [Strategy::Colocated, Strategy::BroadcastDim, Strategy::BroadcastFact, Strategy::ShuffleBoth, Strategy::ShuffleDim, Strategy::ShuffleFact, Strategy::BloomShuffle];
+    let order = [
+        Strategy::Colocated,
+        Strategy::BroadcastDim,
+        Strategy::BroadcastFact,
+        Strategy::ShuffleBoth,
+        Strategy::ShuffleDim,
+        Strategy::ShuffleFact,
+        Strategy::BloomShuffle,
+    ];
     print!("  {:<36}", "shape");
     for s in order {
         print!("{:>13}", format!("{s:?}"));
     }
     println!("  chosen");
     for (name, nfact, ndim, domain, fs, ds) in shapes {
-        let cfg = Config { n: 8, domain, nfact, ndim, skew: 0.0, fs, ds, min_val: 0 };
+        let cfg = Config {
+            n: 8,
+            domain,
+            nfact,
+            ndim,
+            skew: 0.0,
+            fs,
+            ds,
+            min_val: 0,
+        };
         let (d, _, _) = build(&cfg, &mut rng);
         let (best, _) = plan(&d);
         print!("  {name:<36}");
@@ -598,18 +766,37 @@ fn main() {
     for _ in 0..300 {
         let domain = 1000;
         let n = 8;
-        let rows: Vec<F> = (0..2000).map(|_| (rng.below(domain), rng.below(20), rng.below(1000) as i64)).collect();
-        let (lo, w) = (rng.below(domain), if rng.below(2) == 0 { 0 } else { rng.below(100) });
+        let rows: Vec<F> = (0..2000)
+            .map(|_| (rng.below(domain), rng.below(20), rng.below(1000) as i64))
+            .collect();
+        let (lo, w) = (
+            rng.below(domain),
+            if rng.below(2) == 0 { 0 } else { rng.below(100) },
+        );
         let hi = (lo + w).min(domain - 1);
-        let want: Vec<F> = rows.iter().filter(|r| r.0 >= lo && r.0 <= hi).copied().collect();
-        for (name, s) in [("hash(key)", Scheme::HashKey), ("range(key)", Scheme::RangeKey { domain }), ("round robin", Scheme::RoundRobin)] {
+        let want: Vec<F> = rows
+            .iter()
+            .filter(|r| r.0 >= lo && r.0 <= hi)
+            .copied()
+            .collect();
+        for (name, s) in [
+            ("hash(key)", Scheme::HashKey),
+            ("range(key)", Scheme::RangeKey { domain }),
+            ("round robin", Scheme::RoundRobin),
+        ] {
             let parts = place_fact(&rows, s, n);
             let nodes = prune(s, n, lo, hi);
-            let mut got: Vec<F> = nodes.iter().flat_map(|&i| parts[i].iter().filter(|r| r.0 >= lo && r.0 <= hi).copied()).collect();
+            let mut got: Vec<F> = nodes
+                .iter()
+                .flat_map(|&i| parts[i].iter().filter(|r| r.0 >= lo && r.0 <= hi).copied())
+                .collect();
             // Soundness: no node outside the pruned set holds a match.
             for (i, p) in parts.iter().enumerate() {
                 if !nodes.contains(&i) {
-                    assert!(p.iter().all(|r| r.0 < lo || r.0 > hi), "pruned node {i} held a match under {name}");
+                    assert!(
+                        p.iter().all(|r| r.0 < lo || r.0 > hi),
+                        "pruned node {i} held a match under {name}"
+                    );
                 }
             }
             let mut w2 = want.clone();
@@ -621,14 +808,26 @@ fn main() {
         total += 1;
     }
     for (k, v) in &touched {
-        println!("  {k:<12} average nodes touched: {:.2} of 8", *v as f64 / total as f64);
+        println!(
+            "  {k:<12} average nodes touched: {:.2} of 8",
+            *v as f64 / total as f64
+        );
     }
     assert!(touched["range(key)"] < touched["round robin"]);
 
     println!("== data skew: heavy hitters, salting, split-and-replicate");
     let (mut plain_load, mut salt_load, mut plain_b, mut salt_b) = (0usize, 0usize, 0usize, 0usize);
     for _ in 0..40 {
-        let cfg = Config { n: 8, domain: 400, nfact: 3000, ndim: 150, skew: 1.2, fs: Scheme::RoundRobin, ds: Scheme::RoundRobin, min_val: 0 };
+        let cfg = Config {
+            n: 8,
+            domain: 400,
+            nfact: 3000,
+            ndim: 150,
+            skew: 1.2,
+            fs: Scheme::RoundRobin,
+            ds: Scheme::RoundRobin,
+            min_val: 0,
+        };
         let (d, _, _) = build(&cfg, &mut rng);
         let want = oracle_join(&d);
         let hot = heavy_hitters(&d.fact, &mut rng);
@@ -636,15 +835,30 @@ fn main() {
         let (o2, b2, l2) = skew_join(&d, &hot, true, &mut rng);
         assert_eq!(o1, want);
         assert_eq!(o2, want, "salted join must equal the plain join");
-        assert!(!hot.is_empty() && l2 <= l1, "salting must not make the hottest node worse");
+        assert!(
+            !hot.is_empty() && l2 <= l1,
+            "salting must not make the hottest node worse"
+        );
         plain_load += l1;
         salt_load += l2;
         plain_b += b1;
         salt_b += b2;
     }
-    println!("  max rows on the hottest node (mean of 40 runs): plain shuffle {} -> salted {} (ideal {})", plain_load / 40, salt_load / 40, 3000 / 8);
-    println!("  extra network for replicating hot dim rows: {} -> {} bytes per run", plain_b / 40, salt_b / 40);
-    assert!(salt_load * 10 < plain_load * 8, "salting should cut the straggler load clearly");
+    println!(
+        "  max rows on the hottest node (mean of 40 runs): plain shuffle {} -> salted {} (ideal {})",
+        plain_load / 40,
+        salt_load / 40,
+        3000 / 8
+    );
+    println!(
+        "  extra network for replicating hot dim rows: {} -> {} bytes per run",
+        plain_b / 40,
+        salt_b / 40
+    );
+    assert!(
+        salt_load * 10 < plain_load * 8,
+        "salting should cut the straggler load clearly"
+    );
 
     println!("== distributed sample sort and top-N");
     let (mut imbalance, mut sort_bytes, mut topn_bytes) = (0f64, 0usize, 0usize);
@@ -678,7 +892,12 @@ fn main() {
         cand.truncate(top);
         assert_eq!(cand, want[..top.min(want.len())].to_vec());
     }
-    println!("  sample sort: mean max-node load {:.2}x the average; shipped {} bytes in total; top-N shipped {} bytes in total", imbalance / 50.0, sort_bytes, topn_bytes);
+    println!(
+        "  sample sort: mean max-node load {:.2}x the average; shipped {} bytes in total; top-N shipped {} bytes in total",
+        imbalance / 50.0,
+        sort_bytes,
+        topn_bytes
+    );
     assert!(topn_bytes < sort_bytes);
     assert!(imbalance / 50.0 < 1.6);
 

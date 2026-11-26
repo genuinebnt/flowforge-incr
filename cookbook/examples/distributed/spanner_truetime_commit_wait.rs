@@ -70,7 +70,11 @@ struct Clock {
 impl Clock {
     fn skew(&self, real: i64) -> i64 {
         let m = ((real + self.phase) / 8).rem_euclid(4 * TRUE_ERR);
-        if m < 2 * TRUE_ERR { m - TRUE_ERR } else { 3 * TRUE_ERR - m }
+        if m < 2 * TRUE_ERR {
+            m - TRUE_ERR
+        } else {
+            3 * TRUE_ERR - m
+        }
     }
 }
 
@@ -88,16 +92,31 @@ fn tt_after(clock: Clock, eps: i64, ts: Ts, real: i64) -> bool {
 
 #[derive(Clone, Debug)]
 enum Entry {
-    Write { ts: Ts, writes: Vec<(Key, i64)> },
-    Prepare { txn: u64, ts: Ts, writes: Vec<(Key, i64)> },
-    Commit { txn: u64, ts: Ts },
-    Heartbeat { ts: Ts },
+    Write {
+        ts: Ts,
+        writes: Vec<(Key, i64)>,
+    },
+    Prepare {
+        txn: u64,
+        ts: Ts,
+        writes: Vec<(Key, i64)>,
+    },
+    Commit {
+        txn: u64,
+        ts: Ts,
+    },
+    Heartbeat {
+        ts: Ts,
+    },
 }
 
 impl Entry {
     fn ts(&self) -> Ts {
         match self {
-            Entry::Write { ts, .. } | Entry::Prepare { ts, .. } | Entry::Commit { ts, .. } | Entry::Heartbeat { ts } => *ts,
+            Entry::Write { ts, .. }
+            | Entry::Prepare { ts, .. }
+            | Entry::Commit { ts, .. }
+            | Entry::Heartbeat { ts } => *ts,
         }
     }
 }
@@ -136,11 +155,18 @@ impl Replica {
     }
     /// t_safe = min(applied-prefix timestamp, earliest prepared timestamp - 1): no future commit can land at or below it.
     fn t_safe(&self) -> Ts {
-        let tm = self.prepared.values().map(|(p, _)| p - 1).min().unwrap_or(Ts::MAX);
+        let tm = self
+            .prepared
+            .values()
+            .map(|(p, _)| p - 1)
+            .min()
+            .unwrap_or(Ts::MAX);
         self.paxos_safe.min(tm)
     }
     fn read(&self, k: Key, ts: Ts) -> Option<i64> {
-        self.store.get(&k).and_then(|vs| vs.iter().rev().find(|(t, _)| *t <= ts).map(|x| x.1))
+        self.store
+            .get(&k)
+            .and_then(|vs| vs.iter().rev().find(|(t, _)| *t <= ts).map(|x| x.1))
     }
 }
 
@@ -157,7 +183,11 @@ struct Group {
 
 impl Group {
     fn new() -> Group {
-        Group { log: vec![], replicas: vec![Replica::default(); 3], last_ts: 0 }
+        Group {
+            log: vec![],
+            replicas: vec![Replica::default(); 3],
+            last_ts: 0,
+        }
     }
     fn append(&mut self, e: Entry) {
         self.last_ts = self.last_ts.max(e.ts());
@@ -181,7 +211,9 @@ impl Group {
     fn read_at(&self, r: usize, k: Key, ts: Ts) -> ReadResult {
         let rep = &self.replicas[r];
         if rep.t_safe() < ts {
-            ReadResult::Blocked { t_safe: rep.t_safe() }
+            ReadResult::Blocked {
+                t_safe: rep.t_safe(),
+            }
         } else {
             ReadResult::Value(rep.read(k, ts))
         }
@@ -213,7 +245,11 @@ impl Cluster {
     fn new(n: usize, eps: i64, commit_wait: bool, rng: &mut Rng) -> Cluster {
         Cluster {
             groups: (0..n).map(|_| Group::new()).collect(),
-            clocks: (0..n).map(|_| Clock { phase: rng.below(4 * 8 * TRUE_ERR as u64) as i64 }).collect(),
+            clocks: (0..n)
+                .map(|_| Clock {
+                    phase: rng.below(4 * 8 * TRUE_ERR as u64) as i64,
+                })
+                .collect(),
             eps,
             commit_wait,
         }
@@ -236,7 +272,10 @@ impl Cluster {
         if by_group.len() == 1 {
             // Single-group fast path: one Paxos write, no 2PC.
             let w = self.groups[coord].next_ts(self.latest(coord, real));
-            self.groups[coord].append(Entry::Write { ts: w, writes: writes.to_vec() });
+            self.groups[coord].append(Entry::Write {
+                ts: w,
+                writes: writes.to_vec(),
+            });
             ts = w;
             t_commit = real;
         } else {
@@ -244,7 +283,11 @@ impl Cluster {
             let mut prep_max = 0;
             for (&g, w) in &by_group {
                 let p = self.groups[g].next_ts(self.latest(g, real));
-                self.groups[g].append(Entry::Prepare { txn, ts: p, writes: w.clone() });
+                self.groups[g].append(Entry::Prepare {
+                    txn,
+                    ts: p,
+                    writes: w.clone(),
+                });
                 prep_max = prep_max.max(p);
             }
             // Phase 2: coordinator picks s >= all prepares, >= TT.now().latest, > its own previous timestamps.
@@ -264,11 +307,20 @@ impl Cluster {
                 ack += 1;
             }
         }
-        Committed { ts, ack, wait_extra: ack - replicated }
+        Committed {
+            ts,
+            ack,
+            wait_extra: ack - replicated,
+        }
     }
 
     /// Strong read-only transaction: no locks, one timestamp, versions read at each group's leader.
-    fn read_only(&mut self, keys: &[Key], real: i64, client_group: usize) -> (Ts, Vec<Option<i64>>) {
+    fn read_only(
+        &mut self,
+        keys: &[Key],
+        real: i64,
+        client_group: usize,
+    ) -> (Ts, Vec<Option<i64>>) {
         let ts = self.latest(client_group, real);
         let vals = keys
             .iter()
@@ -379,7 +431,14 @@ fn concurrent_transfers(rng: &mut Rng) -> (usize, usize) {
         .map(|i| {
             let a = rng.below(ACCOUNTS);
             let b = (a + 1 + rng.below(ACCOUNTS - 1)) % ACCOUNTS;
-            Client { prio: i, a, b, amt: 1 + rng.below(50) as i64, step: Step::LockA, wake: now }
+            Client {
+                prio: i,
+                a,
+                b,
+                amt: 1 + rng.below(50) as i64,
+                step: Step::LockA,
+                wake: now,
+            }
         })
         .collect();
     let mut locks: HashMap<Key, usize> = HashMap::new();
@@ -387,7 +446,10 @@ fn concurrent_transfers(rng: &mut Rng) -> (usize, usize) {
     let (mut aborts, mut txn_id) = (0usize, 1u64);
     while clients.iter().any(|c| !matches!(c.step, Step::Done)) {
         // Only a few clients are active at a time (like worker threads); pick randomly among the ready ones.
-        let ready: Vec<usize> = (0..clients.len()).filter(|&i| !matches!(clients[i].step, Step::Done) && clients[i].wake <= now).take(8).collect();
+        let ready: Vec<usize> = (0..clients.len())
+            .filter(|&i| !matches!(clients[i].step, Step::Done) && clients[i].wake <= now)
+            .take(8)
+            .collect();
         now += 1;
         if ready.is_empty() {
             continue;
@@ -396,11 +458,19 @@ fn concurrent_transfers(rng: &mut Rng) -> (usize, usize) {
         let step = clients[i].step.clone();
         match step {
             Step::LockA | Step::LockB => {
-                let key = if matches!(step, Step::LockA) { clients[i].a } else { clients[i].b };
+                let key = if matches!(step, Step::LockA) {
+                    clients[i].a
+                } else {
+                    clients[i].b
+                };
                 match locks.get(&key).copied() {
                     None => {
                         locks.insert(key, i);
-                        clients[i].step = if matches!(step, Step::LockA) { Step::LockB } else { Step::Commit };
+                        clients[i].step = if matches!(step, Step::LockA) {
+                            Step::LockB
+                        } else {
+                            Step::Commit
+                        };
                     }
                     Some(owner) if owner == i => unreachable!(),
                     Some(owner) => {
@@ -421,12 +491,24 @@ fn concurrent_transfers(rng: &mut Rng) -> (usize, usize) {
                 let (ra, rb) = (c.read_latest(a).unwrap(), c.read_latest(b).unwrap());
                 let done = c.commit_rw(txn_id, &[(a, ra - amt), (b, rb + amt)], now);
                 txn_id += 1;
-                clients[i].step = Step::Release { at: done.ack, ts: done.ts, ra, rb };
+                clients[i].step = Step::Release {
+                    at: done.ack,
+                    ts: done.ts,
+                    ra,
+                    rb,
+                };
                 clients[i].wake = done.ack; // locks are held through commit wait
             }
             Step::Release { ts, ra, rb, .. } => {
                 locks.retain(|_, o| *o != i);
-                serial.push(Serial { ts, a: clients[i].a, b: clients[i].b, amt: clients[i].amt, ra, rb });
+                serial.push(Serial {
+                    ts,
+                    a: clients[i].a,
+                    b: clients[i].b,
+                    amt: clients[i].amt,
+                    ra,
+                    rb,
+                });
                 clients[i].step = Step::Done;
             }
             Step::Done => {}
@@ -437,14 +519,22 @@ fn concurrent_transfers(rng: &mut Rng) -> (usize, usize) {
     let uniq: BTreeSet<Ts> = serial.iter().map(|s| s.ts).collect();
     let mut model: Vec<i64> = vec![1000; ACCOUNTS as usize];
     for s in &serial {
-        assert_eq!((s.ra, s.rb), (model[s.a as usize], model[s.b as usize]), "not equivalent to the serial order of commit timestamps");
+        assert_eq!(
+            (s.ra, s.rb),
+            (model[s.a as usize], model[s.b as usize]),
+            "not equivalent to the serial order of commit timestamps"
+        );
         model[s.a as usize] -= s.amt;
         model[s.b as usize] += s.amt;
     }
     for k in 0..ACCOUNTS {
         assert_eq!(c.read_latest(k), Some(model[k as usize]));
     }
-    assert_eq!(model.iter().sum::<i64>(), 1000 * ACCOUNTS as i64, "money is conserved");
+    assert_eq!(
+        model.iter().sum::<i64>(),
+        1000 * ACCOUNTS as i64,
+        "money is conserved"
+    );
     assert_eq!(serial.len(), 300);
     assert!(uniq.len() > 1);
     // Snapshot read sees a consistent total at any timestamp (no lock taken).
@@ -455,7 +545,11 @@ fn concurrent_transfers(rng: &mut Rng) -> (usize, usize) {
             ReadResult::Blocked { .. } => unreachable!(),
         })
         .sum();
-    assert_eq!(total, 1000 * ACCOUNTS as i64, "snapshot at a past timestamp is internally consistent");
+    assert_eq!(
+        total,
+        1000 * ACCOUNTS as i64,
+        "snapshot at a past timestamp is internally consistent"
+    );
     (serial.len(), aborts)
 }
 
@@ -475,7 +569,10 @@ fn safe_time_reads(rng: &mut Rng) -> (usize, usize) {
                 let k = rng.below(30);
                 let g = c.group_of(k);
                 let ts = c.groups[g].next_ts(c.latest(g, now));
-                c.groups[g].append(Entry::Write { ts, writes: vec![(k, rng.below(1000) as i64)] });
+                c.groups[g].append(Entry::Write {
+                    ts,
+                    writes: vec![(k, rng.below(1000) as i64)],
+                });
                 max_ts = max_ts.max(ts);
             }
             2 => {
@@ -487,7 +584,11 @@ fn safe_time_reads(rng: &mut Rng) -> (usize, usize) {
                     for (g, k) in [(g1, k1), (g2, k2)] {
                         let p = c.groups[g].next_ts(c.latest(g, now));
                         let w = vec![(k, rng.below(1000) as i64)];
-                        c.groups[g].append(Entry::Prepare { txn, ts: p, writes: w.clone() });
+                        c.groups[g].append(Entry::Prepare {
+                            txn,
+                            ts: p,
+                            writes: w.clone(),
+                        });
                         gs.push(g);
                         writes.extend(w);
                     }
@@ -498,8 +599,17 @@ fn safe_time_reads(rng: &mut Rng) -> (usize, usize) {
             _ => {
                 if !pending.is_empty() {
                     let (id, gs, _) = pending.remove(rng.below(pending.len() as u64) as usize);
-                    let prep_max = gs.iter().map(|&g| c.groups[g].replicas[0].prepared[&id].0).max().unwrap();
-                    let s = gs.iter().map(|&g| c.groups[g].next_ts(c.latest(g, now))).max().unwrap().max(prep_max);
+                    let prep_max = gs
+                        .iter()
+                        .map(|&g| c.groups[g].replicas[0].prepared[&id].0)
+                        .max()
+                        .unwrap();
+                    let s = gs
+                        .iter()
+                        .map(|&g| c.groups[g].next_ts(c.latest(g, now)))
+                        .max()
+                        .unwrap()
+                        .max(prep_max);
                     for &g in &gs {
                         c.groups[g].append(Entry::Commit { txn: id, ts: s });
                     }
@@ -509,7 +619,12 @@ fn safe_time_reads(rng: &mut Rng) -> (usize, usize) {
         }
     }
     for (id, gs, _) in pending.drain(..).collect::<Vec<_>>() {
-        let s = gs.iter().map(|&g| c.groups[g].replicas[0].prepared[&id].0).max().unwrap().max(c.groups.iter().map(|g| g.last_ts).max().unwrap() + 1);
+        let s = gs
+            .iter()
+            .map(|&g| c.groups[g].replicas[0].prepared[&id].0)
+            .max()
+            .unwrap()
+            .max(c.groups.iter().map(|g| g.last_ts).max().unwrap() + 1);
         for &g in &gs {
             c.groups[g].append(Entry::Commit { txn: id, ts: s });
         }
@@ -558,21 +673,37 @@ fn safe_time_reads(rng: &mut Rng) -> (usize, usize) {
 }
 
 fn main() {
-    println!("== TrueTime: interval [earliest, latest] with epsilon, drifting clocks bounded by E = {TRUE_ERR}");
+    println!(
+        "== TrueTime: interval [earliest, latest] with epsilon, drifting clocks bounded by E = {TRUE_ERR}"
+    );
     let mut rng = Rng(7);
     for eps in [TRUE_ERR / 2, TRUE_ERR, 2 * TRUE_ERR] {
-        let clock = Clock { phase: rng.below(320) as i64 };
+        let clock = Clock {
+            phase: rng.below(320) as i64,
+        };
         let mut inside = 0;
         for real in 0..2000 {
             let (e, l) = tt_now(clock, eps, real);
             inside += (e <= real && real <= l) as usize;
         }
-        println!("  eps = {eps:>2}: real time inside TT.now() on {inside}/2000 readings {}", if eps >= TRUE_ERR { "(bound holds)" } else { "(bound BROKEN: eps < true error)" });
+        println!(
+            "  eps = {eps:>2}: real time inside TT.now() on {inside}/2000 readings {}",
+            if eps >= TRUE_ERR {
+                "(bound holds)"
+            } else {
+                "(bound BROKEN: eps < true error)"
+            }
+        );
         assert_eq!(inside == 2000, eps >= TRUE_ERR);
     }
 
-    println!("== external consistency over 2000 random schedules (4 chained txns + a read-only txn each)");
-    println!("  {:<34} {:>10} {:>10} {:>10}", "configuration", "bad sched", "ts inv.", "RO misses");
+    println!(
+        "== external consistency over 2000 random schedules (4 chained txns + a read-only txn each)"
+    );
+    println!(
+        "  {:<34} {:>10} {:>10} {:>10}",
+        "configuration", "bad sched", "ts inv.", "RO misses"
+    );
     let cases = [
         ("commit wait, eps = E", TRUE_ERR, true),
         ("commit wait, eps = 2E", 2 * TRUE_ERR, true),
@@ -582,12 +713,25 @@ fn main() {
     let mut res = vec![];
     for (name, eps, wait) in cases {
         let t = external_consistency(eps, wait, 42);
-        println!("  {name:<34} {:>10} {:>10} {:>10}", t.schedules_violating, t.pair_violations, t.ro_misses);
+        println!(
+            "  {name:<34} {:>10} {:>10} {:>10}",
+            t.schedules_violating, t.pair_violations, t.ro_misses
+        );
         res.push(t);
     }
-    assert_eq!(res[0].schedules_violating + res[1].schedules_violating, 0, "commit wait with eps >= E must be externally consistent");
-    assert!(res[2].pair_violations > 0 && res[2].ro_misses > 0, "without commit wait the property must break");
-    assert!(res[3].pair_violations > 0, "too small an epsilon breaks it even with commit wait");
+    assert_eq!(
+        res[0].schedules_violating + res[1].schedules_violating,
+        0,
+        "commit wait with eps >= E must be externally consistent"
+    );
+    assert!(
+        res[2].pair_violations > 0 && res[2].ro_misses > 0,
+        "without commit wait the property must break"
+    );
+    assert!(
+        res[3].pair_violations > 0,
+        "too small an epsilon breaks it even with commit wait"
+    );
 
     println!("== commit-wait latency vs epsilon (mean extra ack latency per commit, same units)");
     let mut prev = -1.0;
@@ -601,11 +745,15 @@ fn main() {
 
     println!("== 2PL (wait-die) + 2PC transfers across 3 groups, 300 concurrent transactions");
     let (n, aborts) = concurrent_transfers(&mut Rng(2024));
-    println!("  {n} transfers committed, {aborts} wait-die aborts/retries; equal to serial replay in commit-ts order; money conserved");
+    println!(
+        "  {n} transfers committed, {aborts} wait-die aborts/retries; equal to serial replay in commit-ts order; money conserved"
+    );
 
     println!("== safe time: follower reads against lagging replicas");
     let (ok, blocked) = safe_time_reads(&mut Rng(31337));
-    println!("  2000 random follower reads: {ok} served below t_safe (all equal the leader's MVCC answer), {blocked} would block");
+    println!(
+        "  2000 random follower reads: {ok} served below t_safe (all equal the leader's MVCC answer), {blocked} would block"
+    );
     assert!(ok > 0 && blocked > 0);
 
     println!("spanner_truetime_commit_wait: all checks passed");

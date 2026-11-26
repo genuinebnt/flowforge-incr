@@ -8,6 +8,7 @@
 //! METHODS: ToOwned::to_owned, Deref::deref, DerefMut::deref_mut, std::fmt::Display, i32::try_from, u8::try_from, char::from_u32, char::try_from,
 //! METHODS: i64::from, f64::from, usize::try_from, std::path::Path::new, String::from, Vec::from, Box::from, Rc::from, Arc::from
 //! DOCS: https://doc.rust-lang.org/std/convert/index.html
+//! DEFINED IN: From/Into/TryFrom/TryInto/AsRef/AsMut/Borrow/Deref/Default/FromStr/FromIterator core; ToOwned/ToString alloc; AsRef<Path> and Path std.
 //! NOT COVERED (and why): Infallible beyond mention, AsRef for OsStr/CStr (see std_env_args_vars), unsafe conversions (transmute: see unsafe chapter).
 #![allow(dead_code)]
 //!
@@ -37,8 +38,24 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 const COVERED: &[&str] = &[
-    "From", "Into", "TryFrom", "TryInto", "AsRef", "AsMut", "Borrow", "BorrowMut", "ToOwned", "FromStr", "ToString", "Display",
-    "Default", "FromIterator", "IntoIterator", "Extend", "Deref", "DerefMut",
+    "From",
+    "Into",
+    "TryFrom",
+    "TryInto",
+    "AsRef",
+    "AsMut",
+    "Borrow",
+    "BorrowMut",
+    "ToOwned",
+    "FromStr",
+    "ToString",
+    "Display",
+    "Default",
+    "FromIterator",
+    "IntoIterator",
+    "Extend",
+    "Deref",
+    "DerefMut",
 ];
 
 // ---- 0. Everyday core: ctor/function argument conversions -----------------------------------------------------
@@ -49,7 +66,10 @@ struct User {
 impl User {
     // impl Into<String>: caller can pass "x", String, &String, Cow, char; we allocate only if given &str.
     fn new(name: impl Into<String>) -> Self {
-        User { name: name.into(), tags: vec![] }
+        User {
+            name: name.into(),
+            tags: vec![],
+        }
     }
     // impl IntoIterator<Item = impl AsRef<str>>: Vec<String>, [&str; N], HashSet<&str>, iterators.
     fn with_tags<I, S>(mut self, tags: I) -> Self
@@ -57,12 +77,16 @@ impl User {
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
-        self.tags.extend(tags.into_iter().map(|t| t.as_ref().to_owned()));
+        self.tags
+            .extend(tags.into_iter().map(|t| t.as_ref().to_owned()));
         self
     }
 }
 fn ext_of(p: impl AsRef<Path>) -> Option<String> {
-    p.as_ref().extension().and_then(|e| e.to_str()).map(str::to_owned)
+    p.as_ref()
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_owned)
 }
 fn shout(s: impl AsRef<str>) -> String {
     s.as_ref().to_uppercase()
@@ -72,14 +96,21 @@ fn section_everyday() {
     let owned = String::from("Ada");
     let u = User::new("Ada").with_tags(["a", "b"]);
     let v = User::new(owned.clone()).with_tags(vec![String::from("c")]);
-    assert_eq!((u.name.as_str(), u.tags.len(), v.tags[0].as_str()), ("Ada", 2, "c"));
+    assert_eq!(
+        (u.name.as_str(), u.tags.len(), v.tags[0].as_str()),
+        ("Ada", 2, "c")
+    );
     assert_eq!(ext_of("a/b.txt"), Some("txt".into()));
     assert_eq!(ext_of(PathBuf::from("x.rs")), Some("rs".into()));
     assert_eq!(ext_of(Path::new("noext")), None);
     assert_eq!(shout("abc"), shout(String::from("abc")));
     // PITFALL: generic fns are monomorphised per type: code bloat. Common trick: thin generic wrapper, inner non-generic fn.
-    fn open_inner(p: &Path) -> usize { p.as_os_str().len() }
-    fn open(p: impl AsRef<Path>) -> usize { open_inner(p.as_ref()) }
+    fn open_inner(p: &Path) -> usize {
+        p.as_os_str().len()
+    }
+    fn open(p: impl AsRef<Path>) -> usize {
+        open_inner(p.as_ref())
+    }
     assert_eq!(open("abc"), 3);
     println!("0. everyday ok");
 }
@@ -139,7 +170,10 @@ fn section_numeric() {
     assert_eq!(u8::try_from(200_i32), Ok(200));
     assert!(usize::try_from(-1_i64).is_err());
     let r: Result<u16, _> = 70_000_u32.try_into();
-    assert_eq!(r.unwrap_err().to_string(), "out of range integral type conversion attempted");
+    assert_eq!(
+        r.unwrap_err().to_string(),
+        "out of range integral type conversion attempted"
+    );
     // char conversions.
     assert_eq!(char::from_u32(0x41), Some('A'));
     assert_eq!(char::from_u32(0xD800), None); // surrogate: not a char
@@ -229,6 +263,15 @@ fn zero<T: AsMut<[u8]>>(mut x: T) -> T {
     x
 }
 fn section_asref_borrow() {
+    // BorrowMut: the mutable twin of Borrow. Generic code can edit "something that is, or owns, a [i32]".
+    fn bump<B: std::borrow::BorrowMut<[i32]>>(mut b: B) -> B {
+        std::borrow::BorrowMut::borrow_mut(&mut b)
+            .iter_mut()
+            .for_each(|x| *x += 1);
+        b
+    }
+    assert_eq!(bump(vec![1, 2]), vec![2, 3]);
+    assert_eq!(bump([5]), [6]);
     assert_eq!(count_bytes("abc"), 3);
     assert_eq!(count_bytes(vec![1u8, 2]), 2);
     assert_eq!(count_bytes([0u8; 4]), 4);
@@ -257,7 +300,9 @@ struct Bag {
 }
 impl<S: Into<String>> FromIterator<S> for Bag {
     fn from_iter<I: IntoIterator<Item = S>>(it: I) -> Self {
-        Bag { items: it.into_iter().map(Into::into).collect() }
+        Bag {
+            items: it.into_iter().map(Into::into).collect(),
+        }
     }
 }
 impl<S: Into<String>> Extend<S> for Bag {
@@ -300,8 +345,15 @@ fn section_collections() {
     assert_eq!(Bag::default(), Bag { items: vec![] });
     // Default tips: derive when all fields are Default; `..Default::default()` for struct update.
     #[derive(Debug, Default)]
-    struct Opts { retries: u32, name: String, verbose: bool }
-    let o = Opts { retries: 3, ..Default::default() };
+    struct Opts {
+        retries: u32,
+        name: String,
+        verbose: bool,
+    }
+    let o = Opts {
+        retries: 3,
+        ..Default::default()
+    };
     assert_eq!((o.retries, o.name.as_str(), o.verbose), (3, "", false));
     println!("6. collections traits ok");
 }
@@ -332,10 +384,14 @@ impl Deref for SortedVec {
 struct Guarded(Vec<i32>);
 impl Deref for Guarded {
     type Target = Vec<i32>;
-    fn deref(&self) -> &Vec<i32> { &self.0 }
+    fn deref(&self) -> &Vec<i32> {
+        &self.0
+    }
 }
 impl DerefMut for Guarded {
-    fn deref_mut(&mut self) -> &mut Vec<i32> { &mut self.0 }
+    fn deref_mut(&mut self) -> &mut Vec<i32> {
+        &mut self.0
+    }
 }
 fn section_newtypes() {
     let x: f64 = Meters(2.5).into();
@@ -349,7 +405,9 @@ fn section_newtypes() {
     g.push(1); // DerefMut gives full Vec API
     assert_eq!(g.len(), 1);
     // Deref coercion at call sites: &String -> &str, &Vec<T> -> &[T], &Box<T> -> &T.
-    fn takes_str(s: &str) -> usize { s.len() }
+    fn takes_str(s: &str) -> usize {
+        s.len()
+    }
     assert_eq!(takes_str(&String::from("abc")), 3);
     println!("7. newtypes/Deref ok");
 }
@@ -365,10 +423,20 @@ fn section_production_tips() {
     // 5. Avoid `impl AsRef<str>` on hot recursion paths: monomorphisation bloat; use inner fn (section 0).
     // 6. Deref abuse (inheritance emulation) is an anti-pattern; delegate explicitly or use AsRef (API guideline C-DEREF).
     // 7. Newtype IDs prevent mixing UserId and OrderId: From<u64> for each, no Into between them.
-    #[derive(Debug, PartialEq, Clone, Copy)] struct UserId(u64);
-    #[derive(Debug, PartialEq, Clone, Copy)] struct OrderId(u64);
-    impl From<u64> for UserId { fn from(v: u64) -> Self { UserId(v) } }
-    impl From<u64> for OrderId { fn from(v: u64) -> Self { OrderId(v) } }
+    #[derive(Debug, PartialEq, Clone, Copy)]
+    struct UserId(u64);
+    #[derive(Debug, PartialEq, Clone, Copy)]
+    struct OrderId(u64);
+    impl From<u64> for UserId {
+        fn from(v: u64) -> Self {
+            UserId(v)
+        }
+    }
+    impl From<u64> for OrderId {
+        fn from(v: u64) -> Self {
+            OrderId(v)
+        }
+    }
     let u: UserId = 7.into();
     let o: OrderId = 7.into();
     assert_eq!((u.0, o.0), (7, 7)); // `u == o` would not compile: that's the point.
@@ -376,17 +444,24 @@ fn section_production_tips() {
     // 9. `impl From<X> for Y` where conversion can fail is a bug: TryFrom (never panic in From).
     // 10. Provide both `From<&str>` and `From<String>` only if the String case can avoid an allocation.
     // 11. `Into<Option<T>>` args let callers write `f(5)` or `f(None)` (builder ergonomics).
-    fn timeout(t: impl Into<Option<u32>>) -> u32 { t.into().unwrap_or(30) }
+    fn timeout(t: impl Into<Option<u32>>) -> u32 {
+        t.into().unwrap_or(30)
+    }
     assert_eq!((timeout(5), timeout(None)), (5, 30));
     // 12. Accept `&[T]`/`impl IntoIterator` rather than `&Vec<T>` (clippy::ptr_arg).
-    fn total(xs: &[i32]) -> i32 { xs.iter().sum() }
+    fn total(xs: &[i32]) -> i32 {
+        xs.iter().sum()
+    }
     assert_eq!(total(&vec![1, 2]), total(&[1, 2]));
     println!("8. production tips ok");
 }
 
 fn main() {
     let mut seen = std::collections::HashSet::new();
-    assert!(COVERED.iter().all(|m| seen.insert(*m)), "COVERED has duplicates");
+    assert!(
+        COVERED.iter().all(|m| seen.insert(*m)),
+        "COVERED has duplicates"
+    );
     section_everyday();
     section_from_into();
     section_numeric();

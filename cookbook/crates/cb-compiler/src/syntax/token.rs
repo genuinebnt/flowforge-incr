@@ -131,7 +131,25 @@ impl TokenKind {
 
     pub fn is_keyword(&self) -> bool {
         use TokenKind::*;
-        matches!(self, Fn | Struct | Enum | Const | Let | Mut | If | Else | Match | While | Loop | Break | Continue | Return | As | True | False)
+        matches!(
+            self,
+            Fn | Struct
+                | Enum
+                | Const
+                | Let
+                | Mut
+                | If
+                | Else
+                | Match
+                | While
+                | Loop
+                | Break
+                | Continue
+                | Return
+                | As
+                | True
+                | False
+        )
     }
 
     /// Human description used in "expected X, found Y" messages.
