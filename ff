@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# FlowForge exercise runner (mentor-owned).  ./ff list | next | test N | show N | hint N [LEVEL]
+set -u
+cd "$(dirname "$0")"
+stage_file() { ls tests/stage_$(printf '%02d' "$1")_*.rs 2>/dev/null | head -1; }
+stage_name() { basename "$(stage_file "$1")" .rs; }
+task_file()  { ls tasks/$(printf '%02d' "$1")-*.md 2>/dev/null | head -1; }
+passes()     { cargo test -q --test "$(stage_name "$1")" >/dev/null 2>&1; }
+last=$(ls tests/stage_*.rs | wc -l | tr -d ' ')
+case "${1:-list}" in
+  list) for i in $(seq 1 "$last"); do
+          if passes "$i"; then m="[x]"; else m="[ ]"; fi
+          echo "$m $(printf '%02d' "$i")  $(basename "$(task_file "$i")" .md | cut -d- -f2-)"; done ;;
+  next) for i in $(seq 1 "$last"); do
+          if ! passes "$i"; then echo "Next up: stage $i"; echo; cat "$(task_file "$i")"; exit 0; fi; done
+        echo "All stages pass. Ask your mentor for the next stage." ;;
+  test) cargo test --test "$(stage_name "$2")" 2>&1 | grep -vE "^\s*(Compiling|Finished|Running)" ;;
+  show) cat "$(task_file "$2")" ;;
+  hint) f=$(task_file "$2"); lvl=${3:-1}
+        awk -v L="$lvl" '/^### Hint /{p=($3+0==L)} /^## /{if($0!~/Hints/)p=0} p' "$f"
+        echo "(more: ./ff hint $2 $((lvl+1)))" ;;
+  *) echo "usage: ./ff list | next | test N | show N | hint N [LEVEL]" ;;
+esac

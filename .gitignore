@@ -1,0 +1,4 @@
+/target
+/cookbook/target
+__pycache__/
+*.pyc
