@@ -5,7 +5,7 @@ FLOWFORGE_TEST_DATABASE_URL ?= postgres://flowforge:flowforge@127.0.0.1:55440/fl
 .PHONY: build db db-down test test-short lint fuzz bench
 
 build:
-	go build -o bin/flowforge ./cmd/flowforge
+	go build -o bin/ ./cmd/...
 
 db:
 	docker compose up -d --wait

@@ -84,6 +84,39 @@ func (s *Store) SaveWorkflow(ctx context.Context, w *workflow.Workflow) (v Workf
 	return v, created, nil
 }
 
+// StoredWorkflow is one version together with its definition.
+type StoredWorkflow struct {
+	WorkflowVersion
+	Definition workflow.Definition
+}
+
+// Workflow returns the latest version of the named workflow.
+func (s *Store) Workflow(ctx context.Context, name string) (StoredWorkflow, error) {
+	out := StoredWorkflow{WorkflowVersion: WorkflowVersion{Name: name}}
+	var definition []byte
+	err := s.pool.QueryRow(ctx, `
+		SELECT version, created_at, definition
+		FROM workflows WHERE name = $1 ORDER BY version DESC LIMIT 1`, name).
+		Scan(&out.Version, &out.CreatedAt, &definition)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, fmt.Errorf("workflow %q %w", name, engine.ErrNotFound)
+	}
+	if err != nil {
+		return out, fmt.Errorf("read workflow: %w", err)
+	}
+	// Stored data is validated again: it may come from an older release.
+	w, err := workflow.Parse(definition)
+	if err != nil {
+		// %v, not %w: a bad stored definition is our fault, not the caller's.
+		return out, fmt.Errorf("stored definition of %q: %v", name, err)
+	}
+	out.Definition, out.Tasks = w.Definition(), len(w.Order())
+	return out, nil
+}
+
+// Ping reports whether the database answers.
+func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
+
 // Workflows lists the latest version of each workflow, by name.
 func (s *Store) Workflows(ctx context.Context) ([]WorkflowVersion, error) {
 	rows, err := s.pool.Query(ctx, `
