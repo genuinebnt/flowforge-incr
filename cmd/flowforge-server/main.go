@@ -24,6 +24,7 @@ import (
 	"flowforge/internal/outbox"
 	"flowforge/internal/ratelimit"
 	"flowforge/internal/scheduler"
+	"flowforge/internal/serviceauth"
 	"flowforge/internal/store/postgres"
 	"flowforge/internal/workerapi"
 )
@@ -228,12 +229,23 @@ func run(ctx context.Context, log *slog.Logger) error {
 
 	// The internal API for workers is off unless given its own address.
 	if address := os.Getenv("FLOWFORGE_INTERNAL_LISTEN"); address != "" {
+		handler := workerapi.Handler(store, log)
+		// Like the public API, it fails closed.
+		if config := os.Getenv("FLOWFORGE_SERVICE_KEYS"); config != "" {
+			keys, err := serviceauth.ParseKeys(config)
+			if err != nil {
+				return err
+			}
+			handler = keys.Require(serviceauth.SchedulerAudience, handler)
+		} else if os.Getenv("FLOWFORGE_SERVICE_AUTH") != "disabled" {
+			return errors.New("set FLOWFORGE_SERVICE_KEYS, or FLOWFORGE_SERVICE_AUTH=disabled")
+		}
 		internalListener, err := net.Listen("tcp", address)
 		if err != nil {
 			return err
 		}
 		internal := &http.Server{
-			Handler:           workerapi.Handler(store, log),
+			Handler:           handler,
 			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
 			WriteTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute,
 		}
