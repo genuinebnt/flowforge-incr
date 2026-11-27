@@ -354,6 +354,36 @@
           }
         }
       }
+    },
+    "/v1/workflows/{id}/analysis": {
+      "get": {
+        "summary": "Critical path and slack",
+        "responses": {
+          "200": {
+            "description": "Critical path and slack",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Analysis"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -696,6 +726,61 @@
         "required": [
           "error"
         ]
+      },
+      "Analysis": {
+        "type": "object",
+        "properties": {
+          "workflow_id": {
+            "type": "string"
+          },
+          "workflow_version": {
+            "type": "integer"
+          },
+          "makespan_ms": {
+            "type": "integer"
+          },
+          "total_work_ms": {
+            "type": "integer"
+          },
+          "critical_path": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskTiming"
+            }
+          }
+        }
+      },
+      "TaskTiming": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "earliest_start_ms": {
+            "type": "integer"
+          },
+          "earliest_finish_ms": {
+            "type": "integer"
+          },
+          "latest_start_ms": {
+            "type": "integer"
+          },
+          "slack_ms": {
+            "type": "integer"
+          },
+          "remaining_ms": {
+            "type": "integer"
+          },
+          "critical": {
+            "type": "boolean"
+          }
+        }
       }
     },
     "responses": {

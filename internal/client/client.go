@@ -150,6 +150,11 @@ func (c *Client) Workflow(ctx context.Context, id string) (apitypes.Workflow, er
 	return get[apitypes.Workflow](ctx, c, "/v1/workflows/"+url.PathEscape(id))
 }
 
+// Analysis returns the timing analysis of a workflow's latest version.
+func (c *Client) Analysis(ctx context.Context, id string) (apitypes.Analysis, error) {
+	return get[apitypes.Analysis](ctx, c, "/v1/workflows/"+url.PathEscape(id)+"/analysis")
+}
+
 // StartExecution starts a run of the workflow's latest version.
 //
 // It may retry, which is only safe because every attempt carries the same

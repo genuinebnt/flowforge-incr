@@ -36,6 +36,7 @@ Against a server (` + APIEnv + `, default ` + defaultAPI + `):
                              replace version N of a workflow
   workflow list              list workflows
   workflow get <id>          show a workflow
+  workflow analyze <id>      show the critical path and each task's slack
   run <workflow> [--wait] [--idempotency-key KEY]
                              start an execution, optionally following it
   execution list [--workflow ID] [--status STATUS]
@@ -137,6 +138,10 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 	case "workflow get":
 		return one(func(id string) error {
 			return remote(func(c *client.Client) error { return a.showWorkflow(ctx, c, id) })
+		})
+	case "workflow analyze":
+		return one(func(id string) error {
+			return remote(func(c *client.Client) error { return a.analyze(ctx, c, id) })
 		})
 	case "run":
 		flags := newFlags()
@@ -283,6 +288,20 @@ func (a *app) showWorkflow(ctx context.Context, c *client.Client, id string) err
 	t := a.table("TASK\tDURATION_MS\tDEPENDS ON")
 	for _, task := range w.Definition.Tasks {
 		fmt.Fprintf(t, "%s\t%d\t%s\n", task.ID, task.DurationMS, strings.Join(task.DependsOn, ", "))
+	}
+	return t.Flush()
+}
+
+func (a *app) analyze(ctx context.Context, c *client.Client, id string) error {
+	r, err := c.Analysis(ctx, id)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(a.out, "shortest possible run: %d ms (total work %d ms)\ncritical path: %s\n\n",
+		r.MakespanMS, r.TotalWorkMS, strings.Join(r.CriticalPath, " -> "))
+	t := a.table("TASK\tEARLIEST_START\tLATEST_START\tSLACK")
+	for _, task := range r.Tasks {
+		fmt.Fprintf(t, "%s\t%d\t%d\t%d\n", task.ID, task.EarliestStartMS, task.LatestStartMS, task.SlackMS)
 	}
 	return t.Flush()
 }
