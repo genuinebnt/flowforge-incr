@@ -166,3 +166,44 @@ func TestInterruptionRecordsLateSuccesses(t *testing.T) {
 		}
 	})
 }
+
+// Many executions share one pool. The pool's size bounds the tasks running
+// across all of them, every execution still finishes, and no slot leaks even
+// when some are cancelled part way.
+func TestSharedPoolBoundsAllExecutions(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const poolSize = 3
+		pool := make(chan struct{}, poolSize)
+		var mu sync.Mutex
+		active, peak := 0, 0
+		runner := engine.RunnerFunc(func(ctx context.Context, id string, task workflow.Task) error {
+			mu.Lock()
+			active++
+			peak = max(peak, active)
+			mu.Unlock()
+			defer func() { mu.Lock(); active--; mu.Unlock() }()
+			return engine.Sleeper.Run(ctx, id, task)
+		})
+
+		r := rand.New(rand.NewPCG(21, 21))
+		var wg sync.WaitGroup
+		for i := range 20 {
+			store := newFake(t, randomTasks(r, 1+r.IntN(10), 20)...)
+			ctx, cancel := context.WithCancel(t.Context())
+			if i%4 == 0 {
+				time.AfterFunc(time.Duration(r.IntN(200))*time.Millisecond, cancel)
+			}
+			wg.Go(func() {
+				defer cancel()
+				_, err := (&engine.Executor{Store: store, Runner: runner, MaxParallel: 8, Workers: pool}).Execute(ctx, "ex")
+				if err != nil && !errors.Is(err, engine.ErrInterrupted) {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		if peak != poolSize || len(pool) != 0 {
+			t.Fatalf("peak %d, slots still held %d", peak, len(pool))
+		}
+	})
+}
