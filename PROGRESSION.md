@@ -71,3 +71,4 @@ your version will need a different approach.
 | 31-sse-stream | Live event stream with replay; watch command |
 | 32-outbox | Transactional outbox and a single-leader relay |
 | 33-pubsub | Publish events to Google Cloud Pub/Sub |
+| 34-idempotent-consumer | Audit consumer with an inbox and dead letters (end of Phase 5) |
