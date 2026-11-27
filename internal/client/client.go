@@ -170,6 +170,13 @@ func (c *Client) Execution(ctx context.Context, id string) (apitypes.Execution, 
 	return get[apitypes.Execution](ctx, c, "/v1/executions/"+url.PathEscape(id))
 }
 
+// CancelExecution asks for an execution to be cancelled.
+func (c *Client) CancelExecution(ctx context.Context, id string) (apitypes.Execution, error) {
+	var out apitypes.Execution
+	_, err := c.call(ctx, http.MethodPost, "/v1/executions/"+url.PathEscape(id)+"/cancel", nil, &out)
+	return out, err
+}
+
 // Executions returns one page, newest first. Empty arguments match everything.
 func (c *Client) Executions(ctx context.Context, workflowID, status, cursor string) (apitypes.ExecutionList, error) {
 	query := url.Values{"workflow": {workflowID}, "status": {status}, "cursor": {cursor}}

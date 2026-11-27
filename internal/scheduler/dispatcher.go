@@ -11,6 +11,12 @@ import (
 	"flowforge/internal/engine"
 )
 
+// Work is an unfinished execution.
+type Work struct {
+	ID              string
+	CancelRequested bool
+}
+
 // Dispatcher keeps unfinished executions moving. It repeatedly asks which exist
 // and starts the ones it is not already running, up to a limit.
 //
@@ -19,9 +25,8 @@ import (
 // run dispatchers against one database: claiming (step 09) keeps each
 // execution with one owner.
 type Dispatcher struct {
-	// Unfinished returns the ids of executions that still need work, oldest
-	// first.
-	Unfinished func(ctx context.Context) ([]string, error)
+	// Unfinished returns the executions that still need work, oldest first.
+	Unfinished func(ctx context.Context) ([]Work, error)
 	// Execute runs one execution to completion.
 	Execute func(ctx context.Context, id string) (engine.Status, error)
 
@@ -63,7 +68,9 @@ func (d *Dispatcher) Run(ctx context.Context) {
 
 	// running and notBefore belong to this goroutine alone. Workers report back
 	// over a channel instead of locking and editing the maps themselves.
-	running := map[string]bool{}
+	// Each running execution can be cancelled on its own, with a cause that
+	// says why.
+	running := map[string]context.CancelCauseFunc{}
 	notBefore := map[string]time.Time{}
 	type finished struct {
 		id  string
@@ -75,22 +82,31 @@ func (d *Dispatcher) Run(ctx context.Context) {
 	defer ticker.Stop()
 
 	for ctx.Err() == nil {
-		ids, err := d.Unfinished(ctx)
+		work, err := d.Unfinished(ctx)
 		if err != nil && ctx.Err() == nil {
 			d.Log.Error("list unfinished executions", "error", err)
 		}
-		for _, id := range ids {
-			if len(running) >= d.MaxConcurrent {
-				break // the rest wait their turn: this is backpressure
-			}
-			if running[id] || time.Now().Before(notBefore[id]) {
+		for _, w := range work {
+			if cancel, ours := running[w.ID]; ours {
+				// The request may have arrived through another server. Reading it
+				// from the database reaches us wherever it was made.
+				if w.CancelRequested {
+					cancel(engine.ErrCancelRequested)
+				}
 				continue
 			}
-			delete(notBefore, id)
-			running[id] = true
+			if len(running) >= d.MaxConcurrent {
+				continue // the rest wait their turn: this is backpressure
+			}
+			if time.Now().Before(notBefore[w.ID]) {
+				continue
+			}
+			delete(notBefore, w.ID)
+			executionCtx, cancel := context.WithCancelCause(ctx)
+			running[w.ID] = cancel
 			wg.Go(func() {
-				_, err := d.Execute(ctx, id)
-				results <- finished{id, err} // never blocks: see the buffer size
+				_, err := d.Execute(executionCtx, w.ID)
+				results <- finished{w.ID, err} // never blocks: see the buffer size
 			})
 		}
 
@@ -99,6 +115,7 @@ func (d *Dispatcher) Run(ctx context.Context) {
 		case <-ticker.C:
 		case <-d.wakeChannel():
 		case f := <-results:
+			running[f.id](nil) // releases the context's resources
 			delete(running, f.id)
 			switch {
 			case f.err == nil, errors.Is(f.err, engine.ErrInterrupted):

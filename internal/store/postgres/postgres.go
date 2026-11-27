@@ -262,24 +262,55 @@ func insertExecution(ctx context.Context, tx pgx.Tx, id, name string) error {
 }
 
 const selectExecution = `
-	SELECT e.id, w.name, w.version, e.status, e.created_at, e.started_at, e.finished_at
+	SELECT e.id, w.name, w.version, e.status, e.cancel_requested_at IS NOT NULL,
+		e.created_at, e.started_at, e.finished_at
 	FROM executions e JOIN workflows w ON w.id = e.workflow_id`
 
 func scanExecution(row pgx.CollectableRow) (e engine.Execution, err error) {
-	err = row.Scan(&e.ID, &e.Workflow, &e.Version, &e.Status, &e.CreatedAt, &e.StartedAt, &e.FinishedAt)
+	err = row.Scan(&e.ID, &e.Workflow, &e.Version, &e.Status, &e.CancelRequested,
+		&e.CreatedAt, &e.StartedAt, &e.FinishedAt)
 	return e, err
 }
 
-// Unfinished returns the ids of pending and running executions, oldest first.
-// It is not paginated: it is for the dispatcher, not for the API.
-func (s *Store) Unfinished(ctx context.Context) ([]string, error) {
+// RequestCancel records that an execution should be cancelled. The owner acts
+// on it later. It returns ErrConflict if the execution has already finished
+// some other way, and succeeds if it is already cancelled.
+func (s *Store) RequestCancel(ctx context.Context, id string) error {
+	var status engine.Status
+	err := s.pool.QueryRow(ctx, `
+		UPDATE executions SET cancel_requested_at = coalesce(cancel_requested_at, now())
+		WHERE id = $1 AND status IN ('pending', 'running') RETURNING status`, id).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = s.pool.QueryRow(ctx, `SELECT status FROM executions WHERE id = $1`, id).Scan(&status)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return fmt.Errorf("execution %q %w", id, engine.ErrNotFound)
+		case err == nil && status != engine.Cancelled:
+			return fmt.Errorf("execution %q has already %s: %w", id, status, engine.ErrConflict)
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("request cancellation: %w", err)
+	}
+	return nil
+}
+
+// Unfinished returns the ids of pending and running executions, oldest first,
+// and whether cancellation has been requested for each.
+func (s *Store) Unfinished(ctx context.Context) ([]Pending, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id FROM executions
+		SELECT id, cancel_requested_at IS NOT NULL FROM executions
 		WHERE status IN ('pending', 'running') ORDER BY created_at, id`)
 	if err != nil {
 		return nil, fmt.Errorf("list unfinished executions: %w", err)
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Pending])
+}
+
+// Pending is an execution that still needs an owner to finish it.
+type Pending struct {
+	ID              string
+	CancelRequested bool
 }
 
 // ExecutionFilter selects executions. Empty fields match everything.

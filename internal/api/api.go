@@ -33,6 +33,7 @@ type Store interface {
 	CreateExecution(ctx context.Context, workflowName string, key *postgres.IdempotencyKey) (string, bool, error)
 	Execution(ctx context.Context, id string) (engine.Execution, error)
 	Executions(ctx context.Context, filter postgres.ExecutionFilter) ([]engine.Execution, error)
+	RequestCancel(ctx context.Context, id string) error
 	Ping(ctx context.Context) error
 }
 
@@ -66,6 +67,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/workflows/{id}/executions", s.createExecution)
 	mux.HandleFunc("GET /v1/executions", s.listExecutions)
 	mux.HandleFunc("GET /v1/executions/{id}", s.getExecution)
+	mux.HandleFunc("POST /v1/executions/{id}/cancel", s.cancelExecution)
 	mux.HandleFunc("GET /v1/executions/{id}/tasks", s.listTasks)
 
 	return jsonRouteErrors(mux)

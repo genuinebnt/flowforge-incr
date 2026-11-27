@@ -53,6 +53,7 @@ const (
 	CodeVersionMismatch   = "version_mismatch"
 	CodeVersionRequired   = "version_required"
 	CodeKeyReused         = "idempotency_key_reused"
+	CodeConflict          = "conflict"
 )
 
 // ErrorBody is the body of every unsuccessful response.
@@ -72,6 +73,7 @@ type ExecutionSummary struct {
 	WorkflowID      string     `json:"workflow_id"`
 	WorkflowVersion int        `json:"workflow_version"`
 	Status          string     `json:"status"`
+	CancelRequested bool       `json:"cancel_requested,omitzero"`
 	CreatedAt       time.Time  `json:"created_at"`
 	StartedAt       *time.Time `json:"started_at,omitzero"`
 	FinishedAt      *time.Time `json:"finished_at,omitzero"`
