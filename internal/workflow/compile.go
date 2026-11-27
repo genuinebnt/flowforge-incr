@@ -16,7 +16,8 @@ import (
 //
 // Port note: Rust can enforce the same guarantee with module privacy.
 type Workflow struct {
-	def Definition
+	def   Definition
+	order []Task
 }
 
 // Definition returns what the workflow was compiled from. The caller must not
@@ -26,18 +27,20 @@ func (w *Workflow) Definition() Definition { return w.def }
 // Name is the workflow's name.
 func (w *Workflow) Name() string { return w.def.Name }
 
-// Tasks returns the tasks as declared. The caller must not modify them.
-func (w *Workflow) Tasks() []Task { return w.def.Tasks }
+// Order returns the tasks in an order that is safe to execute. Among tasks that
+// are ready, the smallest id comes first. The caller must not modify it.
+func (w *Workflow) Order() []Task { return w.order }
 
-// Compile validates a definition. Which semantic error it reports does not
+// Compile validates a definition and computes its order. Which semantic error it reports does not
 // depend on the order in which tasks are declared.
 func Compile(def Definition) (*Workflow, error) {
 	if err := checkFields(def); err != nil {
 		return nil, err
 	}
 
-	// Walk the tasks in id order, not file order, so that a file with several
-	// problems always reports the same one.
+	// Number the tasks by id, not by file position. Then a file with several
+	// problems always reports the same one. It also means "smallest node first"
+	// in the graph is exactly "smallest id first" here.
 	byID := slices.Clone(def.Tasks)
 	slices.SortFunc(byID, func(a, b Task) int { return strings.Compare(a.ID, b.ID) })
 
@@ -63,12 +66,17 @@ func Compile(def Definition) (*Workflow, error) {
 		}
 	}
 
-	if _, cycle := dag.New(deps).Sort(); cycle != nil {
+	order, cycle := dag.New(deps).Sort()
+	if cycle != nil {
 		path := make([]string, len(cycle))
 		for i, v := range cycle {
 			path[i] = byID[v].ID // and back to names for the message
 		}
 		return nil, &CycleError{Path: path}
 	}
-	return &Workflow{def: def}, nil
+	w := &Workflow{def: def, order: make([]Task, len(order))}
+	for i, v := range order {
+		w.order[i] = byID[v]
+	}
+	return w, nil
 }

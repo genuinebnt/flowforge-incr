@@ -34,3 +34,4 @@ your version will need a different approach.
 | 03-strict-schema | Required fields, no unknown fields, safe names |
 | 04-references | Duplicate and unknown ids; a type that proves validity |
 | 05-cycle-detection | Graph package, Kahn's algorithm, a concrete cycle path |
+| 06-order-command | The order command, tie-breaking, scale, fuzzing |

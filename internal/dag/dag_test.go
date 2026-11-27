@@ -71,6 +71,24 @@ func assertCycle(t *testing.T, deps [][]int, cycle []int) {
 	}
 }
 
+// naiveOrder is a slow, obviously correct version of Sort's promise: repeatedly
+// take the smallest node whose dependencies are all done.
+func naiveOrder(deps [][]int) []int {
+	done := make([]bool, len(deps))
+	var order []int
+	for progressed := true; progressed; {
+		progressed = false
+		for v := range deps {
+			if !done[v] && !slices.ContainsFunc(deps[v], func(u int) bool { return !done[u] }) {
+				done[v], progressed = true, true
+				order = append(order, v)
+				break
+			}
+		}
+	}
+	return order
+}
+
 func TestSortRandomDAGs(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	for range 2000 {
@@ -80,6 +98,9 @@ func TestSortRandomDAGs(t *testing.T) {
 			t.Fatalf("deps %v: false cycle %v", deps, cycle)
 		}
 		assertValidOrder(t, deps, order)
+		if want := naiveOrder(deps); !slices.Equal(order, want) {
+			t.Fatalf("deps %v: order %v, want %v", deps, order, want)
+		}
 	}
 }
 
@@ -109,5 +130,14 @@ func TestSortArbitraryGraphs(t *testing.T) {
 	}
 	if cyclic < 500 || acyclic < 500 {
 		t.Fatalf("generator is lopsided: %d cyclic, %d acyclic", cyclic, acyclic)
+	}
+}
+
+// Run with: go test ./internal/dag/ -run '^$' -bench . -benchmem
+func BenchmarkSort(b *testing.B) {
+	deps := randomDAG(rand.New(rand.NewPCG(5, 6)), 2000, 3)
+	b.ReportAllocs()
+	for b.Loop() {
+		New(deps).Sort()
 	}
 }

@@ -8,6 +8,8 @@
 // problems a graph of references would cause in Rust.
 package dag
 
+import "container/heap"
+
 // Graph is a dependency graph.
 type Graph struct {
 	deps       [][]int // deps[v] lists the nodes v depends on
@@ -32,28 +34,34 @@ func New(deps [][]int) *Graph {
 
 // Sort returns the nodes so that each one follows all of its dependencies. It
 // uses Kahn's algorithm: repeatedly take a node with nothing left to wait for,
-// then tell its dependents. Each node and edge is handled once, so it runs in
-// O(V+E). It uses no recursion, so a very long chain cannot overflow the stack.
+// then tell its dependents. It uses no recursion, so a very long chain cannot
+// overflow the stack.
+//
+// Many orders are usually valid. Among the nodes that are ready, the smallest
+// is always taken first, so the result depends only on the graph. That costs a
+// priority queue, and the run time becomes O((V+E) log V).
 //
 // If the graph has a cycle, order is nil and cycle holds the nodes of one
 // cycle: each depends on the next, and the last depends on the first.
 func (g *Graph) Sort() (order, cycle []int) {
 	n := len(g.deps)
 	waiting := make([]int, n) // unfinished dependencies per node
-	// order doubles as the queue: everything before index `next` has been
-	// processed, and everything after it is ready.
-	order = make([]int, 0, n)
+	ready := &minHeap{}
 	for v := range n {
 		waiting[v] = len(g.deps[v])
 		if waiting[v] == 0 {
-			order = append(order, v)
+			*ready = append(*ready, v) // ascending, so already a valid heap
 		}
 	}
-	for next := 0; next < len(order); next++ {
-		for _, v := range g.dependents[order[next]] {
+
+	order = make([]int, 0, n)
+	for ready.Len() > 0 {
+		u := heap.Pop(ready).(int)
+		order = append(order, u)
+		for _, v := range g.dependents[u] {
 			waiting[v]--
 			if waiting[v] == 0 {
-				order = append(order, v)
+				heap.Push(ready, v)
 			}
 		}
 	}
@@ -91,4 +99,22 @@ func (g *Graph) findCycle(waiting []int) []int {
 		}
 		v = next
 	}
+}
+
+// minHeap implements heap.Interface over ints.
+//
+// Port note: Rust's standard binary heap is a max-heap. Look at how to reverse
+// its ordering.
+type minHeap []int
+
+func (h minHeap) Len() int           { return len(h) }
+func (h minHeap) Less(i, j int) bool { return h[i] < h[j] }
+func (h minHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *minHeap) Push(x any)        { *h = append(*h, x.(int)) }
+
+func (h *minHeap) Pop() any {
+	old := *h
+	last := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return last
 }
