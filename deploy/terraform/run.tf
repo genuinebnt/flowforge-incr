@@ -1,5 +1,5 @@
-# No Cloud Tasks queue: min_instance_count = 1 keeps a dispatcher polling, so
-# parked work needs no outside timer (step 42). Add one only if scaling to zero.
+# min_instance_count = 1 keeps a dispatcher polling, so parked work needs no
+# outside timer. tasks.tf adds Cloud Tasks anyway, as an option, to learn it.
 
 # Cloud Run sends traffic to ONE port per service. The server has two APIs, so
 # it is deployed twice from the same image:
@@ -85,7 +85,7 @@ resource "google_cloud_run_v2_service" "server" {
       }
 
       dynamic "env" {
-        for_each = merge(local.server_env, local.tracing_env, local.metrics_env)
+        for_each = merge(local.server_env, local.tracing_env, local.metrics_env, local.tasks_env)
         content {
           name  = env.key
           value = env.value
@@ -93,7 +93,7 @@ resource "google_cloud_run_v2_service" "server" {
       }
 
       dynamic "env" {
-        for_each = local.server_secrets
+        for_each = merge(local.server_secrets, local.tasks_secrets)
         content {
           name = env.key
           value_source {

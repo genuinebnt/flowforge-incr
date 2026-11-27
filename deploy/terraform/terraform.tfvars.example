@@ -22,3 +22,6 @@ max_server_instances  = 1
 # collector sidecars.
 enable_observability = true
 alert_email          = "" # your address, to be emailed alerts
+
+# Cloud Tasks. Try it with examples/flaky.json.
+enable_cloud_tasks = true

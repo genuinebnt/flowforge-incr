@@ -99,12 +99,14 @@ resource "random_password" "service_key" {
 }
 
 locals {
-  secrets = {
+  secrets = merge(local.tasks_secret_values, {
     database-url = "postgres://flowforge:${random_password.database.result}@${google_sql_database_instance.main.private_ip_address}:5432/flowforge?sslmode=require"
     api-tokens   = var.api_tokens
     service-key  = random_password.service_key.result
-  }
-  secret_names = toset(["database-url", "api-tokens", "service-key"])
+  })
+  # Listed apart from the values: names may drive for_each, secrets may not.
+  secret_names = toset(concat(["database-url", "api-tokens", "service-key"],
+  var.enable_cloud_tasks ? ["wake-token"] : []))
 }
 
 resource "google_secret_manager_secret" "secret" {

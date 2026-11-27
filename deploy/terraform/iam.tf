@@ -8,7 +8,8 @@ resource "google_service_account" "service" {
 
 locals {
   secret_access = {
-    server = ["database-url", "api-tokens", "service-key"]
+    server = concat(["database-url", "api-tokens", "service-key"],
+    var.enable_cloud_tasks ? ["wake-token"] : [])
     worker = ["service-key"] # no database access at all
     audit  = ["database-url"]
   }

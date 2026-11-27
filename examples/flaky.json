@@ -1,0 +1,9 @@
+{
+  "name": "flaky",
+  "tasks": [
+    { "id": "fetch", "duration_ms": 300 },
+    { "id": "unreliable", "duration_ms": 300, "depends_on": ["fetch"],
+      "max_attempts": 4, "fail_attempts": 2, "retry_backoff_ms": 30000 },
+    { "id": "report", "duration_ms": 200, "depends_on": ["unreliable"] }
+  ]
+}

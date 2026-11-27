@@ -69,6 +69,18 @@ variable "alert_email" {
   description = "Where alerts are sent. Empty means alerts show only in the console."
 }
 
+variable "enable_cloud_tasks" {
+  type        = bool
+  default     = false
+  description = "Park long retry waits and have Cloud Tasks call back."
+}
+
+variable "park_after" {
+  type        = string
+  default     = "5s"
+  description = "Waits longer than this are parked."
+}
+
 variable "worker_instances" {
   type    = number
   default = 2
