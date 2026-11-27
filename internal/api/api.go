@@ -111,6 +111,7 @@ func (s *Server) routes() []route {
 		{"GET /v1/executions/{id}/tasks", s.listTasks},
 		{"GET /v1/workflows/{id}/analysis", s.analyzeWorkflow},
 		{"GET /v1/executions/{id}/explain", s.explainExecution},
+		{"GET /v1/workflows/{id}/impact", s.taskImpact},
 		{"GET /v1/openapi.json", serveOpenAPI},
 	}
 }

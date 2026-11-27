@@ -1,7 +1,9 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
+	"strconv"
 
 	"flowforge/internal/analysis"
 	"flowforge/internal/apitypes"
@@ -73,4 +75,34 @@ func (s *Server) explainExecution(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	s.reply(w, r, http.StatusOK, out)
+}
+
+// taskImpact takes the task as a query parameter, because a task id may contain
+// any character, including "/".
+func (s *Server) taskImpact(w http.ResponseWriter, r *http.Request) {
+	var delay uint64
+	if raw := r.URL.Query().Get("delay_ms"); raw != "" {
+		parsed, err := strconv.ParseUint(raw, 10, 64)
+		if err != nil || parsed > workflow.MaxDurationMS {
+			s.fail(w, r, badRequest("delay_ms must be a whole number of milliseconds"))
+			return
+		}
+		delay = parsed
+	}
+	compiled, _, err := s.compiled(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	task := r.URL.Query().Get("task")
+	impact, ok := analysis.Downstream(compiled.Order(), task, delay)
+	if !ok {
+		s.fail(w, r, fmt.Errorf("task %q %w", task, engine.ErrNotFound))
+		return
+	}
+	s.reply(w, r, http.StatusOK, apitypes.Impact{
+		TaskID: impact.TaskID, Direct: append([]string{}, impact.Direct...),
+		Downstream: append([]string{}, impact.Downstream...), SlackMS: impact.SlackMS,
+		DelayMS: impact.DelayMS, MakespanIncreaseMS: impact.MakespanIncreaseMS,
+	})
 }

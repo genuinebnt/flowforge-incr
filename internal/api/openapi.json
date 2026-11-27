@@ -414,6 +414,52 @@
           }
         ]
       }
+    },
+    "/v1/workflows/{id}/impact": {
+      "get": {
+        "summary": "What a task's delay or failure affects",
+        "responses": {
+          "200": {
+            "description": "What a task's delay or failure affects",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Impact"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "task",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "delay_ms",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -851,6 +897,35 @@
             "type": "integer"
           },
           "priority": {
+            "type": "integer"
+          }
+        }
+      },
+      "Impact": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "direct": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "downstream": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "slack_ms": {
+            "type": "integer"
+          },
+          "delay_ms": {
+            "type": "integer"
+          },
+          "makespan_increase_ms": {
             "type": "integer"
           }
         }

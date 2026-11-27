@@ -151,3 +151,13 @@ type Explanation struct {
 	Rank      int      `json:"rank,omitzero"`
 	Priority  int64    `json:"priority"`
 }
+
+// Impact is the answer to GET /v1/workflows/{id}/impact.
+type Impact struct {
+	TaskID             string   `json:"task_id"`
+	Direct             []string `json:"direct"`
+	Downstream         []string `json:"downstream"`
+	SlackMS            uint64   `json:"slack_ms"`
+	DelayMS            uint64   `json:"delay_ms"`
+	MakespanIncreaseMS uint64   `json:"makespan_increase_ms"`
+}
