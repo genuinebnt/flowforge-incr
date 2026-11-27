@@ -46,6 +46,8 @@ func classify(err error) (status int, code, message string) {
 		return http.StatusPreconditionRequired, apitypes.CodeVersionRequired, err.Error()
 	case errors.Is(err, postgres.ErrVersionMismatch):
 		return http.StatusPreconditionFailed, apitypes.CodeVersionMismatch, err.Error()
+	case errors.Is(err, postgres.ErrKeyReused):
+		return http.StatusUnprocessableEntity, apitypes.CodeKeyReused, err.Error()
 	case errors.Is(err, postgres.ErrExists):
 		return http.StatusConflict, apitypes.CodeAlreadyExists, err.Error()
 	case errors.Is(err, errUnsupportedMedia):

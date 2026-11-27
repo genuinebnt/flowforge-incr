@@ -16,11 +16,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"uuid"
 
 	"flowforge/internal/apitypes"
 )
 
-const maxResponseBytes = 32 << 20
+const (
+	maxResponseBytes = 32 << 20
+	startAttempts    = 3
+)
 
 // Client is safe for concurrent use.
 type Client struct {
@@ -134,9 +138,30 @@ func (c *Client) Workflow(ctx context.Context, id string) (apitypes.Workflow, er
 }
 
 // StartExecution starts a run of the workflow's latest version.
-func (c *Client) StartExecution(ctx context.Context, workflowID string) (apitypes.Execution, error) {
+//
+// It may retry, which is only safe because every attempt carries the same
+// idempotency key: the server creates at most one execution for it. Pass "" to
+// have a key generated.
+func (c *Client) StartExecution(ctx context.Context, workflowID, idempotencyKey string) (apitypes.Execution, error) {
+	if idempotencyKey == "" {
+		idempotencyKey = uuid.NewV4().String()
+	}
+	path := "/v1/workflows/" + url.PathEscape(workflowID) + "/executions"
 	var out apitypes.Execution
-	_, err := c.call(ctx, http.MethodPost, "/v1/workflows/"+url.PathEscape(workflowID)+"/executions", nil, &out)
+	var err error
+	for attempt := range startAttempts {
+		if attempt > 0 {
+			select {
+			case <-time.After(time.Duration(attempt) * 200 * time.Millisecond):
+			case <-ctx.Done():
+				return out, err
+			}
+		}
+		_, err = c.call(ctx, http.MethodPost, path, nil, &out, "Idempotency-Key", idempotencyKey)
+		if !IsRetryable(err) {
+			break
+		}
+	}
 	return out, err
 }
 

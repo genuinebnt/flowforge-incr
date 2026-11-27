@@ -51,7 +51,7 @@ func newExecution(t *testing.T, s *postgres.Store) string {
 
 func start(t *testing.T, s *postgres.Store) string {
 	t.Helper()
-	id, err := s.CreateExecution(t.Context(), "w")
+	id, _, err := s.CreateExecution(t.Context(), "w", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,6 +179,58 @@ func TestConcurrentUpdatesHaveOneWinner(t *testing.T) {
 	}
 }
 
+func TestIdempotentCreate(t *testing.T) {
+	s := open(t, pgtest.Schema(t))
+	newExecution(t, s)
+	key := &postgres.IdempotencyKey{Principal: "alice", Key: "k1", RequestHash: []byte("w")}
+
+	var wg sync.WaitGroup
+	ids := make([]string, 12)
+	var fresh atomic.Int32
+	for i := range ids {
+		wg.Go(func() {
+			id, replayed, err := s.CreateExecution(context.Background(), "w", key)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			ids[i] = id
+			if !replayed {
+				fresh.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	slices.Sort(ids)
+	if fresh.Load() != 1 || ids[0] == "" || len(slices.Compact(slices.Clone(ids))) != 1 {
+		t.Fatalf("fresh %d, ids %v", fresh.Load(), ids)
+	}
+	all, err := s.Executions(t.Context(), postgres.ExecutionFilter{Limit: 100})
+	if err != nil || len(all) != 2 {
+		t.Fatalf("executions %d, err %v", len(all), err)
+	}
+
+	other := *key
+	other.RequestHash = []byte("different")
+	if _, _, err := s.CreateExecution(t.Context(), "w", &other); !errors.Is(err, postgres.ErrKeyReused) {
+		t.Fatalf("reuse: %v", err)
+	}
+	other = *key
+	other.Principal = "bob"
+	if id, replayed, err := s.CreateExecution(t.Context(), "w", &other); err != nil || replayed || id == ids[0] {
+		t.Fatalf("keys are per principal: %q %v %v", id, replayed, err)
+	}
+
+	// A failed creation must not use up the key.
+	retry := &postgres.IdempotencyKey{Principal: "alice", Key: "k2", RequestHash: []byte("later")}
+	if _, _, err := s.CreateExecution(t.Context(), "later", retry); !errors.Is(err, engine.ErrNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, replayed, err := s.CreateExecution(t.Context(), "w", retry); err != nil || replayed {
+		t.Fatalf("retry: %v %v", replayed, err)
+	}
+}
+
 func TestPaginationIsCompleteAndStable(t *testing.T) {
 	s := open(t, pgtest.Schema(t))
 	newExecution(t, s)
@@ -214,7 +266,7 @@ func TestPaginationIsCompleteAndStable(t *testing.T) {
 
 func TestNotFound(t *testing.T) {
 	s := open(t, pgtest.Schema(t))
-	_, createErr := s.CreateExecution(t.Context(), "nope")
+	_, _, createErr := s.CreateExecution(t.Context(), "nope", nil)
 	_, workflowErr := s.Workflow(t.Context(), "nope")
 	_, getErr := s.Execution(t.Context(), "ex-nope")
 	_, claimErr := s.Claim(t.Context(), "ex-nope")

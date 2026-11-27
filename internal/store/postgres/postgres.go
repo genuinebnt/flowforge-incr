@@ -3,6 +3,7 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -68,6 +69,8 @@ var (
 	ErrExists = errors.New("already exists")
 	// ErrVersionMismatch means the workflow has moved past the expected version.
 	ErrVersionMismatch = errors.New("version mismatch")
+	// ErrKeyReused means an idempotency key was reused for a different request.
+	ErrKeyReused = errors.New("idempotency key was used for a different request")
 )
 
 // CreateWorkflow stores version 1 of a new workflow. It returns ErrExists if
@@ -177,50 +180,85 @@ func (s *Store) Workflows(ctx context.Context, after string, limit int) ([]Workf
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[WorkflowVersion])
 }
 
+// IdempotencyKey makes CreateExecution safe to repeat.
+type IdempotencyKey struct {
+	Principal   string
+	Key         string
+	RequestHash []byte
+}
+
 // CreateExecution records a pending execution of the latest version of the
-// named workflow and returns its id.
-func (s *Store) CreateExecution(ctx context.Context, name string) (string, error) {
-	id := "ex-" + uuid.NewV7().String()
+// named workflow and returns its id. With a key that was used before for the
+// same request, it returns the earlier id and replayed is true.
+func (s *Store) CreateExecution(ctx context.Context, name string, key *IdempotencyKey) (id string, replayed bool, err error) {
+	id = "ex-" + uuid.NewV7().String()
 
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var workflowID int64
-		var definition []byte
-		err := tx.QueryRow(ctx,
-			`SELECT id, definition FROM workflows WHERE name = $1 ORDER BY version DESC LIMIT 1`,
-			name).Scan(&workflowID, &definition)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("workflow %q %w", name, engine.ErrNotFound)
-		}
-		if err != nil {
-			return err
-		}
-		// Stored data is validated again: it may come from an older release.
-		w, err := workflow.Parse(definition)
-		if err != nil {
-			return fmt.Errorf("stored definition of %q: %w", name, err)
-		}
-
-		if _, err := tx.Exec(ctx,
-			`INSERT INTO executions (id, workflow_id) VALUES ($1, $2)`, id, workflowID); err != nil {
-			return err
-		}
-		_, err = tx.CopyFrom(ctx,
-			pgx.Identifier{"execution_tasks"},
-			[]string{"execution_id", "task_id", "position", "duration_ms", "depends_on"},
-			pgx.CopyFromSlice(len(w.Order()), func(i int) ([]any, error) {
-				t := w.Order()[i]
-				deps := t.DependsOn
-				if deps == nil {
-					deps = []string{}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if key != nil {
+			// A concurrent request with the same key blocks here until the first
+			// one commits or rolls back.
+			tag, err := tx.Exec(ctx, `
+				INSERT INTO idempotency_keys (principal, key, request_hash, execution_id)
+				VALUES ($1, $2, $3, $4) ON CONFLICT (principal, key) DO NOTHING`,
+				key.Principal, key.Key, key.RequestHash, id)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				var hash []byte
+				if err := tx.QueryRow(ctx, `
+					SELECT request_hash, execution_id FROM idempotency_keys
+					WHERE principal = $1 AND key = $2`, key.Principal, key.Key).Scan(&hash, &id); err != nil {
+					return err
 				}
-				return []any{id, t.ID, i, int64(t.DurationMS), deps}, nil
-			}))
-		return err
+				if !bytes.Equal(hash, key.RequestHash) {
+					return ErrKeyReused
+				}
+				replayed = true
+				return nil
+			}
+		}
+		return insertExecution(ctx, tx, id, name)
 	})
 	if err != nil {
-		return "", fmt.Errorf("create execution: %w", err)
+		return "", false, fmt.Errorf("create execution: %w", err)
 	}
-	return id, nil
+	return id, replayed, nil
+}
+
+func insertExecution(ctx context.Context, tx pgx.Tx, id, name string) error {
+	var workflowID int64
+	var definition []byte
+	err := tx.QueryRow(ctx,
+		`SELECT id, definition FROM workflows WHERE name = $1 ORDER BY version DESC LIMIT 1`,
+		name).Scan(&workflowID, &definition)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("workflow %q %w", name, engine.ErrNotFound)
+	}
+	if err != nil {
+		return err
+	}
+	w, err := workflow.Parse(definition)
+	if err != nil {
+		return fmt.Errorf("stored definition of %q: %w", name, err)
+	}
+
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO executions (id, workflow_id) VALUES ($1, $2)`, id, workflowID); err != nil {
+		return err
+	}
+	_, err = tx.CopyFrom(ctx,
+		pgx.Identifier{"execution_tasks"},
+		[]string{"execution_id", "task_id", "position", "duration_ms", "depends_on"},
+		pgx.CopyFromSlice(len(w.Order()), func(i int) ([]any, error) {
+			t := w.Order()[i]
+			deps := t.DependsOn
+			if deps == nil {
+				deps = []string{}
+			}
+			return []any{id, t.ID, i, int64(t.DurationMS), deps}, nil
+		}))
+	return err
 }
 
 const selectExecution = `
