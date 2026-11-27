@@ -13,6 +13,13 @@ completes Phase 5.
 - A message is **never dropped** unless it was saved to `dead_letters` first.
 - `flowforge-audit` is a separate service that only sees the broker.
 
+## Recovery is not instant
+
+A consumer that dies may hold messages it never acknowledged. They return only
+when their lease expires, and with ordering on, later messages of the same
+execution wait behind them. Nothing is lost, but it can take a minute.
+`FLOWFORGE_PUBSUB_REDELIVER_AFTER` (10s to 10m, default 30s) tunes the lease.
+
 ## The limit of the inbox
 
 It protects effects made **in the same database**. For an email or a payment,

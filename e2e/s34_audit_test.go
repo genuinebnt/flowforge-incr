@@ -71,7 +71,7 @@ func TestAuditSurvivesDuplicatesAndRestarts(t *testing.T) {
 	env := []string{"PUBSUB_EMULATOR_HOST=" + fake.Addr, "FLOWFORGE_PUBLISHER=pubsub", "FLOWFORGE_PUBSUB_PROJECT=test"}
 	s := startServer(t, db, env...)
 	audit := buildTool(t, "flowforge-audit", "FLOWFORGE_AUDIT_BIN")
-	auditEnv := append(env, "FLOWFORGE_DATABASE_URL="+db)
+	auditEnv := append(env, "FLOWFORGE_DATABASE_URL="+db, "FLOWFORGE_PUBSUB_REDELIVER_AFTER=10s")
 	first, _ := start(t, audit, auditEnv...)
 
 	s.createWorkflow(newSpec(newTask("a"), newTask("b", "a")))
@@ -86,7 +86,10 @@ func TestAuditSurvivesDuplicatesAndRestarts(t *testing.T) {
 	awaitPublished(t, fake, func(ids []string) bool { return len(ids) >= 14 })
 	start(t, audit, auditEnv...)
 
-	deadline := time.Now().Add(30 * time.Second)
+	// If the first consumer died holding a message, it comes back only when its
+	// lease expires, and ordering holds the rest behind it. That can take a
+	// minute, so the limit is generous. It is a limit, not the usual duration.
+	deadline := time.Now().Add(100 * time.Second)
 	for query(t, db, `SELECT count(*)::int FROM audit_log WHERE execution_id = $1`, e.ID) < 7 {
 		if time.Now().After(deadline) {
 			t.Fatal("audit log incomplete")
