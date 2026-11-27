@@ -1,0 +1,13 @@
+# What "gcloud builds submit" may upload. Everything is left out unless listed,
+# so that terraform.tfvars, state files and other secrets never leave the
+# machine. Check with: gcloud meta list-files-for-upload
+*
+!go.mod
+!go.sum
+!Dockerfile
+!.dockerignore
+!cloudbuild.yaml
+!cmd
+!cmd/**
+!internal
+!internal/**

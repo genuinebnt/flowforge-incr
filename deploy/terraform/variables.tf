@@ -81,6 +81,24 @@ variable "park_after" {
   description = "Waits longer than this are parked."
 }
 
+variable "enable_cloud_build" {
+  type        = bool
+  default     = false
+  description = "Create what Cloud Build needs."
+}
+
+variable "github_repository" {
+  type        = string
+  default     = ""
+  description = "owner/name. When set, its master branch may push images without a key."
+}
+
+variable "github_repository_id" {
+  type        = string
+  default     = ""
+  description = "The numeric id: gh api repos/OWNER/NAME --jq .id"
+}
+
 variable "worker_instances" {
   type    = number
   default = 2

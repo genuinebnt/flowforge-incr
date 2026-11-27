@@ -8,6 +8,8 @@ locals {
     "monitoring.googleapis.com", "cloudtrace.googleapis.com",
     "telemetry.googleapis.com", "logging.googleapis.com",
     "cloudtasks.googleapis.com",
+    "cloudbuild.googleapis.com", "storage.googleapis.com",
+    "iamcredentials.googleapis.com", "sts.googleapis.com",
   ]
 }
 

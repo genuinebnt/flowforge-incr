@@ -23,5 +23,10 @@ max_server_instances  = 1
 enable_observability = true
 alert_email          = "" # your address, to be emailed alerts
 
+# Cloud Build, and keyless pushes from GitHub Actions.
+enable_cloud_build = true
+# github_repository    = "you/flowforge"
+# github_repository_id = "123456789"
+
 # Cloud Tasks. Try it with examples/flaky.json.
 enable_cloud_tasks = true

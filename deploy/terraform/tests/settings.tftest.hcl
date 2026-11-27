@@ -79,5 +79,33 @@ run "everything" {
   variables {
     enable_observability = true
     enable_cloud_tasks   = true
+    enable_cloud_build   = true
   }
+}
+
+run "build_and_github" {
+  command = plan
+  variables {
+    enable_cloud_build   = true
+    github_repository    = "someone/flowforge"
+    github_repository_id = "123456789"
+  }
+
+  assert {
+    condition     = strcontains(google_iam_workload_identity_pool_provider.github[0].attribute_condition, "assertion.repository_id == '123456789'")
+    error_message = "Only the named repository may sign in."
+  }
+  assert {
+    condition     = length(google_storage_bucket.build_source) == 1
+    error_message = "Cloud Build needs its own source bucket."
+  }
+}
+
+# Leaving out the id must fail, not produce a condition that matches nothing or too much.
+run "github_without_id_is_refused" {
+  command = plan
+  variables {
+    github_repository = "someone/flowforge"
+  }
+  expect_failures = [google_iam_workload_identity_pool_provider.github]
 }
