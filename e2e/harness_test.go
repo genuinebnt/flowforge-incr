@@ -50,7 +50,7 @@ type result struct {
 
 func run(t *testing.T, args ...string) result {
 	t.Helper()
-	return runCmd(t, exec.Command(binary, args...))
+	return runCmd(t, command("", args...))
 }
 
 func runCmd(t *testing.T, cmd *exec.Cmd) result {
@@ -121,4 +121,17 @@ func assertFails(t *testing.T, r result, fragments ...string) {
 	if slices.ContainsFunc(fragments, func(f string) bool { return !strings.Contains(r.stderr, f) }) {
 		t.Fatalf("stderr %q lacks one of %q", r.stderr, fragments)
 	}
+}
+
+// command prepares the binary with a database URL. The variable is always set,
+// even to "", so a developer's own value never leaks into a test.
+func command(databaseURL string, args ...string) *exec.Cmd {
+	cmd := exec.Command(binary, args...)
+	cmd.Env = append(os.Environ(), "FLOWFORGE_DATABASE_URL="+databaseURL)
+	return cmd
+}
+
+func runDB(t *testing.T, databaseURL string, args ...string) result {
+	t.Helper()
+	return runCmd(t, command(databaseURL, args...))
 }

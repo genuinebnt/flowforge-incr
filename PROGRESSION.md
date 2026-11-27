@@ -36,3 +36,4 @@ your version will need a different approach.
 | 05-cycle-detection | Graph package, Kahn's algorithm, a concrete cycle path |
 | 06-order-command | The order command, tie-breaking, scale, fuzzing |
 | 07-sequential-executor | Run tasks in order, in memory; handle signals |
+| 08-postgres-persistence | Definitions and execution state in PostgreSQL |
