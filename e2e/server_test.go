@@ -81,7 +81,7 @@ func startServer(t *testing.T, databaseURL string, env ...string) *server {
 		"FLOWFORGE_DATABASE_URL="+databaseURL, "FLOWFORGE_LISTEN=127.0.0.1:0",
 		// Tests run open unless they pass tokens in env, which comes later in the
 		// list and therefore wins.
-		"FLOWFORGE_AUTH=disabled", "FLOWFORGE_API_TOKENS=")
+		"FLOWFORGE_AUTH=disabled", "FLOWFORGE_API_TOKENS=", "FLOWFORGE_RATE_LIMIT=off")
 	cmd.Env = append(cmd.Env, env...)
 	logs := &lockedBuffer{}
 	cmd.Stderr = logs
