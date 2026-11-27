@@ -39,3 +39,4 @@ your version will need a different approach.
 | 08-postgres-persistence | Definitions and execution state in PostgreSQL |
 | 09-ownership-recovery | Single owner, crash recovery, resume (end of Phase 1) |
 | 10-http-server | REST for workflows, one error format, health checks |
+| 11-executions-dispatcher | Execution endpoints; background dispatcher; automatic recovery |

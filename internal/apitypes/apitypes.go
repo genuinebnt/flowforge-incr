@@ -57,3 +57,40 @@ type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
+
+// ExecutionSummary describes an execution without its tasks.
+type ExecutionSummary struct {
+	ID              string     `json:"id"`
+	WorkflowID      string     `json:"workflow_id"`
+	WorkflowVersion int        `json:"workflow_version"`
+	Status          string     `json:"status"`
+	CreatedAt       time.Time  `json:"created_at"`
+	StartedAt       *time.Time `json:"started_at,omitzero"`
+	FinishedAt      *time.Time `json:"finished_at,omitzero"`
+}
+
+// Execution is an execution with its tasks, in execution order.
+type Execution struct {
+	ExecutionSummary
+	Tasks []Task `json:"tasks"`
+}
+
+// Task is the progress of one task.
+type Task struct {
+	ID         string   `json:"id"`
+	Status     string   `json:"status"`
+	Attempts   int      `json:"attempts"`
+	DurationMS uint64   `json:"duration_ms"`
+	DependsOn  []string `json:"depends_on"`
+	Error      string   `json:"error,omitzero"`
+}
+
+// ExecutionList is the answer to GET /v1/executions.
+type ExecutionList struct {
+	Items []ExecutionSummary `json:"items"`
+}
+
+// TaskList is the answer to GET /v1/executions/{id}/tasks.
+type TaskList struct {
+	Items []Task `json:"items"`
+}
