@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json/v2"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -86,7 +87,7 @@ func startServer(t *testing.T, databaseURL string, env ...string) *server {
 		// list and therefore wins.
 		"FLOWFORGE_AUTH=disabled", "FLOWFORGE_API_TOKENS=", "FLOWFORGE_RATE_LIMIT=off",
 		"FLOWFORGE_SERVICE_AUTH=disabled", "FLOWFORGE_SERVICE_KEYS=")
-	cmd.Env = append(cmd.Env, env...)
+	cmd.Env = append(cmd.Env, env...) // later entries win
 	logs := &lockedBuffer{}
 	cmd.Stderr = logs
 	stdout, err := cmd.StdoutPipe()
@@ -223,4 +224,16 @@ func (sp spec) json(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// freeAddress reserves a loopback port for a process that must keep the same
+// address across restarts. Another program could take it in between.
+func freeAddress(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().String()
 }
