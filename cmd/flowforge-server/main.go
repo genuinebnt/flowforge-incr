@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"flowforge/internal/api"
 	"flowforge/internal/auth"
 	"flowforge/internal/engine"
+	"flowforge/internal/outbox"
 	"flowforge/internal/ratelimit"
 	"flowforge/internal/scheduler"
 	"flowforge/internal/store/postgres"
@@ -132,6 +134,24 @@ func run(ctx context.Context, log *slog.Logger) error {
 	// Deferred calls run in reverse order: this waits for executions to stop
 	// before the store, deferred earlier, is closed.
 	defer func() { stopWork(); <-dispatching }()
+
+	// startBackground runs a loop until the server stops, and waits for it before
+	// the store closes. It uses workCtx, so it keeps working while executions
+	// drain and their last events are written.
+	var background sync.WaitGroup
+	startBackground := func(loop func(context.Context)) {
+		background.Go(func() { loop(workCtx) })
+	}
+	defer func() { stopWork(); background.Wait() }()
+
+	switch publisher := envOr("FLOWFORGE_PUBLISHER", "off"); publisher {
+	case "off": // messages accumulate until a relay is configured
+	case "stderr":
+		relay := &outbox.Relay{Source: store, Publisher: &outbox.WriterPublisher{W: os.Stderr}, Log: log}
+		startBackground(relay.Run)
+	default:
+		return fmt.Errorf("unknown FLOWFORGE_PUBLISHER %q", publisher)
+	}
 
 	server := &http.Server{
 		Handler: (&api.Server{

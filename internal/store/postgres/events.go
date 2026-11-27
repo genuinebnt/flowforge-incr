@@ -17,14 +17,23 @@ import (
 // Incrementing the counter locks the execution row until commit, which is what
 // puts one execution's events in a single order.
 func emit(ctx context.Context, tx pgx.Tx, executionID string, kind event.Type, e event.Event) error {
+	// One statement: number the event, log it and queue it for publishing.
 	_, err := tx.Exec(ctx, `
 		WITH next AS (
 			UPDATE executions SET last_event_seq = last_event_seq + 1
 			WHERE id = $1 RETURNING last_event_seq
+		), logged AS (
+			INSERT INTO execution_events (execution_id, seq, type, task_id, detail, attempt)
+			SELECT $1, last_event_seq, $2, $3, $4, $5 FROM next
+			RETURNING *
 		)
-		INSERT INTO execution_events (execution_id, seq, type, task_id, detail, attempt)
-		SELECT $1, last_event_seq, $2, $3, $4, $5 FROM next`,
-		executionID, string(kind), e.TaskID, e.Detail, e.Attempt)
+		INSERT INTO outbox (execution_id, seq, payload)
+		SELECT execution_id, seq, jsonb_strip_nulls(jsonb_build_object(
+			'version', $6::int, 'execution_id', execution_id, 'seq', seq, 'type', type,
+			'task_id', nullif(task_id, ''), 'detail', nullif(detail, ''),
+			'attempt', nullif(attempt, 0), 'at', occurred_at))
+		FROM logged`,
+		executionID, string(kind), e.TaskID, e.Detail, e.Attempt, event.SchemaVersion)
 	if err != nil {
 		return fmt.Errorf("record event %s: %w", kind, err)
 	}

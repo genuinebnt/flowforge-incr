@@ -7,9 +7,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"flowforge/internal/engine"
 	"flowforge/internal/event"
+	"flowforge/internal/outbox"
 	"flowforge/internal/pgtest"
 	"flowforge/internal/store/postgres"
 	"flowforge/internal/workflow"
@@ -99,5 +101,78 @@ func TestEventsOfAnUnknownExecution(t *testing.T) {
 	s := open(t, pgtest.Schema(t))
 	if _, err := s.Events(t.Context(), "ex-nope", 0, 10); !errors.Is(err, engine.ErrNotFound) {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestOutboxMatchesTheEventLog(t *testing.T) {
+	s := open(t, pgtest.Schema(t))
+	id := newExecution(t, s)
+	if _, err := (&engine.Executor{Store: s, Runner: engine.Sleeper}).Execute(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	logged, err := s.Events(t.Context(), id, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A failure part way leaves the rest pending.
+	var sent []event.Event
+	n, err := s.WithPending(t.Context(), 100, func(m []outbox.Message) (int, error) {
+		sent = append(sent, m[0].Event, m[1].Event)
+		return 2, errors.New("down")
+	})
+	if n != 2 || err == nil {
+		t.Fatalf("%d %v", n, err)
+	}
+	for {
+		n, err := s.WithPending(t.Context(), 3, func(m []outbox.Message) (int, error) {
+			for _, msg := range m {
+				sent = append(sent, msg.Event)
+			}
+			return len(m), nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			break
+		}
+	}
+	if len(sent) != len(logged) {
+		t.Fatalf("published %d, logged %d", len(sent), len(logged))
+	}
+	for i := range sent {
+		got, want := sent[i], logged[i]
+		if !got.At.Equal(want.At) {
+			t.Fatalf("time %v, want %v", got.At, want.At)
+		}
+		got.At, want.At = time.Time{}, time.Time{}
+		if got != want {
+			t.Fatalf("message %d: %+v, want %+v", i, got, want)
+		}
+	}
+	if count, _, err := s.OutboxBacklog(t.Context()); err != nil || count != 0 {
+		t.Fatalf("%d %v", count, err)
+	}
+}
+
+// While one relay holds the batch, another gets nothing.
+func TestOnlyOneRelayAtATime(t *testing.T) {
+	url := pgtest.Schema(t)
+	a, b := open(t, url), open(t, url)
+	newExecution(t, a)
+	called := false
+	_, err := a.WithPending(t.Context(), 10, func(m []outbox.Message) (int, error) {
+		n, err := b.WithPending(t.Context(), 10, func([]outbox.Message) (int, error) {
+			called = true
+			return 0, nil
+		})
+		if n != 0 || err != nil {
+			t.Errorf("second relay: %d %v", n, err)
+		}
+		return len(m), nil
+	})
+	if err != nil || called {
+		t.Fatalf("%v, second relay ran: %v", err, called)
 	}
 }
