@@ -1,0 +1,32 @@
+# A project-specific name: a generic DATABASE_URL from the shell must never
+# point the tests at some other project's database.
+FLOWFORGE_TEST_DATABASE_URL ?= postgres://flowforge:flowforge@127.0.0.1:55440/flowforge?sslmode=disable
+
+.PHONY: build db db-down test test-short lint fuzz bench
+
+build:
+	go build -o bin/flowforge ./cmd/flowforge
+
+db:
+	docker compose up -d --wait
+
+db-down:
+	docker compose down
+
+# Everything, including PostgreSQL and process-restart tests.
+test: db
+	FLOWFORGE_TEST_DATABASE_URL='$(FLOWFORGE_TEST_DATABASE_URL)' go test -race -count=1 -timeout 3m ./cmd/... ./internal/... ./e2e/...
+
+# No Docker needed; database tests are skipped.
+test-short:
+	go test -count=1 ./cmd/... ./internal/... ./e2e/...
+
+lint:
+	@test -z "$$(gofmt -l cmd internal e2e)" || { gofmt -l cmd internal e2e; exit 1; }
+	go vet ./cmd/... ./internal/... ./e2e/...
+
+fuzz:
+	go test ./internal/workflow/ -run '^$$' -fuzz FuzzParse -fuzztime 30s
+
+bench:
+	go test ./internal/dag/ -run '^$$' -bench . -benchmem
