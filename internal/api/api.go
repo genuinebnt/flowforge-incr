@@ -12,6 +12,7 @@ import (
 	"net/http"
 
 	"flowforge/internal/apitypes"
+	"flowforge/internal/engine"
 	"flowforge/internal/store/postgres"
 	"flowforge/internal/workflow"
 )
@@ -26,6 +27,9 @@ type Store interface {
 	SaveWorkflow(ctx context.Context, w *workflow.Workflow) (postgres.WorkflowVersion, bool, error)
 	Workflow(ctx context.Context, name string) (postgres.StoredWorkflow, error)
 	Workflows(ctx context.Context) ([]postgres.WorkflowVersion, error)
+	CreateExecution(ctx context.Context, workflowName string) (string, error)
+	Execution(ctx context.Context, id string) (engine.Execution, error)
+	Executions(ctx context.Context, unfinishedOnly bool) ([]engine.Execution, error)
 	Ping(ctx context.Context) error
 }
 
@@ -37,6 +41,8 @@ type Store interface {
 type Server struct {
 	Store Store
 	Log   *slog.Logger
+	// Wake, if set, is called after new work has been created.
+	Wake func()
 }
 
 // Handler builds the routes.
@@ -52,6 +58,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/workflows", s.createWorkflow)
 	mux.HandleFunc("GET /v1/workflows", s.listWorkflows)
 	mux.HandleFunc("GET /v1/workflows/{id}", s.getWorkflow)
+
+	mux.HandleFunc("POST /v1/workflows/{id}/executions", s.createExecution)
+	mux.HandleFunc("GET /v1/executions", s.listExecutions)
+	mux.HandleFunc("GET /v1/executions/{id}", s.getExecution)
+	mux.HandleFunc("GET /v1/executions/{id}/tasks", s.listTasks)
 
 	return jsonRouteErrors(mux)
 }

@@ -20,10 +20,27 @@ import (
 // Store is safe for concurrent use.
 type Store struct{ pool *pgxpool.Pool }
 
+// Option adjusts how Open connects.
+type Option func(*pgxpool.Config)
+
+// WithMinPoolSize makes sure the pool may grow to at least n connections. Each
+// claim keeps one connection for as long as it is held, so a process running
+// many executions needs room for them and for everything else.
+func WithMinPoolSize(n int) Option {
+	return func(c *pgxpool.Config) { c.MaxConns = max(c.MaxConns, int32(n)) }
+}
+
 // Open connects to the database and brings its schema up to date. The caller
 // must call Close.
-func Open(ctx context.Context, url string) (*Store, error) {
-	pool, err := pgxpool.New(ctx, url)
+func Open(ctx context.Context, url string, options ...Option) (*Store, error) {
+	config, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("database configuration: %w", err)
+	}
+	for _, option := range options {
+		option(config)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		return nil, fmt.Errorf("database configuration: %w", err)
 	}
