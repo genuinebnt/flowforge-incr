@@ -3,10 +3,12 @@ package workflow
 import (
 	"slices"
 	"strings"
+
+	"flowforge/internal/dag"
 )
 
-// Workflow is a validated definition: values are usable, ids are unique and
-// every dependency exists.
+// Workflow is a validated definition: values are usable, ids are unique, every
+// dependency exists and there is no cycle.
 //
 // Its fields are private and only Compile creates one. So any code holding a
 // *Workflow knows these rules hold and never checks them again. This is the
@@ -48,12 +50,25 @@ func Compile(def Definition) (*Workflow, error) {
 		}
 		index[t.ID] = i
 	}
-	for _, t := range byID {
-		for _, dep := range t.DependsOn {
-			if _, ok := index[dep]; !ok {
-				return nil, &UnknownDependencyError{Task: t.ID, Dependency: dep}
+
+	// Translate dependency names to node numbers for the graph package.
+	deps := make([][]int, len(byID))
+	for v, t := range byID {
+		for _, name := range t.DependsOn {
+			u, ok := index[name]
+			if !ok {
+				return nil, &UnknownDependencyError{Task: t.ID, Dependency: name}
 			}
+			deps[v] = append(deps[v], u)
 		}
+	}
+
+	if _, cycle := dag.New(deps).Sort(); cycle != nil {
+		path := make([]string, len(cycle))
+		for i, v := range cycle {
+			path[i] = byID[v].ID // and back to names for the message
+		}
+		return nil, &CycleError{Path: path}
 	}
 	return &Workflow{def: def}, nil
 }
