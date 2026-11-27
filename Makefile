@@ -48,3 +48,4 @@ smoke:
 # Checks the Terraform without a Google account.
 cloud-check:
 	scripts/terraform-check.sh
+	scripts/terraform-pause-check.sh

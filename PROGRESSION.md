@@ -150,3 +150,4 @@ These change deployment files, not the programs. Each one is optional.
 | 53-cloud-observability | Collector sidecar, Cloud Monitoring dashboard and alerts, Cloud Trace |
 | 54-cloud-tasks | A Cloud Tasks queue with its identities, to wake parked work |
 | 55-cloud-build | Cloud Build, and GitHub Actions sign-in without stored keys |
+| 56-load-balancer-armor | HTTPS load balancer and Cloud Armor; fixes reading the caller's address |

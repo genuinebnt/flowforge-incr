@@ -23,6 +23,10 @@ max_server_instances  = 1
 enable_observability = true
 alert_email          = "" # your address, to be emailed alerts
 
+# Load balancer and Cloud Armor. Billed by the hour: turn on only to study it.
+enable_load_balancer = false
+# domain             = "flowforge.example.com"
+
 # Cloud Build, and keyless pushes from GitHub Actions.
 enable_cloud_build = true
 # github_repository    = "you/flowforge"

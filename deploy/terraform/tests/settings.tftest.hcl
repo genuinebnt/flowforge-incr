@@ -80,6 +80,8 @@ run "everything" {
     enable_observability = true
     enable_cloud_tasks   = true
     enable_cloud_build   = true
+    enable_load_balancer = true
+    domain               = "flowforge.example.com"
   }
 }
 
@@ -108,4 +110,33 @@ run "github_without_id_is_refused" {
     github_repository = "someone/flowforge"
   }
   expect_failures = [google_iam_workload_identity_pool_provider.github]
+}
+
+run "load_balancer" {
+  command = plan
+  variables {
+    enable_load_balancer = true
+    domain               = "flowforge.example.com"
+  }
+
+  assert {
+    condition     = google_cloud_run_v2_service.server["api"].ingress == "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
+    error_message = "The run.app address must not offer a way around Cloud Armor."
+  }
+  assert {
+    condition     = google_cloud_run_v2_service.server["scheduler"].ingress == "INGRESS_TRAFFIC_INTERNAL_ONLY"
+    error_message = "The scheduler stays private."
+  }
+  assert {
+    condition     = google_compute_global_forwarding_rule.https[0].port_range == "443"
+    error_message = "HTTPS only."
+  }
+}
+
+run "load_balancer_without_domain_is_refused" {
+  command = plan
+  variables {
+    enable_load_balancer = true
+  }
+  expect_failures = [google_compute_managed_ssl_certificate.lb]
 }
