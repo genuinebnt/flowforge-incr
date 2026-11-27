@@ -5,7 +5,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"flowforge/internal/workflow"
@@ -96,8 +95,8 @@ type Claim interface {
 	StartTask(ctx context.Context, taskID string) error
 	// SucceedTask marks a running task succeeded.
 	SucceedTask(ctx context.Context, taskID string) error
-	// FailTask marks a running task failed, every pending task skipped and the
-	// execution failed.
+	// FailTask marks a running task failed, other running tasks cancelled, every
+	// pending task skipped and the execution failed.
 	FailTask(ctx context.Context, taskID, reason string) error
 	// Cancel marks running tasks cancelled, pending tasks skipped and the
 	// execution cancelled.
@@ -140,141 +139,4 @@ type Event struct {
 	TaskID string
 	Status Status
 	Error  string
-}
-
-// persistTimeout bounds the writes that must survive cancellation.
-const persistTimeout = 10 * time.Second
-
-// Executor runs executions one task at a time.
-type Executor struct {
-	Store  Store
-	Runner Runner
-	// Claimed, if set, is called once ownership has been obtained.
-	Claimed func()
-	// Observe, if set, is called after each change is persisted.
-	Observe func(Event)
-}
-
-// Execute starts or resumes an execution and runs it to a terminal status,
-// which it returns. Tasks already recorded as succeeded are not run again. A
-// finished execution is returned unchanged.
-//
-// A task error fails the execution and is not an error from Execute. If ctx is
-// cancelled with the cause ErrCancelRequested, or cancellation was requested
-// through the store, the execution is cancelled. If ctx is cancelled for any
-// other reason, Execute returns ErrInterrupted and the execution stays
-// resumable.
-func (e *Executor) Execute(ctx context.Context, executionID string) (Status, error) {
-	claim, err := e.Store.Claim(ctx, executionID)
-	if err != nil {
-		return "", interrupted(ctx, err)
-	}
-	defer claim.Release()
-	if e.Claimed != nil {
-		e.Claimed()
-	}
-
-	exec := claim.Execution()
-	if exec.Status.Terminal() {
-		return exec.Status, nil
-	}
-	if exec.CancelRequested {
-		return cancelExecution(ctx, claim)
-	}
-	// stopped handles a context that ended before the work did.
-	stopped := func() (Status, error) {
-		if errors.Is(context.Cause(ctx), ErrCancelRequested) {
-			return cancelExecution(ctx, claim)
-		}
-		return "", ErrInterrupted
-	}
-
-	succeeded := make(map[string]bool, len(exec.Tasks))
-	for _, t := range exec.Tasks {
-		if t.Status == Succeeded {
-			succeeded[t.Task.ID] = true
-		}
-	}
-
-	for _, t := range exec.Tasks {
-		id := t.Task.ID
-		if succeeded[id] {
-			continue
-		}
-		if ctx.Err() != nil {
-			return stopped()
-		}
-		// Guard the core invariant against a corrupt stored order.
-		for _, dep := range t.Task.DependsOn {
-			if !succeeded[dep] {
-				return "", fmt.Errorf("%w: task %s is ordered before its dependency %s", ErrConflict, id, dep)
-			}
-		}
-
-		if err := claim.StartTask(ctx, id); err != nil {
-			switch {
-			case errors.Is(err, ErrCancelRequested):
-				return cancelExecution(ctx, claim)
-			case ctx.Err() != nil:
-				return stopped()
-			}
-			return "", err
-		}
-		e.observe(Event{TaskID: id, Status: Running})
-
-		runErr := e.Runner.Run(ctx, executionID, t.Task)
-		if runErr != nil && ctx.Err() != nil {
-			// Unless this is a cancellation, the task stays running and is
-			// retried on resume.
-			return stopped()
-		}
-
-		// The outcome is known, so record it even if ctx has just been cancelled.
-		if err := persist(ctx, func(ctx context.Context) error {
-			if runErr != nil {
-				return claim.FailTask(ctx, id, runErr.Error())
-			}
-			return claim.SucceedTask(ctx, id)
-		}); err != nil {
-			return "", err
-		}
-		if runErr != nil {
-			e.observe(Event{TaskID: id, Status: Failed, Error: runErr.Error()})
-			return Failed, nil
-		}
-		succeeded[id] = true
-		e.observe(Event{TaskID: id, Status: Succeeded})
-	}
-
-	if err := persist(ctx, claim.Succeed); err != nil {
-		return "", err
-	}
-	return Succeeded, nil
-}
-
-func (e *Executor) observe(ev Event) {
-	if e.Observe != nil {
-		e.Observe(ev)
-	}
-}
-
-func cancelExecution(ctx context.Context, claim Claim) (Status, error) {
-	if err := persist(ctx, claim.Cancel); err != nil {
-		return "", err
-	}
-	return Cancelled, nil
-}
-
-func persist(ctx context.Context, write func(context.Context) error) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), persistTimeout)
-	defer cancel()
-	return write(ctx)
-}
-
-// interrupted reports err as ErrInterrupted when cancellation caused it.
-func interrupted(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
-		return fmt.Errorf("%w: %w", ErrInterrupted, err)
-	}
-	return err
 }
