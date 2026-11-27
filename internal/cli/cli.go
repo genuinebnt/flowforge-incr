@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"flowforge/internal/client"
+	"flowforge/internal/event"
 	"flowforge/internal/workflow"
 )
 
@@ -44,6 +45,7 @@ Against a server (` + APIEnv + `, default ` + defaultAPI + `):
   execution list [--workflow ID] [--status STATUS]
                              list executions, newest first
   execution get <id>         show an execution and its tasks
+  execution watch <id>       follow an execution's events until it ends
   execution explain <id>     say why each task is ready, blocked or done
   execution cancel <id>      ask for an execution to be cancelled
 
@@ -61,14 +63,12 @@ type app struct {
 	out    *bufio.Writer
 	errOut io.Writer
 	getenv func(string) string
-	// pollInterval is how often --wait asks for news.
-	pollInterval time.Duration
 }
 
 // Run executes one command and returns the process exit code: 0 on success and
 // 1 otherwise. Results go to out and diagnostics to errOut.
 func Run(ctx context.Context, args []string, out, errOut io.Writer, getenv func(string) string) int {
-	a := &app{out: bufio.NewWriter(out), errOut: errOut, getenv: getenv, pollInterval: 200 * time.Millisecond}
+	a := &app{out: bufio.NewWriter(out), errOut: errOut, getenv: getenv}
 	err := a.dispatch(ctx, args)
 	if flushErr := a.out.Flush(); err == nil && flushErr != nil {
 		err = fmt.Errorf("write output: %w", flushErr)
@@ -208,6 +208,10 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 				}
 				return t.Flush()
 			})
+		})
+	case "execution watch":
+		return one(func(id string) error {
+			return remote(func(c *client.Client) error { return a.follow(ctx, c, id) })
 		})
 	case "execution get":
 		return one(func(id string) error {
@@ -390,46 +394,38 @@ func (a *app) start(ctx context.Context, c *client.Client, workflowID, key strin
 	return a.follow(ctx, c, e.ID)
 }
 
-// follow polls an execution and prints each task status change until it ends.
-//
-// Polling is crude: it can miss a change that comes and goes between two polls,
-// and it asks even when nothing happens. Step 31 replaces it with a stream.
+// follow streams an execution's events and prints each change until it ends.
 //
 // Interrupting only stops watching. The execution belongs to the server.
 func (a *app) follow(ctx context.Context, c *client.Client, id string) error {
-	seen := map[string]string{}
-	ticker := time.NewTicker(a.pollInterval)
-	defer ticker.Stop()
-	for {
-		e, err := c.Execution(ctx, id)
-		switch {
-		case ctx.Err() != nil:
-			fmt.Fprintf(a.errOut, "stopped watching; execution %s continues on the server\n", id)
-			return errReported
-		case client.IsRetryable(err):
-			// The server may be restarting. Keep watching.
-		case err != nil:
-			return err
+	var last event.Type
+	err := c.Watch(ctx, id, 0, func(e event.Event) error {
+		last = e.Type
+		switch kind, what, _ := strings.Cut(string(e.Type), "."); {
+		case e.Type.Final():
+			a.printf("execution %s %s\n", id, what)
+		case kind != "task":
+		case e.Type == event.TaskStarted:
+			a.printf("task %s running\n", e.TaskID)
+		case e.Type == event.TaskRetryScheduled:
+			a.printf("task %s will retry: %s\n", e.TaskID, e.Detail)
+		case e.Detail != "":
+			a.printf("task %s %s: %s\n", e.TaskID, what, e.Detail)
 		default:
-			for _, task := range e.Tasks {
-				if task.Status != seen[task.ID] && task.Status != "pending" {
-					a.printf("task %s %s\n", task.ID, task.Status)
-				}
-				seen[task.ID] = task.Status
-			}
-			if e.Status != "pending" && e.Status != "running" {
-				a.printf("execution %s %s\n", id, e.Status)
-				if e.Status != "succeeded" {
-					return errReported
-				}
-				return nil
-			}
+			a.printf("task %s %s\n", e.TaskID, what)
 		}
-		select {
-		case <-ticker.C:
-		case <-ctx.Done():
-		}
+		return nil
+	})
+	switch {
+	case ctx.Err() != nil:
+		fmt.Fprintf(a.errOut, "stopped watching; execution %s continues on the server\n", id)
+		return errReported
+	case err != nil:
+		return err
+	case last != event.ExecutionSucceeded:
+		return errReported
 	}
+	return nil
 }
 
 // printf writes progress immediately. A write error is sticky in the buffered

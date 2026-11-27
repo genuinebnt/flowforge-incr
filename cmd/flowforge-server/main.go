@@ -88,6 +88,10 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return errors.New("FLOWFORGE_DRAIN_TIMEOUT must be a duration such as 20s")
 	}
 	drain := make(chan struct{}) // closed to begin a gentle stop
+	heartbeat, err := time.ParseDuration(envOr("FLOWFORGE_STREAM_HEARTBEAT", "15s"))
+	if err != nil || heartbeat <= 0 {
+		return errors.New("FLOWFORGE_STREAM_HEARTBEAT must be a positive duration")
+	}
 	policy, err := analysis.PolicyByName(envOr("FLOWFORGE_SCHEDULING_POLICY", analysis.CriticalPathFirst.Name))
 	if err != nil {
 		return err
@@ -133,14 +137,8 @@ func run(ctx context.Context, log *slog.Logger) error {
 		Handler: (&api.Server{
 			Store: store, Log: log, Wake: dispatcher.Wake, Tokens: tokens, RateLimit: limit,
 			Policy: policy, MaxParallel: parallelism,
-			Draining: func() bool {
-				select {
-				case <-drain:
-					return true
-				default:
-					return false
-				}
-			},
+			Drain:           drain,
+			StreamHeartbeat: heartbeat,
 			// Ten failed sign-ins, then one more every ten seconds.
 			AuthFailures: ratelimit.New(0.1, 10, nil),
 		}).Handler(),
