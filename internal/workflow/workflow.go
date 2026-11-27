@@ -58,51 +58,47 @@ type wireTask struct {
 	DependsOn  []*string `json:"depends_on"` // optional
 }
 
-// Parse decodes and checks a JSON definition. Every error it returns is an
-// *InvalidError.
+// Parse decodes and validates a JSON definition.
 //
 // It is deliberately strict. Field names are case sensitive, and unknown or
 // repeated fields are rejected. Otherwise a typo such as "depend_on" would be
 // ignored, and a task would quietly lose its dependency and run too early.
-func Parse(data []byte) (Definition, error) {
+func Parse(data []byte) (*Workflow, error) {
 	var wire *wireDefinition
 	// json/v2 is already case sensitive and rejects repeated names, trailing
 	// data and invalid UTF-8. Unknown members must be asked for.
 	if err := json.Unmarshal(data, &wire, json.RejectUnknownMembers(true)); err != nil {
-		return Definition{}, &InvalidError{Reason: err.Error()}
+		return nil, &InvalidError{Reason: err.Error()}
 	}
 	switch {
 	case wire == nil:
-		return Definition{}, invalidf("the document is null")
+		return nil, invalidf("the document is null")
 	case wire.Name == nil:
-		return Definition{}, invalidf(`missing field "name"`)
+		return nil, invalidf(`missing field "name"`)
 	case wire.Tasks == nil:
-		return Definition{}, invalidf(`missing field "tasks"`)
+		return nil, invalidf(`missing field "tasks"`)
 	}
 
 	def := Definition{Name: *wire.Name, Tasks: make([]Task, len(*wire.Tasks))}
 	for i, t := range *wire.Tasks {
 		switch {
 		case t == nil:
-			return Definition{}, invalidf("tasks[%d] is null", i)
+			return nil, invalidf("tasks[%d] is null", i)
 		case t.ID == nil:
-			return Definition{}, invalidf(`tasks[%d]: missing field "id"`, i)
+			return nil, invalidf(`tasks[%d]: missing field "id"`, i)
 		case t.DurationMS == nil:
-			return Definition{}, invalidf(`tasks[%d]: missing field "duration_ms"`, i)
+			return nil, invalidf(`tasks[%d]: missing field "duration_ms"`, i)
 		}
 		deps := make([]string, len(t.DependsOn))
 		for j, d := range t.DependsOn {
 			if d == nil {
-				return Definition{}, invalidf("tasks[%d].depends_on[%d] is null", i, j)
+				return nil, invalidf("tasks[%d].depends_on[%d] is null", i, j)
 			}
 			deps[j] = *d
 		}
 		def.Tasks[i] = Task{ID: *t.ID, DurationMS: *t.DurationMS, DependsOn: deps}
 	}
-	if err := checkFields(def); err != nil {
-		return Definition{}, err
-	}
-	return def, nil
+	return Compile(def)
 }
 
 // checkFields applies the rules on individual values. It is separate from
