@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: flowforge
+    static_configs:
+      - targets: ["server-a:9091", "server-b:9091"]

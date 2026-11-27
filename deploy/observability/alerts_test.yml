@@ -1,0 +1,53 @@
+# Unit tests for the alert rules: made-up series in, expected alerts out.
+#   promtool test rules alerts_test.yml
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+
+tests:
+  - name: a stuck job queue pages, but not at once
+    interval: 1m
+    input_series:
+      - series: 'flowforge_backlog_oldest_seconds{queue="jobs", instance="a"}'
+        values: '0+60x10'
+      - series: 'flowforge_backlog_oldest_seconds{queue="jobs", instance="b"}'
+        values: '0+60x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: JobsNotBeingTaken
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: JobsNotBeingTaken
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: "A job has waited over a minute for a worker"
+              runbook: "docs/runbooks.md#jobsnotbeingtaken"
+
+  - name: a few errors are tolerated
+    interval: 1m
+    input_series:
+      - series: 'flowforge_http_requests_total{status="200"}'
+        values: '0+1000x20'
+      - series: 'flowforge_http_requests_total{status="500"}'
+        values: '0+10x20'
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: ApiErrorRatioHigh
+        exp_alerts: []
+
+  - name: many errors page
+    interval: 1m
+    input_series:
+      - series: 'flowforge_http_requests_total{status="200"}'
+        values: '0+80x20'
+      - series: 'flowforge_http_requests_total{status="503"}'
+        values: '0+20x20'
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: ApiErrorRatioHigh
+        exp_alerts:
+          - exp_labels: {severity: page}
+            exp_annotations:
+              summary: "More than 5% of API requests are failing"
+              runbook: "docs/runbooks.md#apierrorratiohigh"
