@@ -1,12 +1,15 @@
 # FlowForge
 
-A workflow orchestration engine, written in Go and grown one small branch at a
-time. The full plan is in `flowforge.md`. **Phases 1 to 4 are built** (steps 01
-to 28). `PROGRESSION.md` lists the steps and how to follow them.
+A workflow orchestration engine in Go, with its own statically typed workflow
+language, grown one small branch at a time. The original plan is in
+`flowforge.md` (written for Rust). `PROGRESSION.md` lists the 52 steps and how
+to follow or port them.
 
 ## Quick start
 
 You need Go 1.27 and Docker.
+
+### One server
 
 ```sh
 make db build
@@ -17,32 +20,46 @@ FLOWFORGE_DATABASE_URL='postgres://flowforge:flowforge@127.0.0.1:55440/flowforge
 In a second terminal:
 
 ```sh
-bin/flowforge workflow create examples/video-processing.json
-bin/flowforge run video-processing --wait
-bin/flowforge workflow analyze video-processing
-bin/flowforge execution list
+bin/flowforge workflow create examples/deploy.flow
+bin/flowforge run deploy --wait
+bin/flowforge workflow analyze deploy
 ```
 
-Run `bin/flowforge` with no arguments to list every command. `validate` and
-`order` need no server. Tasks are simulated by sleeping for `duration_ms`.
+`FLOWFORGE_AUTH=disabled` is for local use only. Run `bin/flowforge` with no
+arguments to list every command.
 
-`FLOWFORGE_AUTH=disabled` is for local use only. Otherwise set
-`FLOWFORGE_API_TOKENS=name:role:token,...` (roles `viewer` and `operator`; tokens
-of 16 characters or more) and give the command line `FLOWFORGE_TOKEN`.
+### The whole system
 
-## Server settings
+Gateway, two servers, three workers, Pub/Sub stand-in and audit consumer:
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `FLOWFORGE_DATABASE_URL` | required | PostgreSQL |
-| `FLOWFORGE_LISTEN` | `127.0.0.1:8080` | address to serve on |
-| `FLOWFORGE_MAX_EXECUTIONS` | 8 | executions this server runs at once |
-| `FLOWFORGE_MAX_PARALLEL_TASKS` | 4 | tasks of one execution at once |
-| `FLOWFORGE_EXECUTION_CAPACITY` | 8 | total task weight of one execution |
-| `FLOWFORGE_WORKERS` | 16 | tasks in the whole server |
-| `FLOWFORGE_SCHEDULING_POLICY` | `critical-path` | or `in-order`, `shortest-first` |
-| `FLOWFORGE_RATE_LIMIT` | `50:100` | `rate:burst` per caller, or `off` |
-| `FLOWFORGE_DRAIN_TIMEOUT` | `20s` | time given to running tasks on shutdown |
+```sh
+make up       # gateway on http://127.0.0.1:8088, token local-dev-token-not-a-secret
+make smoke    # start it, kill things while work runs, check the results
+make down
+```
+
+Add `-f compose.observability.yaml` to `docker compose -f compose.full.yaml` for
+Prometheus, Grafana and Jaeger. Every secret in these files is public.
+
+## Programs
+
+| Program | Does |
+|---|---|
+| `flowforge` | command line, and compiler for `.flow` files |
+| `flowforge-server` | API and scheduler |
+| `flowforge-worker` | runs tasks |
+| `flowforge-gateway` | load balancing in front of the servers |
+| `flowforge-audit` | consumes events |
+| `flowforge-loadgen` | load testing |
+| `flowforge-pubsub-dev` | in-memory Pub/Sub for local use only |
+
+Each step page in `docs/steps/` lists the settings it added.
+
+## Documentation
+
+- `docs/dsl.md`: the workflow language
+- `docs/adr/`: architecture decisions
+- `docs/runbooks.md`: what to do when an alert fires
 
 ## Testing
 
@@ -50,19 +67,27 @@ of 16 characters or more) and give the command line `FLOWFORGE_TOKEN`.
 make test         # everything, with the race detector (starts PostgreSQL)
 make test-short   # no Docker; database tests are skipped
 make lint fuzz bench
+make smoke
 ```
 
 Database tests create a temporary schema each. They read only
 `FLOWFORGE_TEST_DATABASE_URL`, never a generic `DATABASE_URL`.
 
+## What has not been verified
+
+- **Nothing has run on Google Cloud.** Terraform passes `validate` only. Pub/Sub
+  was tested against Google's in-memory fake, Cloud Tasks against a hand-written
+  one. See the warning on `trusted_proxies` in `deploy/terraform/variables.tf`.
+- The CI workflow passes `actionlint` and has never run: there is no remote.
+- Load figures are single local runs. Runbooks were not exercised in an incident.
+- Faults not tested: database restarts, network partitions, clock jumps.
+
 ## Known limits
 
-- Tasks run **at least once**. A crash between the work and saving its result
-  repeats the task.
-- An owner that loses its database connection notices only at its next write.
-  Another server can start the same task meanwhile, so effects can overlap.
-- Ownership needs a real database session per execution. It does not work behind
-  a transaction-mode connection pooler.
-- Cancellation and timeouts are cooperative.
-- Rate limits apply per server, not across servers.
-- There are no retries yet.
+- Tasks are simulated by sleeping.
+- Tasks run **at least once**, and can overlap if an owner is cut off.
+- Ownership needs real database sessions, so no transaction-mode pooler.
+- API tokens are static. Services share one HMAC key.
+- Old rows (events, outbox, inbox, jobs, idempotency keys) are never deleted.
+- Workers, gateway and audit export no metrics.
+- Migrations were not tested with old and new servers running together.
