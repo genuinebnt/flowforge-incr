@@ -1,4 +1,4 @@
-/target
+/bin/
 /cookbook/target
 __pycache__/
 *.pyc
