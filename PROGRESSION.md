@@ -38,6 +38,10 @@ your version will need a different approach.
   fail about half the time by waiting too briefly. When porting those two steps,
   take `e2e/s34_audit_test.go`, `internal/broker` and `cmd/flowforge-audit`
   from `step/36`.
+- **A missing file.** `compose.observability.yaml` belongs to step 45 but was left
+  out of that commit. It was added later, so branches `step/45` to `step/52` lack
+  it. Take it from `master`:
+  `git show master:compose.observability.yaml`.
 - **This file on older branches.** From step 29 to 52, each branch's copy lists
   later steps under a "Planned" heading by mistake. This copy is correct.
 

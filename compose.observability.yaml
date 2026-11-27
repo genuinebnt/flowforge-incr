@@ -1,0 +1,32 @@
+# Adds metrics, dashboards and traces to compose.full.yaml:
+#   docker compose -f compose.full.yaml -f compose.observability.yaml up -d
+# Local use only: Grafana is open without a login.
+x-observed: &observed
+  FLOWFORGE_ADMIN_LISTEN: 0.0.0.0:9091
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+
+services:
+  server-a: {environment: *observed}
+  server-b: {environment: *observed}
+  worker:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes: ["./deploy/observability:/etc/prometheus:ro"]
+    ports: ["127.0.0.1:9090:9090"]
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3001:3000"]
+
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    ports: ["127.0.0.1:16686:16686"]
