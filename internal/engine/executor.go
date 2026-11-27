@@ -39,6 +39,10 @@ type Executor struct {
 	// MaxParallel bounds the tasks of one execution running at once. Zero means
 	// DefaultParallelism.
 	MaxParallel int
+	// Capacity bounds the total weight of one execution's running tasks. Zero
+	// means unbounded. A task heavier than the whole capacity runs alone rather
+	// than never.
+	Capacity int
 	// Policy chooses among ready tasks. The zero value means in-order.
 	Policy analysis.Policy
 	// Workers, if set, is a pool shared by every execution using it: a task
@@ -113,7 +117,19 @@ type run struct {
 	claim   Claim
 	plan    *plan
 	running map[int]bool // positions of tasks being worked on
+	used    int          // capacity units held by running tasks
 }
+
+// cost is what a task takes from the capacity.
+func (r *run) cost(i int) int {
+	if r.Capacity <= 0 {
+		return 0
+	}
+	return min(r.plan.tasks[i].Units(), r.Capacity)
+}
+
+// fits reports whether task i can start now.
+func (r *run) fits(i int) bool { return r.Capacity <= 0 || r.used+r.cost(i) <= r.Capacity }
 
 type outcome struct {
 	task int
@@ -156,7 +172,8 @@ func (r *run) loop(ctx context.Context) (Status, error) {
 			draining, drain = true, nil
 		default:
 		}
-		wanting := !draining && r.plan.hasReady() && len(r.running) < limit
+		choice, startable := r.plan.choose(r.fits)
+		wanting := !draining && startable && len(r.running) < limit
 		if !wanting && len(r.running) == 0 {
 			break // nothing running and nothing ready
 		}
@@ -183,7 +200,8 @@ func (r *run) loop(ctx context.Context) (Status, error) {
 			draining, drain = true, nil // nil: do not select a closed channel again
 
 		case acquire <- struct{}{}:
-			i, _ := r.plan.next()
+			i := r.plan.take(choice)
+			r.used += r.cost(i)
 			task := r.plan.tasks[i]
 			// Record the start before doing the work.
 			if err := r.claim.StartTask(ctx, task.ID); err != nil {
@@ -207,6 +225,7 @@ func (r *run) loop(ctx context.Context) (Status, error) {
 
 		case o := <-results:
 			delete(r.running, o.task)
+			r.used -= r.cost(o.task)
 			task := r.plan.tasks[o.task]
 			if o.err != nil {
 				if ctx.Err() != nil {
@@ -316,6 +335,8 @@ type plan struct {
 	ready      []int   // positions ready to start, in ascending order
 	scores     []int64 // the policy's score for each task; nil means all equal
 	left       int     // tasks not yet succeeded
+	bypassed   int     // starts that jumped ahead of a waiting heavier task
+	passing    int     // the task being passed over by the last choice, or -1
 }
 
 // newPlan rebuilds the progress of a stored execution. It also checks the
@@ -356,26 +377,58 @@ func newPlan(states []TaskState) (*plan, error) {
 	return p, nil
 }
 
-func (p *plan) hasReady() bool { return len(p.ready) > 0 }
+// maxBypass is how many times smaller tasks may start ahead of a larger, more
+// urgent one that does not fit yet.
+const maxBypass = 8
 
-// next removes and returns the ready task with the highest score. Ties go to
-// the one first in execution order, because ready is kept in that order.
+// choose picks the ready task to start next, as an index into ready.
 //
-// This scans the ready list: O(ready) per start. A priority queue would be
-// O(log ready). Measure before changing it.
-func (p *plan) next() (int, bool) {
-	if len(p.ready) == 0 {
-		return 0, false
+// This is a packing problem: tasks of different weights, one capacity. The rule
+// is "highest score that fits", with ties going to execution order.
+//
+// Filling gaps with whatever fits ("backfilling") keeps capacity busy. On its
+// own it can starve a heavy task for ever, because there may always be a light
+// one to run. So the best task may be passed over only maxBypass times. After
+// that nothing else starts until it fits.
+//
+// It scans the ready list: O(ready) per start. Measure before changing it.
+func (p *plan) choose(fits func(int) bool) (int, bool) {
+	best, bestFitting := -1, -1
+	higher := func(k, than int) bool {
+		return than < 0 || (p.scores != nil && p.scores[p.ready[k]] > p.scores[p.ready[than]])
 	}
-	best := 0
-	for k := 1; k < len(p.ready); k++ {
-		if p.scores != nil && p.scores[p.ready[k]] > p.scores[p.ready[best]] {
+	for k, task := range p.ready {
+		if higher(k, best) {
 			best = k
 		}
+		if fits(task) && higher(k, bestFitting) {
+			bestFitting = k
+		}
 	}
-	i := p.ready[best]
-	p.ready = slices.Delete(p.ready, best, best+1)
-	return i, true
+	if bestFitting < 0 {
+		return 0, false
+	}
+	if bestFitting != best && p.bypassed >= maxBypass {
+		return 0, false // hold the capacity for the task that has waited
+	}
+	if bestFitting != best {
+		p.passing = p.ready[best]
+	} else {
+		p.passing = -1
+	}
+	return bestFitting, true
+}
+
+// take removes the chosen entry from ready and returns its task.
+func (p *plan) take(k int) int {
+	i := p.ready[k]
+	p.ready = slices.Delete(p.ready, k, k+1)
+	if p.passing >= 0 {
+		p.bypassed++
+	} else {
+		p.bypassed = 0
+	}
+	return i
 }
 
 func (p *plan) complete(i int) {

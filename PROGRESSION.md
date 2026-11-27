@@ -56,3 +56,4 @@ your version will need a different approach.
 | 25-priority-policies | Pluggable policies; critical path first |
 | 26-explain | Why a task is ready, blocked or prioritised |
 | 27-impact-analysis | Downstream reachability and the cost of a delay |
+| 28-resource-weights | Task weights, backfilling without starvation (end of Phase 4) |
