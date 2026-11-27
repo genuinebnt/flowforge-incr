@@ -52,3 +52,4 @@ your version will need a different approach.
 | 21-worker-pool | A server-wide worker pool with backpressure |
 | 22-task-timeouts | Per-task time limits |
 | 23-graceful-shutdown | Drain, then cancel (end of Phase 3) |
+| 24-critical-path | Earliest and latest times, slack, critical path |

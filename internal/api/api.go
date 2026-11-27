@@ -104,6 +104,7 @@ func (s *Server) routes() []route {
 		{"GET /v1/executions/{id}", s.getExecution},
 		{"POST /v1/executions/{id}/cancel", s.cancelExecution},
 		{"GET /v1/executions/{id}/tasks", s.listTasks},
+		{"GET /v1/workflows/{id}/analysis", s.analyzeWorkflow},
 		{"GET /v1/openapi.json", serveOpenAPI},
 	}
 }

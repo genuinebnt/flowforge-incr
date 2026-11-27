@@ -112,3 +112,25 @@ type ExecutionList struct {
 type TaskList struct {
 	Items []Task `json:"items"`
 }
+
+// Analysis is the answer to GET /v1/workflows/{id}/analysis. Times are
+// milliseconds from the start, assuming unlimited workers.
+type Analysis struct {
+	WorkflowID      string       `json:"workflow_id"`
+	WorkflowVersion int          `json:"workflow_version"`
+	MakespanMS      uint64       `json:"makespan_ms"`
+	TotalWorkMS     uint64       `json:"total_work_ms"`
+	CriticalPath    []string     `json:"critical_path"`
+	Tasks           []TaskTiming `json:"tasks"`
+}
+
+// TaskTiming says when a task can run.
+type TaskTiming struct {
+	ID               string `json:"id"`
+	EarliestStartMS  uint64 `json:"earliest_start_ms"`
+	EarliestFinishMS uint64 `json:"earliest_finish_ms"`
+	LatestStartMS    uint64 `json:"latest_start_ms"`
+	SlackMS          uint64 `json:"slack_ms"`
+	RemainingMS      uint64 `json:"remaining_ms"`
+	Critical         bool   `json:"critical"`
+}
