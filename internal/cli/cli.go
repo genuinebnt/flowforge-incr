@@ -37,6 +37,8 @@ Against a server (` + APIEnv + `, default ` + defaultAPI + `):
   workflow list              list workflows
   workflow get <id>          show a workflow
   workflow analyze <id>      show the critical path and each task's slack
+  workflow impact <id> --task T [--delay-ms N]
+                             show what depends on a task, and what a delay costs
   run <workflow> [--wait] [--idempotency-key KEY]
                              start an execution, optionally following it
   execution list [--workflow ID] [--status STATUS]
@@ -143,6 +145,26 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 	case "workflow analyze":
 		return one(func(id string) error {
 			return remote(func(c *client.Client) error { return a.analyze(ctx, c, id) })
+		})
+	case "workflow impact":
+		flags := newFlags()
+		task := flags.String("task", "", "")
+		delay := flags.Uint64("delay-ms", 0, "")
+		id, err := fileAndFlags(flags, rest)
+		if err != nil || *task == "" {
+			return errUsage
+		}
+		return remote(func(c *client.Client) error {
+			r, err := c.Impact(ctx, id, *task, *delay)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(a.out, "direct dependents: %s\nall downstream:    %s\nslack:             %d ms\n",
+				strings.Join(r.Direct, ", "), strings.Join(r.Downstream, ", "), r.SlackMS)
+			if r.DelayMS > 0 {
+				fmt.Fprintf(a.out, "a %d ms delay makes the workflow %d ms longer\n", r.DelayMS, r.MakespanIncreaseMS)
+			}
+			return nil
 		})
 	case "run":
 		flags := newFlags()

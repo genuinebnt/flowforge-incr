@@ -155,6 +155,12 @@ func (c *Client) Analysis(ctx context.Context, id string) (apitypes.Analysis, er
 	return get[apitypes.Analysis](ctx, c, "/v1/workflows/"+url.PathEscape(id)+"/analysis")
 }
 
+// Impact says what delaying or failing one task of a workflow would affect.
+func (c *Client) Impact(ctx context.Context, id, task string, delayMS uint64) (apitypes.Impact, error) {
+	query := url.Values{"task": {task}, "delay_ms": {strconv.FormatUint(delayMS, 10)}}
+	return get[apitypes.Impact](ctx, c, "/v1/workflows/"+url.PathEscape(id)+"/impact?"+query.Encode())
+}
+
 // StartExecution starts a run of the workflow's latest version.
 //
 // It may retry, which is only safe because every attempt carries the same

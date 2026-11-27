@@ -55,3 +55,4 @@ your version will need a different approach.
 | 24-critical-path | Earliest and latest times, slack, critical path |
 | 25-priority-policies | Pluggable policies; critical path first |
 | 26-explain | Why a task is ready, blocked or prioritised |
+| 27-impact-analysis | Downstream reachability and the cost of a delay |
