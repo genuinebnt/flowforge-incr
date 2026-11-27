@@ -99,6 +99,23 @@ variable "github_repository_id" {
   description = "The numeric id: gh api repos/OWNER/NAME --jq .id"
 }
 
+variable "enable_load_balancer" {
+  type        = bool
+  default     = false
+  description = "Global HTTPS load balancer with Cloud Armor. Billed by the hour."
+}
+
+variable "domain" {
+  type        = string
+  default     = ""
+  description = "A name you control, such as flowforge.example.com. Needed for the load balancer."
+}
+
+variable "armor_requests_per_minute" {
+  type    = number
+  default = 600
+}
+
 variable "worker_instances" {
   type    = number
   default = 2

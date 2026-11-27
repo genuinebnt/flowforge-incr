@@ -16,17 +16,27 @@ locals {
     FLOWFORGE_PUBLISHER        = "pubsub"
     FLOWFORGE_PUBSUB_PROJECT   = var.project
     FLOWFORGE_PUBSUB_TOPIC     = google_pubsub_topic.events.name
-    # See the warning on var.trusted_proxies.
-    FLOWFORGE_TRUSTED_PROXIES = var.trusted_proxies
-    FLOWFORGE_DRAIN_TIMEOUT   = "8s" # Cloud Run allows 10s after SIGTERM
+    FLOWFORGE_DRAIN_TIMEOUT    = "8s" # Cloud Run allows 10s after SIGTERM
   }
   server_secrets = {
     FLOWFORGE_DATABASE_URL = "database-url"
     FLOWFORGE_API_TOKENS   = "api-tokens"
     FLOWFORGE_SERVICE_KEYS = "service-key"
   }
+  # Which proxies to believe about the caller's address. See the warning on
+  # var.trusted_proxies. Behind the load balancer, its own address must be
+  # listed too, or every caller appears to be the load balancer.
+  proxy_env = {
+    FLOWFORGE_TRUSTED_PROXIES = join(",", compact(concat(
+      [var.trusted_proxies],
+      [for ip in google_compute_global_address.lb[*].address : "${ip}/32"],
+    )))
+  }
   servers = {
-    api       = { port = 8080, ingress = "INGRESS_TRAFFIC_ALL" }
+    api = {
+      port    = 8080
+      ingress = var.enable_load_balancer ? "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER" : "INGRESS_TRAFFIC_ALL"
+    }
     scheduler = { port = 8081, ingress = "INGRESS_TRAFFIC_INTERNAL_ONLY" }
   }
 }
@@ -85,7 +95,7 @@ resource "google_cloud_run_v2_service" "server" {
       }
 
       dynamic "env" {
-        for_each = merge(local.server_env, local.tracing_env, local.metrics_env, local.tasks_env)
+        for_each = merge(local.server_env, local.tracing_env, local.metrics_env, local.tasks_env, local.proxy_env)
         content {
           name  = env.key
           value = env.value
