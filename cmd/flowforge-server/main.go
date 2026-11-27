@@ -20,6 +20,7 @@ import (
 	"flowforge/internal/auth"
 	"flowforge/internal/broker"
 	"flowforge/internal/engine"
+	"flowforge/internal/jobs"
 	"flowforge/internal/outbox"
 	"flowforge/internal/ratelimit"
 	"flowforge/internal/scheduler"
@@ -103,11 +104,25 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// "local" runs tasks inside this process. "queue" hands them to workers.
+	var runner engine.Runner
+	switch mode := envOr("FLOWFORGE_RUNNER", "local"); mode {
+	case "local":
+		runner = engine.Sleeper
+	case "queue":
+		runner = &jobs.Runner{Queue: store}
+	default:
+		return fmt.Errorf("unknown FLOWFORGE_RUNNER %q", mode)
+	}
+	embedded, err := strconv.Atoi(envOr("FLOWFORGE_EMBEDDED_WORKERS", "0"))
+	if err != nil || embedded < 0 {
+		return errors.New("FLOWFORGE_EMBEDDED_WORKERS must be a number")
+	}
 	executor := &engine.Executor{
 		Capacity: capacity,
 		Policy:   policy,
 		Drain:    drain,
-		Store:    store, Runner: engine.Sleeper, MaxParallel: parallelism,
+		Store:    store, Runner: runner, MaxParallel: parallelism,
 		// One pool for the whole server: the real limit on work in progress.
 		Workers: make(chan struct{}, workers),
 	}
@@ -152,6 +167,13 @@ func run(ctx context.Context, log *slog.Logger) error {
 		background.Go(func() { loop(workCtx) })
 	}
 	defer func() { stopWork(); background.Wait() }()
+
+	if embedded > 0 {
+		// Workers inside the server: the queue's behaviour with one process.
+		worker := &jobs.Worker{Name: "embedded", Source: store, Runner: engine.Sleeper,
+			Concurrency: embedded, Log: log}
+		startBackground(worker.Run)
+	}
 
 	switch publisher := envOr("FLOWFORGE_PUBLISHER", "off"); publisher {
 	case "off": // messages accumulate until a relay is configured
