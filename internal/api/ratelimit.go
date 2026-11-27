@@ -5,7 +5,10 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"flowforge/internal/auth"
@@ -36,12 +39,23 @@ func (s *Server) limitCallers(next http.Handler) http.Handler {
 	})
 }
 
-// clientAddress is the network peer. X-Forwarded-For is not used: any client
-// can write it. Behind a trusted proxy this needs revisiting (step 38).
-func clientAddress(r *http.Request) string {
+// clientAddress is who the request really came from.
+//
+// X-Forwarded-For can be written by anyone, so it is believed only when the
+// network peer is a proxy we were told to trust. Even then only the last entry
+// counts: that is the one our proxy added. Earlier ones are the client's claim.
+func (s *Server) clientAddress(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
+	}
+	peer, err := netip.ParseAddr(host)
+	if err != nil || !slices.ContainsFunc(s.TrustedProxies, func(p netip.Prefix) bool { return p.Contains(peer.Unmap()) }) {
+		return host
+	}
+	forwarded := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	if last, err := netip.ParseAddr(strings.TrimSpace(forwarded[len(forwarded)-1])); err == nil {
+		return last.String()
 	}
 	return host
 }

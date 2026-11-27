@@ -75,3 +75,4 @@ your version will need a different approach.
 | 35-job-leases | A job queue with leases, heartbeats and fencing |
 | 36-worker-service | Separate worker processes over an internal API |
 | 37-service-auth | Short-lived signed tokens between services |
+| 38-api-gateway | A gateway: load balancing, health checks, safe retries |

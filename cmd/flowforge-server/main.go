@@ -8,9 +8,11 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -66,6 +68,17 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if config := envOr("FLOWFORGE_RATE_LIMIT", "50:100"); config != "off" {
 		if limit, err = ratelimit.Parse(config); err != nil {
 			return err
+		}
+	}
+
+	var proxies []netip.Prefix
+	if config := os.Getenv("FLOWFORGE_TRUSTED_PROXIES"); config != "" {
+		for _, raw := range strings.Split(config, ",") {
+			prefix, err := netip.ParsePrefix(strings.TrimSpace(raw))
+			if err != nil {
+				return fmt.Errorf("FLOWFORGE_TRUSTED_PROXIES: %w", err)
+			}
+			proxies = append(proxies, prefix)
 		}
 	}
 
@@ -209,7 +222,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	server := &http.Server{
 		Handler: (&api.Server{
 			Store: store, Log: log, Wake: dispatcher.Wake, Tokens: tokens, RateLimit: limit,
-			Policy: policy, MaxParallel: parallelism,
+			Policy: policy, MaxParallel: parallelism, TrustedProxies: proxies,
 			Drain:           drain,
 			StreamHeartbeat: heartbeat,
 			// Ten failed sign-ins, then one more every ten seconds.

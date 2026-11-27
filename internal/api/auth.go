@@ -20,7 +20,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		principal := auth.Principal{Name: "anonymous", Role: auth.Operator}
 		if s.Tokens != nil {
-			address := clientAddress(r)
+			address := s.clientAddress(r)
 			if s.AuthFailures != nil {
 				// Checked before the token, or a blocked guesser could keep testing.
 				if blocked, retryAfter := s.AuthFailures.Exhausted(address); blocked {
