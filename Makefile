@@ -42,3 +42,9 @@ down:
 
 smoke:
 	scripts/smoke.sh
+
+.PHONY: cloud-check
+
+# Checks the Terraform without a Google account.
+cloud-check:
+	scripts/terraform-check.sh

@@ -17,3 +17,8 @@ database_availability = "ZONAL"
 deletion_protection   = false
 worker_instances      = 1
 max_server_instances  = 1
+
+# Cloud Monitoring and Cloud Trace. Costs more while running, because of the
+# collector sidecars.
+enable_observability = true
+alert_email          = "" # your address, to be emailed alerts

@@ -5,6 +5,8 @@ locals {
     "servicenetworking.googleapis.com",
     "compute.googleapis.com", "vpcaccess.googleapis.com",
     "iam.googleapis.com", "cloudresourcemanager.googleapis.com",
+    "monitoring.googleapis.com", "cloudtrace.googleapis.com",
+    "telemetry.googleapis.com", "logging.googleapis.com",
   ]
 }
 
