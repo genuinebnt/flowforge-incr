@@ -47,9 +47,11 @@ type Execution struct {
 	// CancelRequested is set once someone has asked for cancellation. The
 	// execution becomes cancelled when its owner acts on the request.
 	CancelRequested bool
-	CreatedAt       time.Time
-	StartedAt       *time.Time
-	FinishedAt      *time.Time
+	// TraceParent is that of the request which created the execution.
+	TraceParent string
+	CreatedAt   time.Time
+	StartedAt   *time.Time
+	FinishedAt  *time.Time
 	// Tasks is in execution order.
 	Tasks []TaskState
 }
@@ -130,6 +132,8 @@ type Job struct {
 	// Attempt counts from 1, including attempts cut short by a crash.
 	Attempt int
 	Task    workflow.Task
+	// TraceParent links the job to the trace that caused it. It may be empty.
+	TraceParent string
 }
 
 // Runner performs the work of one job. Delivery is at least once: a task whose

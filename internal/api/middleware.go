@@ -116,7 +116,7 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		matched := &routeHolder{"unmatched"}
 		next.ServeHTTP(recorder, r.WithContext(context.WithValue(r.Context(), routeKey{}, matched)))
 		if s.Measure != nil {
-			s.Measure(matched.pattern, recorder.status, time.Since(start))
+			s.Measure(r.Context(), matched.pattern, recorder.status, time.Since(start))
 		}
 		level := slog.LevelInfo
 		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {

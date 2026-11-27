@@ -178,7 +178,12 @@ func run(ctx context.Context, log *slog.Logger) error {
 		}
 	}
 	metrics := telemetry.New()
-	executor.Runner = metrics.Runner(executor.Runner)
+	tracing, err := telemetry.NewTracing(ctx, "flowforge-server")
+	if err != nil {
+		return err
+	}
+	defer flushTraces(tracing, log)
+	executor.Runner = tracing.Runner("task.run", metrics.Runner(executor.Runner))
 	backlog := func(read func(context.Context) (int, time.Duration, error)) func(context.Context) (telemetry.Backlog, error) {
 		return func(ctx context.Context) (telemetry.Backlog, error) {
 			count, oldest, err := read(ctx)
@@ -293,7 +298,11 @@ func run(ctx context.Context, log *slog.Logger) error {
 		Handler: (&api.Server{
 			Store: store, Log: log, Wake: dispatcher.Wake, Tokens: tokens, RateLimit: limit,
 			Policy: policy, MaxParallel: parallelism, TrustedProxies: proxies, WakeToken: wakeToken,
-			Measure:         metrics.Request,
+			Wrap: tracing.HTTP,
+			Measure: func(ctx context.Context, route string, status int, took time.Duration) {
+				metrics.Request(route, status, took)
+				tracing.Route(ctx, route, status)
+			},
 			Drain:           drain,
 			StreamHeartbeat: heartbeat,
 			// Ten failed sign-ins, then one more every ten seconds.
@@ -393,6 +402,15 @@ func loadTokens(log *slog.Logger) (*auth.Tokens, error) {
 		return nil, errors.New("set FLOWFORGE_API_TOKENS (name:role:token,...) or FLOWFORGE_AUTH=disabled")
 	}
 	return auth.Parse(config)
+}
+
+// flushTraces sends the last spans before the process ends.
+func flushTraces(tracing *telemetry.Tracing, log *slog.Logger) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := tracing.Shutdown(ctx); err != nil {
+		log.Warn("flush traces", "error", err)
+	}
 }
 
 // positive reads a whole number greater than zero.

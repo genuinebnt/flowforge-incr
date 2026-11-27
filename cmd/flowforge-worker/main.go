@@ -19,6 +19,7 @@ import (
 	"flowforge/internal/engine"
 	"flowforge/internal/jobs"
 	"flowforge/internal/serviceauth"
+	"flowforge/internal/telemetry"
 	"flowforge/internal/workerapi"
 )
 
@@ -75,9 +76,21 @@ func run(log *slog.Logger) error {
 		cancel()
 	}()
 
+	tracing, err := telemetry.NewTracing(ctx, "flowforge-worker")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		flush, done := context.WithTimeout(context.Background(), 5*time.Second)
+		defer done()
+		if err := tracing.Shutdown(flush); err != nil {
+			log.Warn("flush traces", "error", err)
+		}
+	}()
+
 	fmt.Println("working as " + name)
 	(&jobs.Worker{
-		Name: name, Source: source, Runner: engine.Sleeper,
+		Name: name, Source: source, Runner: tracing.Runner("task.execute", engine.Sleeper),
 		Concurrency: concurrency, TTL: ttl, Drain: drain, Log: log,
 	}).Run(ctx)
 	return nil

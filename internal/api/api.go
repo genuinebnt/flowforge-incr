@@ -68,7 +68,9 @@ type Server struct {
 	StreamPoll, StreamHeartbeat time.Duration
 	// Measure, if set, is told about every request, labelled with its route's
 	// pattern, never its path.
-	Measure func(route string, status int, took time.Duration)
+	Measure func(ctx context.Context, route string, status int, took time.Duration)
+	// Wrap, if set, goes around everything, for example to start a trace span.
+	Wrap func(http.Handler) http.Handler
 	// WakeToken, if set, enables POST /hooks/wake for callers that know it.
 	WakeToken string
 	// TrustedProxies are the networks whose X-Forwarded-For is believed.
@@ -103,7 +105,11 @@ func (s *Server) Handler() http.Handler {
 	// Health checks stay open: load balancers do not carry credentials.
 	mux.Handle("/v1/", s.authenticate(s.limitCallers(jsonRouteErrors(v1))))
 
-	return s.middleware(jsonRouteErrors(mux))
+	handler := s.middleware(jsonRouteErrors(mux))
+	if s.Wrap != nil {
+		handler = s.Wrap(handler)
+	}
+	return handler
 }
 
 // route is one entry of the API's surface.

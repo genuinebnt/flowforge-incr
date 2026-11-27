@@ -81,3 +81,4 @@ your version will need a different approach.
 | 41-containers | Docker image, full-system compose and a smoke test |
 | 42-cloud-tasks | Park long waits; wake with Cloud Tasks (end of Phase 6) |
 | 43-metrics | Prometheus metrics for requests, tasks and backlogs |
+| 44-tracing | One trace from API request to worker |
