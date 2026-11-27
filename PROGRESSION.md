@@ -44,3 +44,4 @@ your version will need a different approach.
 | 13-versioning-pagination | If-Match updates, cursor pagination, filters |
 | 14-idempotency-keys | Idempotency-Key for safe retries |
 | 15-cancellation | Cancel a run through any server |
+| 16-authentication | Bearer tokens, viewer and operator roles, fail closed |

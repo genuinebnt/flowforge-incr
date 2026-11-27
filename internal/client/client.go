@@ -28,6 +28,9 @@ const (
 
 // Client is safe for concurrent use.
 type Client struct {
+	// Token, if set, is sent as a bearer token.
+	Token string
+
 	base string
 	http *http.Client
 }
@@ -76,6 +79,9 @@ func (c *Client) call(ctx context.Context, method, path string, body []byte, out
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
 	for i := 0; i+1 < len(headers); i += 2 {
 		req.Header.Set(headers[i], headers[i+1])
 	}
@@ -93,7 +99,7 @@ func (c *Client) call(ctx context.Context, method, path string, body []byte, out
 		var wrapped apitypes.ErrorBody
 		if err := json.Unmarshal(data, &wrapped); err != nil || wrapped.Error.Code == "" {
 			// Not ours: perhaps a proxy's error page.
-			return res.StatusCode, &APIError{res.StatusCode, "", "the server answered " + res.Status}
+			return res.StatusCode, &APIError{Status: res.StatusCode, Message: "the server answered " + res.Status}
 		}
 		return res.StatusCode, &APIError{res.StatusCode, wrapped.Error.Code, wrapped.Error.Message}
 	}

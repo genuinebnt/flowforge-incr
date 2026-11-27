@@ -54,6 +54,8 @@ const (
 	CodeVersionRequired   = "version_required"
 	CodeKeyReused         = "idempotency_key_reused"
 	CodeConflict          = "conflict"
+	CodeUnauthenticated   = "unauthenticated"
+	CodeForbidden         = "forbidden"
 )
 
 // ErrorBody is the body of every unsuccessful response.

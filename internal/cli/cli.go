@@ -42,6 +42,8 @@ Against a server (` + APIEnv + `, default ` + defaultAPI + `):
                              list executions, newest first
   execution get <id>         show an execution and its tasks
   execution cancel <id>      ask for an execution to be cancelled
+
+Set FLOWFORGE_TOKEN to authenticate.
 `
 
 // errUsage marks a bad command line, which gets the usage text instead of an
@@ -104,6 +106,9 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
+		// Read from the environment, not a flag: arguments are visible to other
+		// users of the machine and end up in shell history.
+		c.Token = a.getenv("FLOWFORGE_TOKEN")
 		return f(c)
 	}
 

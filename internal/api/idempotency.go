@@ -17,9 +17,6 @@ const IdempotencyHeader = "Idempotency-Key"
 
 const maxKeyBytes = 200
 
-// anonymous owns keys until callers have identities (step 16).
-const anonymous = "anonymous"
-
 // idempotencyKey returns nil when the client sent no key.
 //
 // The hash covers what the request means (method and path). Reusing a key for a
