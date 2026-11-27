@@ -1,0 +1,101 @@
+# The whole system on one machine:
+#
+#   client -> gateway -> server-a, server-b -> postgres
+#                          ^         |
+#                 workers -+         +-> pubsub -> audit
+#
+# For local use only. Every secret here is public.
+name: flowforge-full
+
+x-image: &image
+  build: .
+  image: flowforge:dev
+
+x-server: &server
+  <<: *image
+  command: ["flowforge-server"]
+  environment:
+    FLOWFORGE_DATABASE_URL: postgres://flowforge:flowforge@postgres:5432/flowforge?sslmode=disable
+    FLOWFORGE_LISTEN: 0.0.0.0:8080
+    FLOWFORGE_INTERNAL_LISTEN: 0.0.0.0:8081
+    FLOWFORGE_API_TOKENS: "dev:operator:local-dev-token-not-a-secret"
+    FLOWFORGE_SERVICE_KEYS: "local-dev-service-key-not-a-secret-000"
+    FLOWFORGE_RUNNER: queue
+    FLOWFORGE_RATE_LIMIT_STORE: shared
+    FLOWFORGE_TRUSTED_PROXIES: 172.16.0.0/12,192.168.0.0/16,10.0.0.0/8
+    FLOWFORGE_PUBLISHER: pubsub
+    FLOWFORGE_PUBSUB_PROJECT: local
+    PUBSUB_EMULATOR_HOST: pubsub:8085
+    FLOWFORGE_DRAIN_TIMEOUT: 20s
+  # Must exceed the drain timeout, or the process is killed while draining.
+  stop_grace_period: 40s
+  depends_on:
+    postgres: {condition: service_healthy}
+    pubsub: {condition: service_started}
+  healthcheck:
+    test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/readyz"]
+    interval: 2s
+    retries: 30
+  restart: unless-stopped
+  networks:
+    default:
+      # Workers reach "scheduler", which resolves to both servers. Either will
+      # do, because the job queue is in the shared database.
+      aliases: [scheduler]
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: flowforge
+      POSTGRES_PASSWORD: flowforge
+      POSTGRES_DB: flowforge
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "flowforge", "-d", "flowforge", "-h", "127.0.0.1"]
+      interval: 1s
+      retries: 60
+
+  pubsub:
+    <<: *image
+    command: ["flowforge-pubsub-dev"]
+    environment: {FLOWFORGE_PUBSUB_LISTEN: "0.0.0.0:8085"}
+
+  server-a: *server
+  server-b: *server
+
+  gateway:
+    <<: *image
+    command: ["flowforge-gateway"]
+    environment:
+      FLOWFORGE_LISTEN: 0.0.0.0:8000
+      FLOWFORGE_BACKENDS: http://server-a:8080,http://server-b:8080
+    # The only port open to the host.
+    ports: ["127.0.0.1:8088:8000"]
+    depends_on:
+      server-a: {condition: service_healthy}
+      server-b: {condition: service_healthy}
+    restart: unless-stopped
+
+  worker:
+    <<: *image
+    command: ["flowforge-worker"]
+    environment:
+      FLOWFORGE_SCHEDULER_URL: http://scheduler:8081
+      FLOWFORGE_SERVICE_KEYS: "local-dev-service-key-not-a-secret-000"
+      FLOWFORGE_LEASE_TTL: 5s
+    deploy: {replicas: 3}
+    stop_grace_period: 30s
+    depends_on:
+      server-a: {condition: service_healthy}
+    restart: unless-stopped
+
+  audit:
+    <<: *image
+    command: ["flowforge-audit"]
+    environment:
+      FLOWFORGE_DATABASE_URL: postgres://flowforge:flowforge@postgres:5432/flowforge?sslmode=disable
+      FLOWFORGE_PUBSUB_PROJECT: local
+      PUBSUB_EMULATOR_HOST: pubsub:8085
+    depends_on:
+      server-a: {condition: service_healthy}
+    restart: unless-stopped
