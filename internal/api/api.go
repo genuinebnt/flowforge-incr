@@ -18,6 +18,7 @@ import (
 	"flowforge/internal/apitypes"
 	"flowforge/internal/auth"
 	"flowforge/internal/engine"
+	"flowforge/internal/event"
 	"flowforge/internal/ratelimit"
 	"flowforge/internal/store/postgres"
 	"flowforge/internal/workflow"
@@ -38,6 +39,7 @@ type Store interface {
 	Execution(ctx context.Context, id string) (engine.Execution, error)
 	Executions(ctx context.Context, filter postgres.ExecutionFilter) ([]engine.Execution, error)
 	RequestCancel(ctx context.Context, id string) error
+	Events(ctx context.Context, executionID string, after int64, limit int) ([]event.Event, error)
 	Ping(ctx context.Context) error
 }
 
@@ -112,6 +114,7 @@ func (s *Server) routes() []route {
 		{"GET /v1/workflows/{id}/analysis", s.analyzeWorkflow},
 		{"GET /v1/executions/{id}/explain", s.explainExecution},
 		{"GET /v1/workflows/{id}/impact", s.taskImpact},
+		{"GET /v1/executions/{id}/events", s.listEvents},
 		{"GET /v1/openapi.json", serveOpenAPI},
 	}
 }

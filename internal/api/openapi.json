@@ -460,6 +460,44 @@
           }
         ]
       }
+    },
+    "/v1/executions/{id}/events": {
+      "get": {
+        "summary": "What happened, in order",
+        "responses": {
+          "200": {
+            "description": "What happened, in order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -954,6 +992,50 @@
           },
           "makespan_increase_ms": {
             "type": "integer"
+          }
+        }
+      },
+      "EventList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Event"
+            }
+          },
+          "next_after": {
+            "type": "integer"
+          }
+        }
+      },
+      "Event": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "execution_id": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"flowforge/internal/engine"
+	"flowforge/internal/event"
 )
 
 var _ engine.Store = (*Store)(nil)
@@ -117,17 +119,35 @@ func (c *claim) StartTask(ctx context.Context, taskID string) error {
 		if cancelRequested {
 			return engine.ErrCancelRequested
 		}
+		var firstStart bool
+		if err := tx.QueryRow(ctx,
+			`SELECT status = 'pending' FROM executions WHERE id = $1`, c.exec.ID).Scan(&firstStart); err != nil {
+			return err
+		}
 		if err := changeOne(ctx, tx, `
 			UPDATE executions SET status = 'running', started_at = coalesce(started_at, now())
 			WHERE id = $1 AND status IN ('pending', 'running')`, c.exec.ID); err != nil {
 			return err
 		}
-		return changeOne(ctx, tx, `
+		if firstStart {
+			if err := emit(ctx, tx, c.exec.ID, event.ExecutionStarted, event.Event{}); err != nil {
+				return err
+			}
+		}
+		var attempt int
+		err := tx.QueryRow(ctx, `
 			UPDATE execution_tasks
 			SET status = 'running', attempts = attempts + 1, started_at = now(),
 				error = '', finished_at = NULL, next_attempt_at = NULL
-			WHERE execution_id = $1 AND task_id = $2 AND status IN ('pending', 'running')`,
-			c.exec.ID, taskID)
+			WHERE execution_id = $1 AND task_id = $2 AND status IN ('pending', 'running')
+			RETURNING attempts`, c.exec.ID, taskID).Scan(&attempt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return engine.ErrConflict
+		}
+		if err != nil {
+			return err
+		}
+		return emit(ctx, tx, c.exec.ID, event.TaskStarted, event.Event{TaskID: taskID, Attempt: attempt})
 	})
 }
 
@@ -140,12 +160,10 @@ func (c *claim) Cancel(ctx context.Context) error {
 			WHERE id = $1 AND status IN ('pending', 'running')`, c.exec.ID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `
-			UPDATE execution_tasks
-			SET status = CASE status WHEN 'running' THEN 'cancelled' ELSE 'skipped' END,
-				finished_at = now()
-			WHERE execution_id = $1 AND status IN ('pending', 'running')`, c.exec.ID)
-		return err
+		if err := closeTasks(ctx, tx, c.exec.ID); err != nil {
+			return err
+		}
+		return emit(ctx, tx, c.exec.ID, event.ExecutionCancelled, event.Event{})
 	})
 }
 
@@ -156,18 +174,24 @@ const finishTask = `
 // SucceedTask implements engine.Claim.
 func (c *claim) SucceedTask(ctx context.Context, taskID string) error {
 	return c.inTx(ctx, "record success of "+taskID, func(tx pgx.Tx) error {
-		return changeOne(ctx, tx, finishTask, c.exec.ID, taskID, engine.Succeeded, "")
+		if err := changeOne(ctx, tx, finishTask, c.exec.ID, taskID, engine.Succeeded, ""); err != nil {
+			return err
+		}
+		return emit(ctx, tx, c.exec.ID, event.TaskSucceeded, event.Event{TaskID: taskID})
 	})
 }
 
 // RetryTask implements engine.Claim.
 func (c *claim) RetryTask(ctx context.Context, taskID, reason string, delay time.Duration) error {
 	return c.inTx(ctx, "schedule retry of "+taskID, func(tx pgx.Tx) error {
-		return changeOne(ctx, tx, `
+		if err := changeOne(ctx, tx, `
 			UPDATE execution_tasks SET status = 'pending', error = $3,
 				next_attempt_at = clock_timestamp() + $4 * interval '1 millisecond'
 			WHERE execution_id = $1 AND task_id = $2 AND status = 'running'`,
-			c.exec.ID, taskID, reason, delay.Milliseconds())
+			c.exec.ID, taskID, reason, delay.Milliseconds()); err != nil {
+			return err
+		}
+		return emit(ctx, tx, c.exec.ID, event.TaskRetryScheduled, event.Event{TaskID: taskID, Detail: reason})
 	})
 }
 
@@ -177,28 +201,33 @@ func (c *claim) FailTask(ctx context.Context, taskID, reason string) error {
 		if err := changeOne(ctx, tx, finishTask, c.exec.ID, taskID, engine.Failed, reason); err != nil {
 			return err
 		}
-		// Others still running have been told to stop.
-		if _, err := tx.Exec(ctx, `
-			UPDATE execution_tasks
-			SET status = CASE status WHEN 'running' THEN 'cancelled' ELSE 'skipped' END,
-				finished_at = now()
-			WHERE execution_id = $1 AND status IN ('pending', 'running')`, c.exec.ID); err != nil {
+		if err := emit(ctx, tx, c.exec.ID, event.TaskFailed, event.Event{TaskID: taskID, Detail: reason}); err != nil {
 			return err
 		}
-		return changeOne(ctx, tx, `
+		// Others still running have been told to stop.
+		if err := closeTasks(ctx, tx, c.exec.ID); err != nil {
+			return err
+		}
+		if err := changeOne(ctx, tx, `
 			UPDATE executions SET status = 'failed', finished_at = now()
-			WHERE id = $1 AND status = 'running'`, c.exec.ID)
+			WHERE id = $1 AND status = 'running'`, c.exec.ID); err != nil {
+			return err
+		}
+		return emit(ctx, tx, c.exec.ID, event.ExecutionFailed, event.Event{})
 	})
 }
 
 // Succeed implements engine.Claim.
 func (c *claim) Succeed(ctx context.Context) error {
 	return c.inTx(ctx, "record success of "+c.exec.ID, func(tx pgx.Tx) error {
-		return changeOne(ctx, tx, `
+		if err := changeOne(ctx, tx, `
 			UPDATE executions SET status = 'succeeded',
 				started_at = coalesce(started_at, now()), finished_at = now()
 			WHERE id = $1 AND status IN ('pending', 'running') AND NOT EXISTS (
 				SELECT 1 FROM execution_tasks WHERE execution_id = $1 AND status <> 'succeeded')`,
-			c.exec.ID)
+			c.exec.ID); err != nil {
+			return err
+		}
+		return emit(ctx, tx, c.exec.ID, event.ExecutionSucceeded, event.Event{})
 	})
 }

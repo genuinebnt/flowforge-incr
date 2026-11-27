@@ -8,6 +8,7 @@ package apitypes
 import (
 	"time"
 
+	"flowforge/internal/event"
 	"flowforge/internal/workflow"
 )
 
@@ -165,4 +166,11 @@ type Impact struct {
 	SlackMS            uint64   `json:"slack_ms"`
 	DelayMS            uint64   `json:"delay_ms"`
 	MakespanIncreaseMS uint64   `json:"makespan_increase_ms"`
+}
+
+// EventList is the answer to GET /v1/executions/{id}/events.
+type EventList struct {
+	Items []event.Event `json:"items"`
+	// NextAfter is the value of ?after= for the events that follow these.
+	NextAfter int64 `json:"next_after"`
 }

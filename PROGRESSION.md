@@ -67,3 +67,4 @@ your version will need a different approach.
 | 7: production | 43 metrics and logs, 44 tracing, 45 dashboards and alerts, 46 load and fault tests, 47 Terraform and CI, 48 runbooks and decision records |
 | DSL | 49 tree-walking interpreter (dynamic), 50 bytecode VM, 51 more language features, 52 static types |
 | 29-retries | Retries with exponential backoff and jitter |
+| 30-event-log | A transactional, gapless event log per execution |
