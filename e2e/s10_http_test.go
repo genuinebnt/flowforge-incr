@@ -34,7 +34,7 @@ func TestWorkflowResource(t *testing.T) {
 	if created["id"] != name || created["version"] != 1.0 || created["task_count"] != 2.0 {
 		t.Fatalf("%s", r.body)
 	}
-	s.expect(s.send("POST", "/v1/workflows", body), 200, nil) // unchanged
+	s.expectError(s.send("POST", "/v1/workflows", body), 409, "already_exists", name)
 
 	// The Location header must lead back to the new workflow.
 	got := s.send("GET", r.header.Get("Location"), "")

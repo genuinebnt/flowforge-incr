@@ -24,10 +24,8 @@ func TestCLIAgainstServer(t *testing.T) {
 	cli := func(args ...string) result { return runAPI(t, s.url, args...) }
 	file := newSpec(newTask("b", "a"), newTask("a")).file(t)
 
-	for _, want := range []string{"created w version 1 (2 tasks)\n", "unchanged w version 1 (2 tasks)\n"} {
-		if r := cli("workflow", "create", file); r.code != 0 || r.stdout != want {
-			t.Fatalf("%+v, want %q", r, want)
-		}
+	if r := cli("workflow", "create", file); r.code != 0 || r.stdout != "created w version 1 (2 tasks)\n" {
+		t.Fatalf("%+v", r)
 	}
 	if r := cli("workflow", "list"); r.code != 0 || !strings.Contains(rows(r.stdout), "\nw 1 2 ") {
 		t.Fatalf("%+v", r)

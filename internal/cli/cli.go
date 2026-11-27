@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -30,11 +31,14 @@ Without a server:
   order <file>               print a safe execution order, one task id per line
 
 Against a server (` + APIEnv + `, default ` + defaultAPI + `):
-  workflow create <file>     upload a definition
+  workflow create <file>     upload a new workflow
+  workflow update <file> --version N
+                             replace version N of a workflow
   workflow list              list workflows
   workflow get <id>          show a workflow
   run <workflow> [--wait]    start an execution, optionally following it
-  execution list             list executions
+  execution list [--workflow ID] [--status STATUS]
+                             list executions, newest first
   execution get <id>         show an execution and its tasks
 `
 
@@ -110,6 +114,14 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return one(func(path string) error {
 			return remote(func(c *client.Client) error { return a.createWorkflow(ctx, c, path) })
 		})
+	case "workflow update":
+		flags := newFlags()
+		version := flags.Int("version", 0, "")
+		path, err := fileAndFlags(flags, rest)
+		if err != nil || *version < 1 {
+			return errUsage
+		}
+		return remote(func(c *client.Client) error { return a.updateWorkflow(ctx, c, path, *version) })
 	case "workflow list":
 		if len(rest) != 0 {
 			return errUsage
@@ -128,10 +140,15 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 			return remote(func(c *client.Client) error { return a.start(ctx, c, id, wait) })
 		})
 	case "execution list":
-		if len(rest) != 0 {
+		flags := newFlags()
+		workflowID := flags.String("workflow", "", "")
+		status := flags.String("status", "", "")
+		if err := flags.Parse(rest); err != nil || flags.NArg() != 0 {
 			return errUsage
 		}
-		return remote(func(c *client.Client) error { return a.listExecutions(ctx, c) })
+		return remote(func(c *client.Client) error {
+			return a.listExecutions(ctx, c, *workflowID, *status)
+		})
 	case "execution get":
 		return one(func(id string) error {
 			return remote(func(c *client.Client) error { return a.showExecution(ctx, c, id) })
@@ -139,6 +156,26 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 	default:
 		return errUsage
 	}
+}
+
+// newFlags returns a flag set that reports problems to us instead of printing
+// or exiting by itself.
+func newFlags() *flag.FlagSet {
+	flags := flag.NewFlagSet("", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	return flags
+}
+
+// fileAndFlags parses "<file> --flag value". Go's flag package stops at the
+// first argument that is not a flag, so the leading one is taken off first.
+func fileAndFlags(flags *flag.FlagSet, args []string) (string, error) {
+	if len(args) == 0 {
+		return "", errUsage
+	}
+	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 {
+		return "", errUsage
+	}
+	return args[0], nil
 }
 
 // load reads and validates a workflow file.
@@ -178,28 +215,45 @@ func (a *app) createWorkflow(ctx context.Context, c *client.Client, path string)
 	if err != nil {
 		return err
 	}
-	w, created, err := c.SaveWorkflow(ctx, data)
+	w, err := c.CreateWorkflow(ctx, data)
 	if err != nil {
 		return err
 	}
-	verb := "unchanged"
-	if created {
-		verb = "created"
+	fmt.Fprintf(a.out, "created %s version %d (%d tasks)\n", w.ID, w.Version, w.TaskCount)
+	return nil
+}
+
+func (a *app) updateWorkflow(ctx context.Context, c *client.Client, path string, version int) error {
+	data, compiled, err := load(path)
+	if err != nil {
+		return err
+	}
+	w, err := c.UpdateWorkflow(ctx, compiled.Name(), version, data)
+	if err != nil {
+		return err
+	}
+	verb := "updated"
+	if w.Version == version {
+		verb = "unchanged"
 	}
 	fmt.Fprintf(a.out, "%s %s version %d (%d tasks)\n", verb, w.ID, w.Version, w.TaskCount)
 	return nil
 }
 
 func (a *app) listWorkflows(ctx context.Context, c *client.Client) error {
-	list, err := c.Workflows(ctx)
-	if err != nil {
-		return err
-	}
 	t := a.table("ID\tVERSION\tTASKS\tCREATED")
-	for _, w := range list.Items {
-		fmt.Fprintf(t, "%s\t%d\t%d\t%s\n", w.ID, w.Version, w.TaskCount, stamp(w.CreatedAt))
+	for cursor := ""; ; {
+		list, err := c.Workflows(ctx, cursor)
+		if err != nil {
+			return err
+		}
+		for _, w := range list.Items {
+			fmt.Fprintf(t, "%s\t%d\t%d\t%s\n", w.ID, w.Version, w.TaskCount, stamp(w.CreatedAt))
+		}
+		if cursor = list.NextCursor; cursor == "" {
+			return t.Flush()
+		}
 	}
-	return t.Flush()
 }
 
 func (a *app) showWorkflow(ctx context.Context, c *client.Client, id string) error {
@@ -215,16 +269,20 @@ func (a *app) showWorkflow(ctx context.Context, c *client.Client, id string) err
 	return t.Flush()
 }
 
-func (a *app) listExecutions(ctx context.Context, c *client.Client) error {
-	list, err := c.Executions(ctx)
-	if err != nil {
-		return err
-	}
+func (a *app) listExecutions(ctx context.Context, c *client.Client, workflowID, status string) error {
 	t := a.table("ID\tWORKFLOW\tVERSION\tSTATUS\tCREATED")
-	for _, e := range list.Items {
-		fmt.Fprintf(t, "%s\t%s\t%d\t%s\t%s\n", e.ID, e.WorkflowID, e.WorkflowVersion, e.Status, stamp(e.CreatedAt))
+	for cursor := ""; ; {
+		list, err := c.Executions(ctx, workflowID, status, cursor)
+		if err != nil {
+			return err
+		}
+		for _, e := range list.Items {
+			fmt.Fprintf(t, "%s\t%s\t%d\t%s\t%s\n", e.ID, e.WorkflowID, e.WorkflowVersion, e.Status, stamp(e.CreatedAt))
+		}
+		if cursor = list.NextCursor; cursor == "" {
+			return t.Flush()
+		}
 	}
-	return t.Flush()
 }
 
 func (a *app) showExecution(ctx context.Context, c *client.Client, id string) error {

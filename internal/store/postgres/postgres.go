@@ -63,42 +63,71 @@ type WorkflowVersion struct {
 	CreatedAt time.Time
 }
 
-// SaveWorkflow stores w as the next version of its name. If it equals the
-// latest version nothing is written and created is false.
-func (s *Store) SaveWorkflow(ctx context.Context, w *workflow.Workflow) (v WorkflowVersion, created bool, err error) {
+var (
+	// ErrExists means a workflow with that name has already been created.
+	ErrExists = errors.New("already exists")
+	// ErrVersionMismatch means the workflow has moved past the expected version.
+	ErrVersionMismatch = errors.New("version mismatch")
+)
+
+// CreateWorkflow stores version 1 of a new workflow. It returns ErrExists if
+// the name is taken.
+func (s *Store) CreateWorkflow(ctx context.Context, w *workflow.Workflow) (WorkflowVersion, error) {
+	return s.saveWorkflow(ctx, w, 0)
+}
+
+// UpdateWorkflow stores the version after expected, which must be the latest.
+// If w equals that version, nothing is written and it is returned.
+func (s *Store) UpdateWorkflow(ctx context.Context, w *workflow.Workflow, expected int) (WorkflowVersion, error) {
+	if expected < 1 {
+		return WorkflowVersion{}, ErrVersionMismatch
+	}
+	return s.saveWorkflow(ctx, w, expected)
+}
+
+func (s *Store) saveWorkflow(ctx context.Context, w *workflow.Workflow, expected int) (WorkflowVersion, error) {
 	definition, err := json.Marshal(w.Definition())
 	if err != nil {
-		return v, false, err
+		return WorkflowVersion{}, err
 	}
-	v = WorkflowVersion{Name: w.Name(), Tasks: len(w.Order())}
+	v := WorkflowVersion{Name: w.Name(), Tasks: len(w.Order())}
 
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// Without this, two writers could both allocate the same version.
+		// Serialises writers of one name, so the check below cannot go stale.
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2))`, migrationLock, v.Name); err != nil {
 			return err
 		}
+		var latest int
 		var same bool
+		var created time.Time
 		err := tx.QueryRow(ctx, `
 			SELECT version, created_at, definition = $2::jsonb
 			FROM workflows WHERE name = $1 ORDER BY version DESC LIMIT 1`,
-			v.Name, string(definition)).Scan(&v.Version, &v.CreatedAt, &same)
+			v.Name, string(definition)).Scan(&latest, &created, &same)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		if same {
+		switch {
+		case expected == 0 && latest > 0:
+			return fmt.Errorf("workflow %q %w", v.Name, ErrExists)
+		case expected > 0 && latest == 0:
+			return fmt.Errorf("workflow %q %w", v.Name, engine.ErrNotFound)
+		case expected != latest:
+			return fmt.Errorf("workflow %q is at version %d, not %d: %w", v.Name, latest, expected, ErrVersionMismatch)
+		case same:
+			v.Version, v.CreatedAt = latest, created
 			return nil
 		}
-		v.Version++
-		created = true
+		v.Version = latest + 1
 		return tx.QueryRow(ctx, `
 			INSERT INTO workflows (name, version, definition)
 			VALUES ($1, $2, $3::jsonb) RETURNING created_at`,
 			v.Name, v.Version, string(definition)).Scan(&v.CreatedAt)
 	})
 	if err != nil {
-		return WorkflowVersion{}, false, fmt.Errorf("save workflow: %w", err)
+		return WorkflowVersion{}, fmt.Errorf("save workflow: %w", err)
 	}
-	return v, created, nil
+	return v, nil
 }
 
 // StoredWorkflow is one version together with its definition.
@@ -134,11 +163,14 @@ func (s *Store) Workflow(ctx context.Context, name string) (StoredWorkflow, erro
 // Ping reports whether the database answers.
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 
-// Workflows lists the latest version of each workflow, by name.
-func (s *Store) Workflows(ctx context.Context) ([]WorkflowVersion, error) {
+// Workflows lists the latest version of up to limit workflows whose names sort
+// after the given one, in byte order of name.
+func (s *Store) Workflows(ctx context.Context, after string, limit int) ([]WorkflowVersion, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT DISTINCT ON (name) name, version, jsonb_array_length(definition->'tasks'), created_at
-		FROM workflows ORDER BY name, version DESC`)
+		SELECT DISTINCT ON (name COLLATE "C")
+			name, version, jsonb_array_length(definition->'tasks'), created_at
+		FROM workflows WHERE name COLLATE "C" > $1
+		ORDER BY name COLLATE "C", version DESC LIMIT $2`, after, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list workflows: %w", err)
 	}
@@ -200,12 +232,35 @@ func scanExecution(row pgx.CollectableRow) (e engine.Execution, err error) {
 	return e, err
 }
 
-// Executions lists executions without their tasks, oldest first. With
-// unfinishedOnly it returns only those that are pending or running.
-func (s *Store) Executions(ctx context.Context, unfinishedOnly bool) ([]engine.Execution, error) {
+// Unfinished returns the ids of pending and running executions, oldest first.
+// It is not paginated: it is for the dispatcher, not for the API.
+func (s *Store) Unfinished(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id FROM executions
+		WHERE status IN ('pending', 'running') ORDER BY created_at, id`)
+	if err != nil {
+		return nil, fmt.Errorf("list unfinished executions: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// ExecutionFilter selects executions. Empty fields match everything.
+type ExecutionFilter struct {
+	Workflow string
+	Status   engine.Status
+	// Before is the id of the last execution on the previous page.
+	Before string
+	Limit  int
+}
+
+// Executions lists executions without their tasks, newest first. Ids are
+// time ordered (UUIDv7), so ordering by id is stable under concurrent inserts.
+func (s *Store) Executions(ctx context.Context, f ExecutionFilter) ([]engine.Execution, error) {
 	rows, err := s.pool.Query(ctx, selectExecution+`
-		WHERE NOT $1 OR e.status IN ('pending', 'running')
-		ORDER BY e.created_at, e.id`, unfinishedOnly)
+		WHERE ($1 = '' OR w.name = $1) AND ($2 = '' OR e.status = $2)
+			AND ($3 = '' OR e.id COLLATE "C" < $3)
+		ORDER BY e.id COLLATE "C" DESC LIMIT $4`,
+		f.Workflow, string(f.Status), f.Before, f.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("list executions: %w", err)
 	}

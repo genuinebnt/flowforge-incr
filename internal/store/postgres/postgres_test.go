@@ -3,7 +3,10 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"flowforge/internal/engine"
@@ -39,9 +42,15 @@ var chain = []workflow.Task{
 
 func newExecution(t *testing.T, s *postgres.Store) string {
 	t.Helper()
-	if _, _, err := s.SaveWorkflow(t.Context(), compile(t, chain...)); err != nil {
+	_, err := s.CreateWorkflow(t.Context(), compile(t, chain...))
+	if err != nil && !errors.Is(err, postgres.ErrExists) {
 		t.Fatal(err)
 	}
+	return start(t, s)
+}
+
+func start(t *testing.T, s *postgres.Store) string {
+	t.Helper()
 	id, err := s.CreateExecution(t.Context(), "w")
 	if err != nil {
 		t.Fatal(err)
@@ -107,19 +116,34 @@ func TestMigrationsRunOnceUnderConcurrency(t *testing.T) {
 
 func TestWorkflowVersions(t *testing.T) {
 	s := open(t, pgtest.Schema(t))
-	save := func(w *workflow.Workflow, version int, created bool) {
-		t.Helper()
-		v, c, err := s.SaveWorkflow(t.Context(), w)
-		if err != nil || v.Version != version || c != created {
-			t.Fatalf("got version %d created %v err %v, want %d %v", v.Version, c, err, version, created)
-		}
-	}
-	save(compile(t, chain...), 1, true)
-	save(compile(t, chain...), 1, false)
-	pinned := newExecution(t, s)
-	save(compile(t, workflow.Task{ID: "only"}), 2, true)
+	ctx := t.Context()
+	v1 := compile(t, chain...)
+	v2 := compile(t, workflow.Task{ID: "only"})
 
-	list, err := s.Workflows(t.Context())
+	if _, err := s.UpdateWorkflow(ctx, v1, 1); !errors.Is(err, engine.ErrNotFound) {
+		t.Fatalf("update of a missing workflow: %v", err)
+	}
+	if v, err := s.CreateWorkflow(ctx, v1); err != nil || v.Version != 1 {
+		t.Fatalf("create: %+v %v", v, err)
+	}
+	if _, err := s.CreateWorkflow(ctx, v1); !errors.Is(err, postgres.ErrExists) {
+		t.Fatalf("second create: %v", err)
+	}
+	pinned := start(t, s)
+	if v, err := s.UpdateWorkflow(ctx, v1, 1); err != nil || v.Version != 1 {
+		t.Fatalf("identical update: %+v %v", v, err)
+	}
+	if v, err := s.UpdateWorkflow(ctx, v2, 1); err != nil || v.Version != 2 {
+		t.Fatalf("update: %+v %v", v, err)
+	}
+	if _, err := s.UpdateWorkflow(ctx, v1, 1); !errors.Is(err, postgres.ErrVersionMismatch) {
+		t.Fatalf("stale update: %v", err)
+	}
+
+	if w, err := s.Workflow(ctx, "w"); err != nil || w.Version != 2 || len(w.Definition.Tasks) != 1 {
+		t.Fatalf("latest %+v %v", w, err)
+	}
+	list, err := s.Workflows(ctx, "", 10)
 	if err != nil || len(list) != 1 || list[0].Version != 2 || list[0].Tasks != 1 {
 		t.Fatalf("list %+v err %v", list, err)
 	}
@@ -129,30 +153,72 @@ func TestWorkflowVersions(t *testing.T) {
 	}
 }
 
-func TestConcurrentSavesGetDistinctVersions(t *testing.T) {
+// Optimistic concurrency: of several writers holding the same version, exactly
+// one wins.
+func TestConcurrentUpdatesHaveOneWinner(t *testing.T) {
 	s := open(t, pgtest.Schema(t))
+	newExecution(t, s)
 	var wg sync.WaitGroup
+	var wins, conflicts atomic.Int32
 	for i := range 10 {
 		w := compile(t, workflow.Task{ID: "a", DurationMS: uint64(i)})
 		wg.Go(func() {
-			if _, _, err := s.SaveWorkflow(context.Background(), w); err != nil {
+			switch _, err := s.UpdateWorkflow(context.Background(), w, 1); {
+			case err == nil:
+				wins.Add(1)
+			case errors.Is(err, postgres.ErrVersionMismatch):
+				conflicts.Add(1)
+			default:
 				t.Error(err)
 			}
 		})
 	}
 	wg.Wait()
-	list, err := s.Workflows(t.Context())
-	if err != nil || len(list) != 1 || list[0].Version != 10 {
-		t.Fatalf("list %+v err %v", list, err)
+	if wins.Load() != 1 || conflicts.Load() != 9 {
+		t.Fatalf("wins %d, conflicts %d", wins.Load(), conflicts.Load())
+	}
+}
+
+func TestPaginationIsCompleteAndStable(t *testing.T) {
+	s := open(t, pgtest.Schema(t))
+	newExecution(t, s)
+	want := map[string]bool{}
+	for range 6 {
+		want[start(t, s)] = true
+	}
+	var seen []string
+	filter := postgres.ExecutionFilter{Workflow: "w", Status: engine.Pending, Limit: 3}
+	for {
+		page, err := s.Executions(t.Context(), filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, e := range page {
+			seen = append(seen, e.ID)
+		}
+		filter.Before = page[len(page)-1].ID
+		start(t, s) // inserts while paging must not shift later pages
+	}
+	if len(seen) != 7 || !slices.IsSortedFunc(seen, func(a, b string) int { return strings.Compare(b, a) }) {
+		t.Fatalf("seen %v", seen)
+	}
+	for id := range want {
+		if !slices.Contains(seen, id) {
+			t.Fatalf("%s missing", id)
+		}
 	}
 }
 
 func TestNotFound(t *testing.T) {
 	s := open(t, pgtest.Schema(t))
 	_, createErr := s.CreateExecution(t.Context(), "nope")
+	_, workflowErr := s.Workflow(t.Context(), "nope")
 	_, getErr := s.Execution(t.Context(), "ex-nope")
 	_, claimErr := s.Claim(t.Context(), "ex-nope")
-	for _, err := range []error{createErr, getErr, claimErr} {
+	for _, err := range []error{createErr, workflowErr, getErr, claimErr} {
 		if !errors.Is(err, engine.ErrNotFound) {
 			t.Fatalf("err = %v", err)
 		}
@@ -198,7 +264,7 @@ func TestStateSurvivesReopen(t *testing.T) {
 	if e.FinishedAt == nil || e.StartedAt == nil {
 		t.Fatal("timestamps missing")
 	}
-	if left, err := s.Executions(t.Context(), true); err != nil || len(left) != 0 {
+	if left, err := s.Unfinished(t.Context()); err != nil || len(left) != 0 {
 		t.Fatalf("unfinished %v err %v", left, err)
 	}
 }
@@ -281,13 +347,10 @@ func TestIllegalTransitionsAreRejected(t *testing.T) {
 
 func TestEmptyWorkflowSucceeds(t *testing.T) {
 	s := open(t, pgtest.Schema(t))
-	if _, _, err := s.SaveWorkflow(t.Context(), compile(t)); err != nil {
+	if _, err := s.CreateWorkflow(t.Context(), compile(t)); err != nil {
 		t.Fatal(err)
 	}
-	id, err := s.CreateExecution(t.Context(), "w")
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := start(t, s)
 	status, err := (&engine.Executor{Store: s, Runner: engine.Sleeper}).Execute(t.Context(), id)
 	if err != nil || status != engine.Succeeded || get(t, s, id).Status != engine.Succeeded {
 		t.Fatalf("status %q err %v", status, err)

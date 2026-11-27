@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,9 +58,9 @@ func IsRetryable(err error) bool {
 	return isTransport && !errors.Is(err, context.Canceled)
 }
 
-// call sends one request. A nil body sends none, and a nil out ignores the
-// response body. It returns the status of a successful response.
-func (c *Client) call(ctx context.Context, method, path string, body []byte, out any) (int, error) {
+// call sends one request. headers are name, value pairs. A nil body sends
+// none, and a nil out ignores the response body. It returns the status of a successful response.
+func (c *Client) call(ctx context.Context, method, path string, body []byte, out any, headers ...string) (int, error) {
 	var reader io.Reader
 	if body != nil {
 		reader = bytes.NewReader(body)
@@ -70,6 +71,9 @@ func (c *Client) call(ctx context.Context, method, path string, body []byte, out
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
@@ -103,15 +107,24 @@ func get[T any](ctx context.Context, c *Client, path string) (T, error) {
 	return out, err
 }
 
-// SaveWorkflow uploads a definition. created is false if nothing changed.
-func (c *Client) SaveWorkflow(ctx context.Context, definition []byte) (w apitypes.WorkflowSummary, created bool, err error) {
-	status, err := c.call(ctx, http.MethodPost, "/v1/workflows", definition, &w)
-	return w, status == http.StatusCreated, err
+// CreateWorkflow uploads a new workflow.
+func (c *Client) CreateWorkflow(ctx context.Context, definition []byte) (apitypes.WorkflowSummary, error) {
+	var out apitypes.WorkflowSummary
+	_, err := c.call(ctx, http.MethodPost, "/v1/workflows", definition, &out)
+	return out, err
 }
 
-// Workflows lists workflows.
-func (c *Client) Workflows(ctx context.Context) (apitypes.WorkflowList, error) {
-	return get[apitypes.WorkflowList](ctx, c, "/v1/workflows")
+// UpdateWorkflow replaces the version the caller edited.
+func (c *Client) UpdateWorkflow(ctx context.Context, id string, version int, definition []byte) (apitypes.WorkflowSummary, error) {
+	var out apitypes.WorkflowSummary
+	_, err := c.call(ctx, http.MethodPut, "/v1/workflows/"+url.PathEscape(id), definition, &out,
+		"If-Match", `"`+strconv.Itoa(version)+`"`)
+	return out, err
+}
+
+// Workflows returns one page. Pass "" for the first page.
+func (c *Client) Workflows(ctx context.Context, cursor string) (apitypes.WorkflowList, error) {
+	return get[apitypes.WorkflowList](ctx, c, "/v1/workflows?"+url.Values{"cursor": {cursor}}.Encode())
 }
 
 // Workflow returns one workflow with its definition.
@@ -132,7 +145,8 @@ func (c *Client) Execution(ctx context.Context, id string) (apitypes.Execution, 
 	return get[apitypes.Execution](ctx, c, "/v1/executions/"+url.PathEscape(id))
 }
 
-// Executions lists executions.
-func (c *Client) Executions(ctx context.Context) (apitypes.ExecutionList, error) {
-	return get[apitypes.ExecutionList](ctx, c, "/v1/executions")
+// Executions returns one page, newest first. Empty arguments match everything.
+func (c *Client) Executions(ctx context.Context, workflowID, status, cursor string) (apitypes.ExecutionList, error) {
+	query := url.Values{"workflow": {workflowID}, "status": {status}, "cursor": {cursor}}
+	return get[apitypes.ExecutionList](ctx, c, "/v1/executions?"+query.Encode())
 }

@@ -6,10 +6,12 @@ package api
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"mime"
 	"net/http"
+	"strconv"
 
 	"flowforge/internal/apitypes"
 	"flowforge/internal/engine"
@@ -24,12 +26,13 @@ const maxBodyBytes = 4 << 20
 // Store is what the handlers need from storage. Declaring it here lists the
 // dependency exactly, and lets tests supply their own.
 type Store interface {
-	SaveWorkflow(ctx context.Context, w *workflow.Workflow) (postgres.WorkflowVersion, bool, error)
+	CreateWorkflow(ctx context.Context, w *workflow.Workflow) (postgres.WorkflowVersion, error)
+	UpdateWorkflow(ctx context.Context, w *workflow.Workflow, expected int) (postgres.WorkflowVersion, error)
 	Workflow(ctx context.Context, name string) (postgres.StoredWorkflow, error)
-	Workflows(ctx context.Context) ([]postgres.WorkflowVersion, error)
+	Workflows(ctx context.Context, after string, limit int) ([]postgres.WorkflowVersion, error)
 	CreateExecution(ctx context.Context, workflowName string) (string, error)
 	Execution(ctx context.Context, id string) (engine.Execution, error)
-	Executions(ctx context.Context, unfinishedOnly bool) ([]engine.Execution, error)
+	Executions(ctx context.Context, filter postgres.ExecutionFilter) ([]engine.Execution, error)
 	Ping(ctx context.Context) error
 }
 
@@ -58,6 +61,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/workflows", s.createWorkflow)
 	mux.HandleFunc("GET /v1/workflows", s.listWorkflows)
 	mux.HandleFunc("GET /v1/workflows/{id}", s.getWorkflow)
+	mux.HandleFunc("PUT /v1/workflows/{id}", s.updateWorkflow)
 
 	mux.HandleFunc("POST /v1/workflows/{id}/executions", s.createExecution)
 	mux.HandleFunc("GET /v1/executions", s.listExecutions)
@@ -87,27 +91,81 @@ func (s *Server) createWorkflow(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	version, created, err := s.Store.SaveWorkflow(r.Context(), compiled)
+	version, err := s.Store.CreateWorkflow(r.Context(), compiled)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	status := http.StatusOK // identical to the latest version: nothing changed
-	if created {
-		status = http.StatusCreated
-		w.Header().Set("Location", "/v1/workflows/"+pathEscape(version.Name))
+	w.Header().Set("Location", "/v1/workflows/"+pathEscape(version.Name))
+	w.Header().Set("ETag", etag(version.Version))
+	s.reply(w, r, http.StatusCreated, summary(version))
+}
+
+// updateWorkflow adds a version. The caller must say which version they edited
+// (If-Match). If someone else saved in the meantime, the update is refused
+// instead of silently overwriting their change. This is optimistic concurrency:
+// no lock is held while a person edits.
+func (s *Server) updateWorkflow(w http.ResponseWriter, r *http.Request) {
+	expected, err := ifMatch(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
-	s.reply(w, r, status, summary(version))
+	body, err := readBody(w, r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	compiled, err := workflow.Parse(body)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if id := r.PathValue("id"); compiled.Name() != id {
+		s.fail(w, r, badRequest("the definition is named %q, but the URL names %q", compiled.Name(), id))
+		return
+	}
+	version, err := s.Store.UpdateWorkflow(r.Context(), compiled, expected)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.Header().Set("ETag", etag(version.Version))
+	s.reply(w, r, http.StatusOK, summary(version))
+}
+
+// An ETag is a quoted string naming one version of a resource.
+func etag(version int) string { return `"` + strconv.Itoa(version) + `"` }
+
+var errVersionRequired = errors.New(`send the version you edited, as If-Match: "<version>"`)
+
+func ifMatch(r *http.Request) (int, error) {
+	raw := r.Header.Get("If-Match")
+	if raw == "" {
+		return 0, errVersionRequired
+	}
+	unquoted, err := strconv.Unquote(raw)
+	version, convErr := strconv.Atoi(unquoted)
+	if err != nil || convErr != nil || version < 1 {
+		return 0, badRequest(`If-Match must look like "3", quotes included`)
+	}
+	return version, nil
 }
 
 func (s *Server) listWorkflows(w http.ResponseWriter, r *http.Request) {
-	versions, err := s.Store.Workflows(r.Context())
+	p, err := readPage(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	versions, err := s.Store.Workflows(r.Context(), p.after, p.limit+1)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	// Start non-nil: an empty list must be [] in JSON, not null.
 	list := apitypes.WorkflowList{Items: []apitypes.WorkflowSummary{}}
+	versions, list.NextCursor = cut(versions, p.limit, func(v postgres.WorkflowVersion) string { return v.Name })
 	for _, v := range versions {
 		list.Items = append(list.Items, summary(v))
 	}
@@ -120,6 +178,7 @@ func (s *Server) getWorkflow(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	w.Header().Set("ETag", etag(stored.Version))
 	s.reply(w, r, http.StatusOK, apitypes.Workflow{
 		WorkflowSummary: summary(stored.WorkflowVersion),
 		Definition:      stored.Definition,

@@ -68,14 +68,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	}
 	executor := &engine.Executor{Store: store, Runner: engine.Sleeper}
 	dispatcher := &scheduler.Dispatcher{
-		Unfinished: func(ctx context.Context) ([]string, error) {
-			executions, err := store.Executions(ctx, true)
-			ids := make([]string, len(executions))
-			for i, e := range executions {
-				ids[i] = e.ID
-			}
-			return ids, err
-		},
+		Unfinished:    store.Unfinished,
 		Execute:       executor.Execute,
 		MaxConcurrent: maxExecutions,
 		PollInterval:  500 * time.Millisecond,
