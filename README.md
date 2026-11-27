@@ -2,7 +2,7 @@
 
 A workflow orchestration engine in Go, with its own statically typed workflow
 language, grown one small branch at a time. The original plan is in
-`flowforge.md` (written for Rust). `PROGRESSION.md` lists the 52 steps and how
+`flowforge.md` (written for Rust). `PROGRESSION.md` lists the 57 steps and how
 to follow or port them.
 
 ## Quick start
@@ -62,6 +62,11 @@ Each step page in `docs/steps/` lists the settings it added.
 - `docs/adr/`: architecture decisions
 - `docs/runbooks.md`: what to do when an alert fires
 
+## Kubernetes, free
+
+With [kind](https://kind.sigs.k8s.io) installed: `make k8s-up k8s-test`, then
+`make k8s-down`. See `docs/steps/57-gke.md`.
+
 ## Testing
 
 ```sh
@@ -69,6 +74,7 @@ make test         # everything, with the race detector (starts PostgreSQL)
 make test-short   # no Docker; database tests are skipped
 make lint fuzz bench
 make smoke
+make cloud-check   # Terraform, with no Google account
 ```
 
 Database tests create a temporary schema each. They read only
@@ -76,7 +82,8 @@ Database tests create a temporary schema each. They read only
 
 ## What has not been verified
 
-- **Nothing has run on Google Cloud.** Terraform passes `validate` only. Pub/Sub
+- **Nothing has run on Google Cloud.** Terraform passes `validate` and tests with a
+  fake provider only. No GKE cluster has been created. Pub/Sub
   was tested against Google's in-memory fake, Cloud Tasks against a hand-written
   one. See the warning on `trusted_proxies` in `deploy/terraform/variables.tf`.
 - The CI workflow passes `actionlint` and has never run: there is no remote.

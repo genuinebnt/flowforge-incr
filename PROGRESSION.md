@@ -44,6 +44,8 @@ your version will need a different approach.
   `git show master:compose.observability.yaml`.
 - **Cloud files.** The Terraform was fixed after step 47. To deploy from any
   step, use `deploy/` from `master` and read `deploy/README.md` there.
+  Steps 53 to 57 mostly change deployment files. The exception is step 56, which
+  fixes how the server reads the caller's address: port that too.
 - **This file on older branches.** From step 29 to 52, each branch's copy lists
   later steps under a "Planned" heading by mistake. This copy is correct.
 
