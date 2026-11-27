@@ -56,6 +56,7 @@ const (
 	CodeConflict          = "conflict"
 	CodeUnauthenticated   = "unauthenticated"
 	CodeForbidden         = "forbidden"
+	CodeTimeout           = "timeout"
 )
 
 // ErrorBody is the body of every unsuccessful response.
@@ -67,6 +68,8 @@ type ErrorBody struct {
 type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// RequestID identifies the request in the server's logs.
+	RequestID string `json:"request_id,omitzero"`
 }
 
 // ExecutionSummary describes an execution without its tasks.

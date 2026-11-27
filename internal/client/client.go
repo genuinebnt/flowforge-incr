@@ -48,12 +48,19 @@ func New(baseURL string) (*Client, error) {
 // APIError is an error answer from the server. Code is stable; Message is for
 // people.
 type APIError struct {
-	Status  int
-	Code    string
-	Message string
+	Status    int
+	Code      string
+	Message   string
+	RequestID string
 }
 
-func (e *APIError) Error() string { return e.Message }
+func (e *APIError) Error() string {
+	// For a server fault, the id is what an operator needs to find the cause.
+	if e.Status >= 500 && e.RequestID != "" {
+		return e.Message + " (request id " + e.RequestID + ")"
+	}
+	return e.Message
+}
 
 // IsRetryable reports whether a request that failed with err might succeed if
 // sent again: the server could not be reached, or answered 429 or 5xx.
@@ -101,7 +108,7 @@ func (c *Client) call(ctx context.Context, method, path string, body []byte, out
 			// Not ours: perhaps a proxy's error page.
 			return res.StatusCode, &APIError{Status: res.StatusCode, Message: "the server answered " + res.Status}
 		}
-		return res.StatusCode, &APIError{res.StatusCode, wrapped.Error.Code, wrapped.Error.Message}
+		return res.StatusCode, &APIError{res.StatusCode, wrapped.Error.Code, wrapped.Error.Message, wrapped.Error.RequestID}
 	}
 	if out != nil {
 		if err := json.Unmarshal(data, out); err != nil {

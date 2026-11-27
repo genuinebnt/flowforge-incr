@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"net/http"
@@ -40,6 +41,8 @@ func classify(err error) (status int, code, message string) {
 	switch {
 	case errors.As(err, &tooLarge):
 		return http.StatusRequestEntityTooLarge, apitypes.CodePayloadTooLarge, "the request body is too large"
+	case errors.Is(err, context.DeadlineExceeded):
+		return http.StatusServiceUnavailable, apitypes.CodeTimeout, "the request took too long"
 	case errors.Is(err, errUnauthenticated):
 		return http.StatusUnauthorized, apitypes.CodeUnauthenticated, err.Error()
 	case errors.Is(err, errForbidden):
@@ -84,13 +87,17 @@ func isType[E error](err error) bool {
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	status, code, message := classify(err)
 	if status >= 500 {
-		s.Log.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+		s.Log.ErrorContext(r.Context(), "request failed", "request_id", RequestID(r.Context()), "method", r.Method, "path", r.URL.Path, "error", err)
 	}
 	writeError(w, status, code, message)
 }
 
+// writeError takes the request id from the response headers, where the outer
+// middleware has already put it.
 func writeError(w http.ResponseWriter, status int, code, message string) {
-	data, _ := json.Marshal(apitypes.ErrorBody{Error: apitypes.Error{Code: code, Message: message}})
+	data, _ := json.Marshal(apitypes.ErrorBody{Error: apitypes.Error{
+		Code: code, Message: message, RequestID: w.Header().Get(RequestIDHeader),
+	}})
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_, _ = w.Write(data)
