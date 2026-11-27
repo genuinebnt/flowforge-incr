@@ -1,0 +1,32 @@
+# FlowForge, one branch at a time
+
+FlowForge grows here the way one developer would grow it: one small, working
+feature per branch. Each `step/NN-name` branch is merged into `master` and kept.
+
+## How to follow it
+
+```sh
+git switch step/05-cycle-detection            # the program as of that step
+git diff step/04-references step/05-cycle-detection   # only what the step added
+```
+
+Read `docs/steps/NN-name.md` first, then the diff.
+
+## Porting to Rust
+
+Work through the branches in order. The tests in `e2e/` run the compiled program
+and import none of its code, so they can check your version too:
+
+```sh
+FLOWFORGE_BIN=/path/to/your/flowforge go test -count=1 ./e2e/
+```
+
+Check out the step branch first, so you run exactly that step's tests. Comments
+starting with `Port note:` mark places where Go does something in its own way and
+your version will need a different approach.
+
+## Steps
+
+| Step | Adds |
+|---|---|
+| 01-parse-and-count | Read a JSON workflow and count its tasks |

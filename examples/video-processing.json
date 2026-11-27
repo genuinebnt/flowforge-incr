@@ -1,0 +1,11 @@
+{
+  "name": "video-processing",
+  "tasks": [
+    { "id": "upload", "duration_ms": 400 },
+    { "id": "validate", "duration_ms": 200, "depends_on": ["upload"] },
+    { "id": "metadata", "duration_ms": 300, "depends_on": ["validate"] },
+    { "id": "transcode", "duration_ms": 1200, "depends_on": ["validate"] },
+    { "id": "thumbnail", "duration_ms": 500, "depends_on": ["validate"] },
+    { "id": "publish", "duration_ms": 200, "depends_on": ["metadata", "transcode", "thumbnail"] }
+  ]
+}
