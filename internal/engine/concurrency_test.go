@@ -25,7 +25,8 @@ type watcher struct {
 	broken []string
 }
 
-func (w *watcher) Run(ctx context.Context, _ string, task workflow.Task) error {
+func (w *watcher) Run(ctx context.Context, job engine.Job) error {
+	task := job.Task
 	w.mu.Lock()
 	for _, dep := range task.DependsOn {
 		if !w.done[dep] {
@@ -36,7 +37,7 @@ func (w *watcher) Run(ctx context.Context, _ string, task workflow.Task) error {
 	w.peak = max(w.peak, w.active)
 	w.mu.Unlock()
 
-	err := engine.Sleeper.Run(ctx, "", task)
+	err := engine.Sleeper.Run(ctx, job)
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -121,8 +122,9 @@ func TestFailureCancelsRunningTasks(t *testing.T) {
 		store := newFake(t, task("bad", 1000), task("slow", 60_000), task("after", 1, "bad", "slow"))
 		var mu sync.Mutex
 		var stopped []string
-		runner := engine.RunnerFunc(func(ctx context.Context, id string, task workflow.Task) error {
-			if err := engine.Sleeper.Run(ctx, id, task); err != nil {
+		runner := engine.RunnerFunc(func(ctx context.Context, job engine.Job) error {
+			task := job.Task
+			if err := engine.Sleeper.Run(ctx, job); err != nil {
 				mu.Lock()
 				stopped = append(stopped, task.ID)
 				mu.Unlock()
@@ -148,12 +150,13 @@ func TestFailureCancelsRunningTasks(t *testing.T) {
 func TestInterruptionRecordsLateSuccesses(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := newFake(t, task("stubborn", 3000), task("obedient", 60_000))
-		runner := engine.RunnerFunc(func(ctx context.Context, id string, task workflow.Task) error {
+		runner := engine.RunnerFunc(func(ctx context.Context, job engine.Job) error {
+			task := job.Task
 			if task.ID == "stubborn" {
 				time.Sleep(task.Duration()) // ignores cancellation
 				return nil
 			}
-			return engine.Sleeper.Run(ctx, id, task)
+			return engine.Sleeper.Run(ctx, job)
 		})
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
@@ -176,13 +179,13 @@ func TestSharedPoolBoundsAllExecutions(t *testing.T) {
 		pool := make(chan struct{}, poolSize)
 		var mu sync.Mutex
 		active, peak := 0, 0
-		runner := engine.RunnerFunc(func(ctx context.Context, id string, task workflow.Task) error {
+		runner := engine.RunnerFunc(func(ctx context.Context, job engine.Job) error {
 			mu.Lock()
 			active++
 			peak = max(peak, active)
 			mu.Unlock()
 			defer func() { mu.Lock(); active--; mu.Unlock() }()
-			return engine.Sleeper.Run(ctx, id, task)
+			return engine.Sleeper.Run(ctx, job)
 		})
 
 		r := rand.New(rand.NewPCG(21, 21))

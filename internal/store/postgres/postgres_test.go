@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"flowforge/internal/engine"
 	"flowforge/internal/pgtest"
@@ -451,5 +452,32 @@ func TestEmptyWorkflowSucceeds(t *testing.T) {
 	status, err := (&engine.Executor{Store: s, Runner: engine.Sleeper}).Execute(t.Context(), id)
 	if err != nil || status != engine.Succeeded || get(t, s, id).Status != engine.Succeeded {
 		t.Fatalf("status %q err %v", status, err)
+	}
+}
+
+func TestRetryDelayIsStored(t *testing.T) {
+	url := pgtest.Schema(t)
+	s := open(t, url)
+	id := newExecution(t, s)
+	c := claim(t, s, id)
+	ctx := t.Context()
+	if err := c.StartTask(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RetryTask(ctx, "a", "boom", time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	a := get(t, s, id).Tasks[0]
+	if a.Status != engine.Pending || a.Error != "boom" || a.RetryIn < 59*time.Minute || a.RetryIn > time.Hour {
+		t.Fatalf("%+v", a)
+	}
+	if b := get(t, s, id).Tasks[1]; b.RetryIn != 0 {
+		t.Fatalf("a task that never failed must not wait: %+v", b)
+	}
+	if err := c.StartTask(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if a := get(t, s, id).Tasks[0]; a.Attempts != 2 || a.RetryIn != 0 || a.Error != "" {
+		t.Fatalf("%+v", a)
 	}
 }

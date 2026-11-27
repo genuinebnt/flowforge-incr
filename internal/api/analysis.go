@@ -65,7 +65,7 @@ func (s *Server) explainExecution(w http.ResponseWriter, r *http.Request) {
 	}
 	progress := make([]analysis.Progress, len(exec.Tasks))
 	for i, t := range exec.Tasks {
-		progress[i] = analysis.Progress{Task: t.Task, Status: string(t.Status), Attempts: t.Attempts}
+		progress[i] = analysis.Progress{Task: t.Task, Status: string(t.Status), Attempts: t.Attempts, RetryInMS: t.RetryIn.Milliseconds()}
 	}
 	out := apitypes.Explanations{Policy: policy.Name, Items: []apitypes.Explanation{}}
 	for _, e := range analysis.Explain(progress, policy, limit) {

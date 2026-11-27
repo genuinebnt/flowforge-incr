@@ -66,3 +66,4 @@ your version will need a different approach.
 | 6: distribution | 35 job leases and fencing, 36 worker service, 37 service authentication, 38 API gateway and load balancing, 39 circuit breaker and load shedding, 40 distributed rate limiting, 41 containers, 42 Cloud Tasks |
 | 7: production | 43 metrics and logs, 44 tracing, 45 dashboards and alerts, 46 load and fault tests, 47 Terraform and CI, 48 runbooks and decision records |
 | DSL | 49 tree-walking interpreter (dynamic), 50 bytecode VM, 51 more language features, 52 static types |
+| 29-retries | Retries with exponential backoff and jitter |

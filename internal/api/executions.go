@@ -121,7 +121,8 @@ func tasks(e engine.Execution) []apitypes.Task {
 		}
 		out[i] = apitypes.Task{
 			ID: t.Task.ID, Status: string(t.Status), Attempts: t.Attempts,
-			DurationMS: t.Task.DurationMS, TimeoutMS: t.Task.TimeoutMS, Weight: t.Task.Units(), DependsOn: deps, Error: t.Error,
+			DurationMS: t.Task.DurationMS, TimeoutMS: t.Task.TimeoutMS, Weight: t.Task.Units(),
+			MaxAttempts: t.Task.Attempts(), RetryInMS: t.RetryIn.Milliseconds(), DependsOn: deps, Error: t.Error,
 		}
 	}
 	return out

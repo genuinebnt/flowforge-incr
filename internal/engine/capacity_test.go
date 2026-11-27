@@ -33,7 +33,8 @@ func TestCapacityIsNeverExceeded(t *testing.T) {
 			var mu sync.Mutex
 			used, count := 0, 0
 			var broken []string
-			runner := engine.RunnerFunc(func(ctx context.Context, id string, task workflow.Task) error {
+			runner := engine.RunnerFunc(func(ctx context.Context, job engine.Job) error {
+				task := job.Task
 				mu.Lock()
 				used += min(task.Units(), capacity)
 				count++
@@ -42,7 +43,7 @@ func TestCapacityIsNeverExceeded(t *testing.T) {
 				}
 				mu.Unlock()
 				defer func() { mu.Lock(); used -= min(task.Units(), capacity); mu.Unlock() }()
-				return engine.Sleeper.Run(ctx, id, task)
+				return engine.Sleeper.Run(ctx, job)
 			})
 			status, err := (&engine.Executor{
 				Store: newFake(t, tasks...), Runner: runner, MaxParallel: 100,
@@ -65,7 +66,8 @@ func TestHeavyTasksAreNotStarved(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var mu sync.Mutex
 		var started []string
-		runner := engine.RunnerFunc(func(ctx context.Context, id string, task workflow.Task) error {
+		runner := engine.RunnerFunc(func(ctx context.Context, job engine.Job) error {
+			task := job.Task
 			mu.Lock()
 			started = append(started, task.ID)
 			nth := len(started) // read while locked
@@ -75,7 +77,7 @@ func TestHeavyTasksAreNotStarved(t *testing.T) {
 				time.Sleep(time.Duration(nth%3+1) * 300 * time.Millisecond)
 				return nil
 			}
-			return engine.Sleeper.Run(ctx, id, task)
+			return engine.Sleeper.Run(ctx, job)
 		})
 		if _, err := (&engine.Executor{Store: newFake(t, tasks...), Runner: runner, MaxParallel: 10, Capacity: 2}).
 			Execute(t.Context(), "ex"); err != nil {
@@ -93,7 +95,7 @@ func BenchmarkExecuteWide(b *testing.B) {
 	for i := range 2000 {
 		tasks = append(tasks, task(fmt.Sprintf("t%04d", i), 0))
 	}
-	instant := engine.RunnerFunc(func(context.Context, string, workflow.Task) error { return nil })
+	instant := engine.RunnerFunc(func(context.Context, engine.Job) error { return nil })
 	w, err := workflow.Compile(workflow.Definition{Name: "w", Tasks: tasks})
 	if err != nil {
 		b.Fatal(err)
