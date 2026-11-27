@@ -18,6 +18,7 @@ import (
 	"flowforge/internal/analysis"
 	"flowforge/internal/api"
 	"flowforge/internal/auth"
+	"flowforge/internal/broker"
 	"flowforge/internal/engine"
 	"flowforge/internal/outbox"
 	"flowforge/internal/ratelimit"
@@ -138,6 +139,14 @@ func run(ctx context.Context, log *slog.Logger) error {
 	// startBackground runs a loop until the server stops, and waits for it before
 	// the store closes. It uses workCtx, so it keeps working while executions
 	// drain and their last events are written.
+	var closePublisher func() error
+	defer func() {
+		if closePublisher != nil {
+			if err := closePublisher(); err != nil {
+				log.Warn("close publisher", "error", err)
+			}
+		}
+	}()
 	var background sync.WaitGroup
 	startBackground := func(loop func(context.Context)) {
 		background.Go(func() { loop(workCtx) })
@@ -148,6 +157,26 @@ func run(ctx context.Context, log *slog.Logger) error {
 	case "off": // messages accumulate until a relay is configured
 	case "stderr":
 		relay := &outbox.Relay{Source: store, Publisher: &outbox.WriterPublisher{W: os.Stderr}, Log: log}
+		startBackground(relay.Run)
+	case "pubsub":
+		project, topic := os.Getenv("FLOWFORGE_PUBSUB_PROJECT"), envOr("FLOWFORGE_PUBSUB_TOPIC", "flowforge-events")
+		if project == "" {
+			return errors.New("FLOWFORGE_PUBSUB_PROJECT is not set")
+		}
+		// Creating resources at startup is a local convenience. In production the
+		// server should not have permission to do it.
+		if os.Getenv("PUBSUB_EMULATOR_HOST") != "" {
+			if err := broker.EnsureTopology(ctx, project, topic, "flowforge-audit"); err != nil {
+				return err
+			}
+		}
+		publisher, err := broker.NewPublisher(ctx, project, topic)
+		if err != nil {
+			return err
+		}
+		// Deferred before the background loops are waited for, so it runs after.
+		closePublisher = publisher.Close
+		relay := &outbox.Relay{Source: store, Publisher: publisher, Log: log}
 		startBackground(relay.Run)
 	default:
 		return fmt.Errorf("unknown FLOWFORGE_PUBLISHER %q", publisher)
