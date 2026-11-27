@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"flowforge/internal/engine"
+	"flowforge/internal/event"
 	"flowforge/internal/workflow"
 )
 
@@ -218,7 +219,10 @@ func (s *Store) CreateExecution(ctx context.Context, name string, key *Idempoten
 				return nil
 			}
 		}
-		return insertExecution(ctx, tx, id, name)
+		if err := insertExecution(ctx, tx, id, name); err != nil {
+			return err
+		}
+		return emit(ctx, tx, id, event.ExecutionCreated, event.Event{})
 	})
 	if err != nil {
 		return "", false, fmt.Errorf("create execution: %w", err)
@@ -278,19 +282,29 @@ func scanExecution(row pgx.CollectableRow) (e engine.Execution, err error) {
 // on it later. It returns ErrConflict if the execution has already finished
 // some other way, and succeeds if it is already cancelled.
 func (s *Store) RequestCancel(ctx context.Context, id string) error {
-	var status engine.Status
-	err := s.pool.QueryRow(ctx, `
-		UPDATE executions SET cancel_requested_at = coalesce(cancel_requested_at, now())
-		WHERE id = $1 AND status IN ('pending', 'running') RETURNING status`, id).Scan(&status)
-	if errors.Is(err, pgx.ErrNoRows) {
-		err = s.pool.QueryRow(ctx, `SELECT status FROM executions WHERE id = $1`, id).Scan(&status)
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var status engine.Status
+		var requested bool
+		// The lock makes the check and the change one step.
+		err := tx.QueryRow(ctx, `
+			SELECT status, cancel_requested_at IS NOT NULL FROM executions
+			WHERE id = $1 FOR UPDATE`, id).Scan(&status, &requested)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("execution %q %w", id, engine.ErrNotFound)
-		case err == nil && status != engine.Cancelled:
+		case err != nil:
+			return err
+		case status == engine.Cancelled, requested && !status.Terminal():
+			return nil // already done: asking again changes nothing
+		case status.Terminal():
 			return fmt.Errorf("execution %q has already %s: %w", id, status, engine.ErrConflict)
 		}
-	}
+		if _, err := tx.Exec(ctx,
+			`UPDATE executions SET cancel_requested_at = now() WHERE id = $1`, id); err != nil {
+			return err
+		}
+		return emit(ctx, tx, id, event.ExecutionCancelRequested, event.Event{})
+	})
 	if err != nil {
 		return fmt.Errorf("request cancellation: %w", err)
 	}
