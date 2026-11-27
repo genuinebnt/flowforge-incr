@@ -31,6 +31,7 @@ import (
 	"flowforge/internal/scheduler"
 	"flowforge/internal/serviceauth"
 	"flowforge/internal/store/postgres"
+	"flowforge/internal/telemetry"
 	"flowforge/internal/workerapi"
 )
 
@@ -176,6 +177,15 @@ func run(ctx context.Context, log *slog.Logger) error {
 			}
 		}
 	}
+	metrics := telemetry.New()
+	executor.Runner = metrics.Runner(executor.Runner)
+	backlog := func(read func(context.Context) (int, time.Duration, error)) func(context.Context) (telemetry.Backlog, error) {
+		return func(ctx context.Context) (telemetry.Backlog, error) {
+			count, oldest, err := read(ctx)
+			return telemetry.Backlog{Count: count, Oldest: oldest}, err
+		}
+	}
+	metrics.WatchBacklogs(telemetry.Backlogs{"jobs": backlog(store.JobBacklog), "outbox": backlog(store.OutboxBacklog)})
 	dispatcher := &scheduler.Dispatcher{
 		Unfinished: func(ctx context.Context) ([]scheduler.Work, error) {
 			pending, err := store.Unfinished(ctx)
@@ -185,7 +195,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 			}
 			return work, err
 		},
-		Execute:       executor.Execute,
+		Execute:       metrics.Execute(executor.Execute),
 		MaxConcurrent: maxExecutions,
 		PollInterval:  500 * time.Millisecond,
 		RetryDelay:    time.Second,
@@ -283,6 +293,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 		Handler: (&api.Server{
 			Store: store, Log: log, Wake: dispatcher.Wake, Tokens: tokens, RateLimit: limit,
 			Policy: policy, MaxParallel: parallelism, TrustedProxies: proxies, WakeToken: wakeToken,
+			Measure:         metrics.Request,
 			Drain:           drain,
 			StreamHeartbeat: heartbeat,
 			// Ten failed sign-ins, then one more every ten seconds.
@@ -297,8 +308,22 @@ func run(ctx context.Context, log *slog.Logger) error {
 	// The real address is printed because the port may have been 0 ("any").
 	fmt.Printf("listening on %s\n", listener.Addr())
 
-	failed := make(chan error, 2)
+	failed := make(chan error, 3)
 	go func() { failed <- server.Serve(listener) }()
+
+	// Metrics have their own port, which should be reachable only by monitoring.
+	if address := os.Getenv("FLOWFORGE_ADMIN_LISTEN"); address != "" {
+		adminListener, err := net.Listen("tcp", address)
+		if err != nil {
+			return err
+		}
+		mux := http.NewServeMux()
+		mux.Handle("GET /metrics", metrics.Handler())
+		admin := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+		defer func() { _ = admin.Close() }()
+		log.Info("metrics listening", "address", adminListener.Addr().String())
+		go func() { failed <- admin.Serve(adminListener) }()
+	}
 
 	// The internal API for workers is off unless given its own address.
 	if address := os.Getenv("FLOWFORGE_INTERNAL_LISTEN"); address != "" {

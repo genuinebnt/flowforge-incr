@@ -66,6 +66,9 @@ type Server struct {
 	Drain <-chan struct{}
 	// StreamPoll and StreamHeartbeat tune event streams. Zero means defaults.
 	StreamPoll, StreamHeartbeat time.Duration
+	// Measure, if set, is told about every request, labelled with its route's
+	// pattern, never its path.
+	Measure func(route string, status int, took time.Duration)
 	// WakeToken, if set, enables POST /hooks/wake for callers that know it.
 	WakeToken string
 	// TrustedProxies are the networks whose X-Forwarded-For is believed.
@@ -94,7 +97,7 @@ func (s *Server) Handler() http.Handler {
 
 	v1 := http.NewServeMux()
 	for _, route := range s.routes() {
-		v1.HandleFunc(route.pattern, route.handler)
+		v1.HandleFunc(route.pattern, named(route.pattern, route.handler))
 	}
 
 	// Health checks stay open: load balancers do not carry credentials.

@@ -133,3 +133,13 @@ func (s *Store) Complete(ctx context.Context, id string, token int64, failure st
 		WHERE id = $1 AND lease_token = $2
 			AND (status = 'leased' OR (status = 'done' AND error = $3))`, id, token, failure)
 }
+
+// JobBacklog reports how many jobs wait for a worker, and how long the oldest
+// has waited.
+func (s *Store) JobBacklog(ctx context.Context) (count int, oldest time.Duration, err error) {
+	var seconds float64
+	err = s.pool.QueryRow(ctx, `
+		SELECT count(*), coalesce(extract(epoch FROM clock_timestamp() - min(created_at)), 0)::float8
+		FROM jobs WHERE status = 'queued'`).Scan(&count, &seconds)
+	return count, time.Duration(seconds * float64(time.Second)), err
+}
