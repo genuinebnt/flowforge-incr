@@ -32,6 +32,9 @@ type Workflow struct {
 // fields such as a next-page cursor can be added without breaking clients.
 type WorkflowList struct {
 	Items []WorkflowSummary `json:"items"`
+	// NextCursor, if present, fetches the next page. It is opaque: clients must
+	// not read or build it.
+	NextCursor string `json:"next_cursor,omitzero"`
 }
 
 // Error codes. Clients should branch on these, never on message text.
@@ -45,6 +48,10 @@ const (
 	CodePayloadTooLarge   = "payload_too_large"
 	CodeUnsupportedMedia  = "unsupported_media_type"
 	CodeInternal          = "internal"
+	CodeInvalidRequest    = "invalid_request"
+	CodeAlreadyExists     = "already_exists"
+	CodeVersionMismatch   = "version_mismatch"
+	CodeVersionRequired   = "version_required"
 )
 
 // ErrorBody is the body of every unsuccessful response.
@@ -87,7 +94,8 @@ type Task struct {
 
 // ExecutionList is the answer to GET /v1/executions.
 type ExecutionList struct {
-	Items []ExecutionSummary `json:"items"`
+	Items      []ExecutionSummary `json:"items"`
+	NextCursor string             `json:"next_cursor,omitzero"`
 }
 
 // TaskList is the answer to GET /v1/executions/{id}/tasks.

@@ -5,6 +5,7 @@ import (
 
 	"flowforge/internal/apitypes"
 	"flowforge/internal/engine"
+	"flowforge/internal/store/postgres"
 )
 
 // createExecution only records the request. The answer is 202 Accepted: the
@@ -47,13 +48,34 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 	s.reply(w, r, http.StatusOK, apitypes.TaskList{Items: tasks(exec)})
 }
 
+// listExecutions returns newest first, filtered by ?workflow= and ?status=.
 func (s *Server) listExecutions(w http.ResponseWriter, r *http.Request) {
-	executions, err := s.Store.Executions(r.Context(), false)
+	p, err := readPage(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	filter := postgres.ExecutionFilter{
+		Workflow: r.URL.Query().Get("workflow"),
+		Status:   engine.Status(r.URL.Query().Get("status")),
+		Before:   p.after,
+		Limit:    p.limit + 1,
+	}
+	switch filter.Status {
+	case "", engine.Pending, engine.Running, engine.Succeeded, engine.Failed:
+	default:
+		// An unknown filter must be an error. Answering with an empty list would
+		// look like "nothing matches".
+		s.fail(w, r, badRequest("unknown status %q", filter.Status))
+		return
+	}
+	executions, err := s.Store.Executions(r.Context(), filter)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	list := apitypes.ExecutionList{Items: []apitypes.ExecutionSummary{}}
+	executions, list.NextCursor = cut(executions, p.limit, func(e engine.Execution) string { return e.ID })
 	for _, e := range executions {
 		list.Items = append(list.Items, executionSummary(e))
 	}

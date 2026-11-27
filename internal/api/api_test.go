@@ -18,7 +18,7 @@ type brokenStore struct{ Store }
 
 var errSecret = errors.New("password authentication failed for user admin at 10.0.0.7")
 
-func (brokenStore) Workflows(context.Context) ([]postgres.WorkflowVersion, error) {
+func (brokenStore) Workflows(context.Context, string, int) ([]postgres.WorkflowVersion, error) {
 	return nil, errSecret
 }
 func (brokenStore) Ping(context.Context) error { return errSecret }

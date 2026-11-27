@@ -8,6 +8,7 @@ import (
 
 	"flowforge/internal/apitypes"
 	"flowforge/internal/engine"
+	"flowforge/internal/store/postgres"
 	"flowforge/internal/workflow"
 )
 
@@ -39,6 +40,14 @@ func classify(err error) (status int, code, message string) {
 	switch {
 	case errors.As(err, &tooLarge):
 		return http.StatusRequestEntityTooLarge, apitypes.CodePayloadTooLarge, "the request body is too large"
+	case isType[*requestError](err):
+		return http.StatusBadRequest, apitypes.CodeInvalidRequest, err.Error()
+	case errors.Is(err, errVersionRequired):
+		return http.StatusPreconditionRequired, apitypes.CodeVersionRequired, err.Error()
+	case errors.Is(err, postgres.ErrVersionMismatch):
+		return http.StatusPreconditionFailed, apitypes.CodeVersionMismatch, err.Error()
+	case errors.Is(err, postgres.ErrExists):
+		return http.StatusConflict, apitypes.CodeAlreadyExists, err.Error()
 	case errors.Is(err, errUnsupportedMedia):
 		return http.StatusUnsupportedMediaType, apitypes.CodeUnsupportedMedia, err.Error()
 	case isType[*workflow.InvalidError](err):

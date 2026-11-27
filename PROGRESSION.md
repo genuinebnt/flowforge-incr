@@ -41,3 +41,4 @@ your version will need a different approach.
 | 10-http-server | REST for workflows, one error format, health checks |
 | 11-executions-dispatcher | Execution endpoints; background dispatcher; automatic recovery |
 | 12-cli-client | The CLI talks only to the API |
+| 13-versioning-pagination | If-Match updates, cursor pagination, filters |
