@@ -33,6 +33,7 @@ Without a server:
   validate <file>            check a workflow definition
   order <file>               print a safe execution order, one task id per line
   compile <file.flow>        print the JSON a program describes
+  disassemble <file.flow>    print a program's bytecode
 
 A <file> is JSON, or a program if its name ends in .flow.
 
@@ -126,6 +127,19 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return one(a.validate)
 	case "order":
 		return one(a.order)
+	case "disassemble":
+		return one(func(path string) error {
+			source, err := os.ReadFile(path)
+			if err != nil {
+				return fmt.Errorf("read program: %w", err)
+			}
+			chunk, err := dsl.CompileBytecode(string(source))
+			if err != nil {
+				return fmt.Errorf("%s: %w", path, err)
+			}
+			fmt.Fprint(a.out, chunk.Disassemble())
+			return nil
+		})
 	case "compile":
 		return one(func(path string) error {
 			data, _, err := load(path)

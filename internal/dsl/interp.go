@@ -2,6 +2,9 @@ package dsl
 
 import "flowforge/internal/workflow"
 
+// This interpreter no longer runs programs. It remains as the reference: it is
+// simple enough to trust, so tests compare the compiler and VM against it.
+//
 // A tree-walking interpreter: evaluating a node means evaluating its children
 // and combining the results. The tree is the program.
 //

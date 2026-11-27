@@ -15,9 +15,18 @@ func Compile(source string) (*workflow.Workflow, error) {
 
 // Evaluate runs a program and returns what it declares, not yet validated.
 func Evaluate(source string) (workflow.Definition, error) {
-	program, err := Parse(source)
+	chunk, err := CompileBytecode(source)
 	if err != nil {
 		return workflow.Definition{}, err
 	}
-	return interpret(program)
+	return run(chunk)
+}
+
+// CompileBytecode parses and compiles a program without running it.
+func CompileBytecode(source string) (*Chunk, error) {
+	program, err := Parse(source)
+	if err != nil {
+		return nil, err
+	}
+	return compile(program)
 }
