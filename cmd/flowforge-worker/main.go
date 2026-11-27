@@ -18,6 +18,7 @@ import (
 
 	"flowforge/internal/engine"
 	"flowforge/internal/jobs"
+	"flowforge/internal/serviceauth"
 	"flowforge/internal/workerapi"
 )
 
@@ -49,6 +50,15 @@ func run(log *slog.Logger) error {
 		return errors.New("FLOWFORGE_DRAIN_TIMEOUT must be a duration")
 	}
 
+	source := &workerapi.Client{BaseURL: url}
+	if config := os.Getenv("FLOWFORGE_SERVICE_KEYS"); config != "" {
+		keys, err := serviceauth.ParseKeys(config)
+		if err != nil {
+			return err
+		}
+		source.Sign = keys.Signer(name, serviceauth.SchedulerAudience)
+	}
+
 	drain := make(chan struct{})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -67,7 +77,7 @@ func run(log *slog.Logger) error {
 
 	fmt.Println("working as " + name)
 	(&jobs.Worker{
-		Name: name, Source: &workerapi.Client{BaseURL: url}, Runner: engine.Sleeper,
+		Name: name, Source: source, Runner: engine.Sleeper,
 		Concurrency: concurrency, TTL: ttl, Drain: drain, Log: log,
 	}).Run(ctx)
 	return nil

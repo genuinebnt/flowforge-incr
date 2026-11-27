@@ -74,3 +74,4 @@ your version will need a different approach.
 | 34-idempotent-consumer | Audit consumer with an inbox and dead letters (end of Phase 5) |
 | 35-job-leases | A job queue with leases, heartbeats and fencing |
 | 36-worker-service | Separate worker processes over an internal API |
+| 37-service-auth | Short-lived signed tokens between services |
