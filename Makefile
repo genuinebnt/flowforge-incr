@@ -30,3 +30,15 @@ fuzz:
 
 bench:
 	go test ./internal/dag/ -run '^$$' -bench . -benchmem
+
+.PHONY: up down smoke
+
+# The whole system in containers; the gateway is on http://127.0.0.1:8088.
+up:
+	docker compose -f compose.full.yaml up -d --build --wait
+
+down:
+	docker compose -f compose.full.yaml down
+
+smoke:
+	scripts/smoke.sh

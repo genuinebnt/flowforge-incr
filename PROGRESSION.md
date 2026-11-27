@@ -78,3 +78,4 @@ your version will need a different approach.
 | 38-api-gateway | A gateway: load balancing, health checks, safe retries |
 | 39-circuit-breaker | Circuit breakers, retry budget, load shedding |
 | 40-distributed-rate-limit | A rate limit shared by all servers |
+| 41-containers | Docker image, full-system compose and a smoke test |

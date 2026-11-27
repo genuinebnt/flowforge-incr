@@ -1,0 +1,6 @@
+# Send only what the build needs. This keeps secrets and bulk out of the image.
+*
+!go.mod
+!go.sum
+!cmd
+!internal
