@@ -14,6 +14,7 @@ import (
 //
 //	execution: pending -> running -> succeeded | failed | cancelled
 //	task:      pending -> running -> succeeded | failed | cancelled
+//	           running -> pending (failed, and will be retried)
 //	           pending -> skipped
 //
 // A pending execution may also be cancelled. A running task may be started
@@ -58,7 +59,11 @@ type TaskState struct {
 	Task     workflow.Task
 	Status   Status
 	Attempts int
-	Error    string
+	// RetryIn is how long a pending task must still wait before it may be
+	// retried. The store computes it with its own clock, so servers with
+	// different clocks agree.
+	RetryIn time.Duration
+	Error   string
 }
 
 var (
@@ -95,6 +100,9 @@ type Claim interface {
 	StartTask(ctx context.Context, taskID string) error
 	// SucceedTask marks a running task succeeded.
 	SucceedTask(ctx context.Context, taskID string) error
+	// RetryTask puts a failed running task back to pending, not to be started
+	// until delay has passed.
+	RetryTask(ctx context.Context, taskID, reason string, delay time.Duration) error
 	// FailTask marks a running task failed, other running tasks cancelled, every
 	// pending task skipped and the execution failed.
 	FailTask(ctx context.Context, taskID, reason string) error
@@ -107,27 +115,43 @@ type Claim interface {
 	Release()
 }
 
-// Runner performs the work of one task. Delivery is at least once: a task whose
+// Job is one attempt at one task.
+//
+// (ExecutionID, task id) names the work and stays the same across attempts: it
+// is the key a task with real side effects should use to make them idempotent.
+type Job struct {
+	ExecutionID string
+	// Attempt counts from 1, including attempts cut short by a crash.
+	Attempt int
+	Task    workflow.Task
+}
+
+// Runner performs the work of one job. Delivery is at least once: a task whose
 // process died before its success was recorded runs again, so real effects must
 // be idempotent.
 type Runner interface {
-	Run(ctx context.Context, executionID string, task workflow.Task) error
+	Run(ctx context.Context, job Job) error
 }
 
 // RunnerFunc adapts a function to a Runner.
-type RunnerFunc func(ctx context.Context, executionID string, task workflow.Task) error
+type RunnerFunc func(ctx context.Context, job Job) error
 
 // Run calls f.
-func (f RunnerFunc) Run(ctx context.Context, executionID string, task workflow.Task) error {
-	return f(ctx, executionID, task)
-}
+func (f RunnerFunc) Run(ctx context.Context, job Job) error { return f(ctx, job) }
 
-// Sleeper simulates a task by waiting for its duration.
-var Sleeper Runner = RunnerFunc(func(ctx context.Context, _ string, task workflow.Task) error {
-	timer := time.NewTimer(task.Duration())
+// ErrSimulated is how Sleeper fails a task that asks to fail.
+var ErrSimulated = errors.New("simulated failure")
+
+// Sleeper simulates a task by waiting for its duration. It then fails if the
+// task's fail_attempts says this attempt should.
+var Sleeper Runner = RunnerFunc(func(ctx context.Context, job Job) error {
+	timer := time.NewTimer(job.Task.Duration())
 	defer timer.Stop()
 	select {
 	case <-timer.C:
+		if job.Attempt <= int(job.Task.FailAttempts) {
+			return ErrSimulated
+		}
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()

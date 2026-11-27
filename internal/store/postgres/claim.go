@@ -124,7 +124,8 @@ func (c *claim) StartTask(ctx context.Context, taskID string) error {
 		}
 		return changeOne(ctx, tx, `
 			UPDATE execution_tasks
-			SET status = 'running', attempts = attempts + 1, started_at = now()
+			SET status = 'running', attempts = attempts + 1, started_at = now(),
+				error = '', finished_at = NULL, next_attempt_at = NULL
 			WHERE execution_id = $1 AND task_id = $2 AND status IN ('pending', 'running')`,
 			c.exec.ID, taskID)
 	})
@@ -156,6 +157,17 @@ const finishTask = `
 func (c *claim) SucceedTask(ctx context.Context, taskID string) error {
 	return c.inTx(ctx, "record success of "+taskID, func(tx pgx.Tx) error {
 		return changeOne(ctx, tx, finishTask, c.exec.ID, taskID, engine.Succeeded, "")
+	})
+}
+
+// RetryTask implements engine.Claim.
+func (c *claim) RetryTask(ctx context.Context, taskID, reason string, delay time.Duration) error {
+	return c.inTx(ctx, "schedule retry of "+taskID, func(tx pgx.Tx) error {
+		return changeOne(ctx, tx, `
+			UPDATE execution_tasks SET status = 'pending', error = $3,
+				next_attempt_at = clock_timestamp() + $4 * interval '1 millisecond'
+			WHERE execution_id = $1 AND task_id = $2 AND status = 'running'`,
+			c.exec.ID, taskID, reason, delay.Milliseconds())
 	})
 }
 

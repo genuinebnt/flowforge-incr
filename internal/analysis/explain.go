@@ -14,6 +14,8 @@ type Progress struct {
 	Task     workflow.Task
 	Status   string
 	Attempts int
+	// RetryInMS is set while a pending task waits to be retried.
+	RetryInMS int64
 }
 
 // Explanation says why a task is in its state.
@@ -33,8 +35,9 @@ type Explanation struct {
 
 // The states that refine "pending".
 const (
-	Blocked = "blocked"
-	Ready   = "ready"
+	Blocked  = "blocked"
+	Ready    = "ready"
+	Retrying = "retrying"
 )
 
 // Explain describes every task, given the policy and the per-execution limit
@@ -75,6 +78,9 @@ func Explain(tasks []Progress, policy Policy, limit int) []Explanation {
 				slices.Sort(e.BlockedBy)
 				e.State = Blocked
 				e.Reason = "waiting for " + strings.Join(e.BlockedBy, ", ")
+			} else if p.RetryInMS > 0 {
+				e.State = Retrying
+				e.Reason = fmt.Sprintf("attempt %d failed; retrying in %d ms", p.Attempts, p.RetryInMS)
 			} else {
 				e.State = Ready
 				ready = append(ready, i)

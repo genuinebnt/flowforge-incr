@@ -512,6 +512,18 @@
           "weight": {
             "type": "integer",
             "minimum": 1
+          },
+          "max_attempts": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "retry_backoff_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "fail_attempts": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "required": [
@@ -740,6 +752,13 @@
           "weight": {
             "type": "integer",
             "minimum": 1
+          },
+          "max_attempts": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "retry_in_ms": {
+            "type": "integer"
           }
         },
         "required": [

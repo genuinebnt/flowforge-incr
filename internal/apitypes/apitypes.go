@@ -100,7 +100,11 @@ type Task struct {
 	DependsOn  []string `json:"depends_on"`
 	TimeoutMS  uint64   `json:"timeout_ms,omitzero"`
 	Weight     int      `json:"weight"`
-	Error      string   `json:"error,omitzero"`
+	// MaxAttempts is how often it may be tried. RetryInMS is set while it waits
+	// to be tried again.
+	MaxAttempts int    `json:"max_attempts"`
+	RetryInMS   int64  `json:"retry_in_ms,omitzero"`
+	Error       string `json:"error,omitzero"`
 }
 
 // ExecutionList is the answer to GET /v1/executions.

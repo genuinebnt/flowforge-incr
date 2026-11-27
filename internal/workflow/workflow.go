@@ -19,6 +19,8 @@ const (
 	MaxNameBytes = 200
 	// MaxWeight bounds a task's weight.
 	MaxWeight = 1_000_000
+	// MaxAttemptsLimit bounds max_attempts and fail_attempts.
+	MaxAttemptsLimit = 100
 	// MaxDurationMS is the longest duration time.Duration can represent.
 	// Without this bound, converting a huge value would silently wrap around.
 	MaxDurationMS = uint64(math.MaxInt64 / int64(time.Millisecond))
@@ -45,7 +47,21 @@ type Task struct {
 	// Weight is the task's resource need, in abstract units such as cores.
 	// Zero, the unset value, means 1.
 	Weight uint32 `json:"weight,omitzero"`
+	// MaxAttempts is how often the task may be tried before it fails the
+	// execution. Zero, the unset value, means once.
+	MaxAttempts uint32 `json:"max_attempts,omitzero"`
+	// RetryBackoffMS is the first delay between attempts. It doubles each time.
+	RetryBackoffMS uint64 `json:"retry_backoff_ms,omitzero"`
+	// FailAttempts makes the simulated task fail its first N attempts. It
+	// exists only because tasks are simulated.
+	FailAttempts uint32 `json:"fail_attempts,omitzero"`
 }
+
+// Attempts is how many times the task may be tried. Unset means once.
+func (t Task) Attempts() int { return max(1, int(t.MaxAttempts)) }
+
+// Backoff is the first retry delay, or zero for the engine's default.
+func (t Task) Backoff() time.Duration { return time.Duration(t.RetryBackoffMS) * time.Millisecond }
 
 // Units is how much of an execution's capacity the task occupies while it
 // runs. An unset weight counts as 1.
@@ -74,6 +90,10 @@ type wireTask struct {
 	DependsOn  []*string `json:"depends_on"` // optional
 	TimeoutMS  *uint64   `json:"timeout_ms"` // optional
 	Weight     *uint32   `json:"weight"`     // optional
+
+	MaxAttempts    *uint32 `json:"max_attempts"`     // optional
+	RetryBackoffMS *uint64 `json:"retry_backoff_ms"` // optional
+	FailAttempts   *uint32 `json:"fail_attempts"`    // optional
 }
 
 // Parse decodes and validates a JSON definition.
@@ -128,6 +148,18 @@ func Parse(data []byte) (*Workflow, error) {
 			}
 			def.Tasks[i].Weight = *t.Weight
 		}
+		if t.MaxAttempts != nil {
+			if *t.MaxAttempts == 0 {
+				return nil, invalidf("tasks[%d].max_attempts: must be at least 1", i)
+			}
+			def.Tasks[i].MaxAttempts = *t.MaxAttempts
+		}
+		if t.RetryBackoffMS != nil {
+			def.Tasks[i].RetryBackoffMS = *t.RetryBackoffMS
+		}
+		if t.FailAttempts != nil {
+			def.Tasks[i].FailAttempts = *t.FailAttempts
+		}
 	}
 	return Compile(def)
 }
@@ -144,6 +176,12 @@ func checkFields(def Definition) error {
 		}
 		if t.DurationMS > MaxDurationMS {
 			return invalidf("tasks[%d].duration_ms: must be at most %d", i, MaxDurationMS)
+		}
+		if t.MaxAttempts > MaxAttemptsLimit || t.FailAttempts > MaxAttemptsLimit {
+			return invalidf("tasks[%d]: max_attempts and fail_attempts must be at most %d", i, MaxAttemptsLimit)
+		}
+		if t.RetryBackoffMS > MaxDurationMS {
+			return invalidf("tasks[%d].retry_backoff_ms: must be at most %d", i, MaxDurationMS)
 		}
 		if t.Weight > MaxWeight {
 			return invalidf("tasks[%d].weight: must be at most %d", i, MaxWeight)

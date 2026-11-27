@@ -249,14 +249,16 @@ func insertExecution(ctx context.Context, tx pgx.Tx, id, name string) error {
 	}
 	_, err = tx.CopyFrom(ctx,
 		pgx.Identifier{"execution_tasks"},
-		[]string{"execution_id", "task_id", "position", "duration_ms", "depends_on", "timeout_ms", "weight"},
+		[]string{"execution_id", "task_id", "position", "duration_ms", "depends_on", "timeout_ms", "weight",
+			"max_attempts", "backoff_ms", "fail_attempts"},
 		pgx.CopyFromSlice(len(w.Order()), func(i int) ([]any, error) {
 			t := w.Order()[i]
 			deps := t.DependsOn
 			if deps == nil {
 				deps = []string{}
 			}
-			return []any{id, t.ID, i, int64(t.DurationMS), deps, int64(t.TimeoutMS), t.Units()}, nil
+			return []any{id, t.ID, i, int64(t.DurationMS), deps, int64(t.TimeoutMS), t.Units(),
+				t.Attempts(), int64(t.RetryBackoffMS), int64(t.FailAttempts)}, nil
 		}))
 	return err
 }
@@ -366,15 +368,24 @@ func readExecution(ctx context.Context, q querier, id string) (engine.Execution,
 	}
 
 	rows, err = q.Query(ctx, `
-		SELECT task_id, duration_ms, depends_on, status, attempts, error, timeout_ms, weight
+		SELECT task_id, duration_ms, depends_on, status, attempts, error, timeout_ms, weight,
+			max_attempts, backoff_ms, fail_attempts,
+			greatest(0, ceil(extract(epoch FROM next_attempt_at - clock_timestamp()) * 1000))::bigint
 		FROM execution_tasks WHERE execution_id = $1 ORDER BY position`, id)
 	if err != nil {
 		return exec, fmt.Errorf("read tasks: %w", err)
 	}
 	exec.Tasks, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (t engine.TaskState, err error) {
-		var duration, timeout int64
-		err = row.Scan(&t.Task.ID, &duration, &t.Task.DependsOn, &t.Status, &t.Attempts, &t.Error, &timeout, &t.Task.Weight)
+		var duration, timeout, backoff int64
+		var retryMS *int64
+		err = row.Scan(&t.Task.ID, &duration, &t.Task.DependsOn, &t.Status, &t.Attempts, &t.Error, &timeout, &t.Task.Weight,
+			&t.Task.MaxAttempts, &backoff, &t.Task.FailAttempts, &retryMS)
 		t.Task.DurationMS, t.Task.TimeoutMS = uint64(duration), uint64(timeout)
+		t.Task.RetryBackoffMS = uint64(backoff)
+		// greatest() ignores NULL, so a task with no retry reads as 0.
+		if retryMS != nil {
+			t.RetryIn = time.Duration(*retryMS) * time.Millisecond
+		}
 		return t, err
 	})
 	if err != nil {

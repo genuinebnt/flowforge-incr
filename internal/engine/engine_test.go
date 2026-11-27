@@ -54,6 +54,10 @@ func (s *fakeStore) set(ctx context.Context, id string, status engine.Status) er
 	for i := range s.exec.Tasks {
 		if s.exec.Tasks[i].Task.ID == id {
 			s.exec.Tasks[i].Status = status
+			if status == engine.Running {
+				s.exec.Tasks[i].Attempts++
+				s.exec.Tasks[i].RetryIn = 0
+			}
 			s.log = append(s.log, id+" "+string(status))
 		}
 	}
@@ -67,6 +71,16 @@ func (s *fakeStore) StartTask(ctx context.Context, id string) error {
 
 func (s *fakeStore) SucceedTask(ctx context.Context, id string) error {
 	return s.set(ctx, id, engine.Succeeded)
+}
+
+func (s *fakeStore) RetryTask(ctx context.Context, id, _ string, delay time.Duration) error {
+	for i := range s.exec.Tasks {
+		if s.exec.Tasks[i].Task.ID == id {
+			s.exec.Tasks[i].RetryIn = delay
+		}
+	}
+	s.log = append(s.log, id+" retry in "+delay.String())
+	return ctx.Err()
 }
 
 func (s *fakeStore) FailTask(ctx context.Context, id, _ string) error {
@@ -113,7 +127,8 @@ func TestRunsSequentiallyInDependencyOrder(t *testing.T) {
 func TestFailureStopsTheExecution(t *testing.T) {
 	store := newFake(t, task("a", 0), task("b", 0, "a"), task("c", 0, "b"))
 	var ran []string
-	runner := engine.RunnerFunc(func(_ context.Context, _ string, task workflow.Task) error {
+	runner := engine.RunnerFunc(func(_ context.Context, job engine.Job) error {
+		task := job.Task
 		ran = append(ran, task.ID)
 		if task.ID == "b" {
 			return errors.New("boom")
@@ -196,7 +211,7 @@ func TestSuccessIsRecordedDespiteCancellation(t *testing.T) {
 	store := newFake(t, task("a", 0), task("b", 0, "a"))
 	ctx, cancel := context.WithCancel(t.Context())
 	ex := &engine.Executor{Store: store, Runner: engine.RunnerFunc(
-		func(context.Context, string, workflow.Task) error { cancel(); return nil })}
+		func(context.Context, engine.Job) error { cancel(); return nil })}
 
 	if _, err := ex.Execute(ctx, "ex"); !errors.Is(err, engine.ErrInterrupted) {
 		t.Fatalf("err = %v", err)

@@ -59,6 +59,8 @@ type Executor struct {
 	// running ones finish, then return ErrInterrupted. Cancelling ctx remains
 	// the forceful stop. A nil channel never fires.
 	Drain <-chan struct{}
+	// Jitter randomises a retry delay. Nil means between half and all of it.
+	Jitter func(time.Duration) time.Duration
 	// Claimed, if set, is called once ownership has been obtained.
 	Claimed func()
 	// Observe, if set, is called after each change is persisted. It is only
@@ -172,10 +174,18 @@ func (r *run) loop(ctx context.Context) (Status, error) {
 			draining, drain = true, nil
 		default:
 		}
+		nextRetry := r.plan.release(time.Now())
 		choice, startable := r.plan.choose(r.fits)
 		wanting := !draining && startable && len(r.running) < limit
-		if !wanting && len(r.running) == 0 {
-			break // nothing running and nothing ready
+		// A retry that is still waiting is unfinished business, unless draining.
+		waitingForRetry := !draining && !nextRetry.IsZero()
+		if !wanting && len(r.running) == 0 && !waitingForRetry {
+			break // nothing running, ready or due later
+		}
+		// Like acquire below: a nil channel switches the case off.
+		var retryDue <-chan time.Time
+		if waitingForRetry {
+			retryDue = time.After(time.Until(nextRetry))
 		}
 
 		// A nil channel is never ready, so this disables the "take a slot" case
@@ -199,6 +209,9 @@ func (r *run) loop(ctx context.Context) (Status, error) {
 		case <-drain:
 			draining, drain = true, nil // nil: do not select a closed channel again
 
+		case <-retryDue:
+			// The top of the loop moves the task to ready.
+
 		case acquire <- struct{}{}:
 			i := r.plan.take(choice)
 			r.used += r.cost(i)
@@ -217,8 +230,10 @@ func (r *run) loop(ctx context.Context) (Status, error) {
 			}
 			r.observe(Event{TaskID: task.ID, Status: Running})
 			r.running[i] = true
+			r.plan.attempts[i]++
+			job := Job{ExecutionID: r.id, Attempt: r.plan.attempts[i], Task: task}
 			go func() {
-				err := runWithTimeout(workCtx, r.Runner, r.id, task)
+				err := runWithTimeout(workCtx, r.Runner, job)
 				<-slots // the work is over; saving it needs no worker slot
 				results <- outcome{i, err}
 			}()
@@ -230,6 +245,12 @@ func (r *run) loop(ctx context.Context) (Status, error) {
 			if o.err != nil {
 				if ctx.Err() != nil {
 					return r.stopped(ctx, results, stopWork)
+				}
+				if r.plan.attempts[o.task] < task.Attempts() {
+					if err := r.retry(ctx, o.task, o.err); err != nil {
+						return "", err
+					}
+					continue
 				}
 				return r.fail(ctx, task, o.err, stopWork)
 			}
@@ -260,6 +281,28 @@ func (r *run) succeed(ctx context.Context, i int) error {
 	}
 	r.plan.complete(i) // only now may its dependents become ready
 	r.observe(Event{TaskID: id, Status: Succeeded})
+	return nil
+}
+
+// retry records a failed attempt that will be tried again. The wait is saved,
+// so a restart does not shorten it.
+//
+// While it waits, this execution keeps its owner and its dispatcher slot, but
+// no worker slot.
+func (r *run) retry(ctx context.Context, i int, cause error) error {
+	task := r.plan.tasks[i]
+	jitter := r.Jitter
+	if jitter == nil {
+		jitter = halfJitter
+	}
+	delay := jitter(Backoff(task, r.plan.attempts[i]))
+	if err := persist(ctx, func(ctx context.Context) error {
+		return r.claim.RetryTask(ctx, task.ID, cause.Error(), delay)
+	}); err != nil {
+		return err
+	}
+	r.plan.later(i, time.Now().Add(delay))
+	r.observe(Event{TaskID: task.ID, Status: Pending, Error: cause.Error()})
 	return nil
 }
 
@@ -311,13 +354,14 @@ var ErrTaskTimeout = errors.New("timed out")
 // This is cooperative. A Runner that ignores its context runs on, and the
 // engine waits for it: a goroutine cannot be killed from outside. Work that
 // cannot be trusted to stop needs a separate process.
-func runWithTimeout(ctx context.Context, runner Runner, executionID string, task workflow.Task) error {
+func runWithTimeout(ctx context.Context, runner Runner, job Job) error {
+	task := job.Task
 	if task.Timeout() == 0 {
-		return runner.Run(ctx, executionID, task)
+		return runner.Run(ctx, job)
 	}
 	limited, cancel := context.WithTimeoutCause(ctx, task.Timeout(), ErrTaskTimeout)
 	defer cancel()
-	err := runner.Run(limited, executionID, task)
+	err := runner.Run(limited, job)
 	// The cause says whose deadline it was: ours, or the execution stopping.
 	if err != nil && errors.Is(context.Cause(limited), ErrTaskTimeout) {
 		return fmt.Errorf("%w after %v", ErrTaskTimeout, task.Timeout())
@@ -330,13 +374,15 @@ func runWithTimeout(ctx context.Context, runner Runner, executionID string, task
 // really finishes.
 type plan struct {
 	tasks      []workflow.Task
-	waiting    []int   // unfinished dependencies of each task
-	dependents [][]int // who waits for each task
-	ready      []int   // positions ready to start, in ascending order
-	scores     []int64 // the policy's score for each task; nil means all equal
-	left       int     // tasks not yet succeeded
-	bypassed   int     // starts that jumped ahead of a waiting heavier task
-	passing    int     // the task being passed over by the last choice, or -1
+	waiting    []int             // unfinished dependencies of each task
+	dependents [][]int           // who waits for each task
+	ready      []int             // positions ready to start, in ascending order
+	scores     []int64           // the policy's score for each task; nil means all equal
+	left       int               // tasks not yet succeeded
+	attempts   []int             // attempts started for each task
+	delayed    map[int]time.Time // tasks waiting to be retried, and until when
+	bypassed   int               // starts that jumped ahead of a waiting heavier task
+	passing    int               // the task being passed over by the last choice, or -1
 }
 
 // newPlan rebuilds the progress of a stored execution. It also checks the
@@ -347,6 +393,7 @@ func newPlan(states []TaskState) (*plan, error) {
 	p := &plan{
 		tasks: make([]workflow.Task, n), waiting: make([]int, n),
 		dependents: make([][]int, n),
+		attempts:   make([]int, n), delayed: map[int]time.Time{},
 	}
 	position := make(map[string]int, n)
 	done := make([]bool, n)
@@ -367,10 +414,15 @@ func newPlan(states []TaskState) (*plan, error) {
 			}
 		}
 		position[s.Task.ID] = i
+		p.attempts[i] = s.Attempts
 		if !done[i] {
 			p.left++
 			if p.waiting[i] == 0 {
-				p.ready = append(p.ready, i)
+				if s.Status == Pending && s.RetryIn > 0 {
+					p.later(i, time.Now().Add(s.RetryIn))
+				} else {
+					p.ready = append(p.ready, i)
+				}
 			}
 		}
 	}
@@ -431,13 +483,35 @@ func (p *plan) take(k int) int {
 	return i
 }
 
+func (p *plan) later(i int, at time.Time) { p.delayed[i] = at }
+
+// release moves the retries that are due into ready, and returns when the next
+// one will be, or the zero time if none is waiting.
+func (p *plan) release(now time.Time) (next time.Time) {
+	for i, at := range p.delayed {
+		switch {
+		case !at.After(now):
+			delete(p.delayed, i)
+			p.makeReady(i)
+		case next.IsZero() || at.Before(next):
+			next = at
+		}
+	}
+	return next
+}
+
+// makeReady keeps ready sorted, so choose can break ties by order.
+func (p *plan) makeReady(i int) {
+	at, _ := slices.BinarySearch(p.ready, i)
+	p.ready = slices.Insert(p.ready, at, i)
+}
+
 func (p *plan) complete(i int) {
 	p.left--
 	for _, v := range p.dependents[i] {
 		p.waiting[v]--
 		if p.waiting[v] == 0 {
-			at, _ := slices.BinarySearch(p.ready, v)
-			p.ready = slices.Insert(p.ready, at, v)
+			p.makeReady(v)
 		}
 	}
 }
