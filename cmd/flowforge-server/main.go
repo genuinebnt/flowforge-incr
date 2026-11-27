@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"flowforge/internal/api"
+	"flowforge/internal/auth"
 	"flowforge/internal/engine"
 	"flowforge/internal/scheduler"
 	"flowforge/internal/store/postgres"
@@ -45,9 +46,12 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if databaseURL == "" {
 		return errors.New("FLOWFORGE_DATABASE_URL is not set")
 	}
-	// Listen on the loopback interface unless told otherwise. This server has no
-	// authentication yet (step 16), so it must not be exposed by accident.
+	// Listen on the loopback interface unless told otherwise.
 	address := envOr("FLOWFORGE_LISTEN", "127.0.0.1:8080")
+	tokens, err := loadTokens(log)
+	if err != nil {
+		return err
+	}
 
 	maxExecutions, err := strconv.Atoi(envOr("FLOWFORGE_MAX_EXECUTIONS", "8"))
 	if err != nil || maxExecutions < 1 {
@@ -89,7 +93,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	defer func() { cancel(); <-dispatching }()
 
 	server := &http.Server{
-		Handler: (&api.Server{Store: store, Log: log, Wake: dispatcher.Wake}).Handler(),
+		Handler: (&api.Server{Store: store, Log: log, Wake: dispatcher.Wake, Tokens: tokens}).Handler(),
 		// Without timeouts a slow or idle client holds a connection forever.
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
@@ -111,6 +115,23 @@ func run(ctx context.Context, log *slog.Logger) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	return server.Shutdown(shutdownCtx)
+}
+
+// loadTokens fails closed. A forgotten variable must not silently produce an
+// open server, so running without authentication has to be asked for.
+func loadTokens(log *slog.Logger) (*auth.Tokens, error) {
+	config := os.Getenv("FLOWFORGE_API_TOKENS")
+	disabled := os.Getenv("FLOWFORGE_AUTH") == "disabled"
+	switch {
+	case disabled && config != "":
+		return nil, errors.New("set either FLOWFORGE_API_TOKENS or FLOWFORGE_AUTH=disabled, not both")
+	case disabled:
+		log.Warn("authentication is disabled: anyone who can reach this server controls it")
+		return nil, nil
+	case config == "":
+		return nil, errors.New("set FLOWFORGE_API_TOKENS (name:role:token,...) or FLOWFORGE_AUTH=disabled")
+	}
+	return auth.Parse(config)
 }
 
 func envOr(name, fallback string) string {

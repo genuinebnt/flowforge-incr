@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"flowforge/internal/apitypes"
+	"flowforge/internal/auth"
 	"flowforge/internal/engine"
 	"flowforge/internal/store/postgres"
 )
@@ -12,7 +13,7 @@ import (
 // work happens later, in the dispatcher. A request must never stay open for as
 // long as a workflow runs.
 func (s *Server) createExecution(w http.ResponseWriter, r *http.Request) {
-	key, err := idempotencyKey(r, anonymous)
+	key, err := idempotencyKey(r, auth.From(r.Context()).Name)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -28,6 +29,7 @@ func (s *Server) createExecution(w http.ResponseWriter, r *http.Request) {
 	if s.Wake != nil {
 		s.Wake()
 	}
+	w.Header().Set("Location", "/v1/executions/"+pathEscape(id))
 	s.respondExecution(w, r, http.StatusAccepted, id)
 }
 
@@ -55,9 +57,6 @@ func (s *Server) respondExecution(w http.ResponseWriter, r *http.Request, status
 	if err != nil {
 		s.fail(w, r, err)
 		return
-	}
-	if status == http.StatusAccepted && r.PathValue("id") != id {
-		w.Header().Set("Location", "/v1/executions/"+pathEscape(id))
 	}
 	s.reply(w, r, status, apitypes.Execution{ExecutionSummary: executionSummary(exec), Tasks: tasks(exec)})
 }

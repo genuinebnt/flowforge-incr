@@ -14,6 +14,7 @@ import (
 	"strconv"
 
 	"flowforge/internal/apitypes"
+	"flowforge/internal/auth"
 	"flowforge/internal/engine"
 	"flowforge/internal/store/postgres"
 	"flowforge/internal/workflow"
@@ -47,6 +48,9 @@ type Server struct {
 	Log   *slog.Logger
 	// Wake, if set, is called after new work has been created.
 	Wake func()
+	// Tokens authenticates callers. Nil disables authentication, so whoever
+	// builds the Server has to choose that.
+	Tokens *auth.Tokens
 }
 
 // Handler builds the routes.
@@ -59,16 +63,20 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /readyz", s.ready)
 
-	mux.HandleFunc("POST /v1/workflows", s.createWorkflow)
-	mux.HandleFunc("GET /v1/workflows", s.listWorkflows)
-	mux.HandleFunc("GET /v1/workflows/{id}", s.getWorkflow)
-	mux.HandleFunc("PUT /v1/workflows/{id}", s.updateWorkflow)
+	v1 := http.NewServeMux()
+	v1.HandleFunc("POST /v1/workflows", s.createWorkflow)
+	v1.HandleFunc("GET /v1/workflows", s.listWorkflows)
+	v1.HandleFunc("GET /v1/workflows/{id}", s.getWorkflow)
+	v1.HandleFunc("PUT /v1/workflows/{id}", s.updateWorkflow)
 
-	mux.HandleFunc("POST /v1/workflows/{id}/executions", s.createExecution)
-	mux.HandleFunc("GET /v1/executions", s.listExecutions)
-	mux.HandleFunc("GET /v1/executions/{id}", s.getExecution)
-	mux.HandleFunc("POST /v1/executions/{id}/cancel", s.cancelExecution)
-	mux.HandleFunc("GET /v1/executions/{id}/tasks", s.listTasks)
+	v1.HandleFunc("POST /v1/workflows/{id}/executions", s.createExecution)
+	v1.HandleFunc("GET /v1/executions", s.listExecutions)
+	v1.HandleFunc("GET /v1/executions/{id}", s.getExecution)
+	v1.HandleFunc("POST /v1/executions/{id}/cancel", s.cancelExecution)
+	v1.HandleFunc("GET /v1/executions/{id}/tasks", s.listTasks)
+
+	// Health checks stay open: load balancers do not carry credentials.
+	mux.Handle("/v1/", s.authenticate(jsonRouteErrors(v1)))
 
 	return jsonRouteErrors(mux)
 }
