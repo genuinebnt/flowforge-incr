@@ -1,0 +1,211 @@
+# No Cloud Tasks queue: min_instance_count = 1 keeps a dispatcher polling, so
+# parked work needs no outside timer (step 42). Add one only if scaling to zero.
+
+# Cloud Run sends traffic to ONE port per service. The server has two APIs, so
+# it is deployed twice from the same image:
+#   api        public traffic, port 8080
+#   scheduler  the workers' API, port 8081, reachable only inside the network
+# Both run the dispatcher. That is safe: executions are claimed (step 09).
+
+locals {
+  server_env = {
+    FLOWFORGE_LISTEN           = "0.0.0.0:8080"
+    FLOWFORGE_INTERNAL_LISTEN  = "0.0.0.0:8081"
+    FLOWFORGE_RUNNER           = "queue"
+    FLOWFORGE_RATE_LIMIT_STORE = "shared"
+    FLOWFORGE_PUBLISHER        = "pubsub"
+    FLOWFORGE_PUBSUB_PROJECT   = var.project
+    FLOWFORGE_PUBSUB_TOPIC     = google_pubsub_topic.events.name
+    # See the warning on var.trusted_proxies.
+    FLOWFORGE_TRUSTED_PROXIES = var.trusted_proxies
+    FLOWFORGE_DRAIN_TIMEOUT   = "8s" # Cloud Run allows 10s after SIGTERM
+  }
+  server_secrets = {
+    FLOWFORGE_DATABASE_URL = "database-url"
+    FLOWFORGE_API_TOKENS   = "api-tokens"
+    FLOWFORGE_SERVICE_KEYS = "service-key"
+  }
+  servers = {
+    api       = { port = 8080, ingress = "INGRESS_TRAFFIC_ALL" }
+    scheduler = { port = 8081, ingress = "INGRESS_TRAFFIC_INTERNAL_ONLY" }
+  }
+}
+
+resource "google_cloud_run_v2_service" "server" {
+  for_each = local.servers
+  name     = "flowforge-${each.key}"
+  location = var.region
+  ingress  = each.value.ingress
+
+  template {
+    service_account = google_service_account.service["server"].email
+    timeout         = "3600s" # event streams stay open
+
+    scaling {
+      # The dispatcher works between requests, so an instance must always exist
+      # and keep its CPU.
+      min_instance_count = 1
+      max_instance_count = 4
+    }
+
+    vpc_access {
+      network_interfaces {
+        network    = google_compute_network.main.id
+        subnetwork = google_compute_subnetwork.main.id
+      }
+      egress = "PRIVATE_RANGES_ONLY"
+    }
+
+    containers {
+      image   = var.image
+      command = ["flowforge-server"]
+
+      ports {
+        container_port = each.value.port
+      }
+
+      resources {
+        cpu_idle = false
+        limits   = { cpu = "1", memory = "512Mi" }
+      }
+
+      startup_probe {
+        tcp_socket {
+          port = each.value.port
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.server_env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.server_secrets
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.secret[env.value].secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [google_secret_manager_secret_version.secret, google_secret_manager_secret_iam_member.access]
+}
+
+# The API checks its own bearer tokens, so the platform lets requests through.
+resource "google_cloud_run_v2_service_iam_member" "api_public" {
+  name     = google_cloud_run_v2_service.server["api"].name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
+
+# Network isolation plus the application's signed tokens protect the scheduler.
+resource "google_cloud_run_v2_service_iam_member" "scheduler_invoker" {
+  name     = google_cloud_run_v2_service.server["scheduler"].name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
+
+# Workers pull work and serve no requests, which is what a worker pool is for.
+resource "google_cloud_run_v2_worker_pool" "worker" {
+  name     = "flowforge-worker"
+  location = var.region
+
+  scaling {
+    manual_instance_count = var.worker_instances
+  }
+
+  template {
+    service_account = google_service_account.service["worker"].email
+
+    vpc_access {
+      network_interfaces {
+        network    = google_compute_network.main.id
+        subnetwork = google_compute_subnetwork.main.id
+      }
+      egress = "ALL_TRAFFIC" # so that calls to the scheduler count as internal
+    }
+
+    containers {
+      image   = var.image
+      command = ["flowforge-worker"]
+
+      env {
+        name  = "FLOWFORGE_SCHEDULER_URL"
+        value = google_cloud_run_v2_service.server["scheduler"].uri
+      }
+      env {
+        name = "FLOWFORGE_SERVICE_KEYS"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.secret["service-key"].secret_id
+            version = "latest"
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [google_secret_manager_secret_version.secret, google_secret_manager_secret_iam_member.access]
+}
+
+resource "google_cloud_run_v2_worker_pool" "audit" {
+  name     = "flowforge-audit"
+  location = var.region
+
+  scaling {
+    manual_instance_count = 1
+  }
+
+  template {
+    service_account = google_service_account.service["audit"].email
+
+    vpc_access {
+      network_interfaces {
+        network    = google_compute_network.main.id
+        subnetwork = google_compute_subnetwork.main.id
+      }
+      egress = "PRIVATE_RANGES_ONLY"
+    }
+
+    containers {
+      image   = var.image
+      command = ["flowforge-audit"]
+
+      env {
+        name  = "FLOWFORGE_PUBSUB_PROJECT"
+        value = var.project
+      }
+      env {
+        name  = "FLOWFORGE_PUBSUB_SUBSCRIPTION"
+        value = google_pubsub_subscription.audit.name
+      }
+      env {
+        name = "FLOWFORGE_DATABASE_URL"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.secret["database-url"].secret_id
+            version = "latest"
+          }
+        }
+      }
+    }
+  }
+
+  depends_on = [google_secret_manager_secret_version.secret, google_secret_manager_secret_iam_member.access]
+}
+
+output "api_url" {
+  value = google_cloud_run_v2_service.server["api"].uri
+}

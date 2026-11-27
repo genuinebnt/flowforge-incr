@@ -1,0 +1,60 @@
+name: ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+# A token that can only read: CI needs nothing more.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: flowforge
+          POSTGRES_PASSWORD: flowforge
+          POSTGRES_DB: flowforge
+        ports: ["55440:5432"]
+        options: >-
+          --health-cmd "pg_isready -U flowforge"
+          --health-interval 2s --health-retries 30
+    env:
+      FLOWFORGE_TEST_DATABASE_URL: postgres://flowforge:flowforge@127.0.0.1:55440/flowforge?sslmode=disable
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Format and vet
+        run: make lint
+      - name: Test with the race detector
+        run: go test -race -count=1 -timeout 8m ./cmd/... ./internal/... ./e2e/...
+      - name: Fuzz briefly
+        run: make fuzz
+
+  deploy-files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+      - name: Check Terraform
+        working-directory: deploy/terraform
+        run: |
+          terraform fmt -check
+          terraform init -backend=false -input=false
+          terraform validate
+      - name: Check alert rules
+        run: >-
+          docker run --rm -v "$PWD/deploy/observability:/o:ro" -w /o
+          --entrypoint promtool prom/prometheus:latest test rules alerts_test.yml
+      - name: Build the image
+        run: docker build -t flowforge:ci .

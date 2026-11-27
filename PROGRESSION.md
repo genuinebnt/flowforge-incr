@@ -84,3 +84,4 @@ your version will need a different approach.
 | 44-tracing | One trace from API request to worker |
 | 45-dashboards-alerts | Prometheus alerts with tests, Grafana dashboard, Jaeger |
 | 46-load-and-faults | Open-loop load generator and randomized fault test |
+| 47-terraform-ci | Terraform for Google Cloud and a CI workflow |
