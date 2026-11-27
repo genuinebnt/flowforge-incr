@@ -57,10 +57,10 @@ func validate(path string, out io.Writer) error {
 		// The wrapped error already names the path.
 		return fmt.Errorf("read workflow: %w", err)
 	}
-	def, err := workflow.Parse(data)
+	w, err := workflow.Parse(data)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "ok: %d tasks\n", len(def.Tasks))
+	fmt.Fprintf(out, "ok: %d tasks\n", len(w.Tasks()))
 	return nil
 }
