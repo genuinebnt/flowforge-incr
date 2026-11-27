@@ -58,6 +58,29 @@ func get(t *testing.T, s *postgres.Store, id string) engine.Execution {
 	return e
 }
 
+func claim(t *testing.T, s *postgres.Store, id string) engine.Claim {
+	t.Helper()
+	c, err := s.Claim(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Runs before the store closes. Close waits for every claim, so a failing
+	// test that leaked one would hang.
+	t.Cleanup(c.Release)
+	return c
+}
+
+func assertBusy(t *testing.T, s *postgres.Store, id string) {
+	t.Helper()
+	c, err := s.Claim(t.Context(), id)
+	if c != nil {
+		c.Release()
+	}
+	if !errors.Is(err, engine.ErrBusy) {
+		t.Fatalf("claim of an owned execution: %v", err)
+	}
+}
+
 func statuses(e engine.Execution) string {
 	out := string(e.Status) + ":"
 	for _, task := range e.Tasks {
@@ -128,16 +151,95 @@ func TestNotFound(t *testing.T) {
 	s := open(t, pgtest.Schema(t))
 	_, createErr := s.CreateExecution(t.Context(), "nope")
 	_, getErr := s.Execution(t.Context(), "ex-nope")
-	for _, err := range []error{createErr, getErr} {
+	_, claimErr := s.Claim(t.Context(), "ex-nope")
+	for _, err := range []error{createErr, getErr, claimErr} {
 		if !errors.Is(err, engine.ErrNotFound) {
 			t.Fatalf("err = %v", err)
 		}
 	}
 }
 
+func TestStateSurvivesReopen(t *testing.T) {
+	url := pgtest.Schema(t)
+	first, err := postgres.Open(t.Context(), url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := newExecution(t, first)
+	c := claim(t, first, id)
+	for _, step := range []error{
+		c.StartTask(t.Context(), "a"), c.SucceedTask(t.Context(), "a"), c.StartTask(t.Context(), "b"),
+	} {
+		if step != nil {
+			t.Fatal(step)
+		}
+	}
+	c.Release()
+	first.Close()
+
+	s := open(t, url)
+	e := get(t, s, id)
+	if got, want := statuses(e), "running: a=succeeded b=running c=pending"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if got := e.Tasks[2].Task; got.DurationMS != 3 || len(got.DependsOn) != 1 || got.DependsOn[0] != "b" {
+		t.Fatalf("task c = %+v", got)
+	}
+
+	status, err := (&engine.Executor{Store: s, Runner: engine.Sleeper}).Execute(t.Context(), id)
+	if err != nil || status != engine.Succeeded {
+		t.Fatalf("status %q err %v", status, err)
+	}
+	e = get(t, s, id)
+	attempts := []int{e.Tasks[0].Attempts, e.Tasks[1].Attempts, e.Tasks[2].Attempts}
+	if attempts[0] != 1 || attempts[1] != 2 || attempts[2] != 1 {
+		t.Fatalf("attempts %v: only the interrupted task should run twice", attempts)
+	}
+	if e.FinishedAt == nil || e.StartedAt == nil {
+		t.Fatal("timestamps missing")
+	}
+	if left, err := s.Executions(t.Context(), true); err != nil || len(left) != 0 {
+		t.Fatalf("unfinished %v err %v", left, err)
+	}
+}
+
+func TestClaimIsExclusive(t *testing.T) {
+	url := pgtest.Schema(t)
+	a, b := open(t, url), open(t, url)
+	id := newExecution(t, a)
+
+	held := claim(t, a, id)
+	assertBusy(t, b, id)
+	assertBusy(t, a, id) // also from the same store
+	held.Release()
+	claim(t, b, id).Release()
+}
+
+// Simulates the database dropping the owner's connection.
+func TestLostConnectionFreesTheClaimAndSilencesTheOwner(t *testing.T) {
+	url := pgtest.Schema(t)
+	a, b := open(t, url), open(t, url)
+	id := newExecution(t, a)
+
+	stale := claim(t, a, id)
+	if err := stale.StartTask(t.Context(), "a"); err != nil {
+		t.Fatal(err)
+	}
+	pgtest.KillAdvisoryLockHolder(t, url, id)
+
+	claim(t, b, id).Release()
+	if err := stale.SucceedTask(t.Context(), "a"); err == nil {
+		t.Fatal("an owner without its lock must not be able to write")
+	}
+	if got := get(t, b, id).Tasks[0].Status; got != engine.Running {
+		t.Fatalf("a = %q", got)
+	}
+}
+
 func TestIllegalTransitionsAreRejected(t *testing.T) {
 	s := open(t, pgtest.Schema(t))
 	id := newExecution(t, s)
+	c := claim(t, s, id)
 	ctx := t.Context()
 
 	conflict := func(label string, err error) {
@@ -153,19 +255,18 @@ func TestIllegalTransitionsAreRejected(t *testing.T) {
 		}
 	}
 
-	conflict("succeed a pending task", s.SucceedTask(ctx, id, "a"))
-	conflict("succeed with unfinished tasks", s.Succeed(ctx, id))
-	conflict("start an unknown task", s.StartTask(ctx, id, "zzz"))
+	conflict("succeed a pending task", c.SucceedTask(ctx, "a"))
+	conflict("succeed with unfinished tasks", c.Succeed(ctx))
+	conflict("start an unknown task", c.StartTask(ctx, "zzz"))
 	if got := statuses(get(t, s, id)); got != "pending: a=pending b=pending c=pending" {
 		t.Fatalf("a rejected change must leave no trace: %q", got)
 	}
 
-	ok(s.StartTask(ctx, id, "a"))
-	conflict("start a running task", s.StartTask(ctx, id, "a"))
-	ok(s.SucceedTask(ctx, id, "a"))
-	conflict("restart a succeeded task", s.StartTask(ctx, id, "a"))
-	ok(s.StartTask(ctx, id, "b"))
-	ok(s.FailTask(ctx, id, "b", "boom"))
+	ok(c.StartTask(ctx, "a"))
+	ok(c.SucceedTask(ctx, "a"))
+	conflict("restart a succeeded task", c.StartTask(ctx, "a"))
+	ok(c.StartTask(ctx, "b"))
+	ok(c.FailTask(ctx, "b", "boom"))
 
 	e := get(t, s, id)
 	if got, want := statuses(e), "failed: a=succeeded b=failed c=skipped"; got != want {
@@ -174,33 +275,8 @@ func TestIllegalTransitionsAreRejected(t *testing.T) {
 	if e.Tasks[1].Error != "boom" {
 		t.Fatalf("error = %q", e.Tasks[1].Error)
 	}
-	conflict("start after failure", s.StartTask(ctx, id, "c"))
-	conflict("succeed after failure", s.Succeed(ctx, id))
-}
-
-func TestStateSurvivesReopen(t *testing.T) {
-	url := pgtest.Schema(t)
-	first, err := postgres.Open(t.Context(), url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := newExecution(t, first)
-	status, err := (&engine.Executor{Store: first, Runner: engine.Sleeper}).Execute(t.Context(), id)
-	if err != nil || status != engine.Succeeded {
-		t.Fatalf("status %q err %v", status, err)
-	}
-	first.Close()
-
-	e := get(t, open(t, url), id)
-	if got, want := statuses(e), "succeeded: a=succeeded b=succeeded c=succeeded"; got != want {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-	if c := e.Tasks[2].Task; c.DurationMS != 3 || len(c.DependsOn) != 1 || c.DependsOn[0] != "b" {
-		t.Fatalf("task c = %+v", c)
-	}
-	if e.FinishedAt == nil || e.StartedAt == nil {
-		t.Fatal("timestamps missing")
-	}
+	conflict("start after failure", c.StartTask(ctx, "c"))
+	conflict("succeed after failure", c.Succeed(ctx))
 }
 
 func TestEmptyWorkflowSucceeds(t *testing.T) {

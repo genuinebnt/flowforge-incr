@@ -15,8 +15,9 @@ import (
 // fakeStore keeps one execution in memory and logs every write. It does not
 // police transitions; the PostgreSQL tests cover that.
 type fakeStore struct {
-	exec engine.Execution
-	log  []string
+	exec    engine.Execution
+	log     []string
+	claimed bool
 }
 
 func newFake(t *testing.T, tasks ...workflow.Task) *fakeStore {
@@ -32,10 +33,18 @@ func newFake(t *testing.T, tasks ...workflow.Task) *fakeStore {
 	return s
 }
 
-func (s *fakeStore) Execution(context.Context, string) (engine.Execution, error) {
+func (s *fakeStore) Claim(context.Context, string) (engine.Claim, error) {
+	if s.claimed {
+		return nil, engine.ErrBusy
+	}
+	s.claimed = true
+	return s, nil
+}
+
+func (s *fakeStore) Execution() engine.Execution {
 	e := s.exec
 	e.Tasks = slices.Clone(e.Tasks)
-	return e, nil
+	return e
 }
 
 func (s *fakeStore) set(ctx context.Context, id string, status engine.Status) error {
@@ -51,24 +60,26 @@ func (s *fakeStore) set(ctx context.Context, id string, status engine.Status) er
 	return nil
 }
 
-func (s *fakeStore) StartTask(ctx context.Context, _, id string) error {
+func (s *fakeStore) StartTask(ctx context.Context, id string) error {
 	s.exec.Status = engine.Running
 	return s.set(ctx, id, engine.Running)
 }
 
-func (s *fakeStore) SucceedTask(ctx context.Context, _, id string) error {
+func (s *fakeStore) SucceedTask(ctx context.Context, id string) error {
 	return s.set(ctx, id, engine.Succeeded)
 }
 
-func (s *fakeStore) FailTask(ctx context.Context, _, id, _ string) error {
+func (s *fakeStore) FailTask(ctx context.Context, id, _ string) error {
 	s.exec.Status = engine.Failed
 	return s.set(ctx, id, engine.Failed)
 }
 
-func (s *fakeStore) Succeed(ctx context.Context, _ string) error {
+func (s *fakeStore) Succeed(ctx context.Context) error {
 	s.exec.Status = engine.Succeeded
 	return ctx.Err()
 }
+
+func (s *fakeStore) Release() { s.claimed = false }
 
 func task(id string, ms uint64, deps ...string) workflow.Task {
 	return workflow.Task{ID: id, DurationMS: ms, DependsOn: deps}
@@ -86,6 +97,7 @@ func TestRunsSequentiallyInDependencyOrder(t *testing.T) {
 		if !slices.Equal(store.log, want) {
 			t.Fatalf("writes = %v", store.log)
 		}
+		// Fake time: sequential execution takes exactly the sum of the durations.
 		if got := time.Since(start); got != 6*time.Second {
 			t.Fatalf("took %v", got)
 		}
@@ -95,17 +107,57 @@ func TestRunsSequentiallyInDependencyOrder(t *testing.T) {
 func TestFailureStopsTheExecution(t *testing.T) {
 	store := newFake(t, task("a", 0), task("b", 0, "a"), task("c", 0, "b"))
 	var ran []string
-	runner := engine.RunnerFunc(func(_ context.Context, task workflow.Task) error {
+	runner := engine.RunnerFunc(func(_ context.Context, _ string, task workflow.Task) error {
 		ran = append(ran, task.ID)
 		if task.ID == "b" {
 			return errors.New("boom")
 		}
 		return nil
 	})
-	status, err := (&engine.Executor{Store: store, Runner: runner}).Execute(t.Context(), "ex")
-	if err != nil || status != engine.Failed || !slices.Equal(ran, []string{"a", "b"}) {
-		t.Fatalf("status %q err %v ran %v", status, err, ran)
+	var events []engine.Event
+	ex := &engine.Executor{Store: store, Runner: runner, Observe: func(e engine.Event) { events = append(events, e) }}
+
+	status, err := ex.Execute(t.Context(), "ex")
+	if err != nil || status != engine.Failed {
+		t.Fatalf("status %q err %v", status, err)
 	}
+	if !slices.Equal(ran, []string{"a", "b"}) {
+		t.Fatalf("ran %v", ran)
+	}
+	if last := events[len(events)-1]; last != (engine.Event{TaskID: "b", Status: engine.Failed, Error: "boom"}) {
+		t.Fatalf("last event %+v", last)
+	}
+
+	// A terminal execution is never run again.
+	ran = nil
+	if status, err = ex.Execute(t.Context(), "ex"); err != nil || status != engine.Failed || ran != nil {
+		t.Fatalf("second Execute: status %q err %v ran %v", status, err, ran)
+	}
+}
+
+func TestCancelThenResume(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := newFake(t, task("a", 1000), task("b", 5000, "a"), task("c", 1000, "b"))
+		ex := &engine.Executor{Store: store, Runner: engine.Sleeper}
+
+		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second) // during b
+		defer cancel()
+		if _, err := ex.Execute(ctx, "ex"); !errors.Is(err, engine.ErrInterrupted) {
+			t.Fatalf("err = %v", err)
+		}
+		if got := store.exec.Tasks[1].Status; got != engine.Running || store.claimed {
+			t.Fatalf("b is %q, claimed %v", got, store.claimed)
+		}
+
+		store.log = nil
+		if status, err := ex.Execute(t.Context(), "ex"); err != nil || status != engine.Succeeded {
+			t.Fatalf("status %q err %v", status, err)
+		}
+		want := []string{"b running", "b succeeded", "c running", "c succeeded"}
+		if !slices.Equal(store.log, want) {
+			t.Fatalf("resume writes = %v", store.log)
+		}
+	})
 }
 
 // A task that finishes while the caller is cancelling must still be recorded.
@@ -113,7 +165,7 @@ func TestSuccessIsRecordedDespiteCancellation(t *testing.T) {
 	store := newFake(t, task("a", 0), task("b", 0, "a"))
 	ctx, cancel := context.WithCancel(t.Context())
 	ex := &engine.Executor{Store: store, Runner: engine.RunnerFunc(
-		func(context.Context, workflow.Task) error { cancel(); return nil })}
+		func(context.Context, string, workflow.Task) error { cancel(); return nil })}
 
 	if _, err := ex.Execute(ctx, "ex"); !errors.Is(err, engine.ErrInterrupted) {
 		t.Fatalf("err = %v", err)

@@ -37,3 +37,4 @@ your version will need a different approach.
 | 06-order-command | The order command, tie-breaking, scale, fuzzing |
 | 07-sequential-executor | Run tasks in order, in memory; handle signals |
 | 08-postgres-persistence | Definitions and execution state in PostgreSQL |
+| 09-ownership-recovery | Single owner, crash recovery, resume (end of Phase 1) |
