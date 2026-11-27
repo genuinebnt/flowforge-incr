@@ -48,6 +48,10 @@ type Executor struct {
 	//
 	// Port note: compare tokio's Semaphore and its owned permits.
 	Workers chan struct{}
+	// Drain, once closed, asks for a gentle stop: start no more tasks, let the
+	// running ones finish, then return ErrInterrupted. Cancelling ctx remains
+	// the forceful stop. A nil channel never fires.
+	Drain <-chan struct{}
 	// Claimed, if set, is called once ownership has been obtained.
 	Claimed func()
 	// Observe, if set, is called after each change is persisted. It is only
@@ -130,11 +134,20 @@ func (r *run) loop(ctx context.Context) (Status, error) {
 		}
 	}()
 
+	draining := false
+	drain := r.Drain
 	for {
 		if ctx.Err() != nil {
 			return r.stopped(ctx, results, stopWork)
 		}
-		wanting := r.plan.hasReady() && len(r.running) < limit
+		// Checked here as well as in the select: when several cases are ready,
+		// select picks one at random, and a drain must win over starting work.
+		select {
+		case <-drain:
+			draining, drain = true, nil
+		default:
+		}
+		wanting := !draining && r.plan.hasReady() && len(r.running) < limit
 		if !wanting && len(r.running) == 0 {
 			break // nothing running and nothing ready
 		}
@@ -156,6 +169,9 @@ func (r *run) loop(ctx context.Context) (Status, error) {
 		select {
 		case <-ctx.Done():
 			return r.stopped(ctx, results, stopWork)
+
+		case <-drain:
+			draining, drain = true, nil // nil: do not select a closed channel again
 
 		case acquire <- struct{}{}:
 			i, _ := r.plan.next()
@@ -196,6 +212,9 @@ func (r *run) loop(ctx context.Context) (Status, error) {
 	}
 
 	if !r.plan.finished() {
+		if draining {
+			return "", ErrInterrupted // what is left stays pending for the next owner
+		}
 		// A validated graph always has something ready until all is done.
 		return "", fmt.Errorf("%w: tasks remain but none is ready", ErrConflict)
 	}

@@ -39,6 +39,10 @@ type Dispatcher struct {
 	RetryDelay time.Duration
 	Log        *slog.Logger
 
+	// Drain, once closed, stops new executions from starting. Run returns when
+	// the ones in progress have returned.
+	Drain <-chan struct{}
+
 	once sync.Once
 	wake chan struct{}
 }
@@ -81,7 +85,8 @@ func (d *Dispatcher) Run(ctx context.Context) {
 	ticker := time.NewTicker(d.PollInterval)
 	defer ticker.Stop()
 
-	for ctx.Err() == nil {
+	draining, drain := false, d.Drain
+	for ctx.Err() == nil && !(draining && len(running) == 0) {
 		work, err := d.Unfinished(ctx)
 		if err != nil && ctx.Err() == nil {
 			d.Log.Error("list unfinished executions", "error", err)
@@ -95,7 +100,7 @@ func (d *Dispatcher) Run(ctx context.Context) {
 				}
 				continue
 			}
-			if len(running) >= d.MaxConcurrent {
+			if draining || len(running) >= d.MaxConcurrent {
 				continue // the rest wait their turn: this is backpressure
 			}
 			if time.Now().Before(notBefore[w.ID]) {
@@ -112,6 +117,8 @@ func (d *Dispatcher) Run(ctx context.Context) {
 
 		select {
 		case <-ctx.Done():
+		case <-drain:
+			draining, drain = true, nil
 		case <-ticker.C:
 		case <-d.wakeChannel():
 		case f := <-results:
