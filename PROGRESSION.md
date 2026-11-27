@@ -57,3 +57,12 @@ your version will need a different approach.
 | 26-explain | Why a task is ready, blocked or prioritised |
 | 27-impact-analysis | Downstream reachability and the cost of a delay |
 | 28-resource-weights | Task weights, backfilling without starvation (end of Phase 4) |
+
+## Planned, not built yet
+
+| Phase | Steps |
+|---|---|
+| 5: events | 29 retries and backoff, 30 event log, 31 SSE and watch, 32 outbox relay, 33 Pub/Sub, 34 idempotent consumer and dead letters |
+| 6: distribution | 35 job leases and fencing, 36 worker service, 37 service authentication, 38 API gateway and load balancing, 39 circuit breaker and load shedding, 40 distributed rate limiting, 41 containers, 42 Cloud Tasks |
+| 7: production | 43 metrics and logs, 44 tracing, 45 dashboards and alerts, 46 load and fault tests, 47 Terraform and CI, 48 runbooks and decision records |
+| DSL | 49 tree-walking interpreter (dynamic), 50 bytecode VM, 51 more language features, 52 static types |
