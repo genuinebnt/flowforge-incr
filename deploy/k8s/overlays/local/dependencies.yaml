@@ -1,0 +1,82 @@
+# Stand-ins for Cloud SQL and Pub/Sub. The data is lost when a pod restarts. A
+# real database in Kubernetes needs a StatefulSet and a volume, and much more:
+# that is why the GKE setup uses Cloud SQL.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+spec:
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18-alpine
+          env:
+            - {name: POSTGRES_USER, value: flowforge}
+            - {name: POSTGRES_PASSWORD, value: flowforge}
+            - {name: POSTGRES_DB, value: flowforge}
+          ports: [{containerPort: 5432}]
+          readinessProbe:
+            exec: {command: [pg_isready, -h, 127.0.0.1, -U, flowforge]}
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector: {app: postgres}
+  ports: [{port: 5432}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pubsub
+spec:
+  selector:
+    matchLabels: {app: pubsub}
+  template:
+    metadata:
+      labels: {app: pubsub}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: pubsub
+          image: flowforge:dev
+          command: ["flowforge-pubsub-dev"]
+          env: [{name: FLOWFORGE_PUBSUB_LISTEN, value: "0.0.0.0:8085"}]
+          ports: [{containerPort: 8085}]
+          readinessProbe:
+            tcpSocket: {port: 8085}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pubsub
+spec:
+  selector: {app: pubsub}
+  ports: [{port: 8085}]
+---
+# deny-incoming covers every pod, so the stand-ins need rules too. Only the
+# programs that use them may connect.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: stand-ins-incoming
+spec:
+  podSelector:
+    matchExpressions: [{key: app, operator: In, values: [postgres, pubsub]}]
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchExpressions: [{key: app, operator: In, values: [server, audit]}]}}]

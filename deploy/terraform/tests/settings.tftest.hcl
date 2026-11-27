@@ -41,11 +41,11 @@ run "observability" {
     error_message = "Both server services need the sidecar."
   }
   assert {
-    condition     = length(google_cloud_run_v2_worker_pool.worker.template[0].containers) == 2
+    condition     = length(google_cloud_run_v2_worker_pool.worker[0].template[0].containers) == 2
     error_message = "Workers need the sidecar for traces."
   }
   assert {
-    condition     = length(google_cloud_run_v2_worker_pool.audit.template[0].containers) == 1
+    condition     = length(google_cloud_run_v2_worker_pool.audit[0].template[0].containers) == 1
     error_message = "The audit consumer has no telemetry."
   }
   assert {
@@ -139,4 +139,39 @@ run "load_balancer_without_domain_is_refused" {
     enable_load_balancer = true
   }
   expect_failures = [google_compute_managed_ssl_certificate.lb]
+}
+
+run "gke_instead_of_cloud_run" {
+  command = plan
+  variables {
+    enable_cloud_run = false
+    enable_gke       = true
+  }
+
+  assert {
+    condition     = length(google_cloud_run_v2_service.server) == 0 && length(google_cloud_run_v2_worker_pool.worker) == 0
+    error_message = "Nothing should run on Cloud Run as well."
+  }
+  assert {
+    condition     = google_container_cluster.main[0].datapath_provider == "ADVANCED_DATAPATH"
+    error_message = "Without it the network policies do nothing."
+  }
+  assert {
+    condition     = google_container_node_pool.spot[0].node_config[0].spot
+    error_message = "Learning nodes should be Spot machines."
+  }
+  assert {
+    condition     = length(google_service_account_iam_member.gke_workload) == 2
+    error_message = "Server and audit need Google identities; workers do not."
+  }
+}
+
+run "load_balancer_without_cloud_run_is_refused" {
+  command = plan
+  variables {
+    enable_cloud_run     = false
+    enable_load_balancer = true
+    domain               = "flowforge.example.com"
+  }
+  expect_failures = [var.enable_load_balancer]
 }

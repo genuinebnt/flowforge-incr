@@ -57,5 +57,11 @@ jobs:
         run: >-
           docker run --rm -v "$PWD/deploy/observability:/o:ro" -w /o
           --entrypoint promtool prom/prometheus:latest test rules alerts_test.yml
+      - name: Check the Kubernetes manifests
+        run: |
+          for overlay in local gke; do
+            kubectl kustomize deploy/k8s/overlays/$overlay |
+              docker run --rm -i ghcr.io/yannh/kubeconform:latest -strict -summary -skip PodMonitoring -
+          done
       - name: Build the image
         run: docker build -t flowforge:ci .

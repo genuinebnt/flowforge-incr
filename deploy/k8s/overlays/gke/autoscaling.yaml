@@ -1,0 +1,18 @@
+# The Horizontal Pod Autoscaler changes the number of workers. This one watches
+# CPU, which is the easy signal and, for FlowForge, THE WRONG ONE: simulated
+# tasks sleep, so workers use almost no CPU however long the queue grows. Watch
+# that happen, then try the exercise in docs/steps/57-gke.md: scale on the age
+# of the oldest job instead.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: worker
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: worker}
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: {type: Utilization, averageUtilization: 70}

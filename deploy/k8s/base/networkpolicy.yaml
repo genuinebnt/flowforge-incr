@@ -1,0 +1,44 @@
+# By default every pod may talk to every other. These rules narrow that. Once a
+# policy selects a pod, only what some policy allows gets through.
+
+# Nothing may connect to any pod unless allowed below.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-incoming
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Anything in the namespace may use the public API. Only workers may use theirs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: server-incoming
+spec:
+  podSelector:
+    matchLabels: {app: server}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {}}]
+      ports: [{port: 8080}]
+    - from: [{podSelector: {matchLabels: {app: worker}}}]
+      ports: [{port: 8081}]
+---
+# A worker may reach the scheduler and look up names. It cannot reach the
+# database, even if it is taken over: the rule from the IAM roles (step 47),
+# enforced by the network too.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: worker-outgoing
+spec:
+  podSelector:
+    matchLabels: {app: worker}
+  policyTypes: [Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: server}}}]
+      ports: [{port: 8081}]
+    - ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}

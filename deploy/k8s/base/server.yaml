@@ -1,0 +1,104 @@
+# A Deployment keeps a number of identical pods running, and replaces them a few
+# at a time on a change. Two servers are safe: an execution has one owner
+# (step 09).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: server
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    # Never go below the wanted number: add a new pod, wait until it is ready,
+    # then remove an old one.
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels: {app: server}
+  template:
+    metadata:
+      labels: {app: server}
+    spec:
+      serviceAccountName: server
+      # Longer than the drain timeout, or Kubernetes kills it while draining.
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: server
+          image: flowforge:dev
+          command: ["flowforge-server"]
+          ports:
+            - {name: api, containerPort: 8080}
+            - {name: workers, containerPort: 8081}
+          env:
+            - {name: FLOWFORGE_LISTEN, value: "0.0.0.0:8080"}
+            - {name: FLOWFORGE_INTERNAL_LISTEN, value: "0.0.0.0:8081"}
+            - {name: FLOWFORGE_RUNNER, value: queue}
+            - {name: FLOWFORGE_RATE_LIMIT_STORE, value: shared}
+            - {name: FLOWFORGE_PUBLISHER, value: pubsub}
+            - {name: FLOWFORGE_PUBSUB_TOPIC, value: flowforge-events}
+            - {name: FLOWFORGE_DRAIN_TIMEOUT, value: 20s}
+          envFrom:
+            - configMapRef: {name: flowforge-cloud} # which Pub/Sub project
+            - secretRef: {name: flowforge-server}
+          # Three questions, asked separately:
+          #   startup    has it started? (the others wait until it has)
+          #   readiness  should it get traffic now? (no while draining)
+          #   liveness   is it stuck, so that it should be restarted?
+          # Liveness does not look at the database: restarting every server
+          # because the database is slow would make things worse.
+          startupProbe:
+            httpGet: {path: /healthz, port: api}
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /readyz, port: api}
+            periodSeconds: 3
+          livenessProbe:
+            httpGet: {path: /healthz, port: api}
+            periodSeconds: 10
+          resources:
+            # Requests decide where the pod fits. The memory limit stops a leak
+            # from taking the node. There is no CPU limit: it would throttle the
+            # program even while the node has CPU to spare.
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+# A Service is a stable name and address in front of changing pods. The two APIs
+# get one each, so that different rules can apply to them.
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector: {app: server}
+  ports:
+    - {name: api, port: 8080, targetPort: api}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: scheduler
+spec:
+  selector: {app: server}
+  ports:
+    - {name: workers, port: 8081, targetPort: workers}
+---
+# During node maintenance or an upgrade, Kubernetes may evict pods only while at
+# least one server stays up.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: server
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: server}

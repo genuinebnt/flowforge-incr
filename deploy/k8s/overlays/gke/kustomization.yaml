@@ -1,0 +1,21 @@
+# FlowForge on GKE, using Cloud SQL and real Pub/Sub. PROJECT_ID and the image
+# are filled in by scripts/gke-deploy.sh, which also creates the secrets from
+# Secret Manager. Nothing secret is written here.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: flowforge
+resources:
+  - ../../base
+  - autoscaling.yaml
+  - monitoring.yaml
+configMapGenerator:
+  - name: flowforge-cloud
+    literals:
+      - FLOWFORGE_PUBSUB_PROJECT=PROJECT_ID
+patches:
+  - path: identities.yaml
+  - path: metrics.yaml
+images:
+  - name: flowforge
+    newName: IMAGE_NAME
+    digest: IMAGE_DIGEST

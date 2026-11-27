@@ -42,7 +42,7 @@ locals {
 }
 
 resource "google_cloud_run_v2_service" "server" {
-  for_each = local.servers
+  for_each = var.enable_cloud_run ? local.servers : {}
   name     = "flowforge-${each.key}"
   location = var.region
   ingress  = each.value.ingress
@@ -157,6 +157,7 @@ resource "google_cloud_run_v2_service" "server" {
 
 # The API checks its own bearer tokens, so the platform lets requests through.
 resource "google_cloud_run_v2_service_iam_member" "api_public" {
+  count    = var.enable_cloud_run ? 1 : 0
   name     = google_cloud_run_v2_service.server["api"].name
   location = var.region
   role     = "roles/run.invoker"
@@ -165,6 +166,7 @@ resource "google_cloud_run_v2_service_iam_member" "api_public" {
 
 # Network isolation plus the application's signed tokens protect the scheduler.
 resource "google_cloud_run_v2_service_iam_member" "scheduler_invoker" {
+  count    = var.enable_cloud_run ? 1 : 0
   name     = google_cloud_run_v2_service.server["scheduler"].name
   location = var.region
   role     = "roles/run.invoker"
@@ -173,6 +175,7 @@ resource "google_cloud_run_v2_service_iam_member" "scheduler_invoker" {
 
 # Workers pull work and serve no requests, which is what a worker pool is for.
 resource "google_cloud_run_v2_worker_pool" "worker" {
+  count    = var.enable_cloud_run ? 1 : 0
   name     = "flowforge-worker"
   location = var.region
 
@@ -256,6 +259,7 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
 }
 
 resource "google_cloud_run_v2_worker_pool" "audit" {
+  count    = var.enable_cloud_run ? 1 : 0
   name     = "flowforge-audit"
   location = var.region
 
@@ -307,5 +311,5 @@ resource "google_cloud_run_v2_worker_pool" "audit" {
 }
 
 output "api_url" {
-  value = google_cloud_run_v2_service.server["api"].uri
+  value = try(google_cloud_run_v2_service.server["api"].uri, null)
 }

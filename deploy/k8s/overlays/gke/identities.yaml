@@ -1,0 +1,15 @@
+# The Kubernetes half of Workload Identity. The other half is the
+# workloadIdentityUser grant in deploy/terraform/gke.tf. Both are needed.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: server
+  annotations:
+    iam.gke.io/gcp-service-account: flowforge-server@PROJECT_ID.iam.gserviceaccount.com
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: audit
+  annotations:
+    iam.gke.io/gcp-service-account: flowforge-audit@PROJECT_ID.iam.gserviceaccount.com

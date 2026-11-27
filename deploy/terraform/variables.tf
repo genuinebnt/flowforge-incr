@@ -73,6 +73,10 @@ variable "enable_cloud_tasks" {
   type        = bool
   default     = false
   description = "Park long retry waits and have Cloud Tasks call back."
+  validation {
+    condition     = !var.enable_cloud_tasks || var.enable_cloud_run
+    error_message = "It wakes the Cloud Run service, so enable_cloud_run must be true."
+  }
 }
 
 variable "park_after" {
@@ -103,6 +107,10 @@ variable "enable_load_balancer" {
   type        = bool
   default     = false
   description = "Global HTTPS load balancer with Cloud Armor. Billed by the hour."
+  validation {
+    condition     = !var.enable_load_balancer || var.enable_cloud_run
+    error_message = "It points at the Cloud Run service, so enable_cloud_run must be true."
+  }
 }
 
 variable "domain" {
@@ -114,6 +122,33 @@ variable "domain" {
 variable "armor_requests_per_minute" {
   type    = number
   default = 600
+}
+
+variable "enable_cloud_run" {
+  type        = bool
+  default     = true
+  description = "Run the programs on Cloud Run. Turn off when studying GKE."
+}
+
+variable "enable_gke" {
+  type        = bool
+  default     = false
+  description = "Create a GKE cluster. Billed while it exists."
+}
+
+variable "gke_zone" {
+  type    = string
+  default = "europe-west1-b"
+}
+
+variable "gke_machine_type" {
+  type    = string
+  default = "e2-standard-2"
+}
+
+variable "gke_max_nodes" {
+  type    = number
+  default = 2
 }
 
 variable "worker_instances" {

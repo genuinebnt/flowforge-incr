@@ -1,0 +1,24 @@
+# Tells Google's managed Prometheus what to scrape. The metrics then appear in
+# Cloud Monitoring under the same names, so the dashboard and alerts from
+# step 53 can read them.
+apiVersion: monitoring.googleapis.com/v1
+kind: PodMonitoring
+metadata:
+  name: server
+spec:
+  selector:
+    matchLabels: {app: server}
+  endpoints:
+    - {port: metrics, interval: 30s}
+---
+# deny-incoming would block the scrape. The port serves only metrics.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: server-metrics
+spec:
+  podSelector:
+    matchLabels: {app: server}
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{port: 9091}]
