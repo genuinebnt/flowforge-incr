@@ -125,7 +125,7 @@ func (d *Dispatcher) Run(ctx context.Context) {
 			running[f.id](nil) // releases the context's resources
 			delete(running, f.id)
 			switch {
-			case f.err == nil, errors.Is(f.err, engine.ErrInterrupted):
+			case f.err == nil, errors.Is(f.err, engine.ErrInterrupted), errors.Is(f.err, engine.ErrParked):
 			case errors.Is(f.err, engine.ErrBusy):
 				notBefore[f.id] = time.Now().Add(d.RetryDelay) // someone else has it
 			default:

@@ -66,6 +66,8 @@ type Server struct {
 	Drain <-chan struct{}
 	// StreamPoll and StreamHeartbeat tune event streams. Zero means defaults.
 	StreamPoll, StreamHeartbeat time.Duration
+	// WakeToken, if set, enables POST /hooks/wake for callers that know it.
+	WakeToken string
 	// TrustedProxies are the networks whose X-Forwarded-For is believed.
 	TrustedProxies []netip.Prefix
 	// RateLimit bounds requests per caller. Nil means no limit.
@@ -86,6 +88,9 @@ func (s *Server) Handler() http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /readyz", s.ready)
+	if s.WakeToken != "" {
+		mux.HandleFunc("POST /hooks/wake", s.wakeHook)
+	}
 
 	v1 := http.NewServeMux()
 	for _, route := range s.routes() {

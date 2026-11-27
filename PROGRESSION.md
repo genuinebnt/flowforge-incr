@@ -79,3 +79,4 @@ your version will need a different approach.
 | 39-circuit-breaker | Circuit breakers, retry budget, load shedding |
 | 40-distributed-rate-limit | A rate limit shared by all servers |
 | 41-containers | Docker image, full-system compose and a smoke test |
+| 42-cloud-tasks | Park long waits; wake with Cloud Tasks (end of Phase 6) |

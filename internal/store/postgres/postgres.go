@@ -316,7 +316,11 @@ func (s *Store) RequestCancel(ctx context.Context, id string) error {
 func (s *Store) Unfinished(ctx context.Context) ([]Pending, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, cancel_requested_at IS NOT NULL FROM executions
-		WHERE status IN ('pending', 'running') ORDER BY created_at, id`)
+		WHERE status IN ('pending', 'running')
+			-- Parked executions are left alone until due, unless they are to be
+			-- cancelled, which should not wait.
+			AND (wake_at IS NULL OR wake_at <= clock_timestamp() OR cancel_requested_at IS NOT NULL)
+		ORDER BY created_at, id`)
 	if err != nil {
 		return nil, fmt.Errorf("list unfinished executions: %w", err)
 	}

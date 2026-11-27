@@ -76,6 +76,9 @@ var (
 	// ErrCancelRequested is the cancellation cause that asks Execute to cancel
 	// the execution, as opposed to merely stopping. StartTask also returns it.
 	ErrCancelRequested = errors.New("cancellation requested")
+	// ErrParked means the execution is only waiting for a retry far enough away
+	// that Execute gave up ownership. It must be run again later.
+	ErrParked = errors.New("parked until a retry is due")
 	// ErrInterrupted means the caller cancelled before the execution finished.
 	// It can be resumed later.
 	ErrInterrupted = errors.New("interrupted")
@@ -100,6 +103,9 @@ type Claim interface {
 	StartTask(ctx context.Context, taskID string) error
 	// SucceedTask marks a running task succeeded.
 	SucceedTask(ctx context.Context, taskID string) error
+	// Park records that nothing needs doing for delay. The caller should then
+	// release the claim.
+	Park(ctx context.Context, delay time.Duration) error
 	// RetryTask puts a failed running task back to pending, not to be started
 	// until delay has passed.
 	RetryTask(ctx context.Context, taskID, reason string, delay time.Duration) error

@@ -91,3 +91,30 @@ func TestBackoffIsCappedAndJitterStaysInRange(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+// A long wait parks the execution; a short one does not. Running it again after
+// the delay finishes it.
+func TestParking(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := newFake(t, flaky("a", 3, 2))
+		var woken []time.Duration
+		ex := &engine.Executor{Store: store, Runner: engine.Sleeper, Jitter: full, ParkAfter: 1500 * time.Millisecond,
+			OnPark: func(_ context.Context, _ string, after time.Duration) {
+				if store.claimed {
+					t.Error("told to wake an execution that is still claimed")
+				}
+				woken = append(woken, after)
+			}}
+		// First retry is 1s: waited for. Second is 2s: parked.
+		_, err := ex.Execute(t.Context(), "ex")
+		if !errors.Is(err, engine.ErrParked) || len(woken) != 1 || woken[0] != 2*time.Second {
+			t.Fatalf("%v %v %v", err, woken, store.log)
+		}
+		time.Sleep(woken[0])
+		store.exec.Tasks[0].RetryIn = 0
+		status, err := ex.Execute(t.Context(), "ex")
+		if err != nil || status != engine.Succeeded {
+			t.Fatalf("%q %v %v", status, err, store.log)
+		}
+	})
+}
