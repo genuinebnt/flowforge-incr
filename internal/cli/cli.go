@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 const usage = `usage: flowforge <command>
 
   validate <file>   check a workflow definition
+  order <file>      print a safe execution order, one task id per line
 `
 
 // errUsage marks a bad command line, which gets the usage text instead of an
@@ -24,12 +26,19 @@ var errUsage = errors.New("bad command line")
 //
 // This is the only place that turns an error into an exit code. Everything
 // below it just returns errors.
-//
-// The two streams have different jobs. out carries results, which scripts may
-// pipe into other programs. errOut carries diagnostics, which must never be
-// mixed into that data.
 func Run(args []string, out, errOut io.Writer) int {
-	switch err := dispatch(args, out); {
+	// Output is buffered: printing 20,000 lines with one system call each would
+	// be slow. The price is that the buffer must be flushed, and a failure to
+	// flush is a real error.
+	//
+	// Port note: Rust's standard output is line buffered. Check what that
+	// costs for large output.
+	buffered := bufio.NewWriter(out)
+	err := dispatch(args, buffered)
+	if flushErr := buffered.Flush(); err == nil && flushErr != nil {
+		err = fmt.Errorf("write output: %w", flushErr)
+	}
+	switch {
 	case err == nil:
 		return 0
 	case errors.Is(err, errUsage):
@@ -41,26 +50,44 @@ func Run(args []string, out, errOut io.Writer) int {
 }
 
 func dispatch(args []string, out io.Writer) error {
-	if len(args) == 2 && args[0] == "validate" {
-		return validate(args[1], out)
+	if len(args) == 2 {
+		switch args[0] {
+		case "validate":
+			return validate(args[1], out)
+		case "order":
+			return order(args[1], out)
+		}
 	}
 	return errUsage
 }
 
-// validate loads a workflow file and reports how many tasks it declares.
-//
-// Port note: Go returns errors as ordinary values and each call site checks
-// them. Rust expresses the same flow with its own error type and operator.
-func validate(path string, out io.Writer) error {
+// load reads and validates a workflow file.
+func load(path string) (*workflow.Workflow, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		// The wrapped error already names the path.
-		return fmt.Errorf("read workflow: %w", err)
+		return nil, fmt.Errorf("read workflow: %w", err)
 	}
-	w, err := workflow.Parse(data)
+	return workflow.Parse(data)
+}
+
+func validate(path string, out io.Writer) error {
+	w, err := load(path)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "ok: %d tasks\n", len(w.Tasks()))
+	fmt.Fprintf(out, "ok: %d tasks\n", len(w.Order()))
+	return nil
+}
+
+func order(path string, out io.Writer) error {
+	// load rejects an invalid workflow, so a partial order is never printed.
+	w, err := load(path)
+	if err != nil {
+		return err
+	}
+	for _, t := range w.Order() {
+		fmt.Fprintln(out, t.ID)
+	}
 	return nil
 }
