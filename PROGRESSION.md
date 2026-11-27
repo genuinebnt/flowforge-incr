@@ -36,7 +36,8 @@ your version will need a different approach.
 - **Fix branches.** `fix/audit-redelivery-wait` was merged between steps 35 and
   36. The branches `step/34` and `step/35` still have the unfixed test, which can
   fail about half the time by waiting too briefly. When porting those two steps,
-  take `e2e/s34_audit_test.go` and `internal/broker` from `step/36`.
+  take `e2e/s34_audit_test.go`, `internal/broker` and `cmd/flowforge-audit`
+  from `step/36`.
 - **This file on older branches.** From step 29 to 52, each branch's copy lists
   later steps under a "Planned" heading by mistake. This copy is correct.
 
