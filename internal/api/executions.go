@@ -12,10 +12,18 @@ import (
 // work happens later, in the dispatcher. A request must never stay open for as
 // long as a workflow runs.
 func (s *Server) createExecution(w http.ResponseWriter, r *http.Request) {
-	id, err := s.Store.CreateExecution(r.Context(), r.PathValue("id"))
+	key, err := idempotencyKey(r, anonymous)
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	id, replayed, err := s.Store.CreateExecution(r.Context(), r.PathValue("id"), key)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if replayed {
+		w.Header().Set("Idempotent-Replayed", "true")
 	}
 	if s.Wake != nil {
 		s.Wake()

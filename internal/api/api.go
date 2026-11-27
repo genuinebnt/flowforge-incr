@@ -30,7 +30,7 @@ type Store interface {
 	UpdateWorkflow(ctx context.Context, w *workflow.Workflow, expected int) (postgres.WorkflowVersion, error)
 	Workflow(ctx context.Context, name string) (postgres.StoredWorkflow, error)
 	Workflows(ctx context.Context, after string, limit int) ([]postgres.WorkflowVersion, error)
-	CreateExecution(ctx context.Context, workflowName string) (string, error)
+	CreateExecution(ctx context.Context, workflowName string, key *postgres.IdempotencyKey) (string, bool, error)
 	Execution(ctx context.Context, id string) (engine.Execution, error)
 	Executions(ctx context.Context, filter postgres.ExecutionFilter) ([]engine.Execution, error)
 	Ping(ctx context.Context) error

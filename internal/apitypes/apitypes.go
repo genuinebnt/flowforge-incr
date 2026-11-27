@@ -52,6 +52,7 @@ const (
 	CodeAlreadyExists     = "already_exists"
 	CodeVersionMismatch   = "version_mismatch"
 	CodeVersionRequired   = "version_required"
+	CodeKeyReused         = "idempotency_key_reused"
 )
 
 // ErrorBody is the body of every unsuccessful response.

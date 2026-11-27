@@ -36,7 +36,8 @@ Against a server (` + APIEnv + `, default ` + defaultAPI + `):
                              replace version N of a workflow
   workflow list              list workflows
   workflow get <id>          show a workflow
-  run <workflow> [--wait]    start an execution, optionally following it
+  run <workflow> [--wait] [--idempotency-key KEY]
+                             start an execution, optionally following it
   execution list [--workflow ID] [--status STATUS]
                              list executions, newest first
   execution get <id>         show an execution and its tasks
@@ -132,13 +133,14 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 			return remote(func(c *client.Client) error { return a.showWorkflow(ctx, c, id) })
 		})
 	case "run":
-		wait := len(rest) == 2 && rest[1] == "--wait"
-		if wait {
-			rest = rest[:1]
+		flags := newFlags()
+		wait := flags.Bool("wait", false, "")
+		key := flags.String("idempotency-key", "", "")
+		id, err := fileAndFlags(flags, rest)
+		if err != nil {
+			return err
 		}
-		return one(func(id string) error {
-			return remote(func(c *client.Client) error { return a.start(ctx, c, id, wait) })
-		})
+		return remote(func(c *client.Client) error { return a.start(ctx, c, id, *key, *wait) })
 	case "execution list":
 		flags := newFlags()
 		workflowID := flags.String("workflow", "", "")
@@ -304,8 +306,8 @@ func (a *app) showExecution(ctx context.Context, c *client.Client, id string) er
 	return t.Flush()
 }
 
-func (a *app) start(ctx context.Context, c *client.Client, workflowID string, wait bool) error {
-	e, err := c.StartExecution(ctx, workflowID)
+func (a *app) start(ctx context.Context, c *client.Client, workflowID, key string, wait bool) error {
+	e, err := c.StartExecution(ctx, workflowID, key)
 	if err != nil {
 		return err
 	}
