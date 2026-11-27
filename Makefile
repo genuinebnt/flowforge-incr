@@ -43,6 +43,18 @@ down:
 smoke:
 	scripts/smoke.sh
 
+.PHONY: k8s-up k8s-test k8s-down
+
+# A local Kubernetes cluster (needs kind). Free.
+k8s-up:
+	scripts/k8s-local.sh up
+
+k8s-test:
+	scripts/k8s-local.sh test
+
+k8s-down:
+	scripts/k8s-local.sh down
+
 .PHONY: cloud-check
 
 # Checks the Terraform without a Google account.

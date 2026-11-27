@@ -1,0 +1,14 @@
+# The parts of FlowForge that are the same on any Kubernetes. An overlay adds
+# what differs: where PostgreSQL and Pub/Sub are, secrets and the image.
+#
+#   kubectl kustomize deploy/k8s/overlays/local     # see the result
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: flowforge
+resources:
+  - namespace.yaml
+  - serviceaccounts.yaml
+  - server.yaml
+  - worker.yaml
+  - audit.yaml
+  - networkpolicy.yaml

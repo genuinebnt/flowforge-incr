@@ -1,0 +1,33 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audit
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: audit}
+  template:
+    metadata:
+      labels: {app: audit}
+    spec:
+      serviceAccountName: audit
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: audit
+          image: flowforge:dev
+          command: ["flowforge-audit"]
+          env:
+            - {name: FLOWFORGE_PUBSUB_SUBSCRIPTION, value: flowforge-audit}
+          envFrom:
+            - configMapRef: {name: flowforge-cloud}
+            - secretRef: {name: flowforge-audit}
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}

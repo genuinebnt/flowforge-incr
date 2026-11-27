@@ -10,6 +10,7 @@ locals {
     "cloudtasks.googleapis.com",
     "cloudbuild.googleapis.com", "storage.googleapis.com",
     "iamcredentials.googleapis.com", "sts.googleapis.com",
+    "container.googleapis.com",
   ]
 }
 

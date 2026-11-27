@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: flowforge
+  labels:
+    # Pod Security Admission: refuse pods that break the basic rules, and warn
+    # about any that would break the strict ones.
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted

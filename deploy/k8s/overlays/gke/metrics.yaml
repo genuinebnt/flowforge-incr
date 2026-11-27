@@ -1,0 +1,14 @@
+# Open the metrics port inside the cluster, for the collector.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: server
+spec:
+  template:
+    spec:
+      containers:
+        - name: server
+          ports:
+            - {name: metrics, containerPort: 9091}
+          env:
+            - {name: FLOWFORGE_ADMIN_LISTEN, value: "0.0.0.0:9091"}

@@ -23,6 +23,11 @@ max_server_instances  = 1
 enable_observability = true
 alert_email          = "" # your address, to be emailed alerts
 
+# GKE instead of Cloud Run. To switch, set the first two the other way round
+# and turn off Cloud Tasks and the load balancer.
+enable_cloud_run = true
+enable_gke       = false
+
 # Load balancer and Cloud Armor. Billed by the hour: turn on only to study it.
 enable_load_balancer = false
 # domain             = "flowforge.example.com"

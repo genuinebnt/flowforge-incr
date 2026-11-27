@@ -1,0 +1,25 @@
+# FlowForge on a Kubernetes cluster on your own machine (kind). PostgreSQL and a
+# Pub/Sub stand-in run inside the cluster. EVERY SECRET HERE IS PUBLIC.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: flowforge
+resources:
+  - ../../base
+  - dependencies.yaml
+configMapGenerator:
+  - name: flowforge-cloud
+    literals:
+      - FLOWFORGE_PUBSUB_PROJECT=local
+      - PUBSUB_EMULATOR_HOST=pubsub:8085
+secretGenerator:
+  - name: flowforge-server
+    literals:
+      - FLOWFORGE_DATABASE_URL=postgres://flowforge:flowforge@postgres:5432/flowforge?sslmode=disable
+      - FLOWFORGE_API_TOKENS=dev:operator:local-dev-token-not-a-secret
+      - FLOWFORGE_SERVICE_KEYS=local-dev-service-key-not-a-secret-000
+  - name: flowforge-worker
+    literals:
+      - FLOWFORGE_SERVICE_KEYS=local-dev-service-key-not-a-secret-000
+  - name: flowforge-audit
+    literals:
+      - FLOWFORGE_DATABASE_URL=postgres://flowforge:flowforge@postgres:5432/flowforge?sslmode=disable
