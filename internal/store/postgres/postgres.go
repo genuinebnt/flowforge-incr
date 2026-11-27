@@ -248,7 +248,8 @@ func insertExecution(ctx context.Context, tx pgx.Tx, id, name string) error {
 	}
 
 	if _, err := tx.Exec(ctx,
-		`INSERT INTO executions (id, workflow_id) VALUES ($1, $2)`, id, workflowID); err != nil {
+		`INSERT INTO executions (id, workflow_id, trace_parent) VALUES ($1, $2, $3)`,
+		id, workflowID, engine.TraceParent(ctx)); err != nil {
 		return err
 	}
 	_, err = tx.CopyFrom(ctx,
@@ -269,12 +270,12 @@ func insertExecution(ctx context.Context, tx pgx.Tx, id, name string) error {
 
 const selectExecution = `
 	SELECT e.id, w.name, w.version, e.status, e.cancel_requested_at IS NOT NULL,
-		e.created_at, e.started_at, e.finished_at
+		e.created_at, e.started_at, e.finished_at, e.trace_parent
 	FROM executions e JOIN workflows w ON w.id = e.workflow_id`
 
 func scanExecution(row pgx.CollectableRow) (e engine.Execution, err error) {
 	err = row.Scan(&e.ID, &e.Workflow, &e.Version, &e.Status, &e.CancelRequested,
-		&e.CreatedAt, &e.StartedAt, &e.FinishedAt)
+		&e.CreatedAt, &e.StartedAt, &e.FinishedAt, &e.TraceParent)
 	return e, err
 }
 

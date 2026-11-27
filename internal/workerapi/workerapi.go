@@ -49,6 +49,7 @@ type leaseResponse struct {
 	ExecutionID string        `json:"execution_id"`
 	Attempt     int           `json:"attempt"`
 	Task        workflow.Task `json:"task"`
+	TraceParent string        `json:"trace_parent,omitzero"`
 }
 
 type updateRequest struct {
@@ -97,6 +98,7 @@ func Handler(source jobs.Source, log *slog.Logger) http.Handler {
 		data, err := json.Marshal(leaseResponse{
 			JobID: lease.JobID, Token: lease.Token, TTLMS: lease.TTL.Milliseconds(),
 			ExecutionID: lease.Job.ExecutionID, Attempt: lease.Job.Attempt, Task: lease.Job.Task,
+			TraceParent: lease.Job.TraceParent,
 		})
 		if err != nil {
 			return err
@@ -198,7 +200,7 @@ func (c *Client) Lease(ctx context.Context, worker string, ttl time.Duration) (j
 	}
 	return jobs.Lease{
 		JobID: res.JobID, Token: res.Token, TTL: time.Duration(res.TTLMS) * time.Millisecond,
-		Job: engine.Job{ExecutionID: res.ExecutionID, Attempt: res.Attempt, Task: res.Task},
+		Job: engine.Job{ExecutionID: res.ExecutionID, Attempt: res.Attempt, Task: res.Task, TraceParent: res.TraceParent},
 	}, nil
 }
 

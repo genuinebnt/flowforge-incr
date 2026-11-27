@@ -34,8 +34,9 @@ func (s *Store) Enqueue(ctx context.Context, job engine.Job) (string, error) {
 			return err
 		}
 		_, err := tx.Exec(ctx, `
-			INSERT INTO jobs (id, execution_id, task_id, attempt, task) VALUES ($1, $2, $3, $4, $5::jsonb)
-			ON CONFLICT (id) DO NOTHING`, id, job.ExecutionID, job.Task.ID, job.Attempt, string(task))
+			INSERT INTO jobs (id, execution_id, task_id, attempt, task, trace_parent)
+			VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+			ON CONFLICT (id) DO NOTHING`, id, job.ExecutionID, job.Task.ID, job.Attempt, string(task), job.TraceParent)
 		return err
 	})
 	if err != nil {
@@ -91,8 +92,8 @@ func (s *Store) Lease(ctx context.Context, worker string, ttl time.Duration) (jo
 			ORDER BY created_at, id
 			FOR UPDATE SKIP LOCKED LIMIT 1
 		)
-		RETURNING id, lease_token, execution_id, attempt, task`, worker, ttl.Milliseconds()).
-		Scan(&lease.JobID, &lease.Token, &lease.Job.ExecutionID, &lease.Job.Attempt, &task)
+		RETURNING id, lease_token, execution_id, attempt, task, trace_parent`, worker, ttl.Milliseconds()).
+		Scan(&lease.JobID, &lease.Token, &lease.Job.ExecutionID, &lease.Job.Attempt, &task, &lease.Job.TraceParent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return jobs.Lease{}, jobs.ErrNoWork
 	}

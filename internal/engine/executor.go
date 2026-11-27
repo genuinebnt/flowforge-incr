@@ -114,18 +114,19 @@ func (e *Executor) Execute(ctx context.Context, executionID string) (Status, err
 	}
 	// Scored once, over the whole graph, before anything runs.
 	plan.scores = policy.Score(plan.tasks)
-	r := &run{Executor: e, claim: claim, plan: plan, id: executionID}
+	r := &run{Executor: e, claim: claim, plan: plan, id: executionID, traceParent: exec.TraceParent}
 	return r.loop(ctx)
 }
 
 // run is the state of one call to Execute. Only the coordinator touches it.
 type run struct {
 	*Executor
-	id      string
-	claim   Claim
-	plan    *plan
-	running map[int]bool // positions of tasks being worked on
-	used    int          // capacity units held by running tasks
+	id          string
+	traceParent string
+	claim       Claim
+	plan        *plan
+	running     map[int]bool // positions of tasks being worked on
+	used        int          // capacity units held by running tasks
 }
 
 // cost is what a task takes from the capacity.
@@ -242,7 +243,7 @@ func (r *run) loop(ctx context.Context) (Status, error) {
 			r.observe(Event{TaskID: task.ID, Status: Running})
 			r.running[i] = true
 			r.plan.attempts[i]++
-			job := Job{ExecutionID: r.id, Attempt: r.plan.attempts[i], Task: task}
+			job := Job{ExecutionID: r.id, Attempt: r.plan.attempts[i], Task: task, TraceParent: r.traceParent}
 			go func() {
 				err := runWithTimeout(workCtx, r.Runner, job)
 				<-slots // the work is over; saving it needs no worker slot
