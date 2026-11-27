@@ -165,9 +165,12 @@ func (c *claim) FailTask(ctx context.Context, taskID, reason string) error {
 		if err := changeOne(ctx, tx, finishTask, c.exec.ID, taskID, engine.Failed, reason); err != nil {
 			return err
 		}
+		// Others still running have been told to stop.
 		if _, err := tx.Exec(ctx, `
-			UPDATE execution_tasks SET status = 'skipped', finished_at = now()
-			WHERE execution_id = $1 AND status = 'pending'`, c.exec.ID); err != nil {
+			UPDATE execution_tasks
+			SET status = CASE status WHEN 'running' THEN 'cancelled' ELSE 'skipped' END,
+				finished_at = now()
+			WHERE execution_id = $1 AND status IN ('pending', 'running')`, c.exec.ID); err != nil {
 			return err
 		}
 		return changeOne(ctx, tx, `

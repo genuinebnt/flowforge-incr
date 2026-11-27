@@ -54,9 +54,9 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 
-	maxExecutions, err := strconv.Atoi(envOr("FLOWFORGE_MAX_EXECUTIONS", "8"))
-	if err != nil || maxExecutions < 1 {
-		return errors.New("FLOWFORGE_MAX_EXECUTIONS must be a positive number")
+	maxExecutions, err := positive("FLOWFORGE_MAX_EXECUTIONS", 8)
+	if err != nil {
+		return err
 	}
 
 	var limit *ratelimit.Limiter
@@ -78,7 +78,11 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	executor := &engine.Executor{Store: store, Runner: engine.Sleeper}
+	parallelism, err := positive("FLOWFORGE_MAX_PARALLEL_TASKS", engine.DefaultParallelism)
+	if err != nil {
+		return err
+	}
+	executor := &engine.Executor{Store: store, Runner: engine.Sleeper, MaxParallel: parallelism}
 	dispatcher := &scheduler.Dispatcher{
 		Unfinished: func(ctx context.Context) ([]scheduler.Work, error) {
 			pending, err := store.Unfinished(ctx)
@@ -144,6 +148,15 @@ func loadTokens(log *slog.Logger) (*auth.Tokens, error) {
 		return nil, errors.New("set FLOWFORGE_API_TOKENS (name:role:token,...) or FLOWFORGE_AUTH=disabled")
 	}
 	return auth.Parse(config)
+}
+
+// positive reads a whole number greater than zero.
+func positive(name string, fallback int) (int, error) {
+	n, err := strconv.Atoi(envOr(name, strconv.Itoa(fallback)))
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("%s must be a positive number", name)
+	}
+	return n, nil
 }
 
 func envOr(name, fallback string) string {

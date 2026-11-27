@@ -95,7 +95,7 @@ func TestRunsSequentiallyInDependencyOrder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := newFake(t, task("c", 3000, "a", "b"), task("b", 2000, "a"), task("a", 1000))
 		start := time.Now()
-		status, err := (&engine.Executor{Store: store, Runner: engine.Sleeper}).Execute(t.Context(), "ex")
+		status, err := (&engine.Executor{Store: store, Runner: engine.Sleeper, MaxParallel: 1}).Execute(t.Context(), "ex")
 		if err != nil || status != engine.Succeeded {
 			t.Fatalf("status %q err %v", status, err)
 		}
@@ -121,7 +121,7 @@ func TestFailureStopsTheExecution(t *testing.T) {
 		return nil
 	})
 	var events []engine.Event
-	ex := &engine.Executor{Store: store, Runner: runner, Observe: func(e engine.Event) { events = append(events, e) }}
+	ex := &engine.Executor{Store: store, Runner: runner, MaxParallel: 1, Observe: func(e engine.Event) { events = append(events, e) }}
 
 	status, err := ex.Execute(t.Context(), "ex")
 	if err != nil || status != engine.Failed {
@@ -144,7 +144,7 @@ func TestFailureStopsTheExecution(t *testing.T) {
 func TestCancelThenResume(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		store := newFake(t, task("a", 1000), task("b", 5000, "a"), task("c", 1000, "b"))
-		ex := &engine.Executor{Store: store, Runner: engine.Sleeper}
+		ex := &engine.Executor{Store: store, Runner: engine.Sleeper, MaxParallel: 1}
 
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second) // during b
 		defer cancel()
@@ -172,7 +172,7 @@ func TestCancellationCauseCancelsTheExecution(t *testing.T) {
 		ctx, cancel := context.WithCancelCause(t.Context())
 		time.AfterFunc(time.Second, func() { cancel(engine.ErrCancelRequested) })
 
-		status, err := (&engine.Executor{Store: store, Runner: engine.Sleeper}).Execute(ctx, "ex")
+		status, err := (&engine.Executor{Store: store, Runner: engine.Sleeper, MaxParallel: 1}).Execute(ctx, "ex")
 		if err != nil || status != engine.Cancelled {
 			t.Fatalf("status %q err %v", status, err)
 		}
@@ -185,7 +185,7 @@ func TestCancellationCauseCancelsTheExecution(t *testing.T) {
 func TestEarlierCancelRequestRunsNothing(t *testing.T) {
 	store := newFake(t, task("a", 0))
 	store.exec.CancelRequested = true
-	status, err := (&engine.Executor{Store: store, Runner: engine.Sleeper}).Execute(t.Context(), "ex")
+	status, err := (&engine.Executor{Store: store, Runner: engine.Sleeper, MaxParallel: 1}).Execute(t.Context(), "ex")
 	if err != nil || status != engine.Cancelled || !slices.Equal(store.log, []string{"cancel"}) {
 		t.Fatalf("status %q err %v writes %v", status, err, store.log)
 	}
