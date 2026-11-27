@@ -53,6 +53,8 @@ type Server struct {
 	// Tokens authenticates callers. Nil disables authentication, so whoever
 	// builds the Server has to choose that.
 	Tokens *auth.Tokens
+	// Draining, if set and true, makes the server report itself not ready.
+	Draining func() bool
 	// RateLimit bounds requests per caller. Nil means no limit.
 	RateLimit *ratelimit.Limiter
 	// AuthFailures bounds failed sign-ins per network address, which slows down
@@ -107,6 +109,11 @@ func (s *Server) routes() []route {
 }
 
 func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
+	if s.Draining != nil && s.Draining() {
+		// A load balancer reads this and stops sending new requests.
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	if err := s.Store.Ping(r.Context()); err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return

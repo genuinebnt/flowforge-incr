@@ -39,10 +39,6 @@ func main() {
 // run starts the server and blocks until ctx is cancelled. It returns errors
 // instead of exiting, so that every deferred cleanup runs.
 func run(ctx context.Context, log *slog.Logger) error {
-	// Cancelled on a signal, and also if this function returns for another reason.
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
 	databaseURL := os.Getenv("FLOWFORGE_DATABASE_URL")
 	if databaseURL == "" {
 		return errors.New("FLOWFORGE_DATABASE_URL is not set")
@@ -86,7 +82,13 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	drainTimeout, err := time.ParseDuration(envOr("FLOWFORGE_DRAIN_TIMEOUT", "20s"))
+	if err != nil || drainTimeout < 0 {
+		return errors.New("FLOWFORGE_DRAIN_TIMEOUT must be a duration such as 20s")
+	}
+	drain := make(chan struct{}) // closed to begin a gentle stop
 	executor := &engine.Executor{
+		Drain: drain,
 		Store: store, Runner: engine.Sleeper, MaxParallel: parallelism,
 		// One pool for the whole server: the real limit on work in progress.
 		Workers: make(chan struct{}, workers),
@@ -105,16 +107,28 @@ func run(ctx context.Context, log *slog.Logger) error {
 		PollInterval:  500 * time.Millisecond,
 		RetryDelay:    time.Second,
 		Log:           log,
+		Drain:         drain,
 	}
+	// The work does not stop when the signal arrives: it gets a chance to
+	// finish first. So it has its own context.
+	workCtx, stopWork := context.WithCancel(context.Background())
 	dispatching := make(chan struct{})
-	go func() { defer close(dispatching); dispatcher.Run(ctx) }()
+	go func() { defer close(dispatching); dispatcher.Run(workCtx) }()
 	// Deferred calls run in reverse order: this waits for executions to stop
 	// before the store, deferred earlier, is closed.
-	defer func() { cancel(); <-dispatching }()
+	defer func() { stopWork(); <-dispatching }()
 
 	server := &http.Server{
 		Handler: (&api.Server{
 			Store: store, Log: log, Wake: dispatcher.Wake, Tokens: tokens, RateLimit: limit,
+			Draining: func() bool {
+				select {
+				case <-drain:
+					return true
+				default:
+					return false
+				}
+			},
 			// Ten failed sign-ins, then one more every ten seconds.
 			AuthFailures: ratelimit.New(0.1, 10, nil),
 		}).Handler(),
@@ -135,9 +149,23 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	case <-ctx.Done():
 	}
-	// Shutdown stops accepting connections and waits for requests in progress.
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-	defer cancel()
+	// Shutting down, in order:
+	//  1. report not ready, and start no more executions or tasks;
+	//  2. give running tasks until the deadline to finish and be saved;
+	//  3. cancel whatever is left, which stays resumable;
+	//  4. stop the HTTP server, which answered requests all along.
+	log.Info("draining", "timeout", drainTimeout.String())
+	close(drain)
+	select {
+	case <-dispatching:
+	case <-time.After(drainTimeout):
+		log.Warn("drain timed out; interrupting running tasks")
+		stopWork()
+		<-dispatching
+	}
+
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancelShutdown()
 	return server.Shutdown(shutdownCtx)
 }
 

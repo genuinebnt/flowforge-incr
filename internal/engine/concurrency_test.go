@@ -238,3 +238,30 @@ func TestTaskTimeout(t *testing.T) {
 		})
 	}
 }
+
+func TestDrainFinishesRunningTasksAndStartsNoMore(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := newFake(t, task("a", 2000), task("b", 3000), task("c", 1, "a"))
+		drain := make(chan struct{})
+		time.AfterFunc(time.Second, func() { close(drain) })
+		start := time.Now()
+		_, err := (&engine.Executor{Store: store, Runner: engine.Sleeper, Drain: drain}).Execute(t.Context(), "ex")
+		if !errors.Is(err, engine.ErrInterrupted) || time.Since(start) != 3*time.Second {
+			t.Fatalf("%v after %v", err, time.Since(start))
+		}
+		want := "a running,b running,a succeeded,b succeeded"
+		if got := strings.Join(store.log, ","); got != want {
+			t.Fatalf("writes %q, want %q", got, want)
+		}
+	})
+}
+
+func TestDrainAfterTheLastTaskStillSucceeds(t *testing.T) {
+	drain := make(chan struct{})
+	close(drain)
+	store := newFake(t)
+	status, err := (&engine.Executor{Store: store, Runner: engine.Sleeper, Drain: drain}).Execute(t.Context(), "ex")
+	if err != nil || status != engine.Succeeded {
+		t.Fatalf("%q %v", status, err)
+	}
+}

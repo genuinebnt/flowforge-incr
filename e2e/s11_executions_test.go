@@ -122,7 +122,8 @@ func TestServerRestartRecoversExecutions(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			db := pgtest.Schema(t)
-			first := startServer(t, db)
+			// A short drain, so that even a graceful stop interrupts b.
+			first := startServer(t, db, "FLOWFORGE_DRAIN_TIMEOUT=100ms")
 			first.createWorkflow(newSpec(newTask("a"), task{ID: "b", DurationMS: 1500, DependsOn: []string{"a"}}))
 			e := first.startExecution("w")
 			first.await(e.ID, "b to start", taskRunning("b"))

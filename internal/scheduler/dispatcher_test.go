@@ -157,3 +157,22 @@ func TestCancelRequestReachesTheRunningExecution(t *testing.T) {
 		}
 	})
 }
+
+func TestDrainStartsNothingNewAndReturns(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld("a", "b")
+		drain := make(chan struct{})
+		d := &Dispatcher{
+			Unfinished: w.list, Execute: w.execute, MaxConcurrent: 1, Drain: drain,
+			PollInterval: 100 * time.Millisecond, RetryDelay: time.Second, Log: slog.New(slog.DiscardHandler),
+		}
+		done := make(chan struct{})
+		go func() { d.Run(t.Context()); close(done) }()
+		time.Sleep(300 * time.Millisecond) // a is in progress
+		close(drain)
+		<-done
+		if w.attempts["a"] != 1 || w.attempts["b"] != 0 || w.unfinished["a"] {
+			t.Fatalf("attempts %v, unfinished %v", w.attempts, w.unfinished)
+		}
+	})
+}
