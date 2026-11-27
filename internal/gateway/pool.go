@@ -20,6 +20,7 @@ import (
 // Backend is one API server.
 type Backend struct {
 	URL      *url.URL
+	breaker  Breaker
 	healthy  atomic.Bool
 	inflight atomic.Int64
 }
@@ -85,7 +86,8 @@ func NewPool(urls []string, choose Strategy) (*Pool, error) {
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return nil, fmt.Errorf("invalid backend URL %q", raw)
 		}
-		p.backends = append(p.backends, &Backend{URL: u})
+		p.backends = append(p.backends, &Backend{URL: u,
+			breaker: Breaker{Threshold: 5, Cooldown: 5 * time.Second}})
 	}
 	if len(p.backends) == 0 {
 		return nil, fmt.Errorf("no backends")
