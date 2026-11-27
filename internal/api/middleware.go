@@ -68,6 +68,20 @@ func safeID(id string) bool {
 	return true
 }
 
+type routeKey struct{}
+
+type routeHolder struct{ pattern string }
+
+// named records which route is serving a request.
+func named(pattern string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if holder, ok := r.Context().Value(routeKey{}).(*routeHolder); ok {
+			holder.pattern = pattern
+		}
+		next(w, r)
+	}
+}
+
 // statusRecorder remembers what was sent, for logging.
 type statusRecorder struct {
 	http.ResponseWriter
@@ -96,7 +110,14 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		recorder := &statusRecorder{ResponseWriter: w}
-		next.ServeHTTP(recorder, r)
+		// The router runs deeper down. It writes the route it matched into this
+		// holder, which stays "unmatched" for requests that match none, so that
+		// strangers cannot create new label values.
+		matched := &routeHolder{"unmatched"}
+		next.ServeHTTP(recorder, r.WithContext(context.WithValue(r.Context(), routeKey{}, matched)))
+		if s.Measure != nil {
+			s.Measure(matched.pattern, recorder.status, time.Since(start))
+		}
 		level := slog.LevelInfo
 		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
 			level = slog.LevelDebug // probes arrive constantly and say nothing
