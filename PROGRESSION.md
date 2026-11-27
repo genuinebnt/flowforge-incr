@@ -33,3 +33,4 @@ your version will need a different approach.
 | 02-clean-errors | Typed errors, exit codes, stdout kept clean |
 | 03-strict-schema | Required fields, no unknown fields, safe names |
 | 04-references | Duplicate and unknown ids; a type that proves validity |
+| 05-cycle-detection | Graph package, Kahn's algorithm, a concrete cycle path |
