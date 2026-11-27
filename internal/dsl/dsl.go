@@ -1,0 +1,23 @@
+package dsl
+
+import "flowforge/internal/workflow"
+
+// Compile runs a program and validates the workflow it describes. Problems in
+// the program are *Error; problems in the resulting graph, such as a cycle, are
+// the workflow package's errors, the same ones JSON files get.
+func Compile(source string) (*workflow.Workflow, error) {
+	def, err := Evaluate(source)
+	if err != nil {
+		return nil, err
+	}
+	return workflow.Compile(def)
+}
+
+// Evaluate runs a program and returns what it declares, not yet validated.
+func Evaluate(source string) (workflow.Definition, error) {
+	program, err := Parse(source)
+	if err != nil {
+		return workflow.Definition{}, err
+	}
+	return interpret(program)
+}
