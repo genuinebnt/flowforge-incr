@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"flowforge/internal/analysis"
 	"flowforge/internal/workflow"
 )
 
@@ -38,6 +39,8 @@ type Executor struct {
 	// MaxParallel bounds the tasks of one execution running at once. Zero means
 	// DefaultParallelism.
 	MaxParallel int
+	// Policy chooses among ready tasks. The zero value means in-order.
+	Policy analysis.Policy
 	// Workers, if set, is a pool shared by every execution using it: a task
 	// holds one slot while it runs, so cap(Workers) bounds the tasks running in
 	// the whole process. Create it with make(chan struct{}, n).
@@ -93,6 +96,12 @@ func (e *Executor) Execute(ctx context.Context, executionID string) (Status, err
 	if err != nil {
 		return "", err
 	}
+	policy := e.Policy
+	if policy.Score == nil {
+		policy = analysis.InOrder
+	}
+	// Scored once, over the whole graph, before anything runs.
+	plan.scores = policy.Score(plan.tasks)
 	r := &run{Executor: e, claim: claim, plan: plan, id: executionID}
 	return r.loop(ctx)
 }
@@ -305,6 +314,7 @@ type plan struct {
 	waiting    []int   // unfinished dependencies of each task
 	dependents [][]int // who waits for each task
 	ready      []int   // positions ready to start, in ascending order
+	scores     []int64 // the policy's score for each task; nil means all equal
 	left       int     // tasks not yet succeeded
 }
 
@@ -348,13 +358,23 @@ func newPlan(states []TaskState) (*plan, error) {
 
 func (p *plan) hasReady() bool { return len(p.ready) > 0 }
 
-// next removes and returns the ready task that comes first in execution order.
+// next removes and returns the ready task with the highest score. Ties go to
+// the one first in execution order, because ready is kept in that order.
+//
+// This scans the ready list: O(ready) per start. A priority queue would be
+// O(log ready). Measure before changing it.
 func (p *plan) next() (int, bool) {
 	if len(p.ready) == 0 {
 		return 0, false
 	}
-	i := p.ready[0]
-	p.ready = p.ready[1:]
+	best := 0
+	for k := 1; k < len(p.ready); k++ {
+		if p.scores != nil && p.scores[p.ready[k]] > p.scores[p.ready[best]] {
+			best = k
+		}
+	}
+	i := p.ready[best]
+	p.ready = slices.Delete(p.ready, best, best+1)
 	return i, true
 }
 
