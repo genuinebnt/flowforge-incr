@@ -6,6 +6,7 @@ package cli
 import (
 	"bufio"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"flowforge/internal/client"
+	"flowforge/internal/dsl"
 	"flowforge/internal/event"
 	"flowforge/internal/workflow"
 )
@@ -30,6 +32,9 @@ const usage = `usage: flowforge <command>
 Without a server:
   validate <file>            check a workflow definition
   order <file>               print a safe execution order, one task id per line
+  compile <file.flow>        print the JSON a program describes
+
+A <file> is JSON, or a program if its name ends in .flow.
 
 Against a server (` + APIEnv + `, default ` + defaultAPI + `):
   workflow create <file>     upload a new workflow
@@ -121,6 +126,15 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return one(a.validate)
 	case "order":
 		return one(a.order)
+	case "compile":
+		return one(func(path string) error {
+			data, _, err := load(path)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(a.out, "%s\n", data)
+			return nil
+		})
 	case "workflow create":
 		return one(func(path string) error {
 			return remote(func(c *client.Client) error { return a.createWorkflow(ctx, c, path) })
@@ -242,11 +256,23 @@ func fileAndFlags(flags *flag.FlagSet, args []string) (string, error) {
 	return args[0], nil
 }
 
-// load reads and validates a workflow file.
+// load reads a workflow file, JSON or a .flow program, and validates it. The
+// returned bytes are the JSON to upload.
+//
+// A program is run HERE, on the user's machine. The server only ever receives
+// the resulting JSON, so it never executes anyone's code.
 func load(path string) ([]byte, *workflow.Workflow, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, fmt.Errorf("read workflow: %w", err)
+	}
+	if strings.HasSuffix(path, ".flow") {
+		w, err := dsl.Compile(string(data))
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", path, err)
+		}
+		compiled, err := json.Marshal(w.Definition())
+		return compiled, w, err
 	}
 	w, err := workflow.Parse(data)
 	return data, w, err

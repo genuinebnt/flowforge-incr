@@ -1,0 +1,14 @@
+# The same workflow as video-processing.json.
+workflow("video-processing")
+
+let unit = 100
+let upload = task("upload", 4 * unit)
+let check = task("validate", 2 * unit, [upload])
+
+let parts = [
+  task("metadata", 3 * unit, [check]),
+  task("transcode", 12 * unit, [check]),
+  task("thumbnail", 5 * unit, [check]),
+]
+
+task("publish", 2 * unit, parts)
