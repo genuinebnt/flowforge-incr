@@ -150,18 +150,19 @@ func scanExecution(row pgx.CollectableRow) (e engine.Execution, err error) {
 	return e, err
 }
 
-// Executions lists executions without their tasks, oldest first.
-func (s *Store) Executions(ctx context.Context) ([]engine.Execution, error) {
-	rows, err := s.pool.Query(ctx, selectExecution+` ORDER BY e.created_at, e.id`)
+// Executions lists executions without their tasks, oldest first. With
+// unfinishedOnly it returns only those that are pending or running.
+func (s *Store) Executions(ctx context.Context, unfinishedOnly bool) ([]engine.Execution, error) {
+	rows, err := s.pool.Query(ctx, selectExecution+`
+		WHERE NOT $1 OR e.status IN ('pending', 'running')
+		ORDER BY e.created_at, e.id`, unfinishedOnly)
 	if err != nil {
 		return nil, fmt.Errorf("list executions: %w", err)
 	}
 	return pgx.CollectRows(rows, scanExecution)
 }
 
-// Execution returns one execution and its tasks. Two queries are needed, so
-// they run in one repeatable-read transaction. Otherwise a write between them
-// could show a finished execution with a task still running.
+// Execution returns one execution and its tasks, read from a single snapshot.
 func (s *Store) Execution(ctx context.Context, id string) (engine.Execution, error) {
 	var exec engine.Execution
 	err := pgx.BeginTxFunc(ctx, s.pool,

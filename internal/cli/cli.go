@@ -32,10 +32,10 @@ With a database (set ` + DatabaseEnv + `):
   run <workflow-name>        start an execution and run it here
   execution list             list executions
   execution get <id>         show an execution and its tasks
+  execution resume <id>      continue an unfinished execution
+  recover                    continue every unfinished execution
 `
 
-// errUsage marks a bad command line, which gets the usage text instead of an
-// error message.
 var errUsage = errors.New("bad command line")
 
 // errReported means the failure has already been described to the user.
@@ -127,7 +127,10 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 				if err != nil {
 					return err
 				}
-				return a.execute(ctx, s, id)
+				// Printed before claiming, so the id is known even if another
+				// process claims the new execution first or this one dies.
+				a.announce(id)
+				return a.execute(ctx, s, id, nil)
 			})
 		})
 	case "execution list":
@@ -137,6 +140,16 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 	case "execution get":
 		return one(func(id string) error {
 			return withStore(func(s *postgres.Store) error { return a.showExecution(ctx, s, id) })
+		})
+	case "execution resume":
+		return one(func(id string) error {
+			return withStore(func(s *postgres.Store) error {
+				return a.execute(ctx, s, id, func() { a.announce(id) })
+			})
+		})
+	case "recover":
+		return none(func() error {
+			return withStore(func(s *postgres.Store) error { return a.recover(ctx, s) })
 		})
 	default:
 		return errUsage
@@ -197,7 +210,7 @@ func (a *app) listWorkflows(ctx context.Context, s *postgres.Store) error {
 }
 
 func (a *app) listExecutions(ctx context.Context, s *postgres.Store) error {
-	executions, err := s.Executions(ctx)
+	executions, err := s.Executions(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -230,13 +243,14 @@ func (a *app) showExecution(ctx context.Context, s *postgres.Store, id string) e
 	return t.Flush()
 }
 
-// execute runs one new execution, printing progress as it is saved.
-func (a *app) execute(ctx context.Context, s *postgres.Store, id string) error {
-	// Printed and flushed first, so the id is known if this process dies.
-	a.printf("execution %s\n", id)
+func (a *app) announce(id string) { a.printf("execution %s\n", id) }
+
+// execute runs or resumes one execution, printing progress as it is saved.
+func (a *app) execute(ctx context.Context, s *postgres.Store, id string, claimed func()) error {
 	executor := &engine.Executor{
-		Store:  s,
-		Runner: engine.Sleeper,
+		Store:   s,
+		Runner:  engine.Sleeper,
+		Claimed: claimed,
 		Observe: func(ev engine.Event) {
 			if ev.Error != "" {
 				a.printf("task %s %s: %s\n", ev.TaskID, ev.Status, ev.Error)
@@ -246,11 +260,47 @@ func (a *app) execute(ctx context.Context, s *postgres.Store, id string) error {
 		},
 	}
 	status, err := executor.Execute(ctx, id)
+	if errors.Is(err, engine.ErrInterrupted) {
+		fmt.Fprintf(a.errOut, "interrupted; continue with: flowforge execution resume %s\n", id)
+		return errReported
+	}
 	if err != nil {
 		return err
 	}
 	a.printf("execution %s %s\n", id, status)
 	if status != engine.Succeeded {
+		return errReported
+	}
+	return nil
+}
+
+// recover resumes unfinished executions, oldest first. Those owned by a live
+// process are left alone.
+func (a *app) recover(ctx context.Context, s *postgres.Store) error {
+	unfinished, err := s.Executions(ctx, true)
+	if err != nil {
+		return err
+	}
+	if len(unfinished) == 0 {
+		a.printf("nothing to recover\n")
+		return nil
+	}
+	var failed bool
+	for _, e := range unfinished {
+		err := a.execute(ctx, s, e.ID, func() { a.announce(e.ID) })
+		switch {
+		case errors.Is(err, engine.ErrBusy):
+			fmt.Fprintln(a.errOut, "skipped:", err)
+		case ctx.Err() != nil:
+			return errReported
+		case errors.Is(err, errReported):
+			failed = true
+		case err != nil:
+			fmt.Fprintln(a.errOut, "error:", err)
+			failed = true
+		}
+	}
+	if failed {
 		return errReported
 	}
 	return nil

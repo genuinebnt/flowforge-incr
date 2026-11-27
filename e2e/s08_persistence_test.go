@@ -69,12 +69,16 @@ func TestCreateRunAndInspect(t *testing.T) {
 	if r := runDB(t, db, "execution", "list"); r.code != 0 || !strings.Contains(r.stdout, id) {
 		t.Fatalf("%+v", r)
 	}
+	if r := runDB(t, db, "recover"); r.code != 0 || r.stdout != "nothing to recover\n" {
+		t.Fatalf("%+v", r)
+	}
 }
 
 func TestDatabaseErrors(t *testing.T) {
 	db := pgtest.Schema(t)
 	assertFails(t, runDB(t, db, "run", "nope"), "nope", "not found")
 	assertFails(t, runDB(t, db, "execution", "get", "ex-nope"), "not found")
+	assertFails(t, runDB(t, db, "execution", "resume", "ex-nope"), "not found")
 	bad := newSpec(newTask("a", "a"))
 	assertFails(t, runDB(t, db, "workflow", "create", bad.file(t)), "cycle")
 }
