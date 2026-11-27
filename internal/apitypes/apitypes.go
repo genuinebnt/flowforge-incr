@@ -99,6 +99,7 @@ type Task struct {
 	DurationMS uint64   `json:"duration_ms"`
 	DependsOn  []string `json:"depends_on"`
 	TimeoutMS  uint64   `json:"timeout_ms,omitzero"`
+	Weight     int      `json:"weight"`
 	Error      string   `json:"error,omitzero"`
 }
 

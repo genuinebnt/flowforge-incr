@@ -17,6 +17,8 @@ const (
 	// MaxNameBytes bounds workflow names and task ids. Later they become
 	// database keys and URL segments, where unbounded strings cause trouble.
 	MaxNameBytes = 200
+	// MaxWeight bounds a task's weight.
+	MaxWeight = 1_000_000
 	// MaxDurationMS is the longest duration time.Duration can represent.
 	// Without this bound, converting a huge value would silently wrap around.
 	MaxDurationMS = uint64(math.MaxInt64 / int64(time.Millisecond))
@@ -40,7 +42,14 @@ type Task struct {
 	// as failed. Zero means no limit. It is left out of JSON when unset, so
 	// definitions saved before it existed still compare equal.
 	TimeoutMS uint64 `json:"timeout_ms,omitzero"`
+	// Weight is the task's resource need, in abstract units such as cores.
+	// Zero, the unset value, means 1.
+	Weight uint32 `json:"weight,omitzero"`
 }
+
+// Units is how much of an execution's capacity the task occupies while it
+// runs. An unset weight counts as 1.
+func (t Task) Units() int { return max(1, int(t.Weight)) }
 
 // Timeout is the task's time limit, or zero for none.
 func (t Task) Timeout() time.Duration { return time.Duration(t.TimeoutMS) * time.Millisecond }
@@ -64,6 +73,7 @@ type wireTask struct {
 	DurationMS *uint64   `json:"duration_ms"`
 	DependsOn  []*string `json:"depends_on"` // optional
 	TimeoutMS  *uint64   `json:"timeout_ms"` // optional
+	Weight     *uint32   `json:"weight"`     // optional
 }
 
 // Parse decodes and validates a JSON definition.
@@ -112,6 +122,12 @@ func Parse(data []byte) (*Workflow, error) {
 			}
 			def.Tasks[i].TimeoutMS = *t.TimeoutMS
 		}
+		if t.Weight != nil {
+			if *t.Weight == 0 {
+				return nil, invalidf("tasks[%d].weight: must be at least 1", i)
+			}
+			def.Tasks[i].Weight = *t.Weight
+		}
 	}
 	return Compile(def)
 }
@@ -128,6 +144,9 @@ func checkFields(def Definition) error {
 		}
 		if t.DurationMS > MaxDurationMS {
 			return invalidf("tasks[%d].duration_ms: must be at most %d", i, MaxDurationMS)
+		}
+		if t.Weight > MaxWeight {
+			return invalidf("tasks[%d].weight: must be at most %d", i, MaxWeight)
 		}
 		if t.TimeoutMS > MaxDurationMS {
 			return invalidf("tasks[%d].timeout_ms: must be at most %d", i, MaxDurationMS)

@@ -249,14 +249,14 @@ func insertExecution(ctx context.Context, tx pgx.Tx, id, name string) error {
 	}
 	_, err = tx.CopyFrom(ctx,
 		pgx.Identifier{"execution_tasks"},
-		[]string{"execution_id", "task_id", "position", "duration_ms", "depends_on", "timeout_ms"},
+		[]string{"execution_id", "task_id", "position", "duration_ms", "depends_on", "timeout_ms", "weight"},
 		pgx.CopyFromSlice(len(w.Order()), func(i int) ([]any, error) {
 			t := w.Order()[i]
 			deps := t.DependsOn
 			if deps == nil {
 				deps = []string{}
 			}
-			return []any{id, t.ID, i, int64(t.DurationMS), deps, int64(t.TimeoutMS)}, nil
+			return []any{id, t.ID, i, int64(t.DurationMS), deps, int64(t.TimeoutMS), t.Units()}, nil
 		}))
 	return err
 }
@@ -366,14 +366,14 @@ func readExecution(ctx context.Context, q querier, id string) (engine.Execution,
 	}
 
 	rows, err = q.Query(ctx, `
-		SELECT task_id, duration_ms, depends_on, status, attempts, error, timeout_ms
+		SELECT task_id, duration_ms, depends_on, status, attempts, error, timeout_ms, weight
 		FROM execution_tasks WHERE execution_id = $1 ORDER BY position`, id)
 	if err != nil {
 		return exec, fmt.Errorf("read tasks: %w", err)
 	}
 	exec.Tasks, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (t engine.TaskState, err error) {
 		var duration, timeout int64
-		err = row.Scan(&t.Task.ID, &duration, &t.Task.DependsOn, &t.Status, &t.Attempts, &t.Error, &timeout)
+		err = row.Scan(&t.Task.ID, &duration, &t.Task.DependsOn, &t.Status, &t.Attempts, &t.Error, &timeout, &t.Task.Weight)
 		t.Task.DurationMS, t.Task.TimeoutMS = uint64(duration), uint64(timeout)
 		return t, err
 	})

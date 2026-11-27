@@ -508,6 +508,10 @@
           "timeout_ms": {
             "type": "integer",
             "minimum": 1
+          },
+          "weight": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [
@@ -730,6 +734,10 @@
             "type": "string"
           },
           "timeout_ms": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "weight": {
             "type": "integer",
             "minimum": 1
           }

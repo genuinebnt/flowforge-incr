@@ -92,10 +92,15 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	capacity, err := positive("FLOWFORGE_EXECUTION_CAPACITY", 8)
+	if err != nil {
+		return err
+	}
 	executor := &engine.Executor{
-		Policy: policy,
-		Drain:  drain,
-		Store:  store, Runner: engine.Sleeper, MaxParallel: parallelism,
+		Capacity: capacity,
+		Policy:   policy,
+		Drain:    drain,
+		Store:    store, Runner: engine.Sleeper, MaxParallel: parallelism,
 		// One pool for the whole server: the real limit on work in progress.
 		Workers: make(chan struct{}, workers),
 	}
