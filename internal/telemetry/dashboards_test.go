@@ -38,3 +38,28 @@ func TestAlertsAndDashboardsUseRealMetrics(t *testing.T) {
 		}
 	}
 }
+
+// An alert at three in the morning must lead somewhere.
+func TestEveryAlertHasARunbook(t *testing.T) {
+	alerts, err := os.ReadFile("../../deploy/observability/alerts.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	book, err := os.ReadFile("../../docs/runbooks.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := regexp.MustCompile(`- alert: (\w+)`).FindAllStringSubmatch(string(alerts), -1)
+	if len(names) == 0 {
+		t.Fatal("no alerts found")
+	}
+	for _, m := range names {
+		name := m[1]
+		if !strings.Contains(string(book), "\n## "+name+"\n") {
+			t.Errorf("no runbook section for %s", name)
+		}
+		if !strings.Contains(string(alerts), "docs/runbooks.md#"+strings.ToLower(name)+`"`) {
+			t.Errorf("%s does not link to its section", name)
+		}
+	}
+}
