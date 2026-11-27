@@ -38,6 +38,16 @@ type Executor struct {
 	// MaxParallel bounds the tasks of one execution running at once. Zero means
 	// DefaultParallelism.
 	MaxParallel int
+	// Workers, if set, is a pool shared by every execution using it: a task
+	// holds one slot while it runs, so cap(Workers) bounds the tasks running in
+	// the whole process. Create it with make(chan struct{}, n).
+	//
+	// A buffered channel is a counting semaphore: sending takes a slot,
+	// receiving returns one. Blocked senders are served in arrival order, so no
+	// execution can starve the others.
+	//
+	// Port note: compare tokio's Semaphore and its owned permits.
+	Workers chan struct{}
 	// Claimed, if set, is called once ownership has been obtained.
 	Claimed func()
 	// Observe, if set, is called after each change is persisted. It is only
@@ -104,6 +114,10 @@ func (r *run) loop(ctx context.Context) (Status, error) {
 	}
 	r.running = map[int]bool{}
 	results := make(chan outcome, limit) // buffered, so a worker never blocks
+	slots := r.Workers
+	if slots == nil {
+		slots = make(chan struct{}, limit) // no shared pool: never the tighter bound
+	}
 
 	// Cancelling workCtx stops every worker, whatever the reason.
 	workCtx, stopWork := context.WithCancel(ctx)
@@ -117,15 +131,38 @@ func (r *run) loop(ctx context.Context) (Status, error) {
 	}()
 
 	for {
-		// Start as much ready work as the limit allows.
-		for len(r.running) < limit && ctx.Err() == nil {
-			i, ok := r.plan.next()
-			if !ok {
-				break
-			}
+		if ctx.Err() != nil {
+			return r.stopped(ctx, results, stopWork)
+		}
+		wanting := r.plan.hasReady() && len(r.running) < limit
+		if !wanting && len(r.running) == 0 {
+			break // nothing running and nothing ready
+		}
+
+		// A nil channel is never ready, so this disables the "take a slot" case
+		// when there is nothing to start.
+		var acquire chan<- struct{}
+		if wanting {
+			acquire = slots
+		}
+
+		// Waiting for a slot and waiting for results must be the same wait. A
+		// coordinator that blocked only on the pool could not save finished work,
+		// and if every coordinator did that while their tasks needed saving,
+		// nothing would move.
+		//
+		// Work that is ready but has no slot simply stays in the plan. That is
+		// the backpressure: no goroutine is created until it can run.
+		select {
+		case <-ctx.Done():
+			return r.stopped(ctx, results, stopWork)
+
+		case acquire <- struct{}{}:
+			i, _ := r.plan.next()
 			task := r.plan.tasks[i]
 			// Record the start before doing the work.
 			if err := r.claim.StartTask(ctx, task.ID); err != nil {
+				<-slots // we took it and will not use it
 				switch {
 				case errors.Is(err, ErrCancelRequested):
 					stopWork()
@@ -137,19 +174,12 @@ func (r *run) loop(ctx context.Context) (Status, error) {
 			}
 			r.observe(Event{TaskID: task.ID, Status: Running})
 			r.running[i] = true
-			go func() { results <- outcome{i, r.Runner.Run(workCtx, r.id, task)} }()
-		}
+			go func() {
+				err := r.Runner.Run(workCtx, r.id, task)
+				<-slots // the work is over; saving it needs no worker slot
+				results <- outcome{i, err}
+			}()
 
-		if ctx.Err() != nil {
-			return r.stopped(ctx, results, stopWork)
-		}
-		if len(r.running) == 0 {
-			break // nothing running and nothing ready
-		}
-
-		select {
-		case <-ctx.Done():
-			return r.stopped(ctx, results, stopWork)
 		case o := <-results:
 			delete(r.running, o.task)
 			task := r.plan.tasks[o.task]
@@ -274,6 +304,8 @@ func newPlan(states []TaskState) (*plan, error) {
 	}
 	return p, nil
 }
+
+func (p *plan) hasReady() bool { return len(p.ready) > 0 }
 
 // next removes and returns the ready task that comes first in execution order.
 func (p *plan) next() (int, bool) {

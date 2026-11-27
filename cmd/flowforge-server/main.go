@@ -82,7 +82,15 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	executor := &engine.Executor{Store: store, Runner: engine.Sleeper, MaxParallel: parallelism}
+	workers, err := positive("FLOWFORGE_WORKERS", 16)
+	if err != nil {
+		return err
+	}
+	executor := &engine.Executor{
+		Store: store, Runner: engine.Sleeper, MaxParallel: parallelism,
+		// One pool for the whole server: the real limit on work in progress.
+		Workers: make(chan struct{}, workers),
+	}
 	dispatcher := &scheduler.Dispatcher{
 		Unfinished: func(ctx context.Context) ([]scheduler.Work, error) {
 			pending, err := store.Unfinished(ctx)
