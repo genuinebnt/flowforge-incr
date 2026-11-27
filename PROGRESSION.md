@@ -87,3 +87,4 @@ your version will need a different approach.
 | 47-terraform-ci | Terraform for Google Cloud and a CI workflow |
 | 48-runbooks-adrs | Runbooks and ten decision records (end of Phase 7) |
 | 49-dsl-treewalk | DSL 1: lexer, Pratt parser, tree-walking interpreter |
+| 50-dsl-bytecode | DSL 2: compiler, stack VM, disassembler, differential tests |
