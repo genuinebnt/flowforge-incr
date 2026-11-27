@@ -20,9 +20,20 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		principal := auth.Principal{Name: "anonymous", Role: auth.Operator}
 		if s.Tokens != nil {
+			address := clientAddress(r)
+			if s.AuthFailures != nil {
+				// Checked before the token, or a blocked guesser could keep testing.
+				if blocked, retryAfter := s.AuthFailures.Exhausted(address); blocked {
+					s.tooMany(w, r, retryAfter)
+					return
+				}
+			}
 			scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 			found, ok := s.Tokens.Authenticate(token)
 			if !strings.EqualFold(scheme, "Bearer") || !ok {
+				if s.AuthFailures != nil {
+					s.AuthFailures.Allow(address) // only failures use up this allowance
+				}
 				w.Header().Set("WWW-Authenticate", "Bearer")
 				s.fail(w, r, errUnauthenticated)
 				return

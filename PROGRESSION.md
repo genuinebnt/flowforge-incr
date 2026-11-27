@@ -46,3 +46,4 @@ your version will need a different approach.
 | 15-cancellation | Cancel a run through any server |
 | 16-authentication | Bearer tokens, viewer and operator roles, fail closed |
 | 17-request-middleware | Request ids, access logs, timeouts, panic recovery |
+| 18-rate-limiting | Token bucket per caller; throttle token guessing |

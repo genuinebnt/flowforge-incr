@@ -43,6 +43,8 @@ func classify(err error) (status int, code, message string) {
 		return http.StatusRequestEntityTooLarge, apitypes.CodePayloadTooLarge, "the request body is too large"
 	case errors.Is(err, context.DeadlineExceeded):
 		return http.StatusServiceUnavailable, apitypes.CodeTimeout, "the request took too long"
+	case errors.Is(err, errRateLimited):
+		return http.StatusTooManyRequests, apitypes.CodeRateLimited, err.Error()
 	case errors.Is(err, errUnauthenticated):
 		return http.StatusUnauthorized, apitypes.CodeUnauthenticated, err.Error()
 	case errors.Is(err, errForbidden):

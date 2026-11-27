@@ -57,6 +57,7 @@ const (
 	CodeUnauthenticated   = "unauthenticated"
 	CodeForbidden         = "forbidden"
 	CodeTimeout           = "timeout"
+	CodeRateLimited       = "rate_limited"
 )
 
 // ErrorBody is the body of every unsuccessful response.

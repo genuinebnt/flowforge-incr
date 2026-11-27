@@ -17,6 +17,7 @@ import (
 	"flowforge/internal/apitypes"
 	"flowforge/internal/auth"
 	"flowforge/internal/engine"
+	"flowforge/internal/ratelimit"
 	"flowforge/internal/store/postgres"
 	"flowforge/internal/workflow"
 )
@@ -52,6 +53,11 @@ type Server struct {
 	// Tokens authenticates callers. Nil disables authentication, so whoever
 	// builds the Server has to choose that.
 	Tokens *auth.Tokens
+	// RateLimit bounds requests per caller. Nil means no limit.
+	RateLimit *ratelimit.Limiter
+	// AuthFailures bounds failed sign-ins per network address, which slows down
+	// token guessing. Nil means no limit.
+	AuthFailures *ratelimit.Limiter
 	// RequestTimeout bounds each request. Zero means a default.
 	RequestTimeout time.Duration
 }
@@ -79,7 +85,7 @@ func (s *Server) Handler() http.Handler {
 	v1.HandleFunc("GET /v1/executions/{id}/tasks", s.listTasks)
 
 	// Health checks stay open: load balancers do not carry credentials.
-	mux.Handle("/v1/", s.authenticate(jsonRouteErrors(v1)))
+	mux.Handle("/v1/", s.authenticate(s.limitCallers(jsonRouteErrors(v1))))
 
 	return s.middleware(jsonRouteErrors(mux))
 }

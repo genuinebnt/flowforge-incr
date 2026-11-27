@@ -17,6 +17,7 @@ import (
 	"flowforge/internal/api"
 	"flowforge/internal/auth"
 	"flowforge/internal/engine"
+	"flowforge/internal/ratelimit"
 	"flowforge/internal/scheduler"
 	"flowforge/internal/store/postgres"
 )
@@ -58,6 +59,13 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return errors.New("FLOWFORGE_MAX_EXECUTIONS must be a positive number")
 	}
 
+	var limit *ratelimit.Limiter
+	if config := envOr("FLOWFORGE_RATE_LIMIT", "50:100"); config != "off" {
+		if limit, err = ratelimit.Parse(config); err != nil {
+			return err
+		}
+	}
+
 	// One connection per running execution, plus headroom for API requests.
 	// Without the headroom, long executions would starve every request.
 	store, err := postgres.Open(ctx, databaseURL, postgres.WithMinPoolSize(maxExecutions+8))
@@ -93,7 +101,11 @@ func run(ctx context.Context, log *slog.Logger) error {
 	defer func() { cancel(); <-dispatching }()
 
 	server := &http.Server{
-		Handler: (&api.Server{Store: store, Log: log, Wake: dispatcher.Wake, Tokens: tokens}).Handler(),
+		Handler: (&api.Server{
+			Store: store, Log: log, Wake: dispatcher.Wake, Tokens: tokens, RateLimit: limit,
+			// Ten failed sign-ins, then one more every ten seconds.
+			AuthFailures: ratelimit.New(0.1, 10, nil),
+		}).Handler(),
 		// Without timeouts a slow or idle client holds a connection forever.
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
