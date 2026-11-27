@@ -5,6 +5,7 @@ import (
 
 	"flowforge/internal/analysis"
 	"flowforge/internal/apitypes"
+	"flowforge/internal/engine"
 	"flowforge/internal/store/postgres"
 	"flowforge/internal/workflow"
 )
@@ -44,4 +45,32 @@ func (s *Server) compiled(r *http.Request) (*workflow.Workflow, storedVersion, e
 		return nil, storedVersion{}, err
 	}
 	return compiled, stored.WorkflowVersion, nil
+}
+
+func (s *Server) explainExecution(w http.ResponseWriter, r *http.Request) {
+	exec, err := s.Store.Execution(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	policy := s.Policy
+	if policy.Score == nil {
+		policy = analysis.InOrder
+	}
+	limit := s.MaxParallel
+	if limit <= 0 {
+		limit = engine.DefaultParallelism
+	}
+	progress := make([]analysis.Progress, len(exec.Tasks))
+	for i, t := range exec.Tasks {
+		progress[i] = analysis.Progress{Task: t.Task, Status: string(t.Status), Attempts: t.Attempts}
+	}
+	out := apitypes.Explanations{Policy: policy.Name, Items: []apitypes.Explanation{}}
+	for _, e := range analysis.Explain(progress, policy, limit) {
+		out.Items = append(out.Items, apitypes.Explanation{
+			TaskID: e.ID, Status: e.Status, State: e.State, Reason: e.Reason,
+			BlockedBy: e.BlockedBy, Rank: e.Rank, Priority: e.Priority,
+		})
+	}
+	s.reply(w, r, http.StatusOK, out)
 }

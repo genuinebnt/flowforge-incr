@@ -134,3 +134,20 @@ type TaskTiming struct {
 	RemainingMS      uint64 `json:"remaining_ms"`
 	Critical         bool   `json:"critical"`
 }
+
+// Explanations is the answer to GET /v1/executions/{id}/explain.
+type Explanations struct {
+	Policy string        `json:"policy"`
+	Items  []Explanation `json:"items"`
+}
+
+// Explanation says why a task is where it is.
+type Explanation struct {
+	TaskID    string   `json:"task_id"`
+	Status    string   `json:"status"`
+	State     string   `json:"state"`
+	Reason    string   `json:"reason"`
+	BlockedBy []string `json:"blocked_by,omitzero"`
+	Rank      int      `json:"rank,omitzero"`
+	Priority  int64    `json:"priority"`
+}

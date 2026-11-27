@@ -384,6 +384,36 @@
           }
         ]
       }
+    },
+    "/v1/executions/{id}/explain": {
+      "get": {
+        "summary": "Why each task is where it is",
+        "responses": {
+          "200": {
+            "description": "Why each task is where it is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Explanations"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -779,6 +809,49 @@
           },
           "critical": {
             "type": "boolean"
+          }
+        }
+      },
+      "Explanations": {
+        "type": "object",
+        "properties": {
+          "policy": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Explanation"
+            }
+          }
+        }
+      },
+      "Explanation": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "blocked_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rank": {
+            "type": "integer"
+          },
+          "priority": {
+            "type": "integer"
           }
         }
       }

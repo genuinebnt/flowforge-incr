@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"time"
 
+	"flowforge/internal/analysis"
 	"flowforge/internal/apitypes"
 	"flowforge/internal/auth"
 	"flowforge/internal/engine"
@@ -53,6 +54,10 @@ type Server struct {
 	// Tokens authenticates callers. Nil disables authentication, so whoever
 	// builds the Server has to choose that.
 	Tokens *auth.Tokens
+	// Policy and MaxParallel describe the scheduler, for explanations. They must
+	// match what the executor uses.
+	Policy      analysis.Policy
+	MaxParallel int
 	// Draining, if set and true, makes the server report itself not ready.
 	Draining func() bool
 	// RateLimit bounds requests per caller. Nil means no limit.
@@ -105,6 +110,7 @@ func (s *Server) routes() []route {
 		{"POST /v1/executions/{id}/cancel", s.cancelExecution},
 		{"GET /v1/executions/{id}/tasks", s.listTasks},
 		{"GET /v1/workflows/{id}/analysis", s.analyzeWorkflow},
+		{"GET /v1/executions/{id}/explain", s.explainExecution},
 		{"GET /v1/openapi.json", serveOpenAPI},
 	}
 }
