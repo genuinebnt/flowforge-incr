@@ -4,10 +4,7 @@
 // "B depends on A" is an edge saying A must finish before B may start.
 package workflow
 
-import (
-	"encoding/json/v2"
-	"fmt"
-)
+import "encoding/json/v2"
 
 // Definition is a workflow as written by a user.
 //
@@ -29,11 +26,13 @@ type Task struct {
 	DependsOn []string `json:"depends_on"`
 }
 
-// Parse decodes a JSON workflow definition.
+// Parse decodes a JSON workflow definition. Every error it returns is an
+// *InvalidError. It never panics, whatever the input: a panic would mean a bug
+// in this program, while bad input is only the user's mistake.
 func Parse(data []byte) (Definition, error) {
 	var def Definition
 	if err := json.Unmarshal(data, &def); err != nil {
-		return Definition{}, fmt.Errorf("invalid workflow: %w", err)
+		return Definition{}, &InvalidError{Reason: err.Error()}
 	}
 	return def, nil
 }

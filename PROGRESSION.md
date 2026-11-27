@@ -30,3 +30,4 @@ your version will need a different approach.
 | Step | Adds |
 |---|---|
 | 01-parse-and-count | Read a JSON workflow and count its tasks |
+| 02-clean-errors | Typed errors, exit codes, stdout kept clean |

@@ -15,6 +15,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -107,4 +109,16 @@ func chain(n int) spec {
 		s.Tasks = append(s.Tasks, t)
 	}
 	return s
+}
+
+// assertFails checks the error contract: exit 1, nothing on stdout, and every
+// fragment somewhere on stderr.
+func assertFails(t *testing.T, r result, fragments ...string) {
+	t.Helper()
+	if r.code != 1 || r.stdout != "" {
+		t.Fatalf("exit %d, stdout %q, stderr %q; want exit 1 and empty stdout", r.code, r.stdout, r.stderr)
+	}
+	if slices.ContainsFunc(fragments, func(f string) bool { return !strings.Contains(r.stderr, f) }) {
+		t.Fatalf("stderr %q lacks one of %q", r.stderr, fragments)
+	}
 }
