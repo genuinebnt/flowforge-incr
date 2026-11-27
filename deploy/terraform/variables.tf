@@ -24,6 +24,28 @@ variable "database_tier" {
   default = "db-custom-1-3840"
 }
 
+variable "database_availability" {
+  type        = string
+  default     = "REGIONAL"
+  description = "REGIONAL keeps a standby in another zone. ZONAL does not, and costs less."
+  validation {
+    condition     = contains(["REGIONAL", "ZONAL"], var.database_availability)
+    error_message = "Use REGIONAL or ZONAL."
+  }
+}
+
+variable "deletion_protection" {
+  type        = bool
+  default     = true
+  description = "Stops Terraform deleting the database and the Cloud Run resources. Turn off only for a throwaway project."
+}
+
+variable "max_server_instances" {
+  type        = number
+  default     = 2
+  description = "Per server service. See the note on database connections in run.tf."
+}
+
 variable "worker_instances" {
   type    = number
   default = 2

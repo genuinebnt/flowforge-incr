@@ -58,6 +58,7 @@ Each step page in `docs/steps/` lists the settings it added.
 ## Documentation
 
 - `docs/dsl.md`: the workflow language
+- `deploy/README.md`: learning Google Cloud with this project
 - `docs/adr/`: architecture decisions
 - `docs/runbooks.md`: what to do when an alert fires
 

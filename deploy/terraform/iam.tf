@@ -3,6 +3,7 @@
 resource "google_service_account" "service" {
   for_each   = toset(["server", "worker", "audit"])
   account_id = "flowforge-${each.key}"
+  depends_on = [google_project_service.enabled]
 }
 
 locals {

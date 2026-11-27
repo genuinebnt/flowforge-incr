@@ -10,13 +10,16 @@ resource "random_password" "database" {
 
 resource "google_sql_database_instance" "main" {
   name                = "flowforge"
-  database_version    = "POSTGRES_17"
+  database_version    = "POSTGRES_18" # the version the tests run against
   region              = var.region
-  deletion_protection = true
+  deletion_protection = var.deletion_protection
 
   settings {
+    # Say it explicitly. From PostgreSQL 16 the default is Enterprise Plus, which
+    # does not offer the custom machine sizes that var.database_tier names.
+    edition           = "ENTERPRISE"
     tier              = var.database_tier
-    availability_type = "REGIONAL"
+    availability_type = var.database_availability
 
     backup_configuration {
       enabled                        = true
@@ -42,6 +45,9 @@ resource "google_sql_user" "flowforge" {
   name     = "flowforge"
   instance = google_sql_database_instance.main.name
   password = random_password.database.result
+  # This user owns the tables, so PostgreSQL refuses to drop it. On destroy,
+  # Terraform forgets it and deleting the instance removes it.
+  deletion_policy = "ABANDON"
 }
 
 # ---- Pub/Sub

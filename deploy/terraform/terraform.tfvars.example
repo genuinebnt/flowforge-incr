@@ -1,0 +1,19 @@
+# Settings for a throwaway learning project.
+#   cp terraform.tfvars.example terraform.tfvars
+# terraform.tfvars is ignored by Git. It holds a secret.
+
+project = "your-project-id"
+region  = "europe-west1"
+
+# name:role:token, comma separated. Roles: operator, viewer.
+# Make a token with: openssl rand -hex 24
+api_tokens = "me:operator:CHANGE_ME"
+
+# For the first step a placeholder is enough; deploy/README.md says when to set it.
+image = "europe-west1-docker.pkg.dev/your-project-id/flowforge/flowforge:placeholder"
+
+# Cheaper, and easy to delete. The defaults are the production-like choices.
+database_availability = "ZONAL"
+deletion_protection   = false
+worker_instances      = 1
+max_server_instances  = 1
