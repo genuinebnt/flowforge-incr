@@ -25,6 +25,7 @@ import (
 	"flowforge/internal/ratelimit"
 	"flowforge/internal/scheduler"
 	"flowforge/internal/store/postgres"
+	"flowforge/internal/workerapi"
 )
 
 const shutdownTimeout = 15 * time.Second
@@ -222,8 +223,25 @@ func run(ctx context.Context, log *slog.Logger) error {
 	// The real address is printed because the port may have been 0 ("any").
 	fmt.Printf("listening on %s\n", listener.Addr())
 
-	failed := make(chan error, 1)
+	failed := make(chan error, 2)
 	go func() { failed <- server.Serve(listener) }()
+
+	// The internal API for workers is off unless given its own address.
+	if address := os.Getenv("FLOWFORGE_INTERNAL_LISTEN"); address != "" {
+		internalListener, err := net.Listen("tcp", address)
+		if err != nil {
+			return err
+		}
+		internal := &http.Server{
+			Handler:           workerapi.Handler(store, log),
+			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
+			WriteTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute,
+		}
+		// It stays up while executions drain: their workers still need it.
+		defer func() { _ = internal.Close() }()
+		fmt.Printf("internal listening on %s\n", internalListener.Addr())
+		go func() { failed <- internal.Serve(internalListener) }()
+	}
 
 	select {
 	case err := <-failed:

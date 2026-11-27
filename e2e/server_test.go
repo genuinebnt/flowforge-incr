@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -49,10 +50,12 @@ func buildServer(t *testing.T) string {
 }
 
 type server struct {
-	t    *testing.T
-	url  string
-	cmd  *exec.Cmd
-	logs *lockedBuffer
+	t   *testing.T
+	url string
+	// internalURL is the workers' API, if the server was given an address for it.
+	internalURL string
+	cmd         *exec.Cmd
+	logs        *lockedBuffer
 }
 
 type lockedBuffer struct {
@@ -109,8 +112,18 @@ func startServer(t *testing.T, databaseURL string, env ...string) *server {
 	if !ok {
 		t.Fatalf("unexpected first line %q", lines.Text())
 	}
-	go func() { _, _ = io.Copy(io.Discard, stdout) }()
 	s.url = "http://" + address
+	if slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "FLOWFORGE_INTERNAL_LISTEN=") }) {
+		if !lines.Scan() {
+			t.Fatalf("no internal address:\n%s", logs.String())
+		}
+		internal, ok := strings.CutPrefix(lines.Text(), "internal listening on ")
+		if !ok {
+			t.Fatalf("unexpected line %q", lines.Text())
+		}
+		s.internalURL = "http://" + internal
+	}
+	go func() { _, _ = io.Copy(io.Discard, stdout) }()
 	return s
 }
 
