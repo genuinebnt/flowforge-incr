@@ -60,6 +60,8 @@ func classify(err error) (status int, code, message string) {
 		return http.StatusUnprocessableEntity, apitypes.CodeUnknownDependency, err.Error()
 	case isType[*workflow.CycleError](err):
 		return http.StatusUnprocessableEntity, apitypes.CodeCycle, err.Error()
+	case errors.Is(err, engine.ErrConflict):
+		return http.StatusConflict, apitypes.CodeConflict, err.Error()
 	case errors.Is(err, engine.ErrNotFound):
 		return http.StatusNotFound, apitypes.CodeNotFound, err.Error()
 	default:

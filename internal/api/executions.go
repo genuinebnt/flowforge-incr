@@ -31,6 +31,21 @@ func (s *Server) createExecution(w http.ResponseWriter, r *http.Request) {
 	s.respondExecution(w, r, http.StatusAccepted, id)
 }
 
+// cancelExecution answers 202: the request is recorded, and the execution's
+// owner acts on it shortly. Asking twice is fine. Cancelling something that
+// already succeeded or failed is a 409.
+func (s *Server) cancelExecution(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.Store.RequestCancel(r.Context(), id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if s.Wake != nil {
+		s.Wake()
+	}
+	s.respondExecution(w, r, http.StatusAccepted, id)
+}
+
 func (s *Server) getExecution(w http.ResponseWriter, r *http.Request) {
 	s.respondExecution(w, r, http.StatusOK, r.PathValue("id"))
 }
@@ -41,7 +56,7 @@ func (s *Server) respondExecution(w http.ResponseWriter, r *http.Request, status
 		s.fail(w, r, err)
 		return
 	}
-	if status == http.StatusAccepted {
+	if status == http.StatusAccepted && r.PathValue("id") != id {
 		w.Header().Set("Location", "/v1/executions/"+pathEscape(id))
 	}
 	s.reply(w, r, status, apitypes.Execution{ExecutionSummary: executionSummary(exec), Tasks: tasks(exec)})
@@ -70,7 +85,7 @@ func (s *Server) listExecutions(w http.ResponseWriter, r *http.Request) {
 		Limit:    p.limit + 1,
 	}
 	switch filter.Status {
-	case "", engine.Pending, engine.Running, engine.Succeeded, engine.Failed:
+	case "", engine.Pending, engine.Running, engine.Succeeded, engine.Failed, engine.Cancelled:
 	default:
 		// An unknown filter must be an error. Answering with an empty list would
 		// look like "nothing matches".
@@ -93,7 +108,8 @@ func (s *Server) listExecutions(w http.ResponseWriter, r *http.Request) {
 func executionSummary(e engine.Execution) apitypes.ExecutionSummary {
 	return apitypes.ExecutionSummary{
 		ID: e.ID, WorkflowID: e.Workflow, WorkflowVersion: e.Version, Status: string(e.Status),
-		CreatedAt: e.CreatedAt, StartedAt: e.StartedAt, FinishedAt: e.FinishedAt,
+		CancelRequested: e.CancelRequested,
+		CreatedAt:       e.CreatedAt, StartedAt: e.StartedAt, FinishedAt: e.FinishedAt,
 	}
 }
 

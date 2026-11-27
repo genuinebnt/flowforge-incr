@@ -41,6 +41,7 @@ Against a server (` + APIEnv + `, default ` + defaultAPI + `):
   execution list [--workflow ID] [--status STATUS]
                              list executions, newest first
   execution get <id>         show an execution and its tasks
+  execution cancel <id>      ask for an execution to be cancelled
 `
 
 // errUsage marks a bad command line, which gets the usage text instead of an
@@ -150,6 +151,16 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		}
 		return remote(func(c *client.Client) error {
 			return a.listExecutions(ctx, c, *workflowID, *status)
+		})
+	case "execution cancel":
+		return one(func(id string) error {
+			return remote(func(c *client.Client) error {
+				if _, err := c.CancelExecution(ctx, id); err != nil {
+					return err
+				}
+				fmt.Fprintf(a.out, "cancellation requested for %s\n", id)
+				return nil
+			})
 		})
 	case "execution get":
 		return one(func(id string) error {

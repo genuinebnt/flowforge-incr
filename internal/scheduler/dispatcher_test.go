@@ -22,12 +22,18 @@ type world struct {
 	peak       int
 	attempts   map[string]int
 	fail       map[string]int // how many attempts should fail
+	cancelled  map[string]bool
+	causes     []error
 }
 
-func (w *world) list(context.Context) ([]string, error) {
+func (w *world) list(context.Context) ([]Work, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return slices.Sorted(maps.Keys(w.unfinished)), nil
+	var out []Work
+	for _, id := range slices.Sorted(maps.Keys(w.unfinished)) {
+		out = append(out, Work{ID: id, CancelRequested: w.cancelled[id]})
+	}
+	return out, nil
 }
 
 func (w *world) execute(ctx context.Context, id string) (engine.Status, error) {
@@ -42,6 +48,13 @@ func (w *world) execute(ctx context.Context, id string) (engine.Status, error) {
 	select {
 	case <-time.After(time.Second):
 	case <-ctx.Done():
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.causes = append(w.causes, context.Cause(ctx))
+		if errors.Is(context.Cause(ctx), engine.ErrCancelRequested) {
+			delete(w.unfinished, id)
+			return engine.Cancelled, nil
+		}
 		return "", engine.ErrInterrupted
 	}
 	if broken {
@@ -65,7 +78,10 @@ func start(t *testing.T, w *world, limit int) (*Dispatcher, context.CancelFunc, 
 }
 
 func newWorld(ids ...string) *world {
-	w := &world{unfinished: map[string]bool{}, attempts: map[string]int{}, fail: map[string]int{}}
+	w := &world{
+		unfinished: map[string]bool{}, attempts: map[string]int{},
+		fail: map[string]int{}, cancelled: map[string]bool{},
+	}
 	for _, id := range ids {
 		w.unfinished[id] = true
 	}
@@ -117,6 +133,27 @@ func TestStoppingWaitsForExecutions(t *testing.T) {
 		<-done
 		if w.active != 0 || len(w.unfinished) != 2 {
 			t.Fatalf("active %d, unfinished %v", w.active, w.unfinished)
+		}
+	})
+}
+
+func TestCancelRequestReachesTheRunningExecution(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld("a", "b")
+		d, cancel, done := start(t, w, 1) // the limit is full while we ask
+		time.Sleep(100 * time.Millisecond)
+		w.mu.Lock()
+		w.cancelled["a"] = true
+		w.mu.Unlock()
+		d.Wake()
+		time.Sleep(100 * time.Millisecond)
+		w.mu.Lock()
+		got := slices.Clone(w.causes)
+		w.mu.Unlock()
+		cancel()
+		<-done
+		if len(got) != 1 || !errors.Is(got[0], engine.ErrCancelRequested) {
+			t.Fatalf("causes %v", got)
 		}
 	})
 }

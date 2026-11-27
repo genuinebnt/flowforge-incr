@@ -107,6 +107,16 @@ func (c *claim) inTx(ctx context.Context, action string, f func(pgx.Tx) error) e
 // StartTask implements engine.Claim.
 func (c *claim) StartTask(ctx context.Context, taskID string) error {
 	return c.inTx(ctx, "start task "+taskID, func(tx pgx.Tx) error {
+		// FOR UPDATE orders this against a concurrent cancellation request.
+		var cancelRequested bool
+		if err := tx.QueryRow(ctx,
+			`SELECT cancel_requested_at IS NOT NULL FROM executions WHERE id = $1 FOR UPDATE`,
+			c.exec.ID).Scan(&cancelRequested); err != nil {
+			return err
+		}
+		if cancelRequested {
+			return engine.ErrCancelRequested
+		}
 		if err := changeOne(ctx, tx, `
 			UPDATE executions SET status = 'running', started_at = coalesce(started_at, now())
 			WHERE id = $1 AND status IN ('pending', 'running')`, c.exec.ID); err != nil {
@@ -117,6 +127,24 @@ func (c *claim) StartTask(ctx context.Context, taskID string) error {
 			SET status = 'running', attempts = attempts + 1, started_at = now()
 			WHERE execution_id = $1 AND task_id = $2 AND status IN ('pending', 'running')`,
 			c.exec.ID, taskID)
+	})
+}
+
+// Cancel implements engine.Claim.
+func (c *claim) Cancel(ctx context.Context) error {
+	return c.inTx(ctx, "cancel "+c.exec.ID, func(tx pgx.Tx) error {
+		if err := changeOne(ctx, tx, `
+			UPDATE executions SET status = 'cancelled', finished_at = now(),
+				cancel_requested_at = coalesce(cancel_requested_at, now())
+			WHERE id = $1 AND status IN ('pending', 'running')`, c.exec.ID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			UPDATE execution_tasks
+			SET status = CASE status WHEN 'running' THEN 'cancelled' ELSE 'skipped' END,
+				finished_at = now()
+			WHERE execution_id = $1 AND status IN ('pending', 'running')`, c.exec.ID)
+		return err
 	})
 }
 

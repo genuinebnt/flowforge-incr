@@ -264,6 +264,51 @@ func TestPaginationIsCompleteAndStable(t *testing.T) {
 	}
 }
 
+func TestCancel(t *testing.T) {
+	s := open(t, pgtest.Schema(t))
+	id := newExecution(t, s)
+	c := claim(t, s, id)
+	ctx := t.Context()
+	if err := c.StartTask(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	// The request is accepted while someone else owns the execution.
+	for range 2 {
+		if err := s.RequestCancel(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if e := get(t, s, id); !e.CancelRequested || e.Status != engine.Running {
+		t.Fatalf("%+v", e)
+	}
+	if err := c.StartTask(ctx, "b"); !errors.Is(err, engine.ErrCancelRequested) {
+		t.Fatalf("start after request: %v", err)
+	}
+	if err := c.Cancel(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := statuses(get(t, s, id)), "cancelled: a=cancelled b=skipped c=skipped"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if err := c.Cancel(ctx); !errors.Is(err, engine.ErrConflict) {
+		t.Fatalf("second cancel: %v", err)
+	}
+	if err := s.RequestCancel(ctx, id); err != nil {
+		t.Fatalf("cancelling a cancelled execution: %v", err)
+	}
+	if err := s.RequestCancel(ctx, "ex-nope"); !errors.Is(err, engine.ErrNotFound) {
+		t.Fatalf("err = %v", err)
+	}
+
+	done := start(t, s)
+	if _, err := (&engine.Executor{Store: s, Runner: engine.Sleeper}).Execute(ctx, done); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RequestCancel(ctx, done); !errors.Is(err, engine.ErrConflict) {
+		t.Fatalf("cancel after success: %v", err)
+	}
+}
+
 func TestNotFound(t *testing.T) {
 	s := open(t, pgtest.Schema(t))
 	_, _, createErr := s.CreateExecution(t.Context(), "nope", nil)
