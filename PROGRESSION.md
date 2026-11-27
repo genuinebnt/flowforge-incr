@@ -47,3 +47,4 @@ your version will need a different approach.
 | 16-authentication | Bearer tokens, viewer and operator roles, fail closed |
 | 17-request-middleware | Request ids, access logs, timeouts, panic recovery |
 | 18-rate-limiting | Token bucket per caller; throttle token guessing |
+| 19-openapi | OpenAPI description checked against routes (end of Phase 2) |

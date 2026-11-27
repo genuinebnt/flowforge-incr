@@ -73,21 +73,37 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /readyz", s.ready)
 
 	v1 := http.NewServeMux()
-	v1.HandleFunc("POST /v1/workflows", s.createWorkflow)
-	v1.HandleFunc("GET /v1/workflows", s.listWorkflows)
-	v1.HandleFunc("GET /v1/workflows/{id}", s.getWorkflow)
-	v1.HandleFunc("PUT /v1/workflows/{id}", s.updateWorkflow)
-
-	v1.HandleFunc("POST /v1/workflows/{id}/executions", s.createExecution)
-	v1.HandleFunc("GET /v1/executions", s.listExecutions)
-	v1.HandleFunc("GET /v1/executions/{id}", s.getExecution)
-	v1.HandleFunc("POST /v1/executions/{id}/cancel", s.cancelExecution)
-	v1.HandleFunc("GET /v1/executions/{id}/tasks", s.listTasks)
+	for _, route := range s.routes() {
+		v1.HandleFunc(route.pattern, route.handler)
+	}
 
 	// Health checks stay open: load balancers do not carry credentials.
 	mux.Handle("/v1/", s.authenticate(s.limitCallers(jsonRouteErrors(v1))))
 
 	return s.middleware(jsonRouteErrors(mux))
+}
+
+// route is one entry of the API's surface.
+type route struct {
+	pattern string
+	handler http.HandlerFunc
+}
+
+// routes lists every /v1 endpoint. Keeping them as data lets a test compare
+// them with the published description.
+func (s *Server) routes() []route {
+	return []route{
+		{"POST /v1/workflows", s.createWorkflow},
+		{"GET /v1/workflows", s.listWorkflows},
+		{"GET /v1/workflows/{id}", s.getWorkflow},
+		{"PUT /v1/workflows/{id}", s.updateWorkflow},
+		{"POST /v1/workflows/{id}/executions", s.createExecution},
+		{"GET /v1/executions", s.listExecutions},
+		{"GET /v1/executions/{id}", s.getExecution},
+		{"POST /v1/executions/{id}/cancel", s.cancelExecution},
+		{"GET /v1/executions/{id}/tasks", s.listTasks},
+		{"GET /v1/openapi.json", serveOpenAPI},
+	}
 }
 
 func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
