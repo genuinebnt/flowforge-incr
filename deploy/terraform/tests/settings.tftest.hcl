@@ -53,3 +53,31 @@ run "observability" {
     error_message = "Four alerts and an email channel."
   }
 }
+
+run "cloud_tasks" {
+  command = plan
+  variables {
+    enable_cloud_tasks = true
+  }
+
+  assert {
+    condition     = length(google_cloud_tasks_queue.wake) == 1 && length(google_secret_manager_secret.secret) == 4
+    error_message = "A queue and a fourth secret."
+  }
+  assert {
+    condition = alltrue([for s in google_cloud_run_v2_service.server :
+      length(setintersection(
+        [for e in s.template[0].containers[0].env : e.name],
+        ["FLOWFORGE_PARK_AFTER", "FLOWFORGE_CLOUD_TASKS_QUEUE", "FLOWFORGE_WAKE_URL", "FLOWFORGE_WAKE_TOKEN"],
+    )) == 4])
+    error_message = "The servers need the Cloud Tasks settings."
+  }
+}
+
+run "everything" {
+  command = plan
+  variables {
+    enable_observability = true
+    enable_cloud_tasks   = true
+  }
+}

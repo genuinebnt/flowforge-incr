@@ -148,3 +148,4 @@ These change deployment files, not the programs. Each one is optional.
 | Step | Adds |
 |---|---|
 | 53-cloud-observability | Collector sidecar, Cloud Monitoring dashboard and alerts, Cloud Trace |
+| 54-cloud-tasks | A Cloud Tasks queue with its identities, to wake parked work |
