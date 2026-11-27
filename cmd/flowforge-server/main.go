@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"flowforge/internal/analysis"
 	"flowforge/internal/api"
 	"flowforge/internal/auth"
 	"flowforge/internal/engine"
@@ -87,9 +88,14 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return errors.New("FLOWFORGE_DRAIN_TIMEOUT must be a duration such as 20s")
 	}
 	drain := make(chan struct{}) // closed to begin a gentle stop
+	policy, err := analysis.PolicyByName(envOr("FLOWFORGE_SCHEDULING_POLICY", analysis.CriticalPathFirst.Name))
+	if err != nil {
+		return err
+	}
 	executor := &engine.Executor{
-		Drain: drain,
-		Store: store, Runner: engine.Sleeper, MaxParallel: parallelism,
+		Policy: policy,
+		Drain:  drain,
+		Store:  store, Runner: engine.Sleeper, MaxParallel: parallelism,
 		// One pool for the whole server: the real limit on work in progress.
 		Workers: make(chan struct{}, workers),
 	}

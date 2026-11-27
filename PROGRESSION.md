@@ -53,3 +53,4 @@ your version will need a different approach.
 | 22-task-timeouts | Per-task time limits |
 | 23-graceful-shutdown | Drain, then cancel (end of Phase 3) |
 | 24-critical-path | Earliest and latest times, slack, critical path |
+| 25-priority-policies | Pluggable policies; critical path first |
