@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"flowforge/internal/broker"
 	"flowforge/internal/consumer"
@@ -47,6 +48,14 @@ func run(ctx context.Context, log *slog.Logger) error {
 			return err
 		}
 	}
+	redeliverAfter := 30 * time.Second
+	if raw := os.Getenv("FLOWFORGE_PUBSUB_REDELIVER_AFTER"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d < broker.MinRedelivery || d > broker.MaxRedelivery {
+			return fmt.Errorf("FLOWFORGE_PUBSUB_REDELIVER_AFTER must be from %v to %v", broker.MinRedelivery, broker.MaxRedelivery)
+		}
+		redeliverAfter = d
+	}
 	store, err := postgres.Open(ctx, databaseURL)
 	if err != nil {
 		return err
@@ -55,7 +64,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 
 	processor := &consumer.Processor{Name: name, Inbox: store, Handle: consumer.Audit, Log: log}
 	fmt.Println("consuming " + subscription)
-	return broker.Subscribe(ctx, project, subscription, 16,
+	return broker.Subscribe(ctx, project, subscription, 16, redeliverAfter,
 		func(ctx context.Context, brokerID string, data []byte) bool {
 			return processor.Process(ctx, "broker:"+brokerID, data) == consumer.Ack
 		})
