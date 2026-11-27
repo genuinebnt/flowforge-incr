@@ -76,3 +76,4 @@ your version will need a different approach.
 | 36-worker-service | Separate worker processes over an internal API |
 | 37-service-auth | Short-lived signed tokens between services |
 | 38-api-gateway | A gateway: load balancing, health checks, safe retries |
+| 39-circuit-breaker | Circuit breakers, retry budget, load shedding |

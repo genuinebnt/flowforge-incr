@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -53,7 +54,11 @@ func run(ctx context.Context, log *slog.Logger) error {
 	pool.Check(ctx, &http.Client{Timeout: 2 * time.Second}, log)
 	go pool.Watch(ctx, interval, log)
 
-	g := &gateway.Gateway{Pool: pool, Log: log}
+	maxInFlight, err := strconv.Atoi(envOr("FLOWFORGE_MAX_IN_FLIGHT", "500"))
+	if err != nil || maxInFlight < 0 {
+		return errors.New("FLOWFORGE_MAX_IN_FLIGHT must be a number")
+	}
+	g := &gateway.Gateway{Pool: pool, Log: log, MaxInFlight: maxInFlight}
 	server := &http.Server{
 		Handler: g.Handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 2 * time.Minute,
 		// No write timeout: it would cut event streams. Backends limit each write.
