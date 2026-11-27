@@ -125,7 +125,7 @@ func (c *claim) StartTask(ctx context.Context, taskID string) error {
 			return err
 		}
 		if err := changeOne(ctx, tx, `
-			UPDATE executions SET status = 'running', started_at = coalesce(started_at, now())
+			UPDATE executions SET status = 'running', started_at = coalesce(started_at, now()), wake_at = NULL
 			WHERE id = $1 AND status IN ('pending', 'running')`, c.exec.ID); err != nil {
 			return err
 		}
@@ -178,6 +178,15 @@ func (c *claim) SucceedTask(ctx context.Context, taskID string) error {
 			return err
 		}
 		return emit(ctx, tx, c.exec.ID, event.TaskSucceeded, event.Event{TaskID: taskID})
+	})
+}
+
+// Park implements engine.Claim.
+func (c *claim) Park(ctx context.Context, delay time.Duration) error {
+	return c.inTx(ctx, "park "+c.exec.ID, func(tx pgx.Tx) error {
+		return changeOne(ctx, tx, `
+			UPDATE executions SET wake_at = clock_timestamp() + $2 * interval '1 millisecond'
+			WHERE id = $1 AND status = 'running'`, c.exec.ID, delay.Milliseconds())
 	})
 }
 

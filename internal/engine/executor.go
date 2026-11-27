@@ -59,6 +59,12 @@ type Executor struct {
 	// running ones finish, then return ErrInterrupted. Cancelling ctx remains
 	// the forceful stop. A nil channel never fires.
 	Drain <-chan struct{}
+	// ParkAfter, if positive, makes Execute return ErrParked instead of waiting
+	// when the only work left is a retry further away than this. Waiting costs
+	// an owner, a dispatcher slot, a database connection and a running process.
+	ParkAfter time.Duration
+	// OnPark, if set, is told when a parked execution should be run again.
+	OnPark func(ctx context.Context, executionID string, after time.Duration)
 	// Jitter randomises a retry delay. Nil means between half and all of it.
 	Jitter func(time.Duration) time.Duration
 	// Claimed, if set, is called once ownership has been obtained.
@@ -182,6 +188,11 @@ func (r *run) loop(ctx context.Context) (Status, error) {
 		if !wanting && len(r.running) == 0 && !waitingForRetry {
 			break // nothing running, ready or due later
 		}
+		if idle := !wanting && len(r.running) == 0; idle && waitingForRetry && r.ParkAfter > 0 {
+			if delay := time.Until(nextRetry); delay > r.ParkAfter {
+				return r.park(ctx, delay)
+			}
+		}
 		// Like acquire below: a nil channel switches the case off.
 		var retryDue <-chan time.Time
 		if waitingForRetry {
@@ -282,6 +293,19 @@ func (r *run) succeed(ctx context.Context, i int) error {
 	r.plan.complete(i) // only now may its dependents become ready
 	r.observe(Event{TaskID: id, Status: Succeeded})
 	return nil
+}
+
+// park releases an execution that is only waiting.
+func (r *run) park(ctx context.Context, delay time.Duration) (Status, error) {
+	if err := persist(ctx, func(ctx context.Context) error { return r.claim.Park(ctx, delay) }); err != nil {
+		return "", err
+	}
+	// Released first: the wake-up must find it free.
+	r.claim.Release()
+	if r.OnPark != nil {
+		r.OnPark(ctx, r.id, delay)
+	}
+	return "", ErrParked
 }
 
 // retry records a failed attempt that will be tried again. The wait is saved,

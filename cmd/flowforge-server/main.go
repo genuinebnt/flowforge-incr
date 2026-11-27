@@ -17,10 +17,13 @@ import (
 	"syscall"
 	"time"
 
+	cloudtasksapi "cloud.google.com/go/cloudtasks/apiv2"
+
 	"flowforge/internal/analysis"
 	"flowforge/internal/api"
 	"flowforge/internal/auth"
 	"flowforge/internal/broker"
+	"flowforge/internal/cloudtasks"
 	"flowforge/internal/engine"
 	"flowforge/internal/jobs"
 	"flowforge/internal/outbox"
@@ -145,6 +148,34 @@ func run(ctx context.Context, log *slog.Logger) error {
 		// One pool for the whole server: the real limit on work in progress.
 		Workers: make(chan struct{}, workers),
 	}
+	if raw := os.Getenv("FLOWFORGE_PARK_AFTER"); raw != "" {
+		if executor.ParkAfter, err = time.ParseDuration(raw); err != nil || executor.ParkAfter <= 0 {
+			return errors.New("FLOWFORGE_PARK_AFTER must be a positive duration")
+		}
+	}
+	wakeToken := os.Getenv("FLOWFORGE_WAKE_TOKEN")
+	// With Cloud Tasks, something outside holds the timer for parked work.
+	if queue := os.Getenv("FLOWFORGE_CLOUD_TASKS_QUEUE"); queue != "" {
+		url := os.Getenv("FLOWFORGE_WAKE_URL")
+		if url == "" || wakeToken == "" {
+			return errors.New("Cloud Tasks needs FLOWFORGE_WAKE_URL and FLOWFORGE_WAKE_TOKEN")
+		}
+		client, err := cloudtasksapi.NewClient(ctx)
+		if err != nil {
+			return fmt.Errorf("connect to Cloud Tasks: %w", err)
+		}
+		defer client.Close()
+		waker := &cloudtasks.Waker{Client: client, Queue: queue, URL: url, Token: wakeToken,
+			ServiceAccount: os.Getenv("FLOWFORGE_WAKE_SERVICE_ACCOUNT")}
+		executor.OnPark = func(ctx context.Context, id string, after time.Duration) {
+			call, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			// Not fatal: the wake time is stored, so a poll will find it.
+			if err := waker.Wake(call, id, time.Now().Add(after)); err != nil {
+				log.Error("schedule wake-up", "execution_id", id, "error", err)
+			}
+		}
+	}
 	dispatcher := &scheduler.Dispatcher{
 		Unfinished: func(ctx context.Context) ([]scheduler.Work, error) {
 			pending, err := store.Unfinished(ctx)
@@ -251,7 +282,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	server := &http.Server{
 		Handler: (&api.Server{
 			Store: store, Log: log, Wake: dispatcher.Wake, Tokens: tokens, RateLimit: limit,
-			Policy: policy, MaxParallel: parallelism, TrustedProxies: proxies,
+			Policy: policy, MaxParallel: parallelism, TrustedProxies: proxies, WakeToken: wakeToken,
 			Drain:           drain,
 			StreamHeartbeat: heartbeat,
 			// Ten failed sign-ins, then one more every ten seconds.

@@ -165,3 +165,47 @@ func TestExecutionSurvivesALostWorker(t *testing.T) {
 		t.Fatalf("attempts %d", got)
 	}
 }
+
+func TestParkedExecutionsAreHiddenUntilDue(t *testing.T) {
+	s := open(t, pgtest.Schema(t))
+	id := newExecution(t, s)
+	c := claim(t, s, id)
+	listed := func() int {
+		t.Helper()
+		pending, err := s.Unfinished(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(pending)
+	}
+	if err := c.StartTask(t.Context(), "a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RetryTask(t.Context(), "a", "boom", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Park(t.Context(), 300*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	c.Release()
+	if listed() != 0 {
+		t.Fatal("a parked execution was offered")
+	}
+	time.Sleep(400 * time.Millisecond)
+	if listed() != 1 {
+		t.Fatal("it did not come back")
+	}
+
+	// A cancellation must not wait for the wake time.
+	c = claim(t, s, id)
+	if err := c.Park(t.Context(), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	c.Release()
+	if err := s.RequestCancel(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	if listed() != 1 {
+		t.Fatal("cancellation of a parked execution would wait an hour")
+	}
+}

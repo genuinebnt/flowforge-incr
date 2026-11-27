@@ -94,6 +94,16 @@ func (s *fakeStore) Cancel(ctx context.Context) error {
 	return ctx.Err()
 }
 
+func (s *fakeStore) Park(ctx context.Context, delay time.Duration) error {
+	s.log = append(s.log, "park "+delay.String())
+	for i := range s.exec.Tasks {
+		if s.exec.Tasks[i].RetryIn > 0 {
+			s.exec.Tasks[i].RetryIn = delay
+		}
+	}
+	return ctx.Err()
+}
+
 func (s *fakeStore) Succeed(ctx context.Context) error {
 	s.exec.Status = engine.Succeeded
 	return ctx.Err()
