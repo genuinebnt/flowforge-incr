@@ -69,7 +69,7 @@ type Server struct {
 	// TrustedProxies are the networks whose X-Forwarded-For is believed.
 	TrustedProxies []netip.Prefix
 	// RateLimit bounds requests per caller. Nil means no limit.
-	RateLimit *ratelimit.Limiter
+	RateLimit Limiter
 	// AuthFailures bounds failed sign-ins per network address, which slows down
 	// token guessing. Nil means no limit.
 	AuthFailures *ratelimit.Limiter
