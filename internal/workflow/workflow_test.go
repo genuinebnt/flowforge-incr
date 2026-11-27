@@ -50,6 +50,7 @@ func TestParseRejectsBadShape(t *testing.T) {
 		"empty id":            `{"name":"w","tasks":[{"id":"","duration_ms":1}]}`,
 		"newline in id":       `{"name":"w","tasks":[{"id":"a\nb","duration_ms":1}]}`,
 		"NUL in id":           `{"name":"w","tasks":[{"id":"a\u0000","duration_ms":1}]}`,
+		"dot name":            `{"name":"..","tasks":[]}`,
 		"padded id":           `{"name":"w","tasks":[{"id":" a","duration_ms":1}]}`,
 		"long id":             `{"name":"w","tasks":[{"id":"` + strings.Repeat("a", 201) + `","duration_ms":1}]}`,
 		"missing duration":    `{"name":"w","tasks":[{"id":"a"}]}`,

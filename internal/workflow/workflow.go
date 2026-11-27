@@ -166,6 +166,8 @@ func checkName(s string) error {
 	switch {
 	case s == "":
 		return fmt.Errorf("must not be empty")
+	case s == "." || s == "..":
+		return fmt.Errorf("must not be %q, which cannot appear in a URL path", s)
 	case len(s) > MaxNameBytes:
 		return fmt.Errorf("must be at most %d bytes", MaxNameBytes)
 	case strings.TrimSpace(s) != s:

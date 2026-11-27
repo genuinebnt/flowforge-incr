@@ -13,12 +13,13 @@ import (
 
 // Status is the state of an execution or of one of its tasks.
 //
-//	execution: pending -> running -> succeeded | failed
-//	task:      pending -> running -> succeeded | failed
+//	execution: pending -> running -> succeeded | failed | cancelled
+//	task:      pending -> running -> succeeded | failed | cancelled
 //	           pending -> skipped
 //
-// A running task may be started again after its owner dies. Succeeded, failed
-// and skipped are terminal.
+// A pending execution may also be cancelled. A running task may be started
+// again after its owner dies. Every status except pending and running is
+// terminal.
 type Status string
 
 // The statuses. Skipped applies to tasks only.
@@ -28,10 +29,11 @@ const (
 	Succeeded Status = "succeeded"
 	Failed    Status = "failed"
 	Skipped   Status = "skipped"
+	Cancelled Status = "cancelled"
 )
 
 // Terminal reports whether the status can never change again.
-func (s Status) Terminal() bool { return s == Succeeded || s == Failed || s == Skipped }
+func (s Status) Terminal() bool { return s != Pending && s != Running }
 
 // Execution is one run of one version of a workflow.
 type Execution struct {
@@ -39,7 +41,10 @@ type Execution struct {
 	Workflow   string
 	Version    int
 	Status     Status
-	CreatedAt  time.Time
+	// CancelRequested is set once someone has asked for cancellation. The
+	// execution becomes cancelled when its owner acts on the request.
+	CancelRequested bool
+	CreatedAt       time.Time
 	StartedAt  *time.Time
 	FinishedAt *time.Time
 	// Tasks is in execution order.
@@ -61,6 +66,9 @@ var (
 	ErrBusy = errors.New("execution is being run by another process")
 	// ErrConflict means a state change was not legal from the stored state.
 	ErrConflict = errors.New("state changed unexpectedly")
+	// ErrCancelRequested is the cancellation cause that asks Execute to cancel
+	// the execution, as opposed to merely stopping. StartTask also returns it.
+	ErrCancelRequested = errors.New("cancellation requested")
 	// ErrInterrupted means the caller cancelled before the execution finished.
 	// It can be resumed later.
 	ErrInterrupted = errors.New("interrupted")
@@ -79,13 +87,17 @@ type Claim interface {
 	// Execution is the state read when the claim was taken.
 	Execution() Execution
 	// StartTask marks a task running, counts the attempt and marks the
-	// execution running.
+	// execution running. It returns ErrCancelRequested instead if cancellation
+	// has been requested.
 	StartTask(ctx context.Context, taskID string) error
 	// SucceedTask marks a running task succeeded.
 	SucceedTask(ctx context.Context, taskID string) error
 	// FailTask marks a running task failed, every pending task skipped and the
 	// execution failed.
 	FailTask(ctx context.Context, taskID, reason string) error
+	// Cancel marks running tasks cancelled, pending tasks skipped and the
+	// execution cancelled.
+	Cancel(ctx context.Context) error
 	// Succeed marks the execution succeeded. Every task must have succeeded.
 	Succeed(ctx context.Context) error
 	// Release gives up ownership. It is safe to call more than once.
@@ -144,7 +156,9 @@ type Executor struct {
 // finished execution is returned unchanged.
 //
 // A task error fails the execution and is not an error from Execute. If ctx is
-// cancelled first, Execute returns ErrInterrupted and the execution stays
+// cancelled with the cause ErrCancelRequested, or cancellation was requested
+// through the store, the execution is cancelled. If ctx is cancelled for any
+// other reason, Execute returns ErrInterrupted and the execution stays
 // resumable.
 func (e *Executor) Execute(ctx context.Context, executionID string) (Status, error) {
 	claim, err := e.Store.Claim(ctx, executionID)
@@ -160,6 +174,16 @@ func (e *Executor) Execute(ctx context.Context, executionID string) (Status, err
 	if exec.Status.Terminal() {
 		return exec.Status, nil
 	}
+	if exec.CancelRequested {
+		return cancelExecution(ctx, claim)
+	}
+	// stopped handles a context that ended before the work did.
+	stopped := func() (Status, error) {
+		if errors.Is(context.Cause(ctx), ErrCancelRequested) {
+			return cancelExecution(ctx, claim)
+		}
+		return "", ErrInterrupted
+	}
 
 	succeeded := make(map[string]bool, len(exec.Tasks))
 	for _, t := range exec.Tasks {
@@ -174,7 +198,7 @@ func (e *Executor) Execute(ctx context.Context, executionID string) (Status, err
 			continue
 		}
 		if ctx.Err() != nil {
-			return "", ErrInterrupted
+			return stopped()
 		}
 		// Guard the core invariant against a corrupt stored order.
 		for _, dep := range t.Task.DependsOn {
@@ -184,13 +208,21 @@ func (e *Executor) Execute(ctx context.Context, executionID string) (Status, err
 		}
 
 		if err := claim.StartTask(ctx, id); err != nil {
-			return "", interrupted(ctx, err)
+			switch {
+			case errors.Is(err, ErrCancelRequested):
+				return cancelExecution(ctx, claim)
+			case ctx.Err() != nil:
+				return stopped()
+			}
+			return "", err
 		}
 		e.observe(Event{TaskID: id, Status: Running})
 
 		runErr := e.Runner.Run(ctx, executionID, t.Task)
 		if runErr != nil && ctx.Err() != nil {
-			return "", ErrInterrupted // the task stays running and is retried on resume
+			// Unless this is a cancellation, the task stays running and is
+			// retried on resume.
+			return stopped()
 		}
 
 		// The outcome is known, so record it even if ctx has just been cancelled.
@@ -220,6 +252,13 @@ func (e *Executor) observe(ev Event) {
 	if e.Observe != nil {
 		e.Observe(ev)
 	}
+}
+
+func cancelExecution(ctx context.Context, claim Claim) (Status, error) {
+	if err := persist(ctx, claim.Cancel); err != nil {
+		return "", err
+	}
+	return Cancelled, nil
 }
 
 func persist(ctx context.Context, write func(context.Context) error) error {

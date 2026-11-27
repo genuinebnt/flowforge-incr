@@ -3,6 +3,7 @@
 package postgres
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -21,9 +22,15 @@ import (
 type Store struct{ pool *pgxpool.Pool }
 
 // Open connects to the database and brings its schema up to date. The caller
-// must call Close.
-func Open(ctx context.Context, url string) (*Store, error) {
-	pool, err := pgxpool.New(ctx, url)
+// must call Close. The pool holds at least minConns connections at its limit,
+// because every claim keeps one for as long as it is held.
+func Open(ctx context.Context, url string, minConns int) (*Store, error) {
+	config, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("database configuration: %w", err)
+	}
+	config.MaxConns = max(config.MaxConns, int32(minConns))
+	pool, err := pgxpool.NewWithConfig(ctx, config)
 	if err != nil {
 		return nil, fmt.Errorf("database configuration: %w", err)
 	}
@@ -38,7 +45,7 @@ func Open(ctx context.Context, url string) (*Store, error) {
 // Close releases the connections. Every claim must have been released.
 func (s *Store) Close() { s.pool.Close() }
 
-// WorkflowVersion identifies a stored definition.
+// WorkflowVersion describes a stored definition.
 type WorkflowVersion struct {
 	Name      string
 	Version   int
@@ -46,116 +53,268 @@ type WorkflowVersion struct {
 	CreatedAt time.Time
 }
 
-// SaveWorkflow stores w as the next version of its name. If it equals the
-// latest version nothing is written and created is false.
-func (s *Store) SaveWorkflow(ctx context.Context, w *workflow.Workflow) (v WorkflowVersion, created bool, err error) {
+// StoredWorkflow is one version together with its definition.
+type StoredWorkflow struct {
+	WorkflowVersion
+	Definition workflow.Definition
+}
+
+var (
+	// ErrExists means a workflow with that name has already been created.
+	ErrExists = errors.New("already exists")
+	// ErrVersionMismatch means the workflow has moved past the expected version.
+	ErrVersionMismatch = errors.New("version mismatch")
+	// ErrKeyReused means an idempotency key was reused for a different request.
+	ErrKeyReused = errors.New("idempotency key was used for a different request")
+)
+
+// CreateWorkflow stores version 1 of a new workflow. It returns ErrExists if
+// the name is taken.
+func (s *Store) CreateWorkflow(ctx context.Context, w *workflow.Workflow) (WorkflowVersion, error) {
+	return s.saveWorkflow(ctx, w, 0)
+}
+
+// UpdateWorkflow stores the version after expected, which must be the latest.
+// If w equals that version, nothing is written and it is returned.
+func (s *Store) UpdateWorkflow(ctx context.Context, w *workflow.Workflow, expected int) (WorkflowVersion, error) {
+	if expected < 1 {
+		return WorkflowVersion{}, ErrVersionMismatch
+	}
+	return s.saveWorkflow(ctx, w, expected)
+}
+
+func (s *Store) saveWorkflow(ctx context.Context, w *workflow.Workflow, expected int) (WorkflowVersion, error) {
 	definition, err := json.Marshal(w.Definition())
 	if err != nil {
-		return v, false, err
+		return WorkflowVersion{}, err
 	}
-	v = WorkflowVersion{Name: w.Name(), Tasks: len(w.Order())}
+	v := WorkflowVersion{Name: w.Name(), Tasks: len(w.Order())}
 
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		// Without this, two writers could both allocate the same version.
+		// Serialises writers of one name, so the check below cannot go stale.
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2))`, migrationLock, v.Name); err != nil {
 			return err
 		}
+		var latest int
 		var same bool
+		var created time.Time
 		err := tx.QueryRow(ctx, `
 			SELECT version, created_at, definition = $2::jsonb
 			FROM workflows WHERE name = $1 ORDER BY version DESC LIMIT 1`,
-			v.Name, string(definition)).Scan(&v.Version, &v.CreatedAt, &same)
+			v.Name, string(definition)).Scan(&latest, &created, &same)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		if same {
+		switch {
+		case expected == 0 && latest > 0:
+			return fmt.Errorf("workflow %q %w", v.Name, ErrExists)
+		case expected > 0 && latest == 0:
+			return fmt.Errorf("workflow %q %w", v.Name, engine.ErrNotFound)
+		case expected != latest:
+			return fmt.Errorf("workflow %q is at version %d, not %d: %w", v.Name, latest, expected, ErrVersionMismatch)
+		case same:
+			v.Version, v.CreatedAt = latest, created
 			return nil
 		}
-		v.Version++
-		created = true
+		v.Version = latest + 1
 		return tx.QueryRow(ctx, `
 			INSERT INTO workflows (name, version, definition)
 			VALUES ($1, $2, $3::jsonb) RETURNING created_at`,
 			v.Name, v.Version, string(definition)).Scan(&v.CreatedAt)
 	})
 	if err != nil {
-		return WorkflowVersion{}, false, fmt.Errorf("save workflow: %w", err)
+		return WorkflowVersion{}, fmt.Errorf("save workflow: %w", err)
 	}
-	return v, created, nil
+	return v, nil
 }
 
-// Workflows lists the latest version of each workflow, by name.
-func (s *Store) Workflows(ctx context.Context) ([]WorkflowVersion, error) {
+// Workflow returns the latest version of the named workflow.
+func (s *Store) Workflow(ctx context.Context, name string) (StoredWorkflow, error) {
+	out := StoredWorkflow{WorkflowVersion: WorkflowVersion{Name: name}}
+	var definition []byte
+	err := s.pool.QueryRow(ctx, `
+		SELECT version, created_at, definition
+		FROM workflows WHERE name = $1 ORDER BY version DESC LIMIT 1`, name).
+		Scan(&out.Version, &out.CreatedAt, &definition)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, fmt.Errorf("workflow %q %w", name, engine.ErrNotFound)
+	}
+	if err != nil {
+		return out, fmt.Errorf("read workflow: %w", err)
+	}
+	// Stored data is validated again: it may come from an older release.
+	w, err := workflow.Parse(definition)
+	if err != nil {
+		return out, fmt.Errorf("stored definition of %q: %w", name, err)
+	}
+	out.Definition, out.Tasks = w.Definition(), len(w.Order())
+	return out, nil
+}
+
+// Workflows lists the latest version of up to limit workflows whose names sort
+// after the given one, in byte order of name.
+func (s *Store) Workflows(ctx context.Context, after string, limit int) ([]WorkflowVersion, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT DISTINCT ON (name) name, version, jsonb_array_length(definition->'tasks'), created_at
-		FROM workflows ORDER BY name, version DESC`)
+		SELECT DISTINCT ON (name COLLATE "C")
+			name, version, jsonb_array_length(definition->'tasks'), created_at
+		FROM workflows WHERE name COLLATE "C" > $1
+		ORDER BY name COLLATE "C", version DESC LIMIT $2`, after, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list workflows: %w", err)
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[WorkflowVersion])
 }
 
+// IdempotencyKey makes CreateExecution safe to repeat.
+type IdempotencyKey struct {
+	Principal   string
+	Key         string
+	RequestHash []byte
+}
+
 // CreateExecution records a pending execution of the latest version of the
-// named workflow and returns its id.
-func (s *Store) CreateExecution(ctx context.Context, name string) (string, error) {
-	id := "ex-" + uuid.NewV7().String()
+// named workflow and returns its id. With a key that was used before for the
+// same request, it returns the earlier id and replayed is true.
+func (s *Store) CreateExecution(ctx context.Context, name string, key *IdempotencyKey) (id string, replayed bool, err error) {
+	id = "ex-" + uuid.NewV7().String()
 
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var workflowID int64
-		var definition []byte
-		err := tx.QueryRow(ctx,
-			`SELECT id, definition FROM workflows WHERE name = $1 ORDER BY version DESC LIMIT 1`,
-			name).Scan(&workflowID, &definition)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("workflow %q %w", name, engine.ErrNotFound)
-		}
-		if err != nil {
-			return err
-		}
-		// Stored data is validated again: it may come from an older release.
-		w, err := workflow.Parse(definition)
-		if err != nil {
-			return fmt.Errorf("stored definition of %q: %w", name, err)
-		}
-
-		if _, err := tx.Exec(ctx,
-			`INSERT INTO executions (id, workflow_id) VALUES ($1, $2)`, id, workflowID); err != nil {
-			return err
-		}
-		_, err = tx.CopyFrom(ctx,
-			pgx.Identifier{"execution_tasks"},
-			[]string{"execution_id", "task_id", "position", "duration_ms", "depends_on"},
-			pgx.CopyFromSlice(len(w.Order()), func(i int) ([]any, error) {
-				t := w.Order()[i]
-				deps := t.DependsOn
-				if deps == nil {
-					deps = []string{}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if key != nil {
+			// A concurrent request with the same key blocks here until the first
+			// one commits or rolls back.
+			tag, err := tx.Exec(ctx, `
+				INSERT INTO idempotency_keys (principal, key, request_hash, execution_id)
+				VALUES ($1, $2, $3, $4) ON CONFLICT (principal, key) DO NOTHING`,
+				key.Principal, key.Key, key.RequestHash, id)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				var hash []byte
+				if err := tx.QueryRow(ctx, `
+					SELECT request_hash, execution_id FROM idempotency_keys
+					WHERE principal = $1 AND key = $2`, key.Principal, key.Key).Scan(&hash, &id); err != nil {
+					return err
 				}
-				return []any{id, t.ID, i, int64(t.DurationMS), deps}, nil
-			}))
-		return err
+				if !bytes.Equal(hash, key.RequestHash) {
+					return ErrKeyReused
+				}
+				replayed = true
+				return nil
+			}
+		}
+		return insertExecution(ctx, tx, id, name)
 	})
 	if err != nil {
-		return "", fmt.Errorf("create execution: %w", err)
+		return "", false, fmt.Errorf("create execution: %w", err)
 	}
-	return id, nil
+	return id, replayed, nil
+}
+
+func insertExecution(ctx context.Context, tx pgx.Tx, id, name string) error {
+	var workflowID int64
+	var definition []byte
+	err := tx.QueryRow(ctx,
+		`SELECT id, definition FROM workflows WHERE name = $1 ORDER BY version DESC LIMIT 1`,
+		name).Scan(&workflowID, &definition)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("workflow %q %w", name, engine.ErrNotFound)
+	}
+	if err != nil {
+		return err
+	}
+	w, err := workflow.Parse(definition)
+	if err != nil {
+		return fmt.Errorf("stored definition of %q: %w", name, err)
+	}
+
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO executions (id, workflow_id) VALUES ($1, $2)`, id, workflowID); err != nil {
+		return err
+	}
+	_, err = tx.CopyFrom(ctx,
+		pgx.Identifier{"execution_tasks"},
+		[]string{"execution_id", "task_id", "position", "duration_ms", "depends_on"},
+		pgx.CopyFromSlice(len(w.Order()), func(i int) ([]any, error) {
+			t := w.Order()[i]
+			deps := t.DependsOn
+			if deps == nil {
+				deps = []string{}
+			}
+			return []any{id, t.ID, i, int64(t.DurationMS), deps}, nil
+		}))
+	return err
+}
+
+// RequestCancel records that an execution should be cancelled. The owner acts
+// on it later. It returns ErrConflict if the execution has already finished
+// some other way, and succeeds if it is already cancelled.
+func (s *Store) RequestCancel(ctx context.Context, id string) error {
+	var status engine.Status
+	err := s.pool.QueryRow(ctx, `
+		UPDATE executions SET cancel_requested_at = coalesce(cancel_requested_at, now())
+		WHERE id = $1 AND status IN ('pending', 'running') RETURNING status`, id).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = s.pool.QueryRow(ctx, `SELECT status FROM executions WHERE id = $1`, id).Scan(&status)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return fmt.Errorf("execution %q %w", id, engine.ErrNotFound)
+		case err == nil && status != engine.Cancelled:
+			return fmt.Errorf("execution %q has already %s: %w", id, status, engine.ErrConflict)
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("request cancellation: %w", err)
+	}
+	return nil
+}
+
+// Unfinished returns the ids of pending and running executions, oldest first,
+// and whether cancellation has been requested for each.
+func (s *Store) Unfinished(ctx context.Context) ([]Pending, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, cancel_requested_at IS NOT NULL FROM executions
+		WHERE status IN ('pending', 'running') ORDER BY created_at, id`)
+	if err != nil {
+		return nil, fmt.Errorf("list unfinished executions: %w", err)
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Pending])
+}
+
+// Pending is an execution that still needs an owner to finish it.
+type Pending struct {
+	ID              string
+	CancelRequested bool
 }
 
 const selectExecution = `
-	SELECT e.id, w.name, w.version, e.status, e.created_at, e.started_at, e.finished_at
+	SELECT e.id, w.name, w.version, e.status, e.cancel_requested_at IS NOT NULL,
+		e.created_at, e.started_at, e.finished_at
 	FROM executions e JOIN workflows w ON w.id = e.workflow_id`
 
 func scanExecution(row pgx.CollectableRow) (e engine.Execution, err error) {
-	err = row.Scan(&e.ID, &e.Workflow, &e.Version, &e.Status, &e.CreatedAt, &e.StartedAt, &e.FinishedAt)
+	err = row.Scan(&e.ID, &e.Workflow, &e.Version, &e.Status, &e.CancelRequested,
+		&e.CreatedAt, &e.StartedAt, &e.FinishedAt)
 	return e, err
 }
 
-// Executions lists executions without their tasks, oldest first. With
-// unfinishedOnly it returns only those that are pending or running.
-func (s *Store) Executions(ctx context.Context, unfinishedOnly bool) ([]engine.Execution, error) {
+// ExecutionFilter selects executions. Empty fields match everything.
+type ExecutionFilter struct {
+	Workflow string
+	Status   engine.Status
+	// Before is the id of the last execution on the previous page.
+	Before string
+	Limit  int
+}
+
+// Executions lists executions without their tasks, newest first. Ids are
+// time ordered (UUIDv7), so ordering by id is stable under concurrent inserts.
+func (s *Store) Executions(ctx context.Context, f ExecutionFilter) ([]engine.Execution, error) {
 	rows, err := s.pool.Query(ctx, selectExecution+`
-		WHERE NOT $1 OR e.status IN ('pending', 'running')
-		ORDER BY e.created_at, e.id`, unfinishedOnly)
+		WHERE ($1 = '' OR w.name = $1) AND ($2 = '' OR e.status = $2)
+			AND ($3 = '' OR e.id COLLATE "C" < $3)
+		ORDER BY e.id COLLATE "C" DESC LIMIT $4`,
+		f.Workflow, string(f.Status), f.Before, f.Limit)
 	if err != nil {
 		return nil, fmt.Errorf("list executions: %w", err)
 	}
@@ -173,6 +332,9 @@ func (s *Store) Execution(ctx context.Context, id string) (engine.Execution, err
 		})
 	return exec, err
 }
+
+// Ping reports whether the database answers.
+func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 
 type querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)

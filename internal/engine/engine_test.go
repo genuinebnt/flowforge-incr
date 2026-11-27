@@ -74,6 +74,12 @@ func (s *fakeStore) FailTask(ctx context.Context, id, _ string) error {
 	return s.set(ctx, id, engine.Failed)
 }
 
+func (s *fakeStore) Cancel(ctx context.Context) error {
+	s.exec.Status = engine.Cancelled
+	s.log = append(s.log, "cancel")
+	return ctx.Err()
+}
+
 func (s *fakeStore) Succeed(ctx context.Context) error {
 	s.exec.Status = engine.Succeeded
 	return ctx.Err()
@@ -158,6 +164,31 @@ func TestCancelThenResume(t *testing.T) {
 			t.Fatalf("resume writes = %v", store.log)
 		}
 	})
+}
+
+func TestCancellationCauseCancelsTheExecution(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := newFake(t, task("a", 5000), task("b", 1000, "a"))
+		ctx, cancel := context.WithCancelCause(t.Context())
+		time.AfterFunc(time.Second, func() { cancel(engine.ErrCancelRequested) })
+
+		status, err := (&engine.Executor{Store: store, Runner: engine.Sleeper}).Execute(ctx, "ex")
+		if err != nil || status != engine.Cancelled {
+			t.Fatalf("status %q err %v", status, err)
+		}
+		if want := []string{"a running", "cancel"}; !slices.Equal(store.log, want) {
+			t.Fatalf("writes = %v", store.log)
+		}
+	})
+}
+
+func TestEarlierCancelRequestRunsNothing(t *testing.T) {
+	store := newFake(t, task("a", 0))
+	store.exec.CancelRequested = true
+	status, err := (&engine.Executor{Store: store, Runner: engine.Sleeper}).Execute(t.Context(), "ex")
+	if err != nil || status != engine.Cancelled || !slices.Equal(store.log, []string{"cancel"}) {
+		t.Fatalf("status %q err %v writes %v", status, err, store.log)
+	}
 }
 
 // A task that finishes while the caller is cancelling must still be recorded.
