@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"time"
 
 	"flowforge/internal/apitypes"
 	"flowforge/internal/auth"
@@ -51,6 +52,8 @@ type Server struct {
 	// Tokens authenticates callers. Nil disables authentication, so whoever
 	// builds the Server has to choose that.
 	Tokens *auth.Tokens
+	// RequestTimeout bounds each request. Zero means a default.
+	RequestTimeout time.Duration
 }
 
 // Handler builds the routes.
@@ -78,7 +81,7 @@ func (s *Server) Handler() http.Handler {
 	// Health checks stay open: load balancers do not carry credentials.
 	mux.Handle("/v1/", s.authenticate(jsonRouteErrors(v1)))
 
-	return jsonRouteErrors(mux)
+	return s.middleware(jsonRouteErrors(mux))
 }
 
 func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
