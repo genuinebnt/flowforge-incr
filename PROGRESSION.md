@@ -50,3 +50,4 @@ your version will need a different approach.
 | 19-openapi | OpenAPI description checked against routes (end of Phase 2) |
 | 20-concurrent-tasks | Coordinator and workers; per-execution limit |
 | 21-worker-pool | A server-wide worker pool with backpressure |
+| 22-task-timeouts | Per-task time limits |

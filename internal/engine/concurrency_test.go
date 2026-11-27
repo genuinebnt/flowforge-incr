@@ -207,3 +207,34 @@ func TestSharedPoolBoundsAllExecutions(t *testing.T) {
 		}
 	})
 }
+
+func TestTaskTimeout(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		duration, limit uint64
+		want            engine.Status
+	}{
+		{"within the limit", 100, 200, engine.Succeeded},
+		{"over the limit", 5000, 200, engine.Failed},
+		{"no limit", 5000, 0, engine.Succeeded},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				slow := task("a", c.duration)
+				slow.TimeoutMS = c.limit
+				store := newFake(t, slow)
+				var reason string
+				status, err := (&engine.Executor{
+					Store: store, Runner: engine.Sleeper,
+					Observe: func(e engine.Event) { reason += e.Error },
+				}).Execute(t.Context(), "ex")
+				if err != nil || status != c.want {
+					t.Fatalf("%q %v", status, err)
+				}
+				if c.want == engine.Failed && reason != "timed out after 200ms" {
+					t.Fatalf("reason %q", reason)
+				}
+			})
+		})
+	}
+}

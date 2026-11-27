@@ -175,7 +175,7 @@ func (r *run) loop(ctx context.Context) (Status, error) {
 			r.observe(Event{TaskID: task.ID, Status: Running})
 			r.running[i] = true
 			go func() {
-				err := r.Runner.Run(workCtx, r.id, task)
+				err := runWithTimeout(workCtx, r.Runner, r.id, task)
 				<-slots // the work is over; saving it needs no worker slot
 				results <- outcome{i, err}
 			}()
@@ -254,6 +254,28 @@ func (e *Executor) observe(ev Event) {
 	if e.Observe != nil {
 		e.Observe(ev)
 	}
+}
+
+// ErrTaskTimeout is the cause when a task exceeds its time limit.
+var ErrTaskTimeout = errors.New("timed out")
+
+// runWithTimeout enforces the task's time limit through its context.
+//
+// This is cooperative. A Runner that ignores its context runs on, and the
+// engine waits for it: a goroutine cannot be killed from outside. Work that
+// cannot be trusted to stop needs a separate process.
+func runWithTimeout(ctx context.Context, runner Runner, executionID string, task workflow.Task) error {
+	if task.Timeout() == 0 {
+		return runner.Run(ctx, executionID, task)
+	}
+	limited, cancel := context.WithTimeoutCause(ctx, task.Timeout(), ErrTaskTimeout)
+	defer cancel()
+	err := runner.Run(limited, executionID, task)
+	// The cause says whose deadline it was: ours, or the execution stopping.
+	if err != nil && errors.Is(context.Cause(limited), ErrTaskTimeout) {
+		return fmt.Errorf("%w after %v", ErrTaskTimeout, task.Timeout())
+	}
+	return err
 }
 
 // plan tracks which tasks are ready. It is Kahn's algorithm from step 05 again,
