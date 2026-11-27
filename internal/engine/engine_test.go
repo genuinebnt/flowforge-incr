@@ -12,71 +12,122 @@ import (
 	"flowforge/internal/workflow"
 )
 
-func compile(t *testing.T, tasks ...workflow.Task) *workflow.Workflow {
+// fakeStore keeps one execution in memory and logs every write. It does not
+// police transitions; the PostgreSQL tests cover that.
+type fakeStore struct {
+	exec engine.Execution
+	log  []string
+}
+
+func newFake(t *testing.T, tasks ...workflow.Task) *fakeStore {
 	t.Helper()
 	w, err := workflow.Compile(workflow.Definition{Name: "w", Tasks: tasks})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return w
+	s := &fakeStore{exec: engine.Execution{ID: "ex", Status: engine.Pending}}
+	for _, task := range w.Order() {
+		s.exec.Tasks = append(s.exec.Tasks, engine.TaskState{Task: task, Status: engine.Pending})
+	}
+	return s
+}
+
+func (s *fakeStore) Execution(context.Context, string) (engine.Execution, error) {
+	e := s.exec
+	e.Tasks = slices.Clone(e.Tasks)
+	return e, nil
+}
+
+func (s *fakeStore) set(ctx context.Context, id string, status engine.Status) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	for i := range s.exec.Tasks {
+		if s.exec.Tasks[i].Task.ID == id {
+			s.exec.Tasks[i].Status = status
+			s.log = append(s.log, id+" "+string(status))
+		}
+	}
+	return nil
+}
+
+func (s *fakeStore) StartTask(ctx context.Context, _, id string) error {
+	s.exec.Status = engine.Running
+	return s.set(ctx, id, engine.Running)
+}
+
+func (s *fakeStore) SucceedTask(ctx context.Context, _, id string) error {
+	return s.set(ctx, id, engine.Succeeded)
+}
+
+func (s *fakeStore) FailTask(ctx context.Context, _, id, _ string) error {
+	s.exec.Status = engine.Failed
+	return s.set(ctx, id, engine.Failed)
+}
+
+func (s *fakeStore) Succeed(ctx context.Context, _ string) error {
+	s.exec.Status = engine.Succeeded
+	return ctx.Err()
 }
 
 func task(id string, ms uint64, deps ...string) workflow.Task {
 	return workflow.Task{ID: id, DurationMS: ms, DependsOn: deps}
 }
 
-func record(log *[]string) func(engine.Event) {
-	return func(e engine.Event) { *log = append(*log, e.TaskID+" "+string(e.Status)) }
-}
-
-// synctest runs the function with a fake clock: sleeps finish instantly, yet
-// elapsed time is measured exactly.
 func TestRunsSequentiallyInDependencyOrder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		w := compile(t, task("c", 3000, "a", "b"), task("b", 2000, "a"), task("a", 1000))
-		var log []string
+		store := newFake(t, task("c", 3000, "a", "b"), task("b", 2000, "a"), task("a", 1000))
 		start := time.Now()
-		report, err := (&engine.Executor{Runner: engine.Sleeper, Observe: record(&log)}).Execute(t.Context(), w)
-		if err != nil || report.Status != engine.Succeeded {
-			t.Fatalf("%+v %v", report, err)
+		status, err := (&engine.Executor{Store: store, Runner: engine.Sleeper}).Execute(t.Context(), "ex")
+		if err != nil || status != engine.Succeeded {
+			t.Fatalf("status %q err %v", status, err)
 		}
 		want := []string{"a running", "a succeeded", "b running", "b succeeded", "c running", "c succeeded"}
-		if !slices.Equal(log, want) {
-			t.Fatalf("events = %v", log)
+		if !slices.Equal(store.log, want) {
+			t.Fatalf("writes = %v", store.log)
 		}
-		if got := time.Since(start); got != 6*time.Second { // the sum: nothing overlapped
+		if got := time.Since(start); got != 6*time.Second {
 			t.Fatalf("took %v", got)
 		}
 	})
 }
 
-func TestFailureSkipsTheRest(t *testing.T) {
-	w := compile(t, task("a", 0), task("b", 0, "a"), task("c", 0, "b"))
-	var log []string
+func TestFailureStopsTheExecution(t *testing.T) {
+	store := newFake(t, task("a", 0), task("b", 0, "a"), task("c", 0, "b"))
+	var ran []string
 	runner := engine.RunnerFunc(func(_ context.Context, task workflow.Task) error {
+		ran = append(ran, task.ID)
 		if task.ID == "b" {
 			return errors.New("boom")
 		}
 		return nil
 	})
-	report, err := (&engine.Executor{Runner: runner, Observe: record(&log)}).Execute(t.Context(), w)
-	if err != nil || report.Status != engine.Failed || report.Tasks[1].Error != "boom" {
-		t.Fatalf("%+v %v", report, err)
-	}
-	want := []string{"a running", "a succeeded", "b running", "b failed", "c skipped"}
-	if !slices.Equal(log, want) {
-		t.Fatalf("events = %v", log)
+	status, err := (&engine.Executor{Store: store, Runner: runner}).Execute(t.Context(), "ex")
+	if err != nil || status != engine.Failed || !slices.Equal(ran, []string{"a", "b"}) {
+		t.Fatalf("status %q err %v ran %v", status, err, ran)
 	}
 }
 
-func TestCancellationInterrupts(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		w := compile(t, task("a", 1000), task("b", 5000, "a"))
-		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second) // during b
-		defer cancel()
-		report, err := (&engine.Executor{Runner: engine.Sleeper}).Execute(ctx, w)
-		if !errors.Is(err, engine.ErrInterrupted) || report.Tasks[1].Status != engine.Running {
-			t.Fatalf("%+v %v", report, err)
-		}
-	})
+// A task that finishes while the caller is cancelling must still be recorded.
+func TestSuccessIsRecordedDespiteCancellation(t *testing.T) {
+	store := newFake(t, task("a", 0), task("b", 0, "a"))
+	ctx, cancel := context.WithCancel(t.Context())
+	ex := &engine.Executor{Store: store, Runner: engine.RunnerFunc(
+		func(context.Context, workflow.Task) error { cancel(); return nil })}
+
+	if _, err := ex.Execute(ctx, "ex"); !errors.Is(err, engine.ErrInterrupted) {
+		t.Fatalf("err = %v", err)
+	}
+	if want := []string{"a running", "a succeeded"}; !slices.Equal(store.log, want) {
+		t.Fatalf("writes = %v", store.log)
+	}
+}
+
+func TestRefusesCorruptOrder(t *testing.T) {
+	store := newFake(t, task("a", 0), task("b", 0, "a"))
+	slices.Reverse(store.exec.Tasks)
+	ex := &engine.Executor{Store: store, Runner: engine.Sleeper}
+	if _, err := ex.Execute(t.Context(), "ex"); !errors.Is(err, engine.ErrConflict) || len(store.log) != 0 {
+		t.Fatalf("err = %v, writes %v", err, store.log)
+	}
 }
