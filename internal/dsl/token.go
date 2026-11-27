@@ -39,7 +39,29 @@ const (
 	Ident
 	Int
 	String
+	Duration
 	Let // keywords
+	Fn
+	Return
+	If
+	Else
+	For
+	In
+	True
+	False
+	LBrace
+	RBrace
+	Colon
+	Eq
+	Ne
+	Lt
+	Le
+	Gt
+	Ge
+	And
+	Or
+	Not
+	Percent
 	LParen
 	RParen
 	LBracket
@@ -55,17 +77,25 @@ const (
 var kindNames = map[Kind]string{
 	EOF: "end of file", Newline: "end of line", Ident: "a name", Int: "a number", String: "a string",
 	Let: "let", LParen: "(", RParen: ")", LBracket: "[", RBracket: "]", Comma: ",", Assign: "=",
-	Plus: "+", Minus: "-", Star: "*", Slash: "/",
+	Plus: "+", Minus: "-", Star: "*", Slash: "/", Percent: "%",
+	Duration: "a duration", Fn: "fn", Return: "return", If: "if", Else: "else", For: "for", In: "in",
+	True: "true", False: "false", LBrace: "{", RBrace: "}", Colon: ":",
+	Eq: "==", Ne: "!=", Lt: "<", Le: "<=", Gt: ">", Ge: ">=", And: "&&", Or: "||", Not: "!",
 }
 
 func (k Kind) String() string { return kindNames[k] }
 
-var keywords = map[string]Kind{"let": Let}
+var keywords = map[string]Kind{
+	"let": Let, "fn": Fn, "return": Return, "if": If, "else": Else, "for": For, "in": In,
+	"true": True, "false": False,
+}
 
 // Token is one word of the program.
 type Token struct {
 	Kind Kind
-	// Text is the name or number as written, or a string's decoded value.
+	// Text is the name or number as written, or a string's decoded value. A
+	// duration's is the number, with its unit in Unit.
 	Text string
+	Unit string
 	Pos  Pos
 }

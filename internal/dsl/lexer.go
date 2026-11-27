@@ -9,16 +9,21 @@ import (
 // MaxSourceBytes bounds a program.
 const MaxSourceBytes = 1 << 20
 
-var punctuation = map[rune]Kind{
-	'(': LParen, ')': RParen, '[': LBracket, ']': RBracket, ',': Comma, '=': Assign,
-	'+': Plus, '-': Minus, '*': Star, '/': Slash,
+var punctuation = map[string]Kind{
+	"(": LParen, ")": RParen, "[": LBracket, "]": RBracket, "{": LBrace, "}": RBrace,
+	",": Comma, ":": Colon, "=": Assign, "+": Plus, "-": Minus, "*": Star, "/": Slash, "%": Percent,
+	"==": Eq, "!=": Ne, "<": Lt, "<=": Le, ">": Gt, ">=": Ge, "&&": And, "||": Or, "!": Not,
 }
+
+// units are the suffixes a duration may have, in milliseconds.
+var units = map[string]int64{"ms": 1, "s": 1000, "m": 60_000, "h": 3_600_000}
 
 // lex splits the source into tokens, ending with EOF.
 //
-// A newline ends a statement, so it is a token. Inside ( ) or [ ] it is plain
-// space, which lets a long list span lines. The lexer tracks that depth, and
-// the parser never has to think about it.
+// A newline ends a statement, so it is a token. Directly inside ( ) or [ ] it
+// is plain space, which lets a long list span lines. Inside { } statements
+// resume, so newlines count again. A stack of open brackets answers which
+// applies, and the parser never has to think about it.
 func lex(source string) ([]Token, error) {
 	if len(source) > MaxSourceBytes {
 		return nil, errorf(Pos{1, 1}, "the program is larger than %d bytes", MaxSourceBytes)
@@ -28,7 +33,8 @@ func lex(source string) ([]Token, error) {
 	}
 	var tokens []Token
 	runes := []rune(source)
-	line, col, depth := 1, 1, 0
+	line, col := 1, 1
+	var open []Kind
 	i := 0
 	peek := func() rune {
 		if i < len(runes) {
@@ -46,14 +52,16 @@ func lex(source string) ([]Token, error) {
 		}
 		return r
 	}
-	emit := func(kind Kind, text string, pos Pos) { tokens = append(tokens, Token{kind, text, pos}) }
+	emit := func(kind Kind, text string, pos Pos) {
+		tokens = append(tokens, Token{Kind: kind, Text: text, Pos: pos})
+	}
 
 	for i < len(runes) {
 		pos := Pos{line, col}
 		r := next()
 		switch {
 		case r == '\n':
-			if depth == 0 {
+			if len(open) == 0 || open[len(open)-1] == LBrace {
 				emit(Newline, "", pos)
 			}
 		case unicode.IsSpace(r):
@@ -94,10 +102,20 @@ func lex(source string) ([]Token, error) {
 			for isDigit(peek()) {
 				next()
 			}
-			if isLetter(peek()) {
-				return nil, errorf(pos, "a number cannot be followed directly by letters")
+			digits := string(runes[start:i])
+			if !isLetter(peek()) {
+				emit(Int, digits, pos)
+				break
 			}
-			emit(Int, string(runes[start:i]), pos)
+			unitStart := i
+			for isLetter(peek()) || isDigit(peek()) {
+				next()
+			}
+			unit := string(runes[unitStart:i])
+			if _, ok := units[unit]; !ok {
+				return nil, errorf(pos, "unknown unit %q: use ms, s, m or h", unit)
+			}
+			tokens = append(tokens, Token{Kind: Duration, Text: digits, Unit: unit, Pos: pos})
 		case isLetter(r):
 			start := i - 1
 			for isLetter(peek()) || isDigit(peek()) {
@@ -110,17 +128,26 @@ func lex(source string) ([]Token, error) {
 				emit(Ident, word, pos)
 			}
 		default:
-			kind, ok := punctuation[r]
-			if !ok {
-				return nil, errorf(pos, "unexpected character %q", r)
+			// Try two characters first, so "<=" is not read as "<" then "=".
+			text := string(r) + string(peek())
+			kind, ok := punctuation[text]
+			if ok && peek() != 0 {
+				next()
+			} else {
+				text = string(r)
+				if kind, ok = punctuation[text]; !ok {
+					return nil, errorf(pos, "unexpected character %q", r)
+				}
 			}
 			switch kind {
-			case LParen, LBracket:
-				depth++
-			case RParen, RBracket:
-				depth = max(0, depth-1)
+			case LParen, LBracket, LBrace:
+				open = append(open, kind)
+			case RParen, RBracket, RBrace:
+				if len(open) > 0 {
+					open = open[:len(open)-1]
+				}
 			}
-			emit(kind, string(r), pos)
+			emit(kind, text, pos)
 		}
 	}
 	emit(EOF, "", Pos{line, col})
