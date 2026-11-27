@@ -31,7 +31,7 @@ database tables or log text, so your port must match those too. Comments
 starting with `Port note:` mark places where Go does something in its own way and
 your version will need a different approach.
 
-## Two things to know
+## Things to know
 
 - **Fix branches.** `fix/audit-redelivery-wait` was merged between steps 35 and
   36. The branches `step/34` and `step/35` still have the unfixed test, which can
@@ -42,6 +42,8 @@ your version will need a different approach.
   out of that commit. It was added later, so branches `step/45` to `step/52` lack
   it. Take it from `master`:
   `git show master:compose.observability.yaml`.
+- **Cloud files.** The Terraform was fixed after step 47. To deploy from any
+  step, use `deploy/` from `master` and read `deploy/README.md` there.
 - **This file on older branches.** From step 29 to 52, each branch's copy lists
   later steps under a "Planned" heading by mistake. This copy is correct.
 

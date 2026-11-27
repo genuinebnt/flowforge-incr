@@ -19,6 +19,13 @@ types, not whether the cloud accepts the result.
 Before real use: configure remote state, check `trusted_proxies` (see
 `variables.tf`), put a load balancer or domain in front, and review costs.
 
+## Later fixes
+
+A review after the last step found problems that `validate` could not: no Cloud
+SQL edition was set, the server could open more database connections than the
+database allows, and servers could start before the database existed. The files
+on `master` are fixed. `deploy/README.md` there explains how to use them.
+
 ## Decisions worth studying
 
 - The server is deployed **twice** because Cloud Run routes to one port.

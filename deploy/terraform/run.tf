@@ -37,6 +37,8 @@ resource "google_cloud_run_v2_service" "server" {
   location = var.region
   ingress  = each.value.ingress
 
+  deletion_protection = var.deletion_protection
+
   template {
     service_account = google_service_account.service["server"].email
     timeout         = "3600s" # event streams stay open
@@ -45,7 +47,12 @@ resource "google_cloud_run_v2_service" "server" {
       # The dispatcher works between requests, so an instance must always exist
       # and keep its CPU.
       min_instance_count = 1
-      max_instance_count = 4
+      # Mind the database's connection limit. Each instance opens up to 16
+      # connections and there are two server services: 2 x 2 x 16 = 64, plus
+      # the audit service, under the 100 that a 3.75 GB instance allows by
+      # default. A rollout runs old and new instances together, so it can
+      # briefly need more. Raise this only together with the database size.
+      max_instance_count = var.max_server_instances
     }
 
     vpc_access {
@@ -98,7 +105,12 @@ resource "google_cloud_run_v2_service" "server" {
     }
   }
 
-  depends_on = [google_secret_manager_secret_version.secret, google_secret_manager_secret_iam_member.access]
+  # The database and user must exist before a server starts: the secret only
+  # needs the instance's address, so Terraform cannot infer this.
+  depends_on = [
+    google_secret_manager_secret_version.secret, google_secret_manager_secret_iam_member.access,
+    google_sql_database.flowforge, google_sql_user.flowforge,
+  ]
 }
 
 # The API checks its own bearer tokens, so the platform lets requests through.
@@ -121,6 +133,8 @@ resource "google_cloud_run_v2_service_iam_member" "scheduler_invoker" {
 resource "google_cloud_run_v2_worker_pool" "worker" {
   name     = "flowforge-worker"
   location = var.region
+
+  deletion_protection = var.deletion_protection
 
   scaling {
     manual_instance_count = var.worker_instances
@@ -164,6 +178,8 @@ resource "google_cloud_run_v2_worker_pool" "audit" {
   name     = "flowforge-audit"
   location = var.region
 
+  deletion_protection = var.deletion_protection
+
   scaling {
     manual_instance_count = 1
   }
@@ -203,7 +219,10 @@ resource "google_cloud_run_v2_worker_pool" "audit" {
     }
   }
 
-  depends_on = [google_secret_manager_secret_version.secret, google_secret_manager_secret_iam_member.access]
+  depends_on = [
+    google_secret_manager_secret_version.secret, google_secret_manager_secret_iam_member.access,
+    google_sql_database.flowforge, google_sql_user.flowforge,
+  ]
 }
 
 output "api_url" {

@@ -4,6 +4,7 @@ locals {
     "secretmanager.googleapis.com", "artifactregistry.googleapis.com",
     "servicenetworking.googleapis.com",
     "compute.googleapis.com", "vpcaccess.googleapis.com",
+    "iam.googleapis.com", "cloudresourcemanager.googleapis.com",
   ]
 }
 

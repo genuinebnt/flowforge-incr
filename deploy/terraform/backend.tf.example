@@ -1,0 +1,9 @@
+# Keeps Terraform's state in Cloud Storage instead of on your laptop.
+#   cp backend.tf.example backend.tf     # then set the bucket name
+# deploy/README.md shows how to create the bucket.
+terraform {
+  backend "gcs" {
+    bucket = "your-project-id-tfstate"
+    prefix = "flowforge"
+  }
+}
