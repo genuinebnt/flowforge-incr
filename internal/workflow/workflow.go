@@ -4,12 +4,25 @@
 // "B depends on A" is an edge saying A must finish before B may start.
 package workflow
 
-import "encoding/json/v2"
+import (
+	"encoding/json/v2"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+	"unicode"
+)
+
+const (
+	// MaxNameBytes bounds workflow names and task ids. Later they become
+	// database keys and URL segments, where unbounded strings cause trouble.
+	MaxNameBytes = 200
+	// MaxDurationMS is the longest duration time.Duration can represent.
+	// Without this bound, converting a huge value would silently wrap around.
+	MaxDurationMS = uint64(math.MaxInt64 / int64(time.Millisecond))
+)
 
 // Definition is a workflow as written by a user.
-//
-// The struct tags map JSON keys to fields. Port note: this plays the role that
-// a derive-based serialisation library plays in Rust.
 type Definition struct {
 	Name  string `json:"name"`
 	Tasks []Task `json:"tasks"`
@@ -19,20 +32,115 @@ type Definition struct {
 type Task struct {
 	ID string `json:"id"`
 	// DurationMS is how long the task is expected to take, in milliseconds.
-	// It is unsigned because a negative duration has no meaning. Choosing the
-	// type makes the decoder reject one without any extra code.
+	// It is unsigned because a negative duration has no meaning.
 	DurationMS uint64 `json:"duration_ms"`
 	// DependsOn lists the ids of tasks that must finish first.
 	DependsOn []string `json:"depends_on"`
 }
 
-// Parse decodes a JSON workflow definition. Every error it returns is an
-// *InvalidError. It never panics, whatever the input: a panic would mean a bug
-// in this program, while bad input is only the user's mistake.
+// Duration is the task's expected running time.
+func (t Task) Duration() time.Duration { return time.Duration(t.DurationMS) * time.Millisecond }
+
+// The wire types describe exactly what may arrive from outside. Their fields
+// are pointers so that "missing" (nil) differs from "present but zero". A plain
+// uint64 would turn a forgotten duration_ms into a valid 0.
+//
+// Port note: this is a Go workaround. Think about what your decoder does with a
+// missing field before you copy this two-type arrangement.
+type wireDefinition struct {
+	Name  *string      `json:"name"`
+	Tasks *[]*wireTask `json:"tasks"`
+}
+
+type wireTask struct {
+	ID         *string   `json:"id"`
+	DurationMS *uint64   `json:"duration_ms"`
+	DependsOn  []*string `json:"depends_on"` // optional
+}
+
+// Parse decodes and checks a JSON definition. Every error it returns is an
+// *InvalidError.
+//
+// It is deliberately strict. Field names are case sensitive, and unknown or
+// repeated fields are rejected. Otherwise a typo such as "depend_on" would be
+// ignored, and a task would quietly lose its dependency and run too early.
 func Parse(data []byte) (Definition, error) {
-	var def Definition
-	if err := json.Unmarshal(data, &def); err != nil {
+	var wire *wireDefinition
+	// json/v2 is already case sensitive and rejects repeated names, trailing
+	// data and invalid UTF-8. Unknown members must be asked for.
+	if err := json.Unmarshal(data, &wire, json.RejectUnknownMembers(true)); err != nil {
 		return Definition{}, &InvalidError{Reason: err.Error()}
 	}
+	switch {
+	case wire == nil:
+		return Definition{}, invalidf("the document is null")
+	case wire.Name == nil:
+		return Definition{}, invalidf(`missing field "name"`)
+	case wire.Tasks == nil:
+		return Definition{}, invalidf(`missing field "tasks"`)
+	}
+
+	def := Definition{Name: *wire.Name, Tasks: make([]Task, len(*wire.Tasks))}
+	for i, t := range *wire.Tasks {
+		switch {
+		case t == nil:
+			return Definition{}, invalidf("tasks[%d] is null", i)
+		case t.ID == nil:
+			return Definition{}, invalidf(`tasks[%d]: missing field "id"`, i)
+		case t.DurationMS == nil:
+			return Definition{}, invalidf(`tasks[%d]: missing field "duration_ms"`, i)
+		}
+		deps := make([]string, len(t.DependsOn))
+		for j, d := range t.DependsOn {
+			if d == nil {
+				return Definition{}, invalidf("tasks[%d].depends_on[%d] is null", i, j)
+			}
+			deps[j] = *d
+		}
+		def.Tasks[i] = Task{ID: *t.ID, DurationMS: *t.DurationMS, DependsOn: deps}
+	}
+	if err := checkFields(def); err != nil {
+		return Definition{}, err
+	}
 	return def, nil
+}
+
+// checkFields applies the rules on individual values. It is separate from
+// decoding because a Definition built in code needs the same rules.
+func checkFields(def Definition) error {
+	if err := checkName(def.Name); err != nil {
+		return invalidf("name: %v", err)
+	}
+	for i, t := range def.Tasks {
+		if err := checkName(t.ID); err != nil {
+			return invalidf("tasks[%d].id: %v", i, err)
+		}
+		if t.DurationMS > MaxDurationMS {
+			return invalidf("tasks[%d].duration_ms: must be at most %d", i, MaxDurationMS)
+		}
+	}
+	return nil
+}
+
+// checkName keeps names printable on one line, usable in a URL and small
+// enough to index. Control characters matter: `order` will print one id per
+// line, so an id containing a newline would forge extra output.
+func checkName(s string) error {
+	switch {
+	case s == "":
+		return fmt.Errorf("must not be empty")
+	case s == "." || s == "..":
+		return fmt.Errorf("must not be %q, which cannot appear in a URL path", s)
+	case len(s) > MaxNameBytes:
+		return fmt.Errorf("must be at most %d bytes", MaxNameBytes)
+	case strings.TrimSpace(s) != s:
+		return fmt.Errorf("%q must not start or end with whitespace", s)
+	case strings.ContainsFunc(s, unicode.IsControl):
+		return fmt.Errorf("%q must not contain control characters", s)
+	}
+	return nil
+}
+
+func invalidf(format string, args ...any) error {
+	return &InvalidError{Reason: fmt.Sprintf(format, args...)}
 }
