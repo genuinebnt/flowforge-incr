@@ -127,6 +127,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 	server := &http.Server{
 		Handler: (&api.Server{
 			Store: store, Log: log, Wake: dispatcher.Wake, Tokens: tokens, RateLimit: limit,
+			Policy: policy, MaxParallel: parallelism,
 			Draining: func() bool {
 				select {
 				case <-drain:

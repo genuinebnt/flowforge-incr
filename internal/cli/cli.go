@@ -42,6 +42,7 @@ Against a server (` + APIEnv + `, default ` + defaultAPI + `):
   execution list [--workflow ID] [--status STATUS]
                              list executions, newest first
   execution get <id>         show an execution and its tasks
+  execution explain <id>     say why each task is ready, blocked or done
   execution cancel <id>      ask for an execution to be cancelled
 
 Set FLOWFORGE_TOKEN to authenticate.
@@ -170,6 +171,20 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 				}
 				fmt.Fprintf(a.out, "cancellation requested for %s\n", id)
 				return nil
+			})
+		})
+	case "execution explain":
+		return one(func(id string) error {
+			return remote(func(c *client.Client) error {
+				e, err := c.Explain(ctx, id)
+				if err != nil {
+					return err
+				}
+				t := a.table("TASK\tSTATE\tREASON")
+				for _, item := range e.Items {
+					fmt.Fprintf(t, "%s\t%s\t%s\n", item.TaskID, item.State, item.Reason)
+				}
+				return t.Flush()
 			})
 		})
 	case "execution get":
