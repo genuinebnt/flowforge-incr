@@ -46,6 +46,29 @@ variable "max_server_instances" {
   description = "Per server service. See the note on database connections in run.tf."
 }
 
+variable "enable_observability" {
+  type        = bool
+  default     = false
+  description = "Add collector sidecars, a dashboard and alerts. The sidecars add running cost."
+}
+
+variable "collector_image" {
+  type    = string
+  default = "us-docker.pkg.dev/cloud-ops-agents-artifacts/google-cloud-opentelemetry-collector/otelcol-google:0.165.2-r.1"
+}
+
+variable "collector_cpu" {
+  type        = string
+  default     = "0.5"
+  description = "CPU for each collector sidecar. If Cloud Run rejects this next to the program's 1 CPU, use \"1\"."
+}
+
+variable "alert_email" {
+  type        = string
+  default     = ""
+  description = "Where alerts are sent. Empty means alerts show only in the console."
+}
+
 variable "worker_instances" {
   type    = number
   default = 2

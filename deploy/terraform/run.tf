@@ -64,8 +64,10 @@ resource "google_cloud_run_v2_service" "server" {
     }
 
     containers {
-      image   = var.image
-      command = ["flowforge-server"]
+      name       = "app"
+      image      = var.image
+      command    = ["flowforge-server"]
+      depends_on = var.enable_observability ? ["collector"] : null
 
       ports {
         container_port = each.value.port
@@ -83,7 +85,7 @@ resource "google_cloud_run_v2_service" "server" {
       }
 
       dynamic "env" {
-        for_each = local.server_env
+        for_each = merge(local.server_env, local.tracing_env, local.metrics_env)
         content {
           name  = env.key
           value = env.value
@@ -100,6 +102,36 @@ resource "google_cloud_run_v2_service" "server" {
               version = "latest"
             }
           }
+        }
+      }
+    }
+
+    # The sidecar, only when observability is on.
+    dynamic "containers" {
+      for_each = local.server_collector
+      content {
+        name  = "collector"
+        image = var.collector_image
+        args  = ["--config=env:COLLECTOR_CONFIG"] # the config is in a variable
+        resources {
+          cpu_idle = false # it sends data between requests too
+          limits   = { cpu = var.collector_cpu, memory = "256Mi" }
+        }
+        startup_probe {
+          http_get {
+            path = "/"
+            port = 13133
+          }
+          period_seconds    = 5
+          failure_threshold = 24
+        }
+        env {
+          name  = "COLLECTOR_CONFIG"
+          value = containers.value
+        }
+        env {
+          name  = "GOOGLE_CLOUD_PROJECT"
+          value = var.project
         }
       }
     }
@@ -152,8 +184,18 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
     }
 
     containers {
-      image   = var.image
-      command = ["flowforge-worker"]
+      name       = "app"
+      image      = var.image
+      command    = ["flowforge-worker"]
+      depends_on = var.enable_observability ? ["collector"] : null
+
+      dynamic "env" {
+        for_each = local.tracing_env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
 
       env {
         name  = "FLOWFORGE_SCHEDULER_URL"
@@ -166,6 +208,35 @@ resource "google_cloud_run_v2_worker_pool" "worker" {
             secret  = google_secret_manager_secret.secret["service-key"].secret_id
             version = "latest"
           }
+        }
+      }
+    }
+
+    # The sidecar, only when observability is on.
+    dynamic "containers" {
+      for_each = local.worker_collector
+      content {
+        name  = "collector"
+        image = var.collector_image
+        args  = ["--config=env:COLLECTOR_CONFIG"] # the config is in a variable
+        resources {
+          limits = { cpu = var.collector_cpu, memory = "256Mi" }
+        }
+        startup_probe {
+          http_get {
+            path = "/"
+            port = 13133
+          }
+          period_seconds    = 5
+          failure_threshold = 24
+        }
+        env {
+          name  = "COLLECTOR_CONFIG"
+          value = containers.value
+        }
+        env {
+          name  = "GOOGLE_CLOUD_PROJECT"
+          value = var.project
         }
       }
     }

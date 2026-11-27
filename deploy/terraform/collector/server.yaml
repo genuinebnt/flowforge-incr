@@ -1,0 +1,89 @@
+# The OpenTelemetry Collector that runs beside each server (a "sidecar").
+#
+# The programs know nothing about Google Cloud. They expose Prometheus metrics
+# on a local port and send traces with OTLP, as they did with the local
+# Prometheus and Jaeger (steps 43 and 44). The collector translates both and
+# sends them to Google. Changing where telemetry goes changes only this file.
+#
+# Modelled on Google's example configuration for Cloud Run, cut down to what
+# FlowForge needs.
+
+receivers:
+  # Traces from the program. Containers in one instance share "localhost".
+  otlp:
+    protocols:
+      http:
+        endpoint: localhost:4318
+  # Metrics: the collector pulls them, as the Prometheus server did.
+  prometheus:
+    config:
+      scrape_configs:
+        - job_name: flowforge
+          scrape_interval: 30s # each sample stored costs a little
+          static_configs:
+            - targets: ["localhost:9091"]
+
+processors:
+  # Refuse data rather than run out of memory. First in every pipeline.
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 65
+    spike_limit_percentage: 20
+  # Label everything with the Cloud Run service, revision and region.
+  resourcedetection:
+    detectors: [gcp]
+    timeout: 10s
+  # The Telemetry API needs to be told the project.
+  resource/gcp_project_id:
+    attributes:
+      - action: insert
+        key: gcp.project_id
+        value: ${env:GOOGLE_CLOUD_PROJECT}
+  # Google reserves these label names for its own use. Rename any that arrive
+  # on a metric, or the sample would be rejected.
+  transform/collision:
+    metric_statements:
+      - context: datapoint
+        statements:
+          - set(attributes["exported_location"], attributes["location"])
+          - delete_key(attributes, "location")
+          - set(attributes["exported_cluster"], attributes["cluster"])
+          - delete_key(attributes, "cluster")
+          - set(attributes["exported_namespace"], attributes["namespace"])
+          - delete_key(attributes, "namespace")
+          - set(attributes["exported_job"], attributes["job"])
+          - delete_key(attributes, "job")
+          - set(attributes["exported_instance"], attributes["instance"])
+          - delete_key(attributes, "instance")
+          - set(attributes["exported_project_id"], attributes["project_id"])
+          - delete_key(attributes, "project_id")
+  batch:
+    send_batch_size: 200
+    send_batch_max_size: 200 # the API's limit for metric points
+    timeout: 5s
+
+exporters:
+  # One endpoint takes both. Google credentials come from the service account.
+  otlphttp:
+    endpoint: https://telemetry.googleapis.com
+    encoding: proto
+    auth:
+      authenticator: googleclientauth
+
+extensions:
+  # Cloud Run checks this before starting the program.
+  health_check:
+    endpoint: 0.0.0.0:13133
+  googleclientauth:
+
+service:
+  extensions: [health_check, googleclientauth]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resourcedetection, resource/gcp_project_id, batch]
+      exporters: [otlphttp]
+    metrics:
+      receivers: [prometheus]
+      processors: [memory_limiter, resourcedetection, resource/gcp_project_id, transform/collision, batch]
+      exporters: [otlphttp]
