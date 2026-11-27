@@ -398,6 +398,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [
@@ -618,6 +622,10 @@
           },
           "error": {
             "type": "string"
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1
           }
         },
         "required": [
