@@ -69,3 +69,4 @@ your version will need a different approach.
 | 29-retries | Retries with exponential backoff and jitter |
 | 30-event-log | A transactional, gapless event log per execution |
 | 31-sse-stream | Live event stream with replay; watch command |
+| 32-outbox | Transactional outbox and a single-leader relay |
