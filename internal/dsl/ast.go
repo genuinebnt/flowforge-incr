@@ -81,6 +81,7 @@ type (
 	LetStmt struct {
 		node
 		Name  string
+		Type  *TypeExpr // nil if the value decides
 		Value Expr
 	}
 	AssignStmt struct {
@@ -107,6 +108,7 @@ type (
 		node
 		Name   string
 		Params []Param
+		Result *TypeExpr // nil for no result
 		Body   []Stmt
 	}
 	ReturnStmt struct {
@@ -118,6 +120,14 @@ type (
 // Param is one parameter of a function.
 type Param struct {
 	Name string
+	Type *TypeExpr
+	Pos  Pos
+}
+
+// TypeExpr is a type as written: a name, with an element type for list[...].
+type TypeExpr struct {
+	Name string
+	Elem *TypeExpr
 	Pos  Pos
 }
 

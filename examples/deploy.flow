@@ -4,12 +4,12 @@ workflow("deploy")
 let regions = ["eu", "us", "ap"]
 let build = task("build", 800ms, weight: 2)
 
-fn deploy(region) {
+fn deploy(region: string) -> task {
   let push = task("push-" + region, 400ms, after: [build], retries: 2, backoff: 100ms)
   return task("verify-" + region, 150ms, after: [push], timeout: 5s)
 }
 
-let verified = []
+let verified: list[task] = []
 for region in regions {
   verified = append(verified, deploy(region))
 }

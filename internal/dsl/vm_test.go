@@ -17,18 +17,34 @@ func treewalk(source string) (any, error) {
 	return interpret(program)
 }
 
-func bytecode(source string) (any, error) { return Evaluate(source) }
+// bytecode runs a program through the compiler and VM WITHOUT type checking, so
+// that the two implementations can be compared on any program at all.
+func bytecode(source string) (any, error) {
+	program, err := Parse(source)
+	if err != nil {
+		return nil, err
+	}
+	chunk, err := compile(program)
+	if err != nil {
+		return nil, err
+	}
+	return run(chunk)
+}
 
 // generator writes random programs that use every feature. It tracks scopes, so
 // names always exist where they are used; the failures left are run-time ones.
 // Most expressions are drawn from the type that fits, with a few that do not.
 type generator struct {
-	r      *rand.Rand
-	next   int
-	scopes [][]variable
-	funcs  []signature
-	inFn   bool
-	fnBase int // index of the current function's first scope
+	r *rand.Rand
+	// wrongOneIn makes one expression in that many deliberately of the wrong
+	// type. Zero means every program is well typed.
+	wrongOneIn int
+	result     string // of the function being written
+	next       int
+	scopes     [][]variable
+	funcs      []signature
+	inFn       bool
+	fnBase     int // index of the current function's first scope
 }
 
 type variable struct{ name, kind string }
@@ -40,6 +56,9 @@ type signature struct {
 }
 
 var kinds = []string{"int", "bool", "string", "duration", "list"}
+
+// written is how each of the generator's kinds is spelled in a program.
+var written = map[string]string{"int": "int", "bool": "bool", "string": "string", "duration": "duration", "list": "list[int]"}
 
 func (g *generator) fresh(prefix string) string { g.next++; return fmt.Sprintf("%s%d", prefix, g.next) }
 
@@ -65,7 +84,7 @@ func (g *generator) declare(name, kind string) {
 func (g *generator) pick(options ...string) string { return options[g.r.IntN(len(options))] }
 
 func (g *generator) expr(kind string, depth int) string {
-	if g.r.IntN(60) == 0 {
+	if g.wrongOneIn > 0 && g.r.IntN(g.wrongOneIn) == 0 {
 		kind = g.pick(kinds...) // now and then, the wrong type
 	}
 	if names := g.visible(kind, false); len(names) > 0 && g.r.IntN(3) == 0 {
@@ -101,7 +120,7 @@ func (g *generator) expr(kind string, depth int) string {
 		k := g.pick(kinds...)
 		e, f := two(k)
 		return g.pick("true", "false", a+" "+g.pick("<", "<=", ">", ">=")+" "+b, c+" "+g.pick("&&", "||")+" "+d,
-			"!("+c+")", e+" "+g.pick("==", "!=")+" "+f)
+			"!("+c+")", "("+e+") "+g.pick("==", "!=")+" ("+f+")")
 	case "string":
 		if deep {
 			return fmt.Sprintf("%q", g.pick("a", "b", "c"))
@@ -113,7 +132,10 @@ func (g *generator) expr(kind string, depth int) string {
 			return g.pick("1ms", "2s", "1m")
 		}
 		a, b := two("duration")
-		return g.pick("5ms", a+" + "+b, a+" - "+b, a+" * "+g.expr("int", depth+1), g.expr("int", depth+1)+" * "+a)
+		// Mixed operators need brackets. Without them "n - 1 * 2s" regroups into a
+		// number minus a duration, which is not what was meant.
+		n := "(" + g.expr("int", depth+1) + ")"
+		return g.pick("5ms", a+" + "+b, a+" - "+b, "("+a+") * "+n, n+" * ("+a+")")
 	default: // a list of numbers
 		if deep {
 			return "[1, 2]"
@@ -129,7 +151,18 @@ func (g *generator) task() string {
 	args := []string{fmt.Sprintf("\"t%d-\" + str(%s)", g.next, g.expr("int", 2)), g.expr("duration", 2)}
 	if g.r.IntN(3) == 0 {
 		args = append(args, g.pick("retries: 2", "weight: 3", "timeout: 4s", "backoff: 1s", "fail: 1", "after: []",
-			"weight: 3", "retries: 1", "weight: 0", "nonsense: 1"))
+			"weight: 3", "retries: 1", "weight: 0"))
+	}
+	if g.wrongOneIn > 0 && g.r.IntN(60) == 0 {
+		args = append(args, "nonsense: 1")
+	}
+	if g.wrongOneIn > 0 && g.r.IntN(20) == 0 && len(args) == 2 {
+		// A named option given a value of any type, usually the wrong one.
+		args = append(args, g.pick("retries", "weight", "fail", "backoff", "timeout")+": "+g.expr(g.pick(kinds...), 2))
+	}
+	if g.wrongOneIn > 0 && g.r.IntN(25) == 0 && !strings.Contains(strings.Join(args, " "), "after:") {
+		// A list of numbers is never a valid list of dependencies, unless empty.
+		args = append(args, "after: "+g.expr("list", 2))
 	}
 	return "task(" + strings.Join(args, ", ") + ")"
 }
@@ -177,7 +210,7 @@ func (g *generator) stmt(depth int) string {
 		return "for " + name + " in " + list + " " + body
 	case 6:
 		if g.inFn && g.r.IntN(2) == 0 {
-			return "return " + g.expr(g.pick(kinds...), 1)
+			return "return " + g.expr(g.result, 1)
 		}
 		return g.expr(g.pick(kinds...), 0)
 	}
@@ -190,20 +223,54 @@ func (g *generator) function() string {
 	var names []string
 	for range g.r.IntN(3) {
 		p := variable{g.fresh("p"), g.pick(kinds...)}
-		params, names = append(params, p), append(names, p.name)
+		params, names = append(params, p), append(names, p.name+": "+written[p.kind])
 		f.params = append(f.params, p.kind)
 	}
-	g.inFn, g.fnBase = true, len(g.scopes)
+	g.inFn, g.fnBase, g.result = true, len(g.scopes), f.result
 	g.scopes = append(g.scopes, params, nil)
 	var body []string
 	for range g.r.IntN(3) {
 		body = append(body, g.stmt(1))
 	}
-	body = append(body, "return "+g.expr(f.result, 1))
+	body = append(body, g.ending(f.result))
 	g.scopes = g.scopes[:g.fnBase]
 	g.inFn = false
 	g.funcs = append(g.funcs, f) // callable only from here on
-	return "fn " + f.name + "(" + strings.Join(names, ", ") + ") {\n" + strings.Join(body, "\n") + "\n}"
+	return "fn " + f.name + "(" + strings.Join(names, ", ") + ") -> " + written[f.result] + " {\n" +
+		strings.Join(body, "\n") + "\n}"
+}
+
+// ending finishes a function body. It matters that there are several ways: with
+// a plain return every time, the checker's "does every path return?" rule would
+// never be tested.
+func (g *generator) ending(result string) string {
+	ret := func() string { return "return " + g.expr(result, 1) }
+	cond := func() string { return g.expr("bool", 1) }
+	// Endings that do return on every path.
+	good := []func() string{
+		ret, ret, ret,
+		func() string { return "if " + cond() + " {\n" + ret() + "\n} else {\n" + ret() + "\n}" },
+		func() string {
+			return "if " + cond() + " {\n" + ret() + "\n} else if " + cond() + " {\n" + ret() + "\n} else {\n" + ret() + "\n}"
+		},
+		func() string { return "if " + cond() + " {\n" + g.task() + "\n}\n" + ret() },
+	}
+	// Endings with a path that falls off the end.
+	bad := []func() string{
+		func() string { return g.task() },
+		func() string { return "if " + cond() + " {\n" + ret() + "\n}" },
+		func() string { return "if " + cond() + " {\n" + ret() + "\n} else {\n" + g.task() + "\n}" },
+		func() string { return "if " + cond() + " {\n" + g.task() + "\n} else {\n" + ret() + "\n}" },
+		func() string {
+			// The list must sometimes be empty, or the loop would always return.
+			list := g.pick("range(0)", g.expr("list", 1))
+			return "for " + g.fresh("v") + " in " + list + " {\n" + ret() + "\n}"
+		},
+	}
+	if g.wrongOneIn > 0 && g.r.IntN(5) == 0 {
+		return bad[g.r.IntN(len(bad))]()
+	}
+	return good[g.r.IntN(len(good))]()
 }
 
 func (g *generator) program() string {
@@ -216,7 +283,29 @@ func (g *generator) program() string {
 			lines = append(lines, g.stmt(0))
 		}
 	}
+	// Call each function and use the result as its declared type. Without this a
+	// missing result would never be touched.
+	for _, f := range g.funcs {
+		var args []string
+		for _, kind := range f.params {
+			args = append(args, g.expr(kind, 2))
+		}
+		call := f.name + "(" + strings.Join(args, ", ") + ")"
+		lines = append(lines, map[string]string{
+			"int": "let %s = %s + 1", "bool": "let %s = !%s", "string": "let %s = %s + \"\"",
+			"duration": "let %s = %s + 1ms", "list": "let %s = len(%s)",
+		}[f.result])
+		lines[len(lines)-1] = fmt.Sprintf(lines[len(lines)-1], g.fresh("use"), call)
+	}
 	return strings.Join(lines, "\n")
+}
+
+func compiles(source string) error {
+	program, err := Parse(source)
+	if err == nil {
+		_, err = compile(program)
+	}
+	return err
 }
 
 // agree fails unless both implementations give the same result or the same
@@ -237,13 +326,13 @@ func agree(t *testing.T, source string) (succeeded bool) {
 }
 
 func TestDifferential(t *testing.T) {
-	g := &generator{r: rand.New(rand.NewPCG(50, 50))}
+	g := &generator{r: rand.New(rand.NewPCG(50, 50)), wrongOneIn: 60}
 	succeeded, failed := 0, 0
 	for range 20_000 {
 		source := g.program()
 		// The generator promises programs that compile. If one does not, the
 		// generator is wrong, and the comparison would prove little.
-		if _, err := CompileBytecode(source); err != nil {
+		if err := compiles(source); err != nil {
 			t.Fatalf("generated a program that does not compile: %v\n%s", err, source)
 		}
 		if agree(t, source) {
@@ -270,7 +359,7 @@ func TestNamesAreCheckedBeforeRunning(t *testing.T) {
 }
 
 func TestDisassemble(t *testing.T) {
-	chunk, err := CompileBytecode("let x = 2 + 3 * 4\ntask(\"a\", x)")
+	chunk, err := CompileBytecode("let x = 2ms + 3 * 4ms\ntask(\"a\", x)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +414,7 @@ func FuzzDifferential(f *testing.F) {
 	f.Fuzz(func(t *testing.T, source string) {
 		// Programs with unknown or repeated names legitimately differ in which
 		// error comes first, so compare only what compiles.
-		if _, err := CompileBytecode(source); err == nil {
+		if compiles(source) == nil {
 			agree(t, source)
 		}
 	})

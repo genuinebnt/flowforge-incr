@@ -1,7 +1,7 @@
 # The same workflow as video-processing.json.
 workflow("video-processing")
 
-let unit = 100
+let unit = 100ms
 let upload = task("upload", 4 * unit)
 let check = task("validate", 2 * unit, [upload])
 

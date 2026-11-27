@@ -21,5 +21,5 @@ func TestProgramRunsOnTheServer(t *testing.T) {
 }
 
 func TestRunawayProgramFailsFast(t *testing.T) {
-	assertFails(t, run(t, "validate", flowFile(t, "workflow(\"w\")\nfn f() { return f() }\nf()")), "too deeply")
+	assertFails(t, run(t, "validate", flowFile(t, "workflow(\"w\")\nfn f() -> int { return f() }\nlet x = f()")), "too deeply")
 }

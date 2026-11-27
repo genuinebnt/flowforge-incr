@@ -38,5 +38,5 @@ func TestCompileOutputIsValidJSONInput(t *testing.T) {
 
 func TestProgramErrors(t *testing.T) {
 	assertFails(t, run(t, "validate", flowFile(t, "workflow(\"w\")\ntask(\"a\", x)")), "w.flow", "line 2, column 11", "x is not defined")
-	assertFails(t, run(t, "validate", flowFile(t, "workflow(\"w\")\ntask(\"a\", 1, [\"a\"])")), "cycle")
+	assertFails(t, run(t, "validate", flowFile(t, "workflow(\"w\")\ntask(\"a\", 1ms, [\"a\"])")), "cycle")
 }

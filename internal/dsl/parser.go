@@ -117,11 +117,18 @@ func (p *parser) statement() (Stmt, error) {
 		if err != nil {
 			return nil, err
 		}
+		var declared *TypeExpr
+		if p.peek().Kind == Colon {
+			p.advance()
+			if declared, err = p.typeExpr(0); err != nil {
+				return nil, err
+			}
+		}
 		if _, err := p.expect(Assign); err != nil {
 			return nil, err
 		}
 		value, err := p.expression(0)
-		return &LetStmt{start, name.Text, value}, err
+		return &LetStmt{node: start, Name: name.Text, Type: declared, Value: value}, err
 	case If:
 		return p.ifStatement()
 	case For:
@@ -212,7 +219,16 @@ func (p *parser) function() (Stmt, error) {
 		if err != nil {
 			return nil, err
 		}
-		fn.Params = append(fn.Params, Param{Name: param.Text, Pos: param.Pos})
+		declared := Param{Name: param.Text, Pos: param.Pos}
+		// The type is optional to the PARSER. The checker insists on it, and can
+		// give a better message than "expected :".
+		if p.peek().Kind == Colon {
+			p.advance()
+			if declared.Type, err = p.typeExpr(0); err != nil {
+				return nil, err
+			}
+		}
+		fn.Params = append(fn.Params, declared)
 		if p.peek().Kind != Comma {
 			break
 		}
@@ -221,8 +237,34 @@ func (p *parser) function() (Stmt, error) {
 	if _, err := p.expect(RParen); err != nil {
 		return nil, err
 	}
+	if p.peek().Kind == Arrow {
+		p.advance()
+		if fn.Result, err = p.typeExpr(0); err != nil {
+			return nil, err
+		}
+	}
 	fn.Body, err = p.block()
 	return fn, err
+}
+
+// typeExpr parses a type such as int or list[list[task]].
+func (p *parser) typeExpr(depth int) (*TypeExpr, error) {
+	if depth > maxNesting {
+		return nil, errorf(p.peek().Pos, "the type is nested too deeply")
+	}
+	name, err := p.expect(Ident)
+	if err != nil {
+		return nil, err
+	}
+	t := &TypeExpr{Name: name.Text, Pos: name.Pos}
+	if p.peek().Kind == LBracket {
+		p.advance()
+		if t.Elem, err = p.typeExpr(depth + 1); err != nil {
+			return nil, err
+		}
+		_, err = p.expect(RBracket)
+	}
+	return t, err
 }
 
 // precedence says how tightly each infix operator binds. Higher binds tighter.

@@ -31,14 +31,14 @@ func TestFunctionsLoopsAndConditions(t *testing.T) {
 workflow("deploy")
 let regions = ["eu", "us"]
 let build = task("build", 4s)
-fn deploy(region) {
+fn deploy(region: string) -> task {
   let push = task("push-" + region, 2s, after: [build])
   if region == "eu" {
     return task("verify-" + region, 500ms, after: [push])
   }
   return push
 }
-let all = []
+let all: list[task] = []
 for region in regions {
   all = append(all, deploy(region))
 }
@@ -70,7 +70,7 @@ task("a", 2 * 750ms, retries: 2, backoff: 1s, timeout: 1m, weight: 4, fail: 1)`)
 func TestRecursionAndShortCircuit(t *testing.T) {
 	got := describe(t, `
 workflow("w")
-fn chain(n) {
+fn chain(n: int) -> list[task] {
   if n == 0 {
     return []
   }
@@ -106,7 +106,7 @@ task(str(a[2]) + str(b[2]) + str(len(base)), 1ms)
 func TestFunctionScopeIsLexical(t *testing.T) {
 	describe(t, `
 workflow("w")
-fn f() {
+fn f() -> int {
   let later = 1
   return later
 }

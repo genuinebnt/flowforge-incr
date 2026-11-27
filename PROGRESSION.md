@@ -89,3 +89,4 @@ your version will need a different approach.
 | 49-dsl-treewalk | DSL 1: lexer, Pratt parser, tree-walking interpreter |
 | 50-dsl-bytecode | DSL 2: compiler, stack VM, disassembler, differential tests |
 | 51-dsl-features | DSL 3: control flow, functions, durations, task options, fuel |
+| 52-dsl-static-types | DSL 4: bidirectional type checker, soundness tests (end) |

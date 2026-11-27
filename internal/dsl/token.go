@@ -1,6 +1,8 @@
 // Package dsl is a small language for describing workflows.
 //
-//	source text --lexer--> tokens --parser--> syntax tree --interpreter--> workflow
+//	source --lexer--> tokens --parser--> tree --checker--> compiler --> VM --> workflow
+//
+// The language is statically typed.
 //
 // A program only DESCRIBES a workflow. Running it produces an ordinary
 // workflow.Definition, which is then validated exactly like a JSON one. It has
@@ -16,6 +18,10 @@ type Pos struct{ Line, Col int }
 type Error struct {
 	Pos Pos
 	Msg string
+	// fault marks a run-time failure that the type checker exists to prevent.
+	// Reaching one in a checked program means the checker is wrong, and the
+	// soundness tests look for exactly that.
+	fault bool
 }
 
 func (e *Error) Error() string {
@@ -23,7 +29,13 @@ func (e *Error) Error() string {
 }
 
 func errorf(pos Pos, format string, args ...any) *Error {
-	return &Error{pos, fmt.Sprintf(format, args...)}
+	return &Error{Pos: pos, Msg: fmt.Sprintf(format, args...)}
+}
+
+func faultf(pos Pos, format string, args ...any) *Error {
+	e := errorf(pos, format, args...)
+	e.fault = true
+	return e
 }
 
 // Kind is the sort of a token.
@@ -62,6 +74,7 @@ const (
 	Or
 	Not
 	Percent
+	Arrow
 	LParen
 	RParen
 	LBracket
@@ -80,7 +93,7 @@ var kindNames = map[Kind]string{
 	Plus: "+", Minus: "-", Star: "*", Slash: "/", Percent: "%",
 	Duration: "a duration", Fn: "fn", Return: "return", If: "if", Else: "else", For: "for", In: "in",
 	True: "true", False: "false", LBrace: "{", RBrace: "}", Colon: ":",
-	Eq: "==", Ne: "!=", Lt: "<", Le: "<=", Gt: ">", Ge: ">=", And: "&&", Or: "||", Not: "!",
+	Arrow: "->", Eq: "==", Ne: "!=", Lt: "<", Le: "<=", Gt: ">", Ge: ">=", And: "&&", Or: "||", Not: "!",
 }
 
 func (k Kind) String() string { return kindNames[k] }
