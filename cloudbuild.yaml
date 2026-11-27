@@ -1,0 +1,26 @@
+# Builds the image in Google Cloud and pushes it (step 55).
+# deploy/README.md shows the command. Cloud Build machines are linux/amd64, so
+# there is no need for --platform, even from an ARM laptop.
+substitutions:
+  _REGION: europe-west1
+  _TAG: dev
+
+steps:
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - --tag=${_REGION}-docker.pkg.dev/${PROJECT_ID}/flowforge/flowforge:${_TAG}
+      - .
+
+# Listed images are pushed after the steps, and their digests recorded.
+images:
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/flowforge/flowforge:${_TAG}
+
+options:
+  # Required when the build runs as a service account of your own.
+  logging: CLOUD_LOGGING_ONLY
+  env:
+    - DOCKER_BUILDKIT=1
+
+timeout: 900s
