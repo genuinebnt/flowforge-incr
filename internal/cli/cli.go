@@ -1,4 +1,6 @@
 // Package cli implements the flowforge command line.
+//
+// It checks files locally and does everything else through the public API.
 package cli
 
 import (
@@ -12,47 +14,51 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"flowforge/internal/engine"
-	"flowforge/internal/store/postgres"
+	"flowforge/internal/client"
 	"flowforge/internal/workflow"
 )
 
-// DatabaseEnv names the variable holding the PostgreSQL connection URL.
-const DatabaseEnv = "FLOWFORGE_DATABASE_URL"
+// APIEnv names the variable holding the server's address.
+const APIEnv = "FLOWFORGE_API_URL"
+
+const defaultAPI = "http://127.0.0.1:8080"
 
 const usage = `usage: flowforge <command>
 
-Without a database:
+Without a server:
   validate <file>            check a workflow definition
   order <file>               print a safe execution order, one task id per line
 
-With a database (set ` + DatabaseEnv + `):
-  workflow create <file>     store a definition as a new version
-  workflow list              list stored workflows
-  run <workflow-name>        start an execution and run it here
+Against a server (` + APIEnv + `, default ` + defaultAPI + `):
+  workflow create <file>     upload a definition
+  workflow list              list workflows
+  workflow get <id>          show a workflow
+  run <workflow> [--wait]    start an execution, optionally following it
   execution list             list executions
   execution get <id>         show an execution and its tasks
-  execution resume <id>      continue an unfinished execution
-  recover                    continue every unfinished execution
 `
 
+// errUsage marks a bad command line, which gets the usage text instead of an
+// error message.
 var errUsage = errors.New("bad command line")
 
 // errReported means the failure has already been described to the user.
 var errReported = errors.New("failed")
 
 type app struct {
-	out, errOut io.Writer
-	getenv      func(string) string
+	out    *bufio.Writer
+	errOut io.Writer
+	getenv func(string) string
+	// pollInterval is how often --wait asks for news.
+	pollInterval time.Duration
 }
 
 // Run executes one command and returns the process exit code: 0 on success and
 // 1 otherwise. Results go to out and diagnostics to errOut.
 func Run(ctx context.Context, args []string, out, errOut io.Writer, getenv func(string) string) int {
-	buffered := bufio.NewWriter(out)
-	a := &app{out: buffered, errOut: errOut, getenv: getenv}
+	a := &app{out: bufio.NewWriter(out), errOut: errOut, getenv: getenv, pollInterval: 200 * time.Millisecond}
 	err := a.dispatch(ctx, args)
-	if flushErr := buffered.Flush(); err == nil && flushErr != nil {
+	if flushErr := a.out.Flush(); err == nil && flushErr != nil {
 		err = fmt.Errorf("write output: %w", flushErr)
 	}
 	switch {
@@ -67,11 +73,10 @@ func Run(ctx context.Context, args []string, out, errOut io.Writer, getenv func(
 }
 
 func (a *app) dispatch(ctx context.Context, args []string) error {
-	// The leading words select the command; commands in the second group take
-	// two words.
 	if len(args) == 0 {
 		return errUsage
 	}
+	// Some commands are two words, such as "workflow create".
 	command, rest := args[0], args[1:]
 	if (command == "workflow" || command == "execution") && len(rest) > 0 {
 		command, rest = command+" "+rest[0], rest[1:]
@@ -83,23 +88,17 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		}
 		return f(rest[0])
 	}
-	none := func(f func() error) error {
-		if len(rest) != 0 {
-			return errUsage
+	// remote runs f with a client for the configured server.
+	remote := func(f func(*client.Client) error) error {
+		address := a.getenv(APIEnv)
+		if address == "" {
+			address = defaultAPI
 		}
-		return f()
-	}
-	withStore := func(f func(*postgres.Store) error) error {
-		url := a.getenv(DatabaseEnv)
-		if url == "" {
-			return fmt.Errorf("%s is not set", DatabaseEnv)
-		}
-		store, err := postgres.Open(ctx, url)
+		c, err := client.New(address)
 		if err != nil {
 			return err
 		}
-		defer store.Close()
-		return f(store)
+		return f(c)
 	}
 
 	switch command {
@@ -109,63 +108,51 @@ func (a *app) dispatch(ctx context.Context, args []string) error {
 		return one(a.order)
 	case "workflow create":
 		return one(func(path string) error {
-			// Reject a bad file before needing a database.
-			w, err := load(path)
-			if err != nil {
-				return err
-			}
-			return withStore(func(s *postgres.Store) error { return a.createWorkflow(ctx, s, w) })
+			return remote(func(c *client.Client) error { return a.createWorkflow(ctx, c, path) })
 		})
 	case "workflow list":
-		return none(func() error {
-			return withStore(func(s *postgres.Store) error { return a.listWorkflows(ctx, s) })
+		if len(rest) != 0 {
+			return errUsage
+		}
+		return remote(func(c *client.Client) error { return a.listWorkflows(ctx, c) })
+	case "workflow get":
+		return one(func(id string) error {
+			return remote(func(c *client.Client) error { return a.showWorkflow(ctx, c, id) })
 		})
 	case "run":
-		return one(func(name string) error {
-			return withStore(func(s *postgres.Store) error {
-				id, err := s.CreateExecution(ctx, name)
-				if err != nil {
-					return err
-				}
-				// Printed before claiming, so the id is known even if another
-				// process claims the new execution first or this one dies.
-				a.announce(id)
-				return a.execute(ctx, s, id, nil)
-			})
+		wait := len(rest) == 2 && rest[1] == "--wait"
+		if wait {
+			rest = rest[:1]
+		}
+		return one(func(id string) error {
+			return remote(func(c *client.Client) error { return a.start(ctx, c, id, wait) })
 		})
 	case "execution list":
-		return none(func() error {
-			return withStore(func(s *postgres.Store) error { return a.listExecutions(ctx, s) })
-		})
+		if len(rest) != 0 {
+			return errUsage
+		}
+		return remote(func(c *client.Client) error { return a.listExecutions(ctx, c) })
 	case "execution get":
 		return one(func(id string) error {
-			return withStore(func(s *postgres.Store) error { return a.showExecution(ctx, s, id) })
-		})
-	case "execution resume":
-		return one(func(id string) error {
-			return withStore(func(s *postgres.Store) error {
-				return a.execute(ctx, s, id, func() { a.announce(id) })
-			})
-		})
-	case "recover":
-		return none(func() error {
-			return withStore(func(s *postgres.Store) error { return a.recover(ctx, s) })
+			return remote(func(c *client.Client) error { return a.showExecution(ctx, c, id) })
 		})
 	default:
 		return errUsage
 	}
 }
 
-func load(path string) (*workflow.Workflow, error) {
+// load reads and validates a workflow file.
+func load(path string) ([]byte, *workflow.Workflow, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("read workflow: %w", err)
+		return nil, nil, fmt.Errorf("read workflow: %w", err)
 	}
-	return workflow.Parse(data)
+	w, err := workflow.Parse(data)
+	return data, w, err
 }
 
 func (a *app) validate(path string) error {
-	w, err := load(path)
+	_, w, err := load(path)
 	if err != nil {
 		return err
 	}
@@ -174,7 +161,7 @@ func (a *app) validate(path string) error {
 }
 
 func (a *app) order(path string) error {
-	w, err := load(path)
+	_, w, err := load(path)
 	if err != nil {
 		return err
 	}
@@ -184,8 +171,14 @@ func (a *app) order(path string) error {
 	return nil
 }
 
-func (a *app) createWorkflow(ctx context.Context, s *postgres.Store, w *workflow.Workflow) error {
-	v, created, err := s.SaveWorkflow(ctx, w)
+func (a *app) createWorkflow(ctx context.Context, c *client.Client, path string) error {
+	// Checking locally gives a fast, offline answer. The server checks again,
+	// because it cannot trust any client.
+	data, _, err := load(path)
+	if err != nil {
+		return err
+	}
+	w, created, err := c.SaveWorkflow(ctx, data)
 	if err != nil {
 		return err
 	}
@@ -193,126 +186,125 @@ func (a *app) createWorkflow(ctx context.Context, s *postgres.Store, w *workflow
 	if created {
 		verb = "created"
 	}
-	fmt.Fprintf(a.out, "%s %s version %d (%d tasks)\n", verb, v.Name, v.Version, v.Tasks)
+	fmt.Fprintf(a.out, "%s %s version %d (%d tasks)\n", verb, w.ID, w.Version, w.TaskCount)
 	return nil
 }
 
-func (a *app) listWorkflows(ctx context.Context, s *postgres.Store) error {
-	versions, err := s.Workflows(ctx)
+func (a *app) listWorkflows(ctx context.Context, c *client.Client) error {
+	list, err := c.Workflows(ctx)
 	if err != nil {
 		return err
 	}
-	t := a.table("NAME\tVERSION\tTASKS\tCREATED")
-	for _, v := range versions {
-		fmt.Fprintf(t, "%s\t%d\t%d\t%s\n", v.Name, v.Version, v.Tasks, stamp(v.CreatedAt))
+	t := a.table("ID\tVERSION\tTASKS\tCREATED")
+	for _, w := range list.Items {
+		fmt.Fprintf(t, "%s\t%d\t%d\t%s\n", w.ID, w.Version, w.TaskCount, stamp(w.CreatedAt))
 	}
 	return t.Flush()
 }
 
-func (a *app) listExecutions(ctx context.Context, s *postgres.Store) error {
-	executions, err := s.Executions(ctx, false)
+func (a *app) showWorkflow(ctx context.Context, c *client.Client, id string) error {
+	w, err := c.Workflow(ctx, id)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(a.out, "id:      %s\nversion: %d\n\n", w.ID, w.Version)
+	t := a.table("TASK\tDURATION_MS\tDEPENDS ON")
+	for _, task := range w.Definition.Tasks {
+		fmt.Fprintf(t, "%s\t%d\t%s\n", task.ID, task.DurationMS, strings.Join(task.DependsOn, ", "))
+	}
+	return t.Flush()
+}
+
+func (a *app) listExecutions(ctx context.Context, c *client.Client) error {
+	list, err := c.Executions(ctx)
 	if err != nil {
 		return err
 	}
 	t := a.table("ID\tWORKFLOW\tVERSION\tSTATUS\tCREATED")
-	for _, e := range executions {
-		fmt.Fprintf(t, "%s\t%s\t%d\t%s\t%s\n", e.ID, e.Workflow, e.Version, e.Status, stamp(e.CreatedAt))
+	for _, e := range list.Items {
+		fmt.Fprintf(t, "%s\t%s\t%d\t%s\t%s\n", e.ID, e.WorkflowID, e.WorkflowVersion, e.Status, stamp(e.CreatedAt))
 	}
 	return t.Flush()
 }
 
-func (a *app) showExecution(ctx context.Context, s *postgres.Store, id string) error {
-	e, err := s.Execution(ctx, id)
+func (a *app) showExecution(ctx context.Context, c *client.Client, id string) error {
+	e, err := c.Execution(ctx, id)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(a.out, "id:       %s\nworkflow: %s (version %d)\nstatus:   %s\ncreated:  %s\n",
-		e.ID, e.Workflow, e.Version, e.Status, stamp(e.CreatedAt))
-	if e.StartedAt != nil {
-		fmt.Fprintf(a.out, "started:  %s\n", stamp(*e.StartedAt))
-	}
+		e.ID, e.WorkflowID, e.WorkflowVersion, e.Status, stamp(e.CreatedAt))
 	if e.FinishedAt != nil {
 		fmt.Fprintf(a.out, "finished: %s\n", stamp(*e.FinishedAt))
 	}
 	fmt.Fprintln(a.out)
 	t := a.table("TASK\tSTATUS\tATTEMPTS\tERROR")
 	for _, task := range e.Tasks {
-		reason := strings.ReplaceAll(task.Error, "\n", " ")
-		fmt.Fprintf(t, "%s\t%s\t%d\t%s\n", task.Task.ID, task.Status, task.Attempts, reason)
+		fmt.Fprintf(t, "%s\t%s\t%d\t%s\n", task.ID, task.Status, task.Attempts,
+			strings.ReplaceAll(task.Error, "\n", " "))
 	}
 	return t.Flush()
 }
 
-func (a *app) announce(id string) { a.printf("execution %s\n", id) }
-
-// execute runs or resumes one execution, printing progress as it is saved.
-func (a *app) execute(ctx context.Context, s *postgres.Store, id string, claimed func()) error {
-	executor := &engine.Executor{
-		Store:   s,
-		Runner:  engine.Sleeper,
-		Claimed: claimed,
-		Observe: func(ev engine.Event) {
-			if ev.Error != "" {
-				a.printf("task %s %s: %s\n", ev.TaskID, ev.Status, ev.Error)
-				return
-			}
-			a.printf("task %s %s\n", ev.TaskID, ev.Status)
-		},
-	}
-	status, err := executor.Execute(ctx, id)
-	if errors.Is(err, engine.ErrInterrupted) {
-		fmt.Fprintf(a.errOut, "interrupted; continue with: flowforge execution resume %s\n", id)
-		return errReported
-	}
+func (a *app) start(ctx context.Context, c *client.Client, workflowID string, wait bool) error {
+	e, err := c.StartExecution(ctx, workflowID)
 	if err != nil {
 		return err
 	}
-	a.printf("execution %s %s\n", id, status)
-	if status != engine.Succeeded {
-		return errReported
-	}
-	return nil
-}
-
-// recover resumes unfinished executions, oldest first. Those owned by a live
-// process are left alone.
-func (a *app) recover(ctx context.Context, s *postgres.Store) error {
-	unfinished, err := s.Executions(ctx, true)
-	if err != nil {
-		return err
-	}
-	if len(unfinished) == 0 {
-		a.printf("nothing to recover\n")
+	a.printf("execution %s\n", e.ID)
+	if !wait {
 		return nil
 	}
-	var failed bool
-	for _, e := range unfinished {
-		err := a.execute(ctx, s, e.ID, func() { a.announce(e.ID) })
+	return a.follow(ctx, c, e.ID)
+}
+
+// follow polls an execution and prints each task status change until it ends.
+//
+// Polling is crude: it can miss a change that comes and goes between two polls,
+// and it asks even when nothing happens. Step 31 replaces it with a stream.
+//
+// Interrupting only stops watching. The execution belongs to the server.
+func (a *app) follow(ctx context.Context, c *client.Client, id string) error {
+	seen := map[string]string{}
+	ticker := time.NewTicker(a.pollInterval)
+	defer ticker.Stop()
+	for {
+		e, err := c.Execution(ctx, id)
 		switch {
-		case errors.Is(err, engine.ErrBusy):
-			fmt.Fprintln(a.errOut, "skipped:", err)
 		case ctx.Err() != nil:
+			fmt.Fprintf(a.errOut, "stopped watching; execution %s continues on the server\n", id)
 			return errReported
-		case errors.Is(err, errReported):
-			failed = true
+		case client.IsRetryable(err):
+			// The server may be restarting. Keep watching.
 		case err != nil:
-			fmt.Fprintln(a.errOut, "error:", err)
-			failed = true
+			return err
+		default:
+			for _, task := range e.Tasks {
+				if task.Status != seen[task.ID] && task.Status != "pending" {
+					a.printf("task %s %s\n", task.ID, task.Status)
+				}
+				seen[task.ID] = task.Status
+			}
+			if e.Status != "pending" && e.Status != "running" {
+				a.printf("execution %s %s\n", id, e.Status)
+				if e.Status != "succeeded" {
+					return errReported
+				}
+				return nil
+			}
+		}
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
 		}
 	}
-	if failed {
-		return errReported
-	}
-	return nil
 }
 
 // printf writes progress immediately. A write error is sticky in the buffered
 // writer and is reported by the final flush.
 func (a *app) printf(format string, args ...any) {
 	fmt.Fprintf(a.out, format, args...)
-	if f, ok := a.out.(interface{ Flush() error }); ok {
-		_ = f.Flush()
-	}
+	_ = a.out.Flush()
 }
 
 func (a *app) table(header string) *tabwriter.Writer {
