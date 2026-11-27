@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"math"
 	"net"
@@ -15,6 +16,12 @@ import (
 )
 
 var errRateLimited = errors.New("too many requests")
+
+// Limiter decides whether a caller may proceed. A local one keeps its counts in
+// memory; a shared one keeps them where every server can see them.
+type Limiter interface {
+	Allow(ctx context.Context, key string) (ok bool, retryAfter time.Duration, err error)
+}
 
 // tooMany answers 429 and says when to come back. A client that is told when to
 // retry does not have to guess, and guessing usually means retrying too soon.
@@ -31,7 +38,14 @@ func (s *Server) limitCallers(next http.Handler) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ok, retryAfter := s.RateLimit.Allow(auth.From(r.Context()).Name); !ok {
+		ok, retryAfter, err := s.RateLimit.Allow(r.Context(), auth.From(r.Context()).Name)
+		switch {
+		case err != nil:
+			// Fail open: a broken limiter should not take the whole API down. This
+			// is a choice. Where the limit protects something that must never be
+			// exceeded, such as money, fail closed instead.
+			s.Log.ErrorContext(r.Context(), "rate limiter failed; allowing", "error", err)
+		case !ok:
 			s.tooMany(w, r, retryAfter)
 			return
 		}

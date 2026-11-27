@@ -64,11 +64,15 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 
-	var limit *ratelimit.Limiter
+	var local *ratelimit.Limiter
 	if config := envOr("FLOWFORGE_RATE_LIMIT", "50:100"); config != "off" {
-		if limit, err = ratelimit.Parse(config); err != nil {
+		if local, err = ratelimit.Parse(config); err != nil {
 			return err
 		}
+	}
+	limitStore := envOr("FLOWFORGE_RATE_LIMIT_STORE", "local")
+	if limitStore != "local" && limitStore != "shared" {
+		return errors.New("FLOWFORGE_RATE_LIMIT_STORE must be local or shared")
 	}
 
 	var proxies []netip.Prefix
@@ -217,6 +221,31 @@ func run(ctx context.Context, log *slog.Logger) error {
 		startBackground(relay.Run)
 	default:
 		return fmt.Errorf("unknown FLOWFORGE_PUBLISHER %q", publisher)
+	}
+
+	var limit api.Limiter // stays a nil interface when limiting is off
+	switch {
+	case local == nil:
+	case limitStore == "local":
+		limit = ratelimit.Local{Limiter: local}
+	default:
+		rate, burst := local.Settings()
+		shared := store.RateLimiter(rate, burst)
+		limit = shared
+		startBackground(func(ctx context.Context) {
+			ticker := time.NewTicker(10 * time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if err := store.SweepRateBuckets(ctx, time.Hour); err != nil {
+						log.Warn("sweep rate buckets", "error", err)
+					}
+				}
+			}
+		})
 	}
 
 	server := &http.Server{

@@ -2,6 +2,7 @@
 package ratelimit
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"strconv"
@@ -21,7 +22,7 @@ import (
 // costs nothing for idle keys.
 //
 // This limiter lives in one process. With N servers a caller gets N times the
-// limit. Step 40 fixes that.
+// limit. The postgres package has a shared one.
 type Limiter struct {
 	rate  float64 // tokens per second
 	burst float64
@@ -57,6 +58,9 @@ func Parse(config string) (*Limiter, error) {
 	}
 	return New(rate, burst, nil), nil
 }
+
+// Settings returns the rate and burst.
+func (l *Limiter) Settings() (rate float64, burst int) { return l.rate, int(l.burst) }
 
 // Allow takes one token for key. If none is left, ok is false and retryAfter
 // says how long until one will be.
@@ -114,4 +118,14 @@ func (l *Limiter) sweep(now time.Time) {
 			delete(l.buckets, key)
 		}
 	}
+}
+
+// Local adapts a Limiter to callers that also work with shared limiters, which
+// need a context and can fail.
+type Local struct{ *Limiter }
+
+// Allow takes one token for key. It never returns an error.
+func (l Local) Allow(_ context.Context, key string) (bool, time.Duration, error) {
+	ok, retryAfter := l.Limiter.Allow(key)
+	return ok, retryAfter, nil
 }
