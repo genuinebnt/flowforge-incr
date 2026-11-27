@@ -275,11 +275,11 @@ func (in *interpreter) call(s *scope, e *Call) (Value, error) {
 	fn := in.function(s, e.Callee)
 	switch {
 	case fn == nil:
-		return nil, errorf(e.Pos, "there is no function called %s", e.Callee)
+		return nil, faultf(e.Pos, "there is no function called %s", e.Callee)
 	case len(named) > 0:
-		return nil, errorf(e.Pos, "%s takes no named arguments", e.Callee)
+		return nil, faultf(e.Pos, "%s takes no named arguments", e.Callee)
 	case len(args) != len(fn.Params):
-		return nil, errorf(e.Pos, "%s takes %d arguments, not %d", fn.Name, len(fn.Params), len(args))
+		return nil, faultf(e.Pos, "%s takes %d arguments, not %d", fn.Name, len(fn.Params), len(args))
 	case in.depth >= maxCallDepth:
 		return nil, errorf(e.Pos, "functions call each other too deeply")
 	}

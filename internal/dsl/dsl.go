@@ -22,10 +22,15 @@ func Evaluate(source string) (workflow.Definition, error) {
 	return run(chunk)
 }
 
-// CompileBytecode parses and compiles a program without running it.
+// CompileBytecode parses, type checks and compiles a program without running
+// it. Every public way of running a program goes through here, so none can skip
+// the checker.
 func CompileBytecode(source string) (*Chunk, error) {
 	program, err := Parse(source)
 	if err != nil {
+		return nil, err
+	}
+	if err := Check(program); err != nil {
 		return nil, err
 	}
 	return compile(program)

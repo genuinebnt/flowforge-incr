@@ -12,7 +12,7 @@ const MaxSourceBytes = 1 << 20
 var punctuation = map[string]Kind{
 	"(": LParen, ")": RParen, "[": LBracket, "]": RBracket, "{": LBrace, "}": RBrace,
 	",": Comma, ":": Colon, "=": Assign, "+": Plus, "-": Minus, "*": Star, "/": Slash, "%": Percent,
-	"==": Eq, "!=": Ne, "<": Lt, "<=": Le, ">": Gt, ">=": Ge, "&&": And, "||": Or, "!": Not,
+	"->": Arrow, "==": Eq, "!=": Ne, "<": Lt, "<=": Le, ">": Gt, ">=": Ge, "&&": And, "||": Or, "!": Not,
 }
 
 // units are the suffixes a duration may have, in milliseconds.
