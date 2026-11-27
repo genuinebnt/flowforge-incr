@@ -68,3 +68,4 @@ your version will need a different approach.
 | DSL | 49 tree-walking interpreter (dynamic), 50 bytecode VM, 51 more language features, 52 static types |
 | 29-retries | Retries with exponential backoff and jitter |
 | 30-event-log | A transactional, gapless event log per execution |
+| 31-sse-stream | Live event stream with replay; watch command |

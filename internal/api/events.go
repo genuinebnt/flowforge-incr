@@ -23,6 +23,11 @@ func eventCursor(raw string) (int64, error) {
 // listEvents returns events after ?after=<seq>. The cursor is the sequence
 // number itself, which is meaningful and stable, so it need not be opaque.
 func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
+	// One resource, two representations, chosen by the Accept header.
+	if wantsStream(r) {
+		s.streamEvents(w, r)
+		return
+	}
 	after, err := eventCursor(r.URL.Query().Get("after"))
 	if err != nil {
 		s.fail(w, r, err)

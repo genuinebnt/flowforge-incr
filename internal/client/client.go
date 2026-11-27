@@ -103,12 +103,7 @@ func (c *Client) call(ctx context.Context, method, path string, body []byte, out
 	}
 	// http.Client does not treat 4xx or 5xx as an error. We do.
 	if res.StatusCode >= 300 {
-		var wrapped apitypes.ErrorBody
-		if err := json.Unmarshal(data, &wrapped); err != nil || wrapped.Error.Code == "" {
-			// Not ours: perhaps a proxy's error page.
-			return res.StatusCode, &APIError{Status: res.StatusCode, Message: "the server answered " + res.Status}
-		}
-		return res.StatusCode, &APIError{res.StatusCode, wrapped.Error.Code, wrapped.Error.Message, wrapped.Error.RequestID}
+		return res.StatusCode, apiError(res, data)
 	}
 	if out != nil {
 		if err := json.Unmarshal(data, out); err != nil {
@@ -116,6 +111,16 @@ func (c *Client) call(ctx context.Context, method, path string, body []byte, out
 		}
 	}
 	return res.StatusCode, nil
+}
+
+// apiError turns an unsuccessful response into an *APIError.
+func apiError(res *http.Response, data []byte) *APIError {
+	var wrapped apitypes.ErrorBody
+	if err := json.Unmarshal(data, &wrapped); err != nil || wrapped.Error.Code == "" {
+		// Not ours: perhaps a proxy's error page.
+		return &APIError{Status: res.StatusCode, Message: "the server answered " + res.Status}
+	}
+	return &APIError{res.StatusCode, wrapped.Error.Code, wrapped.Error.Message, wrapped.Error.RequestID}
 }
 
 func get[T any](ctx context.Context, c *Client, path string) (T, error) {

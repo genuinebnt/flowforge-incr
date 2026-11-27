@@ -60,8 +60,11 @@ type Server struct {
 	// match what the executor uses.
 	Policy      analysis.Policy
 	MaxParallel int
-	// Draining, if set and true, makes the server report itself not ready.
-	Draining func() bool
+	// Drain, once closed, makes the server report itself not ready and end its
+	// event streams.
+	Drain <-chan struct{}
+	// StreamPoll and StreamHeartbeat tune event streams. Zero means defaults.
+	StreamPoll, StreamHeartbeat time.Duration
 	// RateLimit bounds requests per caller. Nil means no limit.
 	RateLimit *ratelimit.Limiter
 	// AuthFailures bounds failed sign-ins per network address, which slows down
@@ -120,10 +123,12 @@ func (s *Server) routes() []route {
 }
 
 func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
-	if s.Draining != nil && s.Draining() {
+	select {
+	case <-s.Drain: // a nil channel is never ready
 		// A load balancer reads this and stops sending new requests.
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
+	default:
 	}
 	if err := s.Store.Ping(r.Context()); err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
