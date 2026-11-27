@@ -123,15 +123,15 @@ func assertFails(t *testing.T, r result, fragments ...string) {
 	}
 }
 
-// command prepares the binary with a database URL. The variable is always set,
-// even to "", so a developer's own value never leaks into a test.
-func command(databaseURL string, args ...string) *exec.Cmd {
+// command prepares the command line to talk to a server. The variable is always
+// set, even to "", so a developer's own value never leaks into a test.
+func command(apiURL string, args ...string) *exec.Cmd {
 	cmd := exec.Command(binary, args...)
-	cmd.Env = append(os.Environ(), "FLOWFORGE_DATABASE_URL="+databaseURL)
+	cmd.Env = append(os.Environ(), "FLOWFORGE_API_URL="+apiURL)
 	return cmd
 }
 
-func runDB(t *testing.T, databaseURL string, args ...string) result {
+func runAPI(t *testing.T, apiURL string, args ...string) result {
 	t.Helper()
-	return runCmd(t, command(databaseURL, args...))
+	return runCmd(t, command(apiURL, args...))
 }

@@ -40,3 +40,4 @@ your version will need a different approach.
 | 09-ownership-recovery | Single owner, crash recovery, resume (end of Phase 1) |
 | 10-http-server | REST for workflows, one error format, health checks |
 | 11-executions-dispatcher | Execution endpoints; background dispatcher; automatic recovery |
+| 12-cli-client | The CLI talks only to the API |
