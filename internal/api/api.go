@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"time"
 
@@ -65,6 +66,8 @@ type Server struct {
 	Drain <-chan struct{}
 	// StreamPoll and StreamHeartbeat tune event streams. Zero means defaults.
 	StreamPoll, StreamHeartbeat time.Duration
+	// TrustedProxies are the networks whose X-Forwarded-For is believed.
+	TrustedProxies []netip.Prefix
 	// RateLimit bounds requests per caller. Nil means no limit.
 	RateLimit *ratelimit.Limiter
 	// AuthFailures bounds failed sign-ins per network address, which slows down
