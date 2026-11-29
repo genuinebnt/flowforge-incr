@@ -1,0 +1,129 @@
+# Cookbook references for the batch-one problems, least revealing first:
+#   related: explains the idea
+#   similar: the same technique on a different problem
+#   exact:   solves this task or the part named in `note`
+# Nothing in anneal reads this file yet: problem.toml has no field for it and the loader denies unknown fields.
+# `page` is a Cookbook page id (/cookbook/p/<page>); `section` is the anchor of one section (#<section>).
+# A level with no entry was left empty on purpose.
+# "Read" below means the page's text, or the part of its attached code that the note describes.
+
+[[problem]]
+id = "l8-import-errors"
+related = [
+  { page = "choosing-an-error-type", section = "cb-context-and-sources", note = "Why a message must not repeat its source, and walking the chain." },
+  { page = "anyhow-thiserror-eyre-error-design", section = "cb-cheat-sheet", note = "thiserror attributes at a glance." },
+]
+similar = [{ page = "error-chain-retryable", note = "A typed library error with #[source], a chain printer and a retry decision, for a network call." }]
+
+[[problem]]
+id = "l8-fix-lost-context"
+related = [{ page = "choosing-an-error-type", section = "cb-pitfalls", note = "Ways an error loses its type, so downcasting stops working." }]
+similar = [{ page = "anyhow-context", note = "Context layers, chain() and downcast_ref while loading a JSON file." }]
+
+[[problem]]
+id = "c4-fix-cancel-safe-reader"
+related = [
+  { page = "async-cancel-safety", note = "What a losing select! branch drops, shown with a pair of channel messages." },
+  { page = "tokio-runtime-tasks-channels-timers", note = "Its select-and-cancellation-safety example: a batch lost with its future, and the pinned-future fix." },
+]
+similar = [{ page = "bytes-buf-buf-mut-framing", note = "decode() parses frames from the front of a buffer and consumes nothing until one is complete. Synchronous, another frame format." }]
+
+[[problem]]
+id = "c4-bounded-fan-out"
+related = [
+  { page = "joinset-semaphore", note = "JoinSet and a limit. Warning: it spawns every task up front, which this problem forbids." },
+  { page = "async-streams-concurrency", note = "buffered and buffer_unordered: bounded concurrency without spawning." },
+]
+similar = [{ page = "structured-concurrency-cancellation", note = "A scope that joins tasks as they finish and cancels the rest on the first failure." }]
+
+[[problem]]
+id = "c4-drain-with-deadline"
+related = [{ page = "graceful-shutdown", note = "Stop, then drain what is queued. No deadline, and the channel is not closed." }]
+similar = [
+  { page = "structured-concurrency-cancellation", note = "One grace deadline that starts when cancellation is seen, over a set of tasks." },
+  { page = "tokio-runtime-tasks-channels-timers", note = "Its graceful-shutdown example: a CancellationToken and workers that drain." },
+]
+
+[[problem]]
+id = "c1-fix-transfer-deadlock"
+exact = [{ page = "locks-deadlocks", note = "Part: transfer() takes the lower account id first. Not covered: transfer to itself, the consistent total(), the probe." }]
+
+[[problem]]
+id = "y5-catch-the-broken-queue"
+related = [{ page = "testing-patterns", note = "Seeded, table-driven and property-style tests." }]
+similar = [
+  { page = "lru-cache", note = "A model-based test: random operations on the real cache and a slow Vec model, compared after each step." },
+  { page = "testing-unsafe-code", section = "cb-show-that-each-check-can-fail", note = "Planting bugs to show that a check can catch them." },
+]
+
+[[problem]]
+id = "y5-shrink-failing-input"
+exact = [{ page = "shrinking", note = "Part: the greedy loop that removes one element or halves a value while the input still fails. Not covered: removing blocks (the call budget) and the one-step and large-step value moves." }]
+
+[[problem]]
+id = "s6-merge-sorted-streams"
+related = [{ page = "std-iterator-adapters-lazy", note = "What laziness means for an adapter." }]
+exact = [{ page = "kway-merge-family", note = "Part: KMerge, a heap of (item, source) that is stable. It pulls from every source in the constructor, refills early and has no size_hint, which this problem does not allow." }]
+
+[[problem]]
+id = "s7-fix-observer-leak"
+related = [{ page = "smart-pointers", note = "Weak as the back pointer in a tree." }]
+exact = [
+  { page = "std-smart-pointers-use-cases", note = "Part: an observer list of Weak, pruned with retain while notifying. Not covered: the subscriber's pointer back to the hub, and post()." },
+  { page = "design-patterns-high", note = "Part: the observer section, a subject that holds only Weak subscribers." },
+]
+
+[[problem]]
+id = "l10-fix-macro-hygiene"
+related = [{ page = "metaprogramming-macros-and-staging", section = "cb-overview", note = "Hygiene compared across macro systems." }]
+exact = [{ page = "macro-rules", note = "Part: its hashmap! has the repetition and trailing comma of map!, but names HashMap without a full path. Warning: its max_of! evaluates an argument more than once, which is this problem's bug." }]
+
+[[problem]]
+id = "s9-bounded-line-reader"
+related = [{ page = "std-io-read-write-seek-traits", note = "fill_buf and consume, take for untrusted input, retrying Interrupted." }]
+similar = [{ page = "buffered-io-internals", note = "read_until written over fill_buf and consume with Interrupted retried. It has no length limit." }]
+
+[[problem]]
+id = "f7-wire-format-json"
+related = [{ page = "serde-defaults", note = "Defaults and strictness decided by the types." }]
+similar = [{ page = "serde-attributes-enum-representations", note = "tag and content, rename_all, other, skip_serializing_if and with modules, on other data." }]
+
+[[problem]]
+id = "b1-api-error-response"
+related = [{ page = "backend-request-validation-extractors", note = "Custom extractors that turn bad input into one problem format." }]
+exact = [{ page = "axum-errors", note = "Part: IntoResponse with one JSON shape that does not leak internal errors. Not covered: extractor rejections and the two fallbacks." }]
+
+[[problem]]
+id = "b2-fix-poll-ready"
+related = [{ page = "tower-service-layer", note = "The Service and Layer idea. Its trait is simplified and has no poll_ready, so it does not show this bug or its fix." }]
+
+[[problem]]
+id = "b5-fix-webhook-verify"
+related = [
+  { page = "hmac-hkdf-pbkdf2", note = "Why HMAC is built as it is." },
+  { page = "constant-time-side-channels", note = "Why comparing a MAC with == leaks." },
+]
+exact = [{ page = "webhooks-signatures", note = "Nearly all: sign t.body, a comparison that checks the length, any v1 may match, signature before a two-sided window. Differs: it trims spaces, accepts a repeated t and signs the re-formatted number." }]
+
+[[problem]]
+id = "y12-mvcc-snapshot-isolation"
+related = [{ page = "concurrency-control-theory", section = "cb-anomalies-and-isolation-levels", note = "The anomalies, and what snapshot isolation does and does not prevent." }]
+exact = [{ page = "mvcc-snapshot-isolation", note = "Part: snapshot reads, own writes, first committer wins and vacuum below a horizon. Differs: version intervals, and a delete marker is dropped only when it is the only version left." }]
+
+[[problem]]
+id = "y13-or-set-crdt"
+related = [{ page = "crdts", section = "cb-the-types", note = "What each CRDT stores and how it merges." }]
+exact = [
+  { page = "crdts-code", note = "Part: OrSet add, remove and merge with unique tags. The replica id is an argument of add and the interface differs." },
+  { page = "more-primers", section = "cb-or-set-crdt", note = "Part: a state-based OR-Set in which the caller supplies the unique ids." },
+]
+
+[[problem]]
+id = "y14-pratt-parser"
+related = [{ page = "pratt-parser", note = "The core loop on numbers: binding powers, right-associative ^, prefix minus below it. No calls, comparisons, positions or depth limit." }]
+exact = [{ page = "expression-parsing-three-ways", note = "Nearly all: its Pratt parser has the same precedence levels, non-associative comparisons, calls, indexing and a depth guard. Differs: ** for ^, no assignment, extra ternary and member access, other error values." }]
+
+[[problem]]
+id = "f4-lru-cache-arena"
+related = [{ page = "cache-policy-zoo", note = "LRU beside other eviction policies, all on index-linked lists." }]
+exact = [{ page = "lru-cache", note = "Part: get and put with an index-linked list, and eviction. Not covered: peek, remove with slot reuse, capacity 0 and the Put result." }]

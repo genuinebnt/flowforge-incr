@@ -1,0 +1,78 @@
+# Cookbook references for the six build-your-own problems, least revealing first:
+#   related: explains the idea
+#   similar: the same technique on a different problem
+#   exact:   solves this task or the part named in `note`
+# `adapted_from`: the Cookbook file whose code the reference solution was adapted from (the owner allows copying).
+# Those links are `exact`. Starters carry signatures only. Tests and wrong solutions were written for these problems.
+# `builds_on` and `used_again_in` are catalogue ids (docs/rust-practice/BUILD_YOUR_OWN.md). They stay out of the
+# statements on purpose: recognising the reuse is part of the practice. Show them only when asked.
+# Nothing in anneal reads this file yet.
+
+[[problem]]
+id = "s5-binary-heap"
+catalogue = "iv-binary-heap (COLL 4)"
+adapted_from = [{ file = "cookbook/examples/interview/stacks_queues_heaps_questions.rs", piece = "MinHeap: sift up, sift down and bottom-up build, turned into a max-heap with a stored comparator" }]
+related = [{ page = "std-btree-binaryheap-ordered", note = "What std's BinaryHeap offers." }]
+similar = [{ page = "heap-patterns", note = "A d-ary heap and the top-k pattern." }]
+exact = [{ page = "stacks-queues-heaps-questions", note = "Part (its Q23): a generic heap with push, pop, peek and from_vec. A min-heap; no comparator, no top_k. Source of the reference's sifts." }]
+builds_on = []
+used_again_in = ["iv-indexed-pq", "iv-job-scheduler", "iv-compaction", "iv-median-stream"]
+
+[[problem]]
+id = "s5-indexed-priority-queue"
+catalogue = "iv-indexed-pq (COLL 8)"
+adapted_from = [{ file = "cookbook/examples/data_structures/heap_patterns.rs", piece = "IndexedHeap: one swap function that keeps the position map right. Rewritten for generic keys with removal and stable ties." }]
+related = [{ page = "priority-queue-zoo", note = "Other priority queues with a changeable key." }]
+similar = [{ page = "stacks-queues-heaps-questions", note = "Its IndexedHeap: dense integer ids, decrease only, no removal." }]
+exact = [{ page = "heap-patterns", note = "Part: push, pop and lowering a key with a position map. Not covered: raising a priority, removal, arrival-order ties, generic keys." }]
+builds_on = ["iv-binary-heap", "iv-hashmap-chaining"]
+used_again_in = ["iv-order-book", "iv-lru-k", "iv-hnsw", "iv-job-scheduler"]
+
+[[problem]]
+id = "f4-union-find"
+catalogue = "iv-union-find (COLL 7)"
+adapted_from = [{ file = "cookbook/examples/algorithms/union_find.rs", piece = "parent and size vectors with union by size; path compression removed so that undo stays cheap" }]
+related = [{ page = "amortized-analysis-online-algorithms", note = "Why the usual optimisations make finds nearly constant." }]
+similar = [{ page = "graphs-and-union-find-questions", note = "Union-find on other questions, including a weighted one." }]
+exact = [{ page = "union-find", note = "Part: union, connected and the group count. Not covered: sizes in the interface, adding elements, undo. It halves paths, which this reference does not." }]
+builds_on = []
+used_again_in = ["iv-lsh-dedupe", "iv-hindley-milner", "iv-alg-co-offline-dsu"]
+
+[[problem]]
+id = "f4-prefix-trie"
+catalogue = "iv-trie (COLL 6)"
+adapted_from = [{ file = "cookbook/examples/data_structures/trie_radix.rs", piece = "arena of nodes with sorted children, a free list, pruning on removal, prefix listing and longest prefix; changed from bytes to chars, with a limit and a count per node" }]
+related = [{ page = "tries-advanced-questions", note = "Where tries lead next." }]
+similar = []
+exact = [
+  { page = "trie-radix", note = "Part: insert, remove with pruning, listing under a prefix and longest prefix, on bytes with values. Not covered: counts per prefix, a listing limit." },
+  { page = "tries-core-questions", note = "Part (its Q1): counting words by prefix and deletion, for a to z only." },
+]
+builds_on = ["iv-graph-ownership"]
+used_again_in = ["iv-router", "iv-autocomplete", "iv-aho-corasick", "iv-pubsub"]
+
+[[problem]]
+id = "f4-range-queries"
+catalogue = "iv-range-queries (COLL 13)"
+adapted_from = [{ file = "cookbook/examples/data_structures/segment_fenwick.rs", piece = "Fenwick add, prefix and search by total; the bottom-up segment tree over an associative operation; lazy range add" }]
+related = [{ page = "amortized-analysis-online-algorithms", note = "Fenwick trees among other analyses." }]
+similar = [{ page = "sql-window-functions-ctes", note = "A segment tree used for window frames." }]
+exact = [{ page = "segment-fenwick", note = "All four ideas, with a different interface: its monoid is a trait on a marker type, and its search by total returns by count k." }]
+builds_on = ["iv-binary-heap"]
+used_again_in = ["iv-leaderboard", "iv-window-functions", "iv-treap-order-stats"]
+
+[[problem]]
+id = "m2-rate-limiter"
+catalogue = "iv-rate-limiter (RESIL 2)"
+adapted_from = [{ file = "cookbook/examples/capstones/rate_limiter_lab.rs", piece = "token bucket as integer credit in milliseconds, and the sliding log; a Clock trait, backwards clocks, retry_after and the per-key queue are new" }]
+related = [{ page = "tower-service-layer", note = "Where a limiter sits in a service." }]
+similar = [
+  { page = "systems-design-in-code", note = "Its Q2: five limiter algorithms side by side." },
+  { page = "concurrency-interview-questions", note = "Its Q2: a token bucket shared between threads." },
+]
+exact = [
+  { page = "rate-limiter-lab", note = "Part: token bucket, sliding log, and a per-key wrapper with idle eviction by a periodic sweep over all keys. Not covered: retry_after, backwards clocks, the no-full-scan rule." },
+  { page = "token-bucket", note = "Part: a token bucket with an injected clock, in floating point." },
+]
+builds_on = ["iv-fake-clock", "iv-hit-counter", "iv-ttl-kv"]
+used_again_in = ["iv-notification", "iv-gcra-equivalence"]

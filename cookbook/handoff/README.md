@@ -167,3 +167,12 @@ Finish all recipes and generate the additional information here first; then move
 - 4/6 samples verified (strict + links): hashmap, cow, choosing-an-error-type, acquire-release-ordering (+8 loom, 5 miri tests). Waiting: testing-unsafe-code, mini-kv-store. Pending format gaps: loom/miri not run by check.py; compile_fail std-only; quoted output unchecked; inline links unchecked.
 - rustfmt applied (544 cookbook files differ from checkpoint incl. earlier edits; root tests/ formatted, src/ unchanged); full check.sh running. Mockup: subject tabs, one-page subject indexes, all stored user features removed (COOKBOOK.md section 22).
 - 2026-11-26 post-rustfmt: full check.sh 473 pass, 1 fail (cb-macros-demo trybuild stderr, quoted source lines only; re-blessed, crate tests pass; full script not rerun after fix). Two 2021-edition page crates reformatted with cargo fmt; 6/6 pages pass --strict --links; loom 8, planted 4/4, miri sound 20. Format with cargo fmt per project, not rustfmt --edition 2024 on every file. Awaiting owner approval of samples.
+
+## 2026-11-26, after "commit and deploy to anneal"
+- FlowForge local commit 61c9d1b (no remote).
+- Anneal: fast-forwarded to origin/master, Cookbook first release implemented (not yet committed at the time of this note);
+  UI improvements with ideas from the genuine.dev blog/wiki designs; docs/COOKBOOK.md is now the current guide there.
+- Owner: keep all guide material public, including the rlox review.
+- Queued research in handoff/ideas/: books.md, 40tude.md, interview-guide.md. Owner asked for books ideas and separate 40tude and
+  interview-guide sections.
+- The mini_kv_store problems reported by the sample author are still unfixed and unverified.

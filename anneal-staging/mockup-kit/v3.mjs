@@ -1,0 +1,6 @@
+import { chromium } from '/Users/genuinebasilnt/projects/learn-rust/web/node_modules/@playwright/test/index.mjs';
+const u='file:///Users/genuinebasilnt/projects/learn-rust/docs/mockups/dsa-system-design-v1.html';
+const b=await chromium.launch({channel:'chrome'}); const E=[]; const p=await b.newPage({viewport:{width:1500,height:950},colorScheme:'dark',reducedMotion:'reduce'}); p.on('pageerror',e=>E.push(e.message));
+for (const id of ['dsa','sd','sd-learn','sd-problems']) { await p.goto(u+'#'+id); await p.reload(); await p.waitForTimeout(700); await p.screenshot({path:`v3-${id}.png`}); if(id==='dsa'){await p.evaluate(()=>window.scrollTo(0,620)); await p.waitForTimeout(300); await p.screenshot({path:'v3-dsa-grid.png'})} if(id==='sd'){await p.evaluate(()=>window.scrollTo(0,340)); await p.waitForTimeout(300); await p.screenshot({path:'v3-sd-grid.png'})} console.log(id,'overflow',await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth)); }
+await p.setViewportSize({width:390,height:844}); for (const id of ['dsa','sd','sd-learn','sd-problems']) { await p.goto(u+'#'+id); await p.reload(); await p.waitForTimeout(500); console.log('phone',id,'overflow',await p.evaluate(()=>document.documentElement.scrollWidth-innerWidth)); }
+console.log('errors',E.length?E:'none'); await b.close();

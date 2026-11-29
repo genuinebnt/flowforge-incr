@@ -1,0 +1,6 @@
+# Append to content/tracks/f4-hashing-structures/track.toml, after the existing "tables" stage:
+
+[[stages]]
+slug = "query-structures"
+name = "Query structures"
+band = "hard"
